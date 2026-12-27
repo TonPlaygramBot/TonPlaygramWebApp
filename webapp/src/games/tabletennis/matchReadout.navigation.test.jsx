@@ -5,6 +5,7 @@ import { advance, awardPoint, createMatch, setInput } from './engine';
 import { pointContext, matchTotals } from './matchReadout';
 import { BroadcastScoreboard, MatchReport } from './BroadcastScoreboard';
 import TableTennisGame from './Game';
+import { detailedLocalAppearances } from './detailedLocalActor.mjs';
 
 const display = vi.hoisted(() => ({ state:null }));
 vi.mock('./render', () => ({ TableTennisRenderer:class {
@@ -103,15 +104,14 @@ it('reports a partial game on retirement without awarding it as a win',async()=>
   expect(state.score.history).toEqual([[11,0]]);
 });
 
-it.each(['female', 'broadbuild', 'male'])('hands the one detailed seat to %s across resume without saving it', async profile => {
-  const id = 'neutral-detail-' + profile + '-v1';
+it.each(detailedLocalAppearances().map(c => c.id))('hands the one detailed seat to %s across resume without saving it', async id => {
   const saved = localStorage.getItem('tableTennisSelectedHumanCharacter');
   await render(<TableTennisGame launch={{mode:'ai',format:'quick'}} services={{}}/>);
   await frame(220);
   expect(display.seats).toEqual(['turi', expect.stringMatching(/^neutral-detail-/)]);
   await act(async () => host.querySelector('.tt-match-menu').click());
   const players = host.querySelector('[aria-label="Human player"]');
-  expect([...players.options].filter(o => o.value.startsWith('neutral-detail-'))).toHaveLength(4);
+  expect([...players.options].filter(o => o.value.startsWith('neutral-detail-'))).toHaveLength(15);
   let finish;
   display.release = new Promise(resolve => { finish = resolve; });
   await act(async () => {

@@ -91,9 +91,10 @@ export class TuriKartDriver {
   private toeAxis = new T.Vector3();
   private footBasis = new T.Quaternion();
   constructor(source: T.Group, _color: string, raised = false) {
-    this.root.name = 'Turi kart driver';
+    const rival = source.userData.arenaDetail === true;
+    this.root.name = rival ? 'Rival · ' + source.userData.playerCharacterId : 'Turi kart driver';
     this.root.position.y = raised ? 0.1 : 0;
-    this.root.userData.characterId = 'turi';
+    this.root.userData.characterId = rival ? source.userData.playerCharacterId : 'turi';
     this.body = normalizePlayableHuman(clone(source), DRIVER_HEIGHT);
     this.root.add(this.body);
     this.bones = mapTuriHandAnatomy(humanoidBones(this.body));
@@ -117,7 +118,7 @@ export class TuriKartDriver {
     });
     // Material.clone does not copy shader hooks. Install the selected outfit
     // on this instance after cloning so the garage and race match Revolución.
-    prepareTuriWardrobe(this.body, selectedTuriOutfit());
+    if (!rival) prepareTuriWardrobe(this.body, selectedTuriOutfit());
     // Cache each authored parent frame once. Mixamo rolls differ across
     // vertebrae, so a local Euler angle cannot represent a common kart lean.
     for(const [key,weight,neck] of [

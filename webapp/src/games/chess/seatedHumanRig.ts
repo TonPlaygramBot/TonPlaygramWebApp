@@ -245,7 +245,7 @@ export function applySeatedBoardPose(rig: SeatedHumanRig, mode = 'idle', intensi
 
   addBoneRot(rig, rig.chest, chestX, 0, 0);
   addBoneRot(rig, rig.head, headX, 0, 0);
-  if (rig.characterId === 'turi') {
+  if (rig.characterId === 'turi' || rig.root?.userData?.arenaDetail) {
     applyTuriSeatedPose(rig.root);
     // Keep this game's action deltas on Turi's anatomically calibrated rest pose.
     if (rig.rightUpperArm) {

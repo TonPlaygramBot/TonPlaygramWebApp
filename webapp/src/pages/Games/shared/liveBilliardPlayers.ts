@@ -13,6 +13,7 @@ type AddressRequest = {
 type Table = {
   game: 'pool' | 'snooker';
   initialSeat?: PlayerSeat;
+  detailedOpponent?: { current: boolean };
   floorY: number; clothY: number; railY: number;
   tableW: number; tableL: number; playW: number; playL: number;
   ballY: number; ballR: number; cueRadius: number;
@@ -144,6 +145,7 @@ export function createLiveBilliardPlayers(table: THREE.Object3D, setup: Table) {
   let ready = false;
   let previous = 0;
   let disposed = false;
+  let opponentRequested = false;
   const { cueStick, ballY, ballR, cueRadius, game } = setup;
   const bounds = { halfWidth: setup.playW / 2, halfLength: setup.playL / 2 };
   const ball = new THREE.Vector3(), tip = new THREE.Vector3(), back = new THREE.Vector3();
@@ -185,7 +187,12 @@ export function createLiveBilliardPlayers(table: THREE.Object3D, setup: Table) {
     try {
       const { PoolRoyalHumanPlayers } = await import('./PoolRoyalHumanPlayers.ts');
       if (request !== generation) return;
+      // One optional source for the lifetime of this table, even after
+      // disabling/re-enabling players, cancellation or a local seat change.
+      const detailedOpponent = !opponentRequested && setup.detailedOpponent?.current;
+      if (detailedOpponent) opponentRequested = true;
       const next = new PoolRoyalHumanPlayers(table, {
+        detailedOpponent,
         floorY: setup.floorY, clothY: setup.clothY,
         tableW: setup.tableW, tableL: setup.tableL,
         // The longer snooker bed should not stretch its players. Match the

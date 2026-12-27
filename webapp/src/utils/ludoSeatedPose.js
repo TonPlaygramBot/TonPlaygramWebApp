@@ -368,7 +368,7 @@ function applySeatedHumanPose(
 
   addBoneRot(rig, rig.chest, chestX, chestY, 0, 1);
   addBoneRot(rig, rig.head, headX, headY, 0, 1);
-  if (rig.characterId === 'turi') {
+  if (rig.characterId === 'turi' || rig.root?.userData?.arenaDetail) {
     applyTuriSeatedPose(rig.root);
     if (rig.rightUpperArm) {
       rig.rightUpperArm.rotation.x += shoulderX - (chairSupportsArmrest ? -0.2 : -0.98);

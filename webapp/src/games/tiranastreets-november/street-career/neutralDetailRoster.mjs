@@ -768,6 +768,22 @@ export class NeutralDetailReservation{
   this.preferred=identity;return true;
  }
  preferredIdentity(){return this.preferred;}
+ // Keep Auto within the original reference's cost on every axis. Explicit
+ // choices and the larger manual High rotation remain independent.
+ automaticIdentity(reference){
+  if(this.preferred)return this.preferred;
+  const cap=NEUTRAL_DETAIL_PROFILES.find(p=>p.identity===reference);
+  if(!cap)return null;
+  const pool=NEUTRAL_DETAIL_PROFILES.filter(p=>p.decodedMipMiB<=cap.decodedMipMiB&&
+   p.receipt.triangles<=cap.receipt.triangles&&p.receipt.draws<=cap.receipt.draws&&
+   p.receipt.bytes<=cap.receipt.bytes);
+  try{
+   const last=globalThis.sessionStorage?.getItem(rotationKey);
+   const at=pool.findIndex(p=>p.identity===last);
+   if(at>=0)return pool[(at+1)%pool.length].identity;
+  }catch{ /* private browsing retains the original Auto model */ }
+  return reference;
+ }
  selectProfile(manualHigh,seed){
   if(!this.wantsSource(manualHigh))return null;
   if(this.profile===null&&Number.isSafeInteger(seed)&&seed>=0)this.profile=NEUTRAL_DETAIL_PROFILES.find(p=>p.identity===this.preferred)??NEUTRAL_DETAIL_PROFILES[seed%NEUTRAL_DETAIL_PROFILES.length];
@@ -809,8 +825,8 @@ export function selectVisitingCivilian(reservation,allowed,seed) {
   }
   return reservation.selectProfile(allowed,seed);
 }
-export function rememberMountedCivilian(reservation) {
+export function rememberMountedCivilian(reservation,automatic=false) {
   const p=reservation.selectedProfile();
-  if (!p || reservation.preferredIdentity() || reservation.isClosed()) return;
+  if (!p || (!automatic && reservation.preferredIdentity()) || reservation.isClosed()) return;
   try { globalThis.sessionStorage?.setItem(rotationKey,p.identity); } catch { /* optional */ }
 }

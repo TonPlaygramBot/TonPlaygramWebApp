@@ -1,3 +1,4 @@
+import { loadLocalRivals, detachRival } from '../../games/shared/localRivals.mjs';
 import { resolveLocalChessInitialSet } from '../../games/chess/localChessInitialSet.mjs';
 import SceneStartupError from '../../components/SceneStartupError.jsx';
 import { TURI_CHARACTER_ID } from '../../config/playerCharacter.js';
@@ -7571,6 +7572,11 @@ function Chess3D({
           const nextActors = [];
           (arena.chairs || []).forEach((chair, playerIndex) => {
             if (!chair?.group) return;
+            const seated = seatedHumanActorsRef.current.find(entry => entry.playerIndex === playerIndex);
+            if (seated?.actor.userData.arenaDetail) {
+              nextActors.push(seated);
+              return;
+            }
             const humanTemplate = templates[playerIndex] || templates[0];
             const baseScale =
               humanTemplate?.userData?.seatedHumanScale ?? computeSeatedHumanScale(humanTemplate);
@@ -7600,7 +7606,7 @@ function Chess3D({
             nextActors.push({ playerIndex, chair, actor, rig, fpvMeshes });
           });
           seatedHumanActorsRef.current.forEach((entry) => {
-            if (!entry?.actor) return;
+            if (!entry?.actor || nextActors.includes(entry)) return;
             const actor = entry.actor;
             actor.parent?.remove(actor);
             disposeObject3D(actor);
@@ -7735,6 +7741,7 @@ function Chess3D({
     const host = wrapRef.current;
     if (!host) return;
     let cancelled = false;
+    let rivals;
     const moveEffectTimers = new Set();
     const scheduleMoveEffect = (callback, delay = 0) => {
       const timer = setTimeout(() => {
@@ -7975,6 +7982,10 @@ function Chess3D({
     arena.roomHalfDepth = roomHalfDepth;
 
     aiHumanCharacterOptionRef.current = pickRandomAiHumanCharacterOption(humanCharacterOption);
+    if (!onlineRef.current.enabled && !initialTableId) {
+      rivals = loadLocalRivals('chessbattleroyal', [1]);
+      if (rivals) aiHumanCharacterOptionRef.current = HUMAN_CHARACTER_OPTIONS[0];
+    }
     const seatModels = Promise.allSettled(
       [humanCharacterOption, aiHumanCharacterOptionRef.current].map((option) =>
         loadSeatedHumanTemplate(option || humanCharacterOption, renderer, maxAnisotropy)
@@ -10123,6 +10134,27 @@ function Chess3D({
           if (!entry?.rig) return;
           const action = seatedHumanMoveActionsRef.current.get(entry.playerIndex);
           if (!action) {
+            const next = !onlineRef.current.enabled && rivals?.take(entry.playerIndex);
+            if (next) {
+              const actor = next.root;
+              const chair = entry.chair;
+              try {
+                actor.scale.setScalar(computeSeatedHumanScale(actor));
+                actor.position.set(0, SEATED_HUMAN_SEAT_Y_OFFSET, SEATED_HUMAN_SEAT_Z_OFFSET);
+                actor.rotation.set(0, SEATED_HUMAN_FACING_Y, 0);
+                chair.group.add(actor);
+                const rig = saveBoneRig(actor);
+                applySeatedHumanPose(rig, 'idle', 1, 0);
+                alignChessHips(chair, actor, rig, 0);
+                const fpvMeshes = collectChessFirstPersonMeshes(actor);
+                positionSeatedHumanChestAvatarAnchor(chair, actor);
+                detachRival(entry.actor);
+                Object.assign(entry, { actor, rig, fpvMeshes });
+              } catch (error) {
+                console.warn('Keeping standard Chess seat', error);
+                actor.removeFromParent();
+              }
+            }
             applySeatedHumanPose(entry.rig, 'idle', 1, 0);
             return;
           }
@@ -10315,6 +10347,7 @@ function Chess3D({
 
     return () => {
       cancelled = true;
+      rivals?.dispose();
       unbindBoardPointer?.();
       clearMoveEffects();
       onlineRef.current.applyRemoteMove = null;

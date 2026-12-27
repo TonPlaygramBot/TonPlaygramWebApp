@@ -168,12 +168,21 @@ export function createTexasOpponents({themes, layout, load, detail}) {
   const loaded = [];
   const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   let disposed = false, lastFrame = -1, slowIdle = false;
-  let detailAllowed=detail?.defaultFit===true,livePlayers=[];
-  const lease=detail?.localAi===true?createTexasCitizenLease({random:Math.random, ...detail.leaseOptions}):null;
-  const desired=entry=>!!lease&&candidateLayout!==null&&entry?.seat?.index===1&&texasCitizenSeatEligible({
-    localAi:detail?.localAi,players:livePlayers,defaultFit:detailAllowed,renderer:detail?.renderer
+  let detailAllowed = detail?.defaultFit === true;
+  let livePlayers = [];
+  const lease = detail?.localAi === true
+    ? createTexasCitizenLease({random: Math.random, ...detail.leaseOptions}) : null;
+  const eligible = () => texasCitizenSeatEligible({
+    localAi: detail?.localAi, players: livePlayers, defaultFit: detailAllowed, renderer: detail?.renderer
   });
-  const candidateLayout=Number.isFinite(layout.floor?.y)?{...layout,pelvisLift:.38,inward:-.08,floor:{...layout.floor,y:layout.floor.y+.018,z:1.2}}:null;
+  // Sit near the front of the cushion so even the shortest forearms
+  // reach both card edges at the largest default table radius.
+  const candidateLayout = Number.isFinite(layout.floor?.y) ? {
+    ...layout, pelvisLift: .38, inward: .14,
+    floor: {...layout.floor, y: layout.floor.y + .018, z: 1.2}
+  } : null;
+  const desired = entry => !!lease && candidateLayout !== null &&
+    entry?.seat?.index === Math.floor(livePlayers.length / 2) && eligible();
   const candidateState=()=>lease?.active()? 'owned' : lease?.used()?'retired':'unused';
   function request(model) {
     if (!templates.has(model)) {
@@ -204,11 +213,7 @@ export function createTexasOpponents({themes, layout, load, detail}) {
           try{
             await prepareSeatedCitizen(source, lease.citizen);
             if(disposed||!lease.active()||!desired(entry))throw Error('Detailed seat changed before admission');
-            // Seat the shorter-armed rig farther forward on its cushion. The
-            // arm lengths, shoe targets, cards and chip positions stay fixed.
-            const fitLayout = lease.citizen.id === 'neutral-detail-female-v1'
-              ? {...candidateLayout, inward:.08} : candidateLayout;
-            const actor=createOpponent(source,lease.citizen.theme,fitLayout,root=>{
+            const actor=createOpponent(source,lease.citizen.theme,candidateLayout,root=>{
               if(!lease.adopt(root))throw Error('Detailed seat ownership unavailable');
             });
             entry.detail=true;entry.actor=actor;entry.y=actor.root.position.y;
@@ -241,8 +246,9 @@ export function createTexasOpponents({themes, layout, load, detail}) {
   }
   function setPlayers(players) {
     if (disposed) return;
-    livePlayers=players;
-    if(lease&&(!detailAllowed||!texasCitizenSeatEligible({localAi:detail?.localAi,players,defaultFit:detailAllowed,renderer:detail?.renderer})))disableDetail();
+    const resized = livePlayers.length > 0 && players.length !== livePlayers.length;
+    livePlayers = players;
+    if (lease && detailAllowed && (resized || !eligible())) disableDetail();
     let next=0;
     for (const seat of seats) {
       const player=players[seat.index];

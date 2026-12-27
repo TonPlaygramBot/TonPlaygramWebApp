@@ -7,7 +7,16 @@ export const CASUAL_WOMAN_TT_ID:'neutral-detail-female-v1';
 export const CASUAL_WOMAN_TT_SHA:string;
 export const CASUAL_WOMAN_TT_FIT: import('../shared/racketGrip').RacketGripFit;
 export function isDetailedTTId(id:string):boolean;
-export function detailedTTProfile(id?:string):{id:string;sha256:string;bytes:number;url:string;fit:import('../shared/racketGrip').RacketGripFit;name:string}|undefined;
+export type DetailedTablePlayer = Readonly<{
+  id: string;
+  name: string;
+  sha256: string;
+  bytes: number;
+  url: string;
+  fit: import('../shared/racketGrip').RacketGripFit;
+  serve: Readonly<{ lateral: number; reach: number; setback: number }>;
+}>;
+export function detailedTTProfile(id?:string): DetailedTablePlayer | undefined;
 export function detailedLocalAppearance(id?:string): CharacterOption|undefined;
 export function detailedLocalAppearances():CharacterOption[];
 export function dataSaverEnabled(): boolean;

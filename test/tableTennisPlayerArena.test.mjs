@@ -134,6 +134,14 @@ test('first person keeps the elbow blend, omits shoulder triangles and leaves th
   const faces = [0, 1, 5, 5, 1, 4, 2, 3, 1];
   geometry.setIndex(faces);
   assert.deepEqual(firstPersonArmIndices(actor), [0, 1, 5]);
+  // Long sleeves must include upper-arm vertices across a return.
+  bones[0].add(bones[1]);
+  bones[1].position.set(0, 1, 0);
+  bones[0].updateMatrixWorld(true);
+  actor.getVertexPosition = (i, target) => target.set(0, i === 3 ? .2 : .85, 0);
+  assert.deepEqual(firstPersonArmIndices(actor, true), [0, 1, 5, 5, 1, 4]);
+  bones[0].name = 'RightShoulder';
+  assert.deepEqual(firstPersonArmIndices(actor, true), [0, 1, 5]);
   assert.deepEqual(Array.from(geometry.index.array), faces);
 });
 

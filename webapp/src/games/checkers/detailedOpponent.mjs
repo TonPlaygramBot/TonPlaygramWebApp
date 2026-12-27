@@ -1,17 +1,15 @@
 import { Quaternion, Vector3 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { createArenaCivilianReservation, listArenaCharacters } from '../../config/arenaCivilianCharacters.mjs';
+import { createArenaCivilianReservation } from '../../config/arenaCivilianCharacters.mjs';
 import { createSeatedHumanModelLibrary } from '../chess/seatedHumanModel.js';
 import { createSeatedOpponentLoader } from '../shared/seatedOpponentLoader.mjs';
 import { disposeOwnedDetailedActor } from '../shared/disposeOwnedDetailedActor.mjs';
-import { bindVerifiedHumanRig } from '../shared/humanRuntimeRig.mjs';
-import manifest from '../shared/humanRigProfiles/neutral-detail-athletic-ac27945a.rig.json';
+import { seatedSoleOffset, prepareSeatedCitizen, seatedCitizenRoster } from '../shared/seatedCitizenRoster.mjs';
 import { humanoidBones, solveHumanoidLimb } from '../tiranastreets/street-career/humanoidRig.mjs';
 import { createCheckersHumanActor, disposeCheckersHuman } from './checkersHumanActors.ts';
 
 const slug = 'checkersbattleroyal';
 const role = 'board-local-opponent';
-const profile = listArenaCharacters(slug, role).find((entry) => entry.id === 'neutral-detail-athletic-v1');
 
 function fitSeat(entry, template, { height, floorY, tableY }) {
   const { root, actor } = entry;
@@ -56,12 +54,16 @@ function fitSeat(entry, template, { height, floorY, tableY }) {
     root.updateMatrixWorld(true);
   };
   entry.settleSeat(true);
+  const correction = seatedSoleOffset(actor, floorY);
+  for (const foot of sides) foot.ankle += correction;
+  entry.settleSeat(true);
 }
 
 export function createCheckersOpponent({
-  distance, height, tableY, floorY, fetcher,
+  distance, height, tableY, floorY, fetcher, random = Math.random,
   parse = async (bytes) => (await new GLTFLoader().parseAsync(bytes, '')).scene
 }) {
+  const [profile] = seatedCitizenRoster(slug, 1, random);
   const loader = createSeatedOpponentLoader({
     actorId: 'checkers-local-ai',
     expected: profile,
@@ -86,8 +88,8 @@ export function createCheckersOpponent({
       }
       source = model;
       try {
-        const rig = bindVerifiedHumanRig(model, manifest, profile.sha256);
-        if (rig.jointCount !== profile.joints) throw Error('Incorrect Checkers rig');
+        await prepareSeatedCitizen(model, profile);
+        if (loader.closed()) return null;
         // The arena backlights this chair. Reuse the source albedo for a
         // soft local fill, without another light or texture in the scene.
         model.traverse(({ material, geometry }) => {
@@ -97,8 +99,8 @@ export function createCheckersOpponent({
             // Only this scene owns the verified ac27945a parse. These nine
             // body triangles poke through the shirt when the right arm lifts.
             // Omit them beneath the sleeve without moving any skin or fabric.
-            const covered = new Set([2247, 2248, 2249, 2302, 2303, 2306, 2307, 2308, 2309]);
-            if (geometry.index?.count === 51768) {
+            if (profile.id === 'neutral-detail-athletic-v1' && geometry.index?.count === 51768) {
+              const covered = new Set([2247, 2248, 2249, 2302, 2303, 2306, 2307, 2308, 2309]);
               const indices = Array.from(geometry.index.array);
               geometry.setIndex(indices.filter((_, i) => !covered.has(Math.floor(i / 3))));
             }

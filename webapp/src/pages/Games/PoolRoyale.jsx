@@ -23935,6 +23935,7 @@ const shotPowerRef = useRef(0);
       cueStick.userData.shadow = cueShadow;
       const livePlayers = createLiveBilliardPlayers(table, {
         game: 'pool', renderer, cueStick, cueTipLocal, cueButtLocal,
+        detailedOpponent: humanPlayers.detailedOpponent,
         floorY: FLOOR_Y - TABLE_Y, clothY: BALL_CENTER_Y - BALL_R,
         railY: table.userData.cushionTopLocal ?? TABLE_RAIL_TOP_Y,
         tableW: Math.max(TABLE.W, PLAY_W), tableL: Math.max(TABLE.H, PLAY_H),

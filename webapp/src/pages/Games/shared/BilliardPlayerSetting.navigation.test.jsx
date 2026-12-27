@@ -8,8 +8,8 @@ const host = document.createElement('div');
 const fast = { deviceMemory: 8, hardwareConcurrency: 8 };
 let root;
 function Table({ game, search, eligible }) {
-  const { enabled, button } = useBilliardPlayers(search, isFreeBilliardTable(search, eligible), game);
-  return <div data-enabled={enabled.current}>{button}</div>;
+  const { enabled, detailedOpponent, button } = useBilliardPlayers(search, isFreeBilliardTable(search, eligible), game);
+  return <div data-enabled={enabled.current} data-opponent={detailedOpponent.current}>{button}</div>;
 }
 function open(device, search = '?mode=ai', game = 'pool', eligible = true) {
   vi.stubGlobal('navigator', device);
@@ -38,9 +38,23 @@ it('enables both free tables on strong hardware and keeps a light default for We
 it('cannot override paid, online, training or competition exclusions', () => {
   for (const query of ['mode=online','mode=training','amount=0','stake=12','competition=1','career=1','tournament=1']) {
     expect(open(fast, '?' + query + '&humans=1')).toBe(false);
+    expect(host.firstElementChild.dataset.opponent).toBe('false');
     expect(host.querySelector('button')).toBeNull();
   }
   expect(open(fast, '?humans=1','snooker',false)).toBe(false);
+});
+it('uses the extra opponent budget only for a manually enabled free table', () => {
+  for (const game of ['pool', 'snooker']) {
+    expect(open(fast, '', game)).toBe(true);
+    expect(host.firstElementChild.dataset.opponent).toBe('false');
+    expect(open(fast, '?humans=1', game)).toBe(true);
+    expect(host.firstElementChild.dataset.opponent).toBe('true');
+    act(() => host.querySelector('button').click());
+    expect(host.firstElementChild.dataset.opponent).toBe('false');
+    act(() => host.querySelector('button').click());
+    expect(open(fast, '', game)).toBe(true);
+    expect(host.firstElementChild.dataset.opponent).toBe('true');
+  }
 });
 it('remembers the manual switch separately, ignoring temporary URL overrides on subsequent visits', () => {
   expect(open(fast)).toBe(true);

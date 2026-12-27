@@ -1,21 +1,18 @@
+import { Box3 } from 'three';
 import { listArenaCharacters } from '../../config/arenaCivilianCharacters.mjs';
 import { correctCasualWomanDepth } from './casualWomanMaterialDepth.mjs';
 import { planSeatedDetails } from './seatedDetailBudget.mjs';
-
-const receipts = {
-  'neutral-detail-male-v1': () => import('./humanRigProfiles/neutral-detail-male-ab894360.rig.json'),
-  'neutral-detail-female-v1': () => import('./humanRigProfiles/neutral-detail-female-7540d6ed.rig.json'),
-  'neutral-detail-athletic-v1': () => import('./humanRigProfiles/neutral-detail-athletic-ac27945a.rig.json')
-};
+import { loadArenaRigProfile } from './arenaRigProfiles.mjs';
 
 // Draw without replacement once per table so an asynchronous retry, a turn
 // handoff or a camera change cannot swap an already seated player.
 export function seatedCitizenRoster(slug, count, random) {
-  const admitted = listArenaCharacters(slug, 'board-local-opponent');
-  const pool = Object.keys(receipts).map(id => admitted.find(p => p.id === id)).filter(Boolean);
+  const pool = listArenaCharacters(slug, 'board-local-opponent');
   if (random) {
     for (let i = 0; i < count && i < pool.length - 1; i++) {
-      const j = i + Math.floor(random() * (pool.length - i));
+      const sample = random();
+      if (!Number.isFinite(sample) || sample < 0 || sample >= 1) return [];
+      const j = i + Math.floor(sample * (pool.length - i));
       [pool[i], pool[j]] = [pool[j], pool[i]];
     }
   }
@@ -24,12 +21,26 @@ export function seatedCitizenRoster(slug, count, random) {
 
 // Only call for a scene-owned SHA/rig verified source, before any IK or scaling.
 export async function prepareSeatedCitizen(root, profile) {
-  const [{bindVerifiedHumanRig}, {default: manifest}] = await Promise.all([
-    import('./humanRuntimeRig.mjs'), receipts[profile.id]()
+  const [{bindVerifiedHumanRig}, manifest] = await Promise.all([
+    import('./humanRuntimeRig.mjs'), loadArenaRigProfile(profile)
   ]);
   const mapping = bindVerifiedHumanRig(root, manifest, profile.sha256);
   if (mapping.jointCount !== profile.joints) throw Error('Incomplete seated rig');
   if (profile.id === 'neutral-detail-female-v1' && !correctCasualWomanDepth(root)) {
     throw Error('Invalid seated material layout');
   }
+}
+
+// Shoe weights include some shin influence. Measure the posed soles once
+// per seat so a change in footwear does not move the hips or the table.
+export function seatedSoleOffset(actor, floorY = 0) {
+  const soles = new Box3();
+  actor.updateWorldMatrix(true, true);
+  actor.traverse(node => {
+    if (node.isSkinnedMesh && node.material.name.startsWith('Human.shoes')) {
+      soles.expandByObject(node, true);
+    }
+  });
+  if (!Number.isFinite(soles.min.y)) throw Error('Missing seated shoes');
+  return floorY - soles.min.y;
 }

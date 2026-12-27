@@ -617,3 +617,44 @@ it('Rush frames the road behind and latches the first firing direction independe
  game.startRocketRush('tirana-brryli');
  expect(game.racers[0].rush.rearShots).toBe(0);
 });
+
+it('fits one local guest to the closest AI kart and leaves the player and online grid alone', async () => {
+ const [{KartDriver},{TuriKartDriver},rivals,{GLTFLoader},{readFileSync},{ARENA_CIVILIAN_CHARACTERS}] = await Promise.all([
+  import('./KartDriver'), import('./TuriKartDriver'), import('../shared/localRivals.mjs'),
+  import('three/examples/jsm/loaders/GLTFLoader.js'), import('node:fs'), import('../../config/arenaCivilianCharacters.mjs')
+ ]);
+ const profile=ARENA_CIVILIAN_CHARACTERS[0];
+ const loader=new GLTFLoader();
+ loader.register(()=>({ name:'NO_TEXTURES',loadTexture:async()=>new T.Texture() }));
+ const root=(await loader.parseAsync(Uint8Array.from(readFileSync('public'+profile.url)).buffer,'')).scene;
+ root.userData.arenaDetail=true;
+ root.userData.playerCharacterId=profile.id;
+ const lease={ready:Promise.resolve(),take:vi.fn(()=>({root,profile})),dispose:vi.fn()};
+ const request=vi.spyOn(rivals,'loadLocalRivals').mockReturnValue(lease);
+ try {
+  game.me='self';
+  game.racers=['self','far','near'].map((id,slot)=>({
+    id,slot,x:[1,20,2][slot],z:0,yaw:0,kartId:'oopi',color:'#fa3322',
+    steering:0,acceleration:0,speed:0,yawRate:0,braking:false,throttle:0
+  }));
+  game.cloneKart=()=>{
+   const kart=new T.Group();
+   const driver=new KartDriver(new T.Group(),'#fa3322');
+   kart.add(driver.root);
+   game.rigs.set(kart,{body:kart,driver});
+   return kart;
+  };
+  game.addRacers();
+  await lease.ready;
+  expect(request).toHaveBeenCalledWith('kartroyale',['near']);
+  const driver=(id:string)=>game.rigs.get(game.visuals.get(id)).driver;
+  expect(driver('near')).toBeInstanceOf(TuriKartDriver);
+  expect(driver('near').root.parent).toBe(game.visuals.get('near'));
+  expect(driver('near').root.userData.characterId).toBe(profile.id);
+  expect(driver('self')).toBeInstanceOf(KartDriver);
+  expect(driver('far')).toBeInstanceOf(KartDriver);
+  game.network=true;
+  game.addRacers();
+  expect(request).toHaveBeenCalledTimes(1);
+ } finally { request.mockRestore(); }
+},120000);

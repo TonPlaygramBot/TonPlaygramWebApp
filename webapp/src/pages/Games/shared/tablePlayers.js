@@ -1,3 +1,4 @@
+import { loadLocalRivals, detachRival } from '../../../games/shared/localRivals.mjs';
 import * as T from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { TURI_MODEL_URL } from '../../../config/playerCharacter.js';
@@ -159,7 +160,16 @@ function armFor({ actor: { root, bones }, frame, handStyle, isLocal }, side, til
   // Turi's fourth phalange markers are recessed inside the modeled pads.
   // Use the measured skin allowance only on a physical prop.
   const flex = createTableFingerBend(bones, side, tile, isLocal ? (tile ? .93 : .78) : 0);
-  const local = name => bones.has(key + name) && hand.worldToLocal(bones.get(key + name).getWorldPosition(v()));
+  // Some skins end at the distal phalanx. Follow its rotation with
+  // a pad in bone space, without adding joints to the shared skeleton.
+  const local = name => {
+    const bone = bones.get(key + name);
+    if (bone) return hand.worldToLocal(bone.getWorldPosition(v()));
+    if (!name.endsWith('4')) return null;
+    const distal = bones.get(key + name.slice(0, -1) + '3');
+    if (!distal) return null;
+    return hand.worldToLocal(distal.localToWorld(distal.position.clone().multiplyScalar(.8)));
+  };
   const target = v(), across = v(), normal = v(), basis = new T.Matrix4();
   const parent = q(), world = q(), rotation = q();
   const sign = side === 'right' ? 1 : -1;
@@ -674,6 +684,7 @@ export function createTablePlayers({
   opponentHeight = ARENA_BOARD_HUMAN_HEIGHT,
   opponentAnkleAdvance = 0,
   deferLocal = true,
+  localRivals = false,
   load = async (url) => (await new GLTFLoader().loadAsync(url)).scene,
   motion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')
 }) {
@@ -681,6 +692,11 @@ export function createTablePlayers({
     unit = tableHeight / 0.76;
   let closed = false,
     opponent = 0;
+  const rivals = localRivals && human >= 0 && human < chairs.length
+    ? loadLocalRivals(tile ? 'domino-royal' : 'murlanroyale',
+        chairs.map((_, i) => i).filter(i => i !== human),
+        localRivals === true ? undefined : localRivals)
+    : null;
   const sources = new Set();
   const templates = new Map();
   const standingFits = new WeakMap();
@@ -724,37 +740,61 @@ export function createTablePlayers({
       action: null,
       last: -1
     };
+    const fallbackTint = theme.garmentTint;
+    const attach = (source, theme, url) => {
+      if (closed || !source) return;
+      const fit = standingFits.get(source) ?? measureStandingActor(source);
+      const scale = (isLocal ? TURI_SEATED_STATURE : opponentHeight) / fit.height;
+      const actor = createOpponent(source, theme, {
+        scale,
+        inward: -0.042,
+        pelvisLift: isLocal ? 0.189 : 0.108
+      });
+      actor.root.name = 'Arena · ' + theme.id;
+      actor.root.userData.boardHumanModel = url;
+      if (theme.garmentTint) actor.root.traverse((mesh) => {
+        if (!mesh.isMesh || !/Outfit_(?:Top|Bottom)/.test(mesh.name)) return;
+        const cloneTint = (material) => {
+          const copy = material.clone();
+          copy.color?.multiply(new T.Color(theme.garmentTint));
+          return copy;
+        };
+        mesh.material = Array.isArray(mesh.material) ? mesh.material.map(cloneTint) : cloneTint(mesh.material);
+      });
+      const previous = entry.actor;
+      const previousPose = entry.pose;
+      try {
+        entry.actor = actor;
+        frame.add(actor.root);
+        plantSeatedFeet(actor, frame, fit, scale, isLocal, opponentAnkleAdvance);
+        entry.pose = poseActor(entry, tile);
+        entry.pose(0, false, true);
+      } catch (error) {
+        detachRival(actor.root);
+        entry.actor = previous;
+        entry.pose = previousPose;
+        throw error;
+      }
+      if (previous) {
+        detachRival(previous.root);
+        if (fallbackTint) previous.root.traverse(m => {
+          if (/Outfit_(?:Top|Bottom)/.test(m.name)) [m.material].flat().forEach(v => v?.dispose());
+        });
+      }
+      return actor;
+    };
+    entry.upgrade = () => {
+      if (!rivals || !entry.loaded || entry.action || isLocal) return;
+      const next = rivals.take(index);
+      if (!next) return;
+      try {
+        attach(next.root, { id: next.profile.id, build: 1, preserveMaterials: true }, next.profile.url);
+      } catch (error) { console.warn('Keeping standard table player', error); }
+    };
     entry.mount = () =>
       loadTemplate(isLocal ? TURI_MODEL_URL : ARENA_BOARD_HUMAN_URL)
-        .then((source) => {
-          if (closed || !source) return;
-          const fit = standingFits.get(source);
-          const scale = (isLocal ? TURI_SEATED_STATURE : opponentHeight) / fit.height;
-          const actor = createOpponent(source, theme, {
-            scale,
-            inward: -0.042,
-            pelvisLift: isLocal ? 0.189 : 0.108
-          });
-          actor.root.name = 'Arena · ' + theme.id;
-          actor.root.userData.boardHumanModel = isLocal ? TURI_MODEL_URL : ARENA_BOARD_HUMAN_URL;
-          if (theme.garmentTint) actor.root.traverse((mesh) => {
-            if (!mesh.isMesh || !/Outfit_(?:Top|Bottom)/.test(mesh.name)) return;
-            const cloneTint = (material) => {
-              const copy = material.clone();
-              copy.color?.multiply(new T.Color(theme.garmentTint));
-              return copy;
-            };
-            mesh.material = Array.isArray(mesh.material) ? mesh.material.map(cloneTint) : cloneTint(mesh.material);
-          });
-          entry.actor = actor;
-          frame.add(actor.root);
-          // Keep the card/tile frame untouched; only solve the legs under the
-          // original cushion. Rig-specific sole height prevents floor clipping.
-          plantSeatedFeet(actor, frame, fit, scale, isLocal, opponentAnkleAdvance);
-          entry.pose = poseActor(entry, tile);
-          entry.pose(0, false, true);
-          return actor;
-        })
+        .then((source) => attach(source, theme, isLocal ? TURI_MODEL_URL : ARENA_BOARD_HUMAN_URL))
+        .finally(() => { entry.loaded = true; })
         .catch((error) => {
           if (!closed) console.warn('Seated character unavailable', theme.id, error);
         });
@@ -777,6 +817,7 @@ export function createTablePlayers({
         (!camera ||
           depth < 0.76 * Math.hypot(eye.x, eye.z) * Math.hypot(frame.position.x, frame.position.z));
       if (frame.visible && !seat.ready) seat.ready = seat.mount();
+      seat.upgrade();
       if (!seat.pose || !frame.visible || (!seat.action && tick === seat.last)) continue;
       seat.last = tick;
       if (tile) seat.handCount = players?.[seat.index]?.hand?.length;
@@ -954,6 +995,10 @@ export function createTablePlayers({
   function dispose() {
     if (closed) return;
     closed = true;
+    for (const seat of seats) {
+      if (seat.actor?.root.userData.arenaDetail) detachRival(seat.actor.root);
+    }
+    rivals?.dispose();
     releaseModel(...sources, ...seats.map((s) => s.frame));
     sources.clear();
     templates.clear();
@@ -971,6 +1016,7 @@ export function createTablePlayers({
     beginPacket,
     dispose,
     ready: Promise.all(seats.map((s) => s.ready)),
+    rivalsReady: rivals?.ready,
     place: placementPoint
   };
 }

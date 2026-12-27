@@ -9,9 +9,14 @@ function fake(){const calls={requests:0,verifies:0,claims:0,closed:0,fetches:0,p
  const discard=root=>calls.discarded.push(root.children.slice());
  return{calls,source,clone,opts:{reservation,fetcher,parse,discard}};
 }
-test('only exact validated local two-player seat and budget can be admitted',()=>{
- assert.equal(texasCitizenSeatEligible(valid),true);
- for(const bad of [{localAi:false},{defaultFit:false},{players:[...players,{isHuman:false}]},{players:[players[0],{isHuman:false,isOnlineRemote:true}]},{players:[{isHuman:false},players[1]]},{renderer:{capabilities:{isWebGL2:false,maxTextureSize:8192}}},{renderer:{capabilities:{isWebGL2:true,maxTextureSize:2048}}},{environment:{connection:{saveData:true}}},{environment:{deviceMemory:2}},{environment:{hardwareConcurrency:2}}])assert.equal(texasCitizenSeatEligible({...valid,...bad}),false);
+test('only local human against one to seven AI opponents and a capable renderer can be admitted',()=>{
+ for(let count=2;count<=8;count++){
+   const table=Array.from({length:count},(_,i)=>({isHuman:i===0}));
+   assert.equal(texasCitizenSeatEligible({...valid,players:table}),true);
+   table.at(-1).isOnlineRemote=true;
+   assert.equal(texasCitizenSeatEligible({...valid,players:table}),false);
+ }
+ for(const bad of [{localAi:false},{defaultFit:false},{players:[players[0]]},{players:[...players,...Array(7).fill(players[1])]},{players:[...players,players[0]]},{players:[players[0],{isHuman:false,isOnlineRemote:true}]},{players:[{isHuman:false},players[1]]},{renderer:{capabilities:{isWebGL2:false,maxTextureSize:8192}}},{renderer:{capabilities:{isWebGL2:true,maxTextureSize:2048}}},{environment:{connection:{saveData:true}}},{environment:{deviceMemory:2}},{environment:{hardwareConcurrency:2}}])assert.equal(texasCitizenSeatEligible({...valid,...bad}),false);
 });
 test('one request, one parsed source, attach clone, teardown envelope dedups',async()=>{const f=fake(),lease=createTexasCitizenLease(f.opts);assert.equal(await lease.load(false),null);assert.equal(f.calls.fetches,0);assert.equal(await lease.load(true),f.source);assert.equal(await lease.load(true),null);assert.equal(lease.adopt(f.clone),true);assert.equal(lease.adopt(new T.Group()),false);lease.close();lease.close();assert.deepEqual(f.calls.discarded,[[f.source,f.clone]]);assert.equal(f.calls.fetches,1);assert.equal(f.calls.claims,1);assert.equal(lease.active(),false);});
 test('wrong byte length never parses and never retries',async()=>{const f=fake();f.opts.fetcher=async()=>new Response(new Uint8Array(4));const lease=createTexasCitizenLease(f.opts);assert.equal(await lease.load(true),null);assert.equal(f.calls.verifies,0);assert.equal(f.calls.parses,0);assert.equal(await lease.load(true),null);});

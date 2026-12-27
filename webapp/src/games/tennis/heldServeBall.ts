@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { BALL_RADIUS, type MatchState } from './engine';
-import { CASUAL_WOMAN_TENNIS_ID } from './detailedLocalActor.mjs';
+import { detailedTennisProfile } from './detailedLocalActor.mjs';
 
 // Presentation only: the caller passes the verified active actor identity.
 // No position, velocity, input, serve palm or simulation state is modified.
 export function heldServeBallClearance(actorAsset?: string): number {
-  return actorAsset === CASUAL_WOMAN_TENNIS_ID ? .0475 : .048;
+  if (!actorAsset) return .048;
+  return detailedTennisProfile(actorAsset)?.clearance ?? .048;
 }
 
 export function placeHeldServeBall(

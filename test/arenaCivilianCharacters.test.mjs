@@ -26,9 +26,16 @@ test('neutral city and opt-in racket sports roles are admitted; saved defaults a
     assert.deepEqual(listArenaCharacters(slug,role),[]);
     for(const c of characters)assert.equal(resolveArenaCharacter(slug,role,c.id),TURI_CHARACTER);
   }
-  assert.deepEqual(listArenaCharacters('tabletennisroyal','sport-local-player').map(c=>c.id),['neutral-detail-male-v1','neutral-detail-athletic-v1','neutral-detail-female-v1','neutral-detail-broadbuild-v1']);
-  assert.deepEqual(listArenaCharacters('tennisroyal','sport-local-player').map(c=>c.id),['neutral-detail-male-v1','neutral-detail-athletic-v1','neutral-detail-female-v1','neutral-detail-broadbuild-v1']);
-  for(const {slug} of gamesCatalog) if(!['tabletennisroyal','tennisroyal'].includes(slug)) assert.deepEqual(listArenaCharacters(slug,'sport-local-player'),[]);
+  for (const {slug} of gamesCatalog) {
+    const expected = slug === 'tiranastreets' ? 'neutral-city-npc'
+      : ['tennisroyal','tabletennisroyal'].includes(slug) ? 'sport-local-player'
+      : ['poolroyale','snookerroyale','kartroyale'].includes(slug) ? 'sport-local-opponent'
+      : 'board-local-opponent';
+    if (slug === 'airhockey') continue;
+    for (const role of ['neutral-city-npc','sport-local-player','sport-local-opponent','board-local-opponent']) {
+      assert.deepEqual(listArenaCharacters(slug, role), expected === role ? characters : [], slug + ' ' + role);
+    }
+  }
   const legacy={id:'legacy'};
   assert.equal(resolveArenaCharacter('tiranastreets','neutral-city-npc','invalid',legacy),legacy);
   assert.equal(resolveArenaCharacter('tiranastreets','neutral-city-npc','turi'),TURI_CHARACTER);
@@ -57,12 +64,16 @@ test('optional source budget and pinned bytes, fail closed after corrupt asset o
   }
 });
 
-test('only calibrated opponents are admitted for Air Hockey and Checkers',()=>{
-  for(const [slug, role, ids] of [
-    ['airhockey','sport-local-opponent',['neutral-detail-athletic-v1','neutral-detail-female-v1']],
-    ['checkersbattleroyal','board-local-opponent',['neutral-detail-athletic-v1']]
-  ]){
-    assert.deepEqual(listArenaCharacters(slug,role).map(c=>c.id),ids);
-    assert.equal(resolveArenaCharacter(slug,role,'neutral-detail-male-v1'),TURI_CHARACTER);
+test('classic Air Hockey has no additional profiles, every other rig has an exact matching bind manifest', async () => {
+  const { loadArenaRigProfile } = await import('../webapp/src/games/shared/arenaRigProfiles.mjs');
+  assert.deepEqual(listArenaCharacters('airhockey','sport-local-opponent').map(c=>c.id),
+    ['neutral-detail-athletic-v1','neutral-detail-female-v1']);
+  assert.equal(resolveArenaCharacter('airhockey','sport-local-opponent','neutral-detail-male-v1'),TURI_CHARACTER);
+  for (const profile of characters) {
+    const manifest = await loadArenaRigProfile(profile);
+    assert.equal(manifest.jointCount,profile.joints);
+    assert.equal(manifest.file,profile.url.split('/').at(-1));
+    await assert.rejects(loadArenaRigProfile({...profile,sha256:'wrong'}),/Mismatched/);
   }
+  await assert.rejects(loadArenaRigProfile({id:'unknown'}),/No calibrated/);
 });

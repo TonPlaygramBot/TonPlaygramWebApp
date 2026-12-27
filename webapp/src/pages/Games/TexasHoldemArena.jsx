@@ -3199,7 +3199,11 @@ function TexasHoldemArena({ search, onSceneError }) {
     });
     const opponents = createTexasOpponents({
       themes: TEXAS_REFERENCE_HUMAN_THEMES,
-      detail:{localAi:searchOptions.mode==='local'&&effectivePlayerCount===2,defaultFit:texasCitizenDefaultFit(initialAppearance),renderer},
+      detail: {
+        localAi: searchOptions.mode === 'local' && !searchOptions.tableId,
+        defaultFit: texasCitizenDefaultFit(initialAppearance),
+        renderer
+      },
       layout: {
         scale: TEXAS_ARENA_UNITS_PER_METRE,
         seatTop: SEAT_THICKNESS,

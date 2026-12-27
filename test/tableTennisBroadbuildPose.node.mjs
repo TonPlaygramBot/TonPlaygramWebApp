@@ -1,20 +1,25 @@
 import fs from 'node:fs';import crypto from 'node:crypto';import assert from 'node:assert/strict';import {build} from 'esbuild';
-const {outputFiles}=await build({stdin:{contents:`export * as T from 'three';export {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js'; export * as anim from './animation';export * as eng from './engine';export * as eq from '../shared/racketEquipment';export {SCENE_SCALE} from './camera';export {calibrateHandRig} from '../chess/anatomicalHand'; export {DETAILED_TT_FIT,CASUAL_WOMAN_TT_FIT,BROADBUILD_TT_FIT,CASUAL_CITIZEN_TT_FIT} from './detailedLocalActor.mjs';`,resolveDir:new URL('../webapp/src/games/tabletennis/',import.meta.url).pathname},bundle:true,write:false,platform:'node',format:'esm'});
-const {T,GLTFLoader,anim,eng,eq,SCENE_SCALE,DETAILED_TT_FIT,CASUAL_WOMAN_TT_FIT,BROADBUILD_TT_FIT,CASUAL_CITIZEN_TT_FIT,calibrateHandRig}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].text).toString('base64'));
+const {outputFiles}=await build({stdin:{contents:`export * as T from 'three';export {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js'; export * as anim from './animation';export * as eng from './engine';export * as eq from '../shared/racketEquipment';export {SCENE_SCALE} from './camera';export {calibrateHandRig} from '../chess/anatomicalHand'; export {detailedLocalAppearances,detailedTTProfile} from './detailedLocalActor.mjs';`,resolveDir:new URL('../webapp/src/games/tabletennis/',import.meta.url).pathname},bundle:true,write:false,platform:'node',format:'esm'});
+const {T,GLTFLoader,anim,eng,eq,SCENE_SCALE,detailedLocalAppearances,detailedTTProfile,calibrateHandRig}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].text).toString('base64'));
 globalThis.self=globalThis;globalThis.createImageBitmap=async()=>({width:1,height:1,close(){}});globalThis.ProgressEvent=class{};
 // The same measured contact and motion thresholds apply independently to every exact model.
-for(const [name,bytes,sha,fit] of [
- ['neutral-detail-athletic-ac27945a.glb',7753584,'ac27945aef775747e676f5be47ccfac0c24298be88e58d91e1e8b6e692c445b6',DETAILED_TT_FIT],
- ['neutral-detail-female-7540d6ed.glb',8044904,'7540d6edaeeaab70f3e263db8f7503d3c9a91a4001cf8782a0155567013d0a8a',CASUAL_WOMAN_TT_FIT],
- ['neutral-detail-broadbuild-195a4aac.glb',7567576,'195a4aac10ec159a8ecda7bb7855ae86f27ebcdc5de087e32c80e084dcb2dcf4',BROADBUILD_TT_FIT],
- ['neutral-detail-male-ab894360.glb',7974196,'ab894360132bf7eccfec4b2471242a8080cf91b14e0ec1bbcdbe542751061dc0',CASUAL_CITIZEN_TT_FIT]
-]){
+const options = detailedLocalAppearances();
+assert.equal(options.length, 15);
+for (const { id } of options) {
+const profile = detailedTTProfile(id);
+const { bytes, sha256: sha } = profile;
+const name = profile.url.split('/').pop();
 const b=fs.readFileSync(new URL('../webapp/public/assets/tirana-streets/population/'+name,import.meta.url));assert.equal(b.length,bytes);assert.equal(crypto.createHash('sha256').update(b).digest('hex'),sha);
 const {scene:model}=await new GLTFLoader().parseAsync(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength),'');
 const stage=new T.Group(), root=new T.Group(),paddle=eq.createTableTennisPaddle();stage.add(root,paddle);
 const box=new T.Box3().setFromObject(model),height=box.max.y-box.min.y;model.scale.multiplyScalar(SCENE_SCALE.playerHeight/height);model.position.y=-box.min.y*SCENE_SCALE.playerHeight/height;root.add(model);root.updateWorldMatrix(true,true);
-const female=fit===CASUAL_WOMAN_TT_FIT;
-const rig=anim.bindHuman(model,true,fit,female,!female);assert.ok(rig.left&&rig.right&&rig.grip&&rig.stance&&rig.detailedSoles);
+const rig = anim.bindHuman(model, profile);
+assert.ok(rig.left && rig.right && rig.grip && rig.stance && rig.detailedSoles && rig.freeArm);
+let armTriangles = 0;
+model.traverse(mesh => {
+  if (mesh.isSkinnedMesh) armTriangles += anim.firstPersonArmIndices(mesh, true).length / 3;
+});
+assert.ok(armTriangles > 0, name + ' first-person arms');
 for(const {chain,points} of rig.detailedSoles){
   const side=chain.hand.name.match(/Left|Right/)[0];
   for(const {mesh,index} of points){
@@ -31,7 +36,7 @@ const v=new T.Vector3(),cp=new T.Vector3(),normal=new T.Vector3(),tmp=new T.Vect
 const meshes=[],right=[],left=[],shirts=[],names=['Thumb','Index','Middle','Ring','Pinky'],pads=Object.fromEntries(names.map(d=>[d,[]])),groups=Object.fromEntries(names.map(d=>[d,[]])),palm=[];
 const handRig={rightHand:rig.bones.rightHand};for(const d of names){let bone=rig.bones.rightHand.children.find(b=>b.isBone&&b.name.toLowerCase().includes(d.toLowerCase()));handRig['right'+d]=[];while(bone?.isBone&&handRig['right'+d].length<3){handRig['right'+d].push(bone);bone=bone.children.find(b=>b.isBone);}}
 const hp=calibrateHandRig(handRig).right,wrQ=rig.bones.rightHand.getWorldQuaternion(new T.Quaternion()),inward=hp.inward.clone().applyQuaternion(wrQ),radial=hp.radial.clone().applyQuaternion(wrQ);
-model.traverse(m=>{if(!m.isSkinnedMesh)return;meshes.push(m);if(/casualsuit/i.test(m.name))shirts.push(m);const a=m.geometry.attributes;
+model.traverse(m=>{if(!m.isSkinnedMesh)return;meshes.push(m);if(/suit/i.test(m.name))shirts.push(m);const a=m.geometry.attributes;
 for(let j=0;j<a.position.count;j++){let rw=0,lw=0;const ds=Object.fromEntries(names.map(d=>[d,[0,0,0]]));for(let k=0;k<4;k++){const name=m.skeleton.bones[a.skinIndex.array[j*4+k]]?.name??'',w=a.skinWeight.array[j*4+k];if(/RightHand/i.test(name))rw+=w;if(/LeftHand/i.test(name))lw+=w;const ma=name.match(/RightHand(Thumb|Index|Middle|Ring|Pinky)([123])/i);if(ma){const d=names.find(n=>n.toLowerCase()===ma[1].toLowerCase());ds[d][+ma[2]-1]+=w;}}if(rw>.55){right.push([m,j]);const d=names.reduce((best,n)=>ds[n].reduce((a,b)=>a+b,0)>ds[best].reduce((a,b)=>a+b,0)?n:best,names[0]),w=ds[d].reduce((a,b)=>a+b,0),section=ds[d].indexOf(Math.max(...ds[d]));if(w>.5){groups[d].push([m,j]);const normal=new T.Vector3().fromBufferAttribute(a.normal,j).applyNormalMatrix(new T.Matrix3().getNormalMatrix(m.matrixWorld));if(section===2&&normal.dot(d==='Thumb'?radial.clone().negate():inward)>.15)pads[d].push([m,j]);}else palm.push([m,j]);}if(lw>.55)left.push([m,j]);}});
 assert.ok(shirts.length&&right.length&&left.length);
 const triangles=[];
@@ -46,7 +51,7 @@ const f1=fastProfile(paddle.children[0],'z',['x','y'],36),f2=fastProfile(paddle.
 const fast=q=>Math.min(f1(q),f2(q));
 
 const out={pads:Object.fromEntries(names.map(d=>[d,{minNear:Infinity,maxPen:0,minGap:Infinity}])),frames:0,holds:0,shirtClearance:Infinity,minHandGap:Infinity,maxHandGap:-Infinity,maxRightPen:0,minRacketGap:Infinity,soleMin:Infinity,finite:0,actions:new Set(),phases:new Set(),maxLeftWristJump:0,leftPen:0};
-for(const seat of [0,1]){const s=eng.createMatch({ai:false,seed:12345,firstServer:seat});rig.femaleFreeArm.prior=undefined;rig.femaleFreeArm.priorTime=undefined;let yaw=eng.side(seat,s)>0?Math.PI:0,lastTime=0,lastSide=eng.side(seat,s),previous;
+for(const seat of [0,1]){const s=eng.createMatch({ai:false,seed:12345,firstServer:seat});rig.freeArm.prior=undefined;rig.freeArm.priorTime=undefined;let yaw=eng.side(seat,s)>0?Math.PI:0,lastTime=0,lastSide=eng.side(seat,s),previous;
 for(let i=0;i<900;i++){
 if(i>20&&i%10===0){eng.setInput(s,seat,{...eng.neutralInput(),swing:i+1,shot:['drive','topspin','backspin'][Math.floor(i/120)%3],power:.7,aim:Math.sin(i/80)*.5});eng.setInput(s,1-seat,{...eng.neutralInput(),swing:i+1,shot:'topspin',power:.65,aim:Math.cos(i/80)*.5});}
 eng.advance(s,1/60);
@@ -78,5 +83,6 @@ out.frames++;
 }}
 out.actions=[...out.actions];out.phases=[...out.phases];console.log(JSON.stringify({name,...out}));
 
+assert.deepEqual(out.actions.sort(), ['backhand','forehand','ready','serve']);
 assert.equal(out.frames,1800);assert.ok(out.holds>0);assert.ok(out.shirtClearance>=20,'ball sphere clear of shirt');assert.ok(out.minHandGap>=-2&&out.maxHandGap<=5,'held ball near palm');assert.ok(out.maxRightPen<=.5,'paddle penetration below 0.5mm');assert.ok(out.leftPen<=.5,'left hand not in paddle');assert.ok(out.soleMin>=-2,'sole floor');assert.ok(out.maxLeftWristJump<100,'wrist continuity');for(const d of names)assert.ok(out.pads[d].minNear>=3,'every distal pad touches');
 }

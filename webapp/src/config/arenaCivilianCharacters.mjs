@@ -59,37 +59,25 @@ const withinBudget = c => c.bytes <= ARENA_CIVILIAN_LIMITS.bytes &&
   c.draws <= ARENA_CIVILIAN_LIMITS.draws &&
   c.decodedMipMiB <= ARENA_CIVILIAN_LIMITS.decodedMipMiB;
 
-// Only the exact ordinary neutral city NPC path has a production-source
-// validation receipt today. Never reinterpret walk proof as player/seat proof.
-// Hosts can extend this code-owned table only after their actual validation.
-const ADMISSIONS = Object.freeze([
+// A role is specific to a game adapter. Keep the two archived rink
+// receipts private to the original adapter tests. The classic rink never
+// requests a character. No generic player, online or inventory role exists.
+const rinkReceipts = [
   Object.freeze({slug:'airhockey',role:'sport-local-opponent',id:'neutral-detail-athletic-v1',sha256:'ac27945aef775747e676f5be47ccfac0c24298be88e58d91e1e8b6e692c445b6'}),
   Object.freeze({slug:'airhockey',role:'sport-local-opponent',id:'neutral-detail-female-v1',sha256:'7540d6edaeeaab70f3e263db8f7503d3c9a91a4001cf8782a0155567013d0a8a'}),
-  Object.freeze({slug:'texasholdem',role:'board-local-opponent',id:'neutral-detail-male-v1',sha256:'ab894360132bf7eccfec4b2471242a8080cf91b14e0ec1bbcdbe542751061dc0'}),
-  Object.freeze({slug:'texasholdem', role:'board-local-opponent', id:'neutral-detail-female-v1', sha256:'7540d6edaeeaab70f3e263db8f7503d3c9a91a4001cf8782a0155567013d0a8a'}),
-  Object.freeze({slug:'texasholdem', role:'board-local-opponent', id:'neutral-detail-athletic-v1', sha256:'ac27945aef775747e676f5be47ccfac0c24298be88e58d91e1e8b6e692c445b6'}),
-  ...ARENA_CIVILIAN_CHARACTERS.map(c=>Object.freeze({
-    slug:'tiranastreets', role:'neutral-city-npc', id:c.id, sha256:c.sha256
-  })),
-  Object.freeze({slug:'fourinrowroyale', role:'board-local-opponent', id:'neutral-detail-male-v1', sha256:'ab894360132bf7eccfec4b2471242a8080cf91b14e0ec1bbcdbe542751061dc0'}),
-  Object.freeze({slug:'fourinrowroyale', role:'board-local-opponent', id:'neutral-detail-female-v1', sha256:'7540d6edaeeaab70f3e263db8f7503d3c9a91a4001cf8782a0155567013d0a8a'}),
-  Object.freeze({slug:'fourinrowroyale', role:'board-local-opponent', id:'neutral-detail-athletic-v1', sha256:'ac27945aef775747e676f5be47ccfac0c24298be88e58d91e1e8b6e692c445b6'}),
-  Object.freeze({slug:'checkersbattleroyal', role:'board-local-opponent', id:'neutral-detail-athletic-v1', sha256:'ac27945aef775747e676f5be47ccfac0c24298be88e58d91e1e8b6e692c445b6'}),
-  Object.freeze({slug:'snake', role:'board-local-opponent', id:'neutral-detail-male-v1', sha256:'ab894360132bf7eccfec4b2471242a8080cf91b14e0ec1bbcdbe542751061dc0'}),
-  Object.freeze({slug:'snake', role:'board-local-opponent', id:'neutral-detail-female-v1', sha256:'7540d6edaeeaab70f3e263db8f7503d3c9a91a4001cf8782a0155567013d0a8a'}),
-  Object.freeze({slug:'snake', role:'board-local-opponent', id:'neutral-detail-athletic-v1', sha256:'ac27945aef775747e676f5be47ccfac0c24298be88e58d91e1e8b6e692c445b6'}),
-  Object.freeze({slug:'tabletennisroyal', role:'sport-local-player', id:'neutral-detail-athletic-v1', sha256:'ac27945aef775747e676f5be47ccfac0c24298be88e58d91e1e8b6e692c445b6'}),
-  Object.freeze({slug:'tabletennisroyal', role:'sport-local-player', id:'neutral-detail-female-v1', sha256:'7540d6edaeeaab70f3e263db8f7503d3c9a91a4001cf8782a0155567013d0a8a'}),
-  Object.freeze({slug:'tabletennisroyal', role:'sport-local-player', id:'neutral-detail-broadbuild-v1', sha256:'195a4aac10ec159a8ecda7bb7855ae86f27ebcdc5de087e32c80e084dcb2dcf4'}),
-  Object.freeze({slug:'tabletennisroyal', role:'sport-local-player', id:'neutral-detail-male-v1', sha256:'ab894360132bf7eccfec4b2471242a8080cf91b14e0ec1bbcdbe542751061dc0'}),
-  Object.freeze({slug:'tennisroyal', role:'sport-local-player', id:'neutral-detail-athletic-v1', sha256:'ac27945aef775747e676f5be47ccfac0c24298be88e58d91e1e8b6e692c445b6'}),
-  Object.freeze({slug:'tennisroyal', role:'sport-local-player', id:'neutral-detail-broadbuild-v1', sha256:'195a4aac10ec159a8ecda7bb7855ae86f27ebcdc5de087e32c80e084dcb2dcf4'}),
-  Object.freeze({slug:'tennisroyal', role:'sport-local-player', id:'neutral-detail-female-v1', sha256:'7540d6edaeeaab70f3e263db8f7503d3c9a91a4001cf8782a0155567013d0a8a'}),
-  Object.freeze({slug:'tennisroyal', role:'sport-local-player', id:'neutral-detail-male-v1', sha256:'ab894360132bf7eccfec4b2471242a8080cf91b14e0ec1bbcdbe542751061dc0'})
+];
+const localRoles = new Map([
+  ['tiranastreets','neutral-city-npc'],
+  ['tennisroyal','sport-local-player'], ['tabletennisroyal','sport-local-player'],
+  ['kartroyale','sport-local-opponent'],
+  ['poolroyale','sport-local-opponent'], ['snookerroyale','sport-local-opponent'],
+  ...['texasholdem','snake','fourinrowroyale','checkersbattleroyal','chessbattleroyal',
+      'domino-royal','murlanroyale','ludobattleroyal'].map(slug=>[slug,'board-local-opponent'])
 ]);
 function admitted(slug,role,c){
-  return slugs.has(slug) && withinBudget(c) &&
-    ADMISSIONS.some(a=>a.slug===slug&&a.role===role&&a.id===c.id&&a.sha256===c.sha256);
+  if(!slugs.has(slug) || !withinBudget(c) || byId.get(c.id)!==c) return false;
+  if(slug==='airhockey') return rinkReceipts.some(a=>a.role===role&&a.id===c.id&&a.sha256===c.sha256);
+  return localRoles.has(slug) && localRoles.get(slug)===role;
 }
 export function listArenaCharacters(slug, role){
   return ARENA_CIVILIAN_CHARACTERS.filter(c=>admitted(slug,role,c));

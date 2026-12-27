@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import {build} from 'esbuild';
+import {listArenaCharacters} from '../webapp/src/config/arenaCivilianCharacters.mjs';
 
 const {outputFiles}=await build({stdin:{contents:`
 export * as T from 'three';
@@ -14,9 +15,9 @@ export {calibrateHandRig} from '../chess/anatomicalHand';
 export * from './detailedLocalActor.mjs';
 export {placeHeldServeBall,heldServeBallClearance} from './heldServeBall';
 `,resolveDir:new URL('../webapp/src/games/tennis/',import.meta.url).pathname},bundle:true,write:false,platform:'node',format:'esm'});
-const {T,GLTFLoader,ath,eng,eq,calibrateHandRig,BROADBUILD_TENNIS_FIT,BROADBUILD_TENNIS_SHA,BROADBUILD_TENNIS_ID,CASUAL_WOMAN_TENNIS_ID,CASUAL_WOMAN_TENNIS_SHA,CASUAL_WOMAN_TENNIS_FIT,CASUAL_CITIZEN_TENNIS_ID,CASUAL_CITIZEN_TENNIS_SHA,CASUAL_CITIZEN_TENNIS_FIT,DETAILED_TENNIS_ID,placeHeldServeBall,heldServeBallClearance}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].text).toString('base64'));
+const {T,GLTFLoader,ath,eng,eq,calibrateHandRig,detailedTennisProfile,detailedTennisAppearances,BROADBUILD_TENNIS_FIT,BROADBUILD_TENNIS_SHA,BROADBUILD_TENNIS_ID,CASUAL_WOMAN_TENNIS_ID,CASUAL_WOMAN_TENNIS_SHA,CASUAL_WOMAN_TENNIS_FIT,CASUAL_CITIZEN_TENNIS_ID,CASUAL_CITIZEN_TENNIS_SHA,CASUAL_CITIZEN_TENNIS_FIT,DETAILED_TENNIS_ID,placeHeldServeBall,heldServeBallClearance}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].text).toString('base64'));
 
-test('held-ball production helper preserves exact original 48mm placement except verified Casual Woman',()=>{
+test('held-ball production helper preserves original 48mm placement without a verified override',()=>{
   const palm={center:new T.Vector3(1,2,3),normal:new T.Vector3(0,1,0)},outside=new T.Vector3(10,11,12),scratch=new T.Vector3();
   for(const id of [undefined,'/assets/tirana-streets/players/turi.glb',DETAILED_TENNIS_ID,BROADBUILD_TENNIS_ID,'unknown','neutral-detail-female-v2']){
     assert.equal(heldServeBallClearance(id),.048);
@@ -34,11 +35,20 @@ test('held-ball production helper preserves exact original 48mm placement except
   assert.deepEqual(input.toArray(),outside.clone().lerp(palm.center.clone().addScaledVector(palm.normal,eng.BALL_RADIUS*.52+.0475),1).toArray());
   assert.equal(JSON.stringify({state,palm}),before);
 });
-for(const profile of [
+const measured = [
   {id:BROADBUILD_TENNIS_ID,fit:BROADBUILD_TENNIS_FIT,sha:BROADBUILD_TENNIS_SHA,path:'neutral-detail-broadbuild-195a4aac.glb',bytes:7567576,triangles:34650,finite:1194420,maxFace:2},
   {id:CASUAL_WOMAN_TENNIS_ID,fit:CASUAL_WOMAN_TENNIS_FIT,sha:CASUAL_WOMAN_TENNIS_SHA,path:'neutral-detail-female-7540d6ed.glb',bytes:8044904,triangles:40612,finite:1437120,maxFace:3},
   {id:CASUAL_CITIZEN_TENNIS_ID,fit:CASUAL_CITIZEN_TENNIS_FIT,sha:CASUAL_CITIZEN_TENNIS_SHA,path:'neutral-detail-male-ab894360.glb',bytes:7974196,triangles:46766,finite:1624320,maxFace:3}
-]) test('exact '+profile.id+' grip keeps all five distal pads on the real racket through both seats',async()=>{
+];
+const admitted = listArenaCharacters('tennisroyal','sport-local-player');
+assert.equal(detailedTennisAppearances().length, 15);
+for (const { id, triangles } of admitted) {
+  if (measured.some(profile => profile.id === id)) continue;
+  const { fit, bytes, sha256: sha, url } = detailedTennisProfile(id);
+  measured.push({id, fit, bytes, sha, path: url.split('/').pop(), triangles, maxFace:3});
+}
+assert.equal(measured.length, 15);
+for (const profile of measured) test('exact '+profile.id+' grip keeps all five distal pads on the real racket through both seats',async()=>{
   const {fit,sha}=profile;
   globalThis.self=globalThis;
   globalThis.createImageBitmap=async()=>({width:1,height:1,close(){}});
@@ -149,17 +159,17 @@ for(const profile of [
         const legacy=rendered.clone();placeHeldServeBall(rendered,new T.Vector3(),rig.servePalm,profile.id,scale,s);
         placeHeldServeBall(legacy,new T.Vector3(),rig.servePalm,undefined,scale,s);
         if(grip>.9){let min=Infinity,oldMin=Infinity;for(const [m,j] of left){m.getVertexPosition(j,v).applyMatrix4(m.matrixWorld);min=Math.min(min,v.distanceTo(rendered)-eng.BALL_RADIUS*scale);oldMin=Math.min(oldMin,v.distanceTo(legacy)-eng.BALL_RADIUS*scale);}assert.ok(min>=0&&min<=.006);heldMin=Math.min(heldMin,min);heldMax=Math.max(heldMax,min);oldHeldMax=Math.max(oldHeldMax,oldMin);held++;
-          if(profile.id===CASUAL_CITIZEN_TENNIS_ID)model.traverse(m=>{if(!m.isSkinnedMesh||!/male_casualsuit/i.test(m.name))return;const vv=[];for(let j=0;j<m.geometry.attributes.position.count;j++)vv.push(m.getVertexPosition(j,new T.Vector3()).applyMatrix4(m.matrixWorld));const idx=m.geometry.index;let best=Infinity,sign=0;for(let k=0;k<idx.count;k+=3){const tr=new T.Triangle(...[0,1,2].map(n=>vv[idx.getX(k+n)]));if(tr.getArea()<1e-12)continue;const pt=tr.closestPointToPoint(rendered,new T.Vector3()),d=pt.distanceToSquared(rendered);if(d<best){best=d;sign=Math.sign(rendered.clone().sub(pt).dot(tr.getNormal(new T.Vector3())));}}shirtClearance=Math.min(shirtClearance,sign*Math.sqrt(best)-eng.BALL_RADIUS*scale);});
+          model.traverse(m=>{if(!m.isSkinnedMesh||!/suit/i.test(m.name))return;const vv=[];for(let j=0;j<m.geometry.attributes.position.count;j++)vv.push(m.getVertexPosition(j,new T.Vector3()).applyMatrix4(m.matrixWorld));const idx=m.geometry.index;let best=Infinity,sign=0;for(let k=0;k<idx.count;k+=3){const tr=new T.Triangle(...[0,1,2].map(n=>vv[idx.getX(k+n)]));if(tr.getArea()<1e-12)continue;const pt=tr.closestPointToPoint(rendered,new T.Vector3()),d=pt.distanceToSquared(rendered);if(d<best){best=d;sign=Math.sign(rendered.clone().sub(pt).dot(tr.getNormal(new T.Vector3())));}}shirtClearance=Math.min(shirtClearance,(profile.id===CASUAL_CITIZEN_TENNIS_ID?sign:1)*Math.sqrt(best)-eng.BALL_RADIUS*scale);});
         }
       }
       if(exact)model.traverse(m=>{if(!m.isSkinnedMesh)return;for(let j=0;j<m.geometry.attributes.position.count;j++){m.getVertexPosition(j,v).applyMatrix4(m.matrixWorld);assert.ok(Number.isFinite(v.x)&&Number.isFinite(v.y)&&Number.isFinite(v.z));finite++;}});
       frames++;
     }
   }
-  assert.equal(frames,1800);assert.equal(exactFrames,60);assert.equal(finite,profile.finite);
+  assert.equal(frames,1800);assert.equal(exactFrames,60);if (profile.finite) assert.equal(finite,profile.finite); else assert.ok(finite > 0);
   assert.ok(minFeet>=.008);assert.ok(held>=6);assert.deepEqual([...types].sort(),['backhand','forehand','serve']);
   assert.ok([...faces.Thumb].every(f=>f>=6));for(const d of names.slice(1))assert.ok([...faces[d]].every(f=>f<=profile.maxFace));
-  if(profile.id===CASUAL_WOMAN_TENNIS_ID)assert.ok(oldHeldMax>.006&&heldMax<.006);else assert.equal(heldMax,oldHeldMax);
-  if(profile.id===CASUAL_CITIZEN_TENNIS_ID)assert.ok(Number.isFinite(shirtClearance)&&shirtClearance>=0);
+  if(profile.id===CASUAL_WOMAN_TENNIS_ID)assert.ok(oldHeldMax>.006&&heldMax<.006);else if (heldServeBallClearance(profile.id) === .048) assert.equal(heldMax,oldHeldMax);
+  assert.ok(Number.isFinite(shirtClearance)&&shirtClearance>=0);
   console.log({profile:profile.id,heldMin,heldMax,oldHeldMax,frames,exactFrames,finite,minFeet,held,maxRight,maxExact,minPads,shirtClearance});
 });

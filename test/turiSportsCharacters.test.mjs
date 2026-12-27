@@ -98,7 +98,17 @@ test('Tennis binds the actual Turi skin without changing original materials or g
     assert.ok(rig.bones.get(key)?.isBone, key);
 });
 
-test('Turi Tennis walking and swing animation keeps the racket on his real wrist without drift', () => {
+// The original Turi grip is offset from the wrist into the palm. Both
+// distances below were measured on the shipped model before expanding the roster.
+// Comparing in wrist space checks all three axes independently of seat or yaw.
+function checkGrip(hand, center, expected) {
+  const local = center.clone()
+    .sub(hand.getWorldPosition(new T.Vector3()))
+    .applyQuaternion(hand.getWorldQuaternion(new T.Quaternion()).invert());
+  assert.ok(local.distanceTo(new T.Vector3(...expected)) < 1e-6);
+}
+
+test('Turi Tennis preserves the original palm grip through walking and swing animation', () => {
   for (const seat of [0, 1]) {
     const model = api.clone(source),
       root = new T.Group(),
@@ -115,15 +125,14 @@ test('Turi Tennis walking and swing animation keeps the racket on his real wrist
       api.poseAthlete(rig, root, racket, state, seat, 0.8, 3);
     runPose();
     const hand = rig.bones.get('hand_r');
-    const expected = hand.getWorldPosition(new T.Vector3());
+    const expected = [-.02672189, .10405516, -.01309111];
     root.updateMatrixWorld(true);
-    assert.ok(
-      racket.getWorldPosition(new T.Vector3()).distanceTo(expected) < 1e-6
-    );
+    checkGrip(hand, racket.getWorldPosition(new T.Vector3()), expected);
     const before = new Map(
       [...rig.rest.keys()].map((b) => [b, b.quaternion.clone()])
     );
     for (let i = 0; i < 20; i++) runPose();
+    checkGrip(hand, racket.getWorldPosition(new T.Vector3()), expected);
     for (const [bone, quaternion] of before) {
       assert.ok(bone.quaternion.toArray().every(Number.isFinite), bone.name);
       assert.ok(
@@ -136,7 +145,7 @@ test('Turi Tennis walking and swing animation keeps the racket on his real wrist
   }
 });
 
-test('Turi table tennis uses both real arms and puts the paddle handle on the right wrist', () => {
+test('Turi table tennis uses both arms and preserves the original paddle grip', () => {
   for (const seat of [0, 1]) {
     const model = api.clone(source),
       root = new T.Group(),
@@ -160,8 +169,7 @@ test('Turi table tennis uses both real arms and puts the paddle handle on the ri
     api.applyHumanPose(rig, pose, stage, root, paddle);
     stage.updateMatrixWorld(true);
     const handle = paddle.localToWorld(new T.Vector3(0, -0.115, 0));
-    const wrist = rig.bones.rightHand.getWorldPosition(new T.Vector3());
-    assert.ok(handle.distanceTo(wrist) < 1e-6);
+    checkGrip(rig.bones.rightHand, handle, [-.01953419, .10362944, -.00769150]);
     for (const bone of Object.values(rig.bones))
       assert.ok(bone.quaternion.toArray().every(Number.isFinite));
   }

@@ -684,27 +684,43 @@ export function humanPose(s: MatchState, seat: Seat, yaw: number) {
   const heldWeight = s.score.server !== seat ? 0 : s.phase === 'serve' ? 1 : s.phase === 'toss' ? 1 - THREE.MathUtils.smoothstep(s.time-s.phaseAt,0,.30) : 0;
   return { ...pose, action, alignment, transfer, stepTarget, heldWeight, sampleTime:s.time, heldBall:new THREE.Vector3(s.ball.x,s.ball.y,s.ball.z) };
 }
-/** Retain the elbow blend without bringing the shoulder or sleeve into view.
- * Classify each bone and vertex once when a character is loaded. */
-export function firstPersonArmIndices(mesh: THREE.SkinnedMesh) {
+/** Detailed sleeves need the upper arm through the elbow on a return.
+ * The standard athletes keep their original forearm crop. */
+export function firstPersonArmIndices(mesh: THREE.SkinnedMesh, detailed = false) {
   const { index, attributes } = mesh.geometry;
   const { skinIndex, skinWeight } = attributes;
   const indices: number[] = [];
   if (!skinIndex || !skinWeight) return indices;
-  const arm = mesh.skeleton.bones.map((bone) =>
+  const arm = mesh.skeleton.bones.map(bone =>
     /forearm|lowerarm|hand|finger|thumb|index|middle|ring|pinky/.test(
       bone.name.toLowerCase().replace(/[_.\-\s]/g, '')
     )
   );
+  // Keep a short section above the elbow for a continuous sleeve on returns.
+  // Including the whole upper arm can put the shoulder in front of the camera.
+  const upper = detailed ? mesh.skeleton.bones.map(bone => {
+    if (!/(?:left|right)arm$/i.test(bone.name)) return;
+    const forearm = bone.children.find(b => /forearm$/i.test(b.name));
+    if (!forearm) return;
+    const elbow = getWorldPos(forearm);
+    const axis = getWorldPos(bone).sub(elbow);
+    return { elbow, axis, limit: .35 * axis.lengthSq() };
+  }) : undefined;
+  const point = new THREE.Vector3();
   const visible = new Uint8Array(skinIndex.count);
   for (let v = 0; v < skinIndex.count; v++) {
     let weight = 0;
     for (let k = 0; k < skinIndex.itemSize; k++) {
-      if (arm[skinIndex.getComponent(v, k)])
-        weight += skinWeight.getComponent(v, k);
+      const index = skinIndex.getComponent(v, k);
+      const influence = skinWeight.getComponent(v, k);
+      if (arm[index]) weight += influence;
+      const segment = upper?.[index];
+      if (segment && influence > 0) {
+        mesh.getVertexPosition(v, point).applyMatrix4(mesh.matrixWorld);
+        if (point.sub(segment.elbow).dot(segment.axis) <= segment.limit) weight += influence;
+      }
     }
-    // Mixed vertices near the elbow are driven mostly by the upper arm.
-    if (weight > 0.16) visible[v] = 1;
+    if (weight > .16) visible[v] = 1;
   }
   const count = index?.count ?? skinIndex.count;
   for (let i = 0; i + 2 < count; i += 3) {
@@ -804,8 +820,9 @@ function fitDetailedSoles(soles:NonNullable<ReturnType<typeof bindDetailedSoles>
 }
 
 export type HumanSkeleton = ReturnType<typeof bindHuman>;
-type FemaleFreeArm = {profile:HandProfile; prior?:THREE.Vector3; priorTime?:number};
-export function bindHuman(model: THREE.Object3D, detailedAthlete = false, fit?: Parameters<typeof bindRacketGrip>[2], femaleFit = false, opponentServeFit = false) {
+type FreeArm = {profile:HandProfile; prior?:THREE.Vector3; priorTime?:number};
+export function bindHuman(model: THREE.Object3D, player?: import('./detailedLocalActor.mjs').DetailedTablePlayer) {
+  const detailedAthlete = !!player;
   const bones = findHumanBones(model);
   const meshes: THREE.SkinnedMesh[] = [];
   model.traverse((o) => {
@@ -838,10 +855,8 @@ export function bindHuman(model: THREE.Object3D, detailedAthlete = false, fit?: 
   const rest = captureRestPose(bones);
   const stance = bindFootwork(model, rest);
   const detailedSoles=detailedAthlete ? bindDetailedSoles(model,stance) : undefined;
-  // The rest-space shoe groups already match each ankle's skin weights
-  // on all four admitted bodies, including the Casual Woman.
-  let femaleFreeArm:FemaleFreeArm|undefined;
-  if((femaleFit||opponentServeFit) && bones.leftHand){
+  let freeArm: FreeArm | undefined;
+  if (player && bones.leftHand) {
     const handRig:HandBoneRig={leftHand:bones.leftHand};
     for(const digit of ['Thumb','Index','Middle','Ring','Pinky'] as const){
       const chain:THREE.Bone[]=[];
@@ -849,13 +864,13 @@ export function bindHuman(model: THREE.Object3D, detailedAthlete = false, fit?: 
       while(bone instanceof THREE.Bone&&chain.length<3){chain.push(bone);bone=bone.children.find(b=>b instanceof THREE.Bone);}
       handRig[`left${digit}`]=chain;
     }
-    const profile=calibrateHandRig(handRig).left;if(profile)femaleFreeArm={profile};
+    const profile=calibrateHandRig(handRig).left;if(profile)freeArm={profile};
   }
   return {
     bones,
-    detailedAthlete, femaleFit, opponentServeFit, femaleFreeArm,
+    detailedAthlete, serve: player?.serve, freeArm,
     fingers,
-    grip: bindRacketGrip(bones.rightHand, .013,fit),
+    grip: bindRacketGrip(bones.rightHand, .013, player?.fit),
     followers,
     rest,
     stance,
@@ -925,8 +940,8 @@ export function applyHumanPose(
       shift.y = clamp(shift.y,-.37,.08);
       shift.z = clamp(shift.z,-.36,.36);
     }
-    // Keep the held simulated ball outside the exact female shirt without moving the game actor.
-    if(rig.femaleFit || rig.opponentServeFit)shift.z-=.075*pose.heldWeight;
+    // Clear the torso while keeping the held ball at the simulated position.
+    if (rig.serve) shift.z -= rig.serve.setback * pose.heldWeight;
     stepIntoReturn(rig.stance,root,shift);
   } else if (rig.stance && rig.right && pose.stepTarget) {
     const target = pose.stepTarget.clone();
@@ -1008,8 +1023,8 @@ export function applyHumanPose(
     new THREE.Matrix4().makeBasis(xAxis, yAxis, zAxis)
   );
   paddle.position.copy(grip).addScaledVector(yAxis, PADDLE_GRIP);
-  const free=rig.femaleFreeArm;
-  if(free && rig.left && bones.leftHand){
+  const free=rig.freeArm;
+  if (free && rig.serve && rig.left && bones.leftHand) {
     const leftWrist=bones.leftHand;
     root.updateWorldMatrix(true,true);
     const originalQ=leftWrist.getWorldQuaternion(new THREE.Quaternion());
@@ -1017,7 +1032,7 @@ export function applyHumanPose(
     const baseTarget=root.worldToLocal(world(pose.leftHand));
     const basePole=root.worldToLocal(world(pose.leftElbow));
     const held=pose.heldWeight;
-    const heldTarget=rig.opponentServeFit ? new THREE.Vector3(ballL.x+.106,1.015,ballL.z+.181) : new THREE.Vector3(ballL.x+.10,1.015,ballL.z+.17);
+    const heldTarget = new THREE.Vector3(ballL.x + rig.serve.lateral, 1.015, ballL.z + rig.serve.reach);
     const target=baseTarget.add(new THREE.Vector3(.035,0,.025)).lerp(heldTarget,held);
     const pole=basePole.add(new THREE.Vector3(.025,0,.015)).lerp(new THREE.Vector3(.34,1.12,.22),held);
     const dt=free.priorTime===undefined?0:pose.sampleTime-free.priorTime;

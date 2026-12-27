@@ -5398,7 +5398,7 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       const humanSeatConfig = humanSeatIndex >= 0 ? seatConfigs[humanSeatIndex] : null;
 
       threeStateRef.current.people = createTablePlayers({
-        kind: 'murlan', parent: arenaGroup, chairs: seatConfigs.map(seat => seat.chair),
+        kind: 'murlan', localRivals: !onlineContext.enabled, parent: arenaGroup, chairs: seatConfigs.map(seat => seat.chair),
         human: humanSeatIndex, tableHeight: TABLE_HEIGHT, handStyle: murlanSeatGrip,
         opponentHeight: MURLAN_OPPONENT_HEIGHT, opponentAnkleAdvance: MURLAN_ANKLE_ADVANCE
       });

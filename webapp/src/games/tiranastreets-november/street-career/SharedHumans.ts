@@ -17,13 +17,14 @@ import {HumanoidAnimation} from './humanoidAnimation.mjs';
 import {humanoidBones} from './humanoidRig.mjs';
 import {VERIFIED_AUTO_IDENTITY,type AutoNeutralState} from './autoNeutralHostPolicy.mjs';
 import {NeutralDetailReservation,selectVisitingCivilian,rememberMountedCivilian,neutralDetailProfileForUrl,neutralCivilianPose,verifyNeutralDetailBytes,verifyNeutralDetailRig} from './neutralDetailRoster.mjs';
+import {PedestrianGlance} from './pedestrianGlance';
 import {NeutralDetailPose,neutralDetailTravel,shareNeutralSkeletonPalettes} from './neutralDetailPose.mjs';
 import {prepareHumanMaterials} from './humanMaterials.mjs';
 import {createOrdinaryCitizenTextureSources} from './ordinaryCitizenTextureSources.mjs';
 import {createNeutralPairTextureSources} from './neutralPairTextureSources.mjs';
 import {neutralDetailPairPartner,browserNeutralDetailPairAllowed} from './neutralDetailPairPolicy.mjs';
 
-type Actor={neutralDetail?:NeutralDetailPose;releaseKit?:()=>void;root:T.Group;model:T.Object3D;asset:string;role:string;animation:HumanoidAnimation;gaitSpeed:number;royaleCrouch:number;royaleStanceOffset:number;weightTransfer:{pitch:number;roll:number};poseTime:number;heldAim?:number;heldId?:string;placed:boolean;shadow:boolean;deathAt?:number;label:T.Sprite};
+type Actor={glance?:PedestrianGlance;neutralDetail?:NeutralDetailPose;releaseKit?:()=>void;root:T.Group;model:T.Object3D;asset:string;role:string;animation:HumanoidAnimation;gaitSpeed:number;royaleCrouch:number;royaleStanceOffset:number;weightTransfer:{pitch:number;roll:number};poseTime:number;heldAim?:number;heldId?:string;placed:boolean;shadow:boolean;deathAt?:number;label:T.Sprite};
 function disposeResources(root:T.Object3D) {
   const geometries=new Set<T.BufferGeometry>(),materials=new Set<T.Material>(),textures=new Set<T.Texture>(),skeletons=new Set<T.Skeleton>();
   root.traverse(o=>{if(o instanceof T.SkinnedMesh)skeletons.add(o.skeleton);if(o instanceof T.Mesh||o instanceof T.Sprite){if(o instanceof T.Mesh)geometries.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:[o.material]){materials.add(m);for(const t of Object.values(m))if(t instanceof T.Texture)textures.add(t);}}});
@@ -64,7 +65,7 @@ export class SharedHumans {
     if(this.autoPrimaryRetiring)return;
     if(state==='admitted'&&!this.autoPrimary&&!r.selectedProfile()&&!r.isClosed()){
       this.autoPrimaryPreference=r.preferredIdentity();
-      if(r.setPreferred(VERIFIED_AUTO_IDENTITY))this.autoPrimary=true;
+      if(r.setPreferred(r.automaticIdentity(VERIFIED_AUTO_IDENTITY)))this.autoPrimary=true;
     }
     const hasManualOwner=!this.autoPrimary&&!!r.selectedProfile();
     if((this.autoPrimary&&(state==='retired'||state==='off'))||(hasManualOwner&&state!=='off'&&state!=='suspended')){
@@ -148,7 +149,7 @@ export class SharedHumans {
   has(id:string){return this.actors.has(id);}
   get loadedCount(){return this.actors.size;}
   setNeutralDetailPreference(identity:string|null){return !this.dead&&!this.secondNeutralDetailReservation&&this.neutralSoloScope!==false&&this.neutralDetailReservation.setPreferred(identity);}
-  get neutralAutoIdentity(){return this.neutralDetailReservation.selectedProfile()?.identity??this.neutralDetailReservation.preferredIdentity();}
+  get neutralAutoIdentity(){return this.autoPrimary ? this.autoPrimaryPreference : this.neutralDetailReservation.selectedProfile()?.identity??this.neutralDetailReservation.preferredIdentity();}
   get neutralAutoHasPair(){return !!this.secondNeutralDetailReservation;}
   get neutralDetailStatus(){
     const reservation=this.neutralDetailReservation;
@@ -255,6 +256,8 @@ export class SharedHumans {
     const neutralDetail=detailProfile?new NeutralDetailPose(root,normalizer,model,bones,detailProfile):undefined;
     if(neutralDetail)shareNeutralSkeletonPalettes(model,g.scene);
     const actor:Actor={neutralDetail,root,model,asset:asset.id,role,animation:new HumanoidAnimation(root,model,g.animations,detailProfile?.visualSeed??stableActorHash(n.id)),gaitSpeed:0,royaleCrouch:0,royaleStanceOffset:.06,weightTransfer:{pitch:0,roll:0},poseTime:0,placed:false,shadow:true,label};
+    const head=bones.get('head');
+    if(head&&n.kind==='civilian')actor.glance=new PedestrianGlance(head,stableActorHash(n.id));
     if(n.kind==='royale-opponent'){
       const seed=stableActorHash(n.id);
       actor.releaseKit=fitRoyaleWardrobe(root,model,asset.id,seed,n.role==='duo-ally');
@@ -337,7 +340,7 @@ export class SharedHumans {
         }
         if(chosen&&detailedSource){
           this.neutralDetailOwner.set(n.id,chosen);
-          try{a=this.create(n,chosen.asset(asset),detailedSource);if(a.neutralDetail)rememberMountedCivilian(chosen);}
+          try{a=this.create(n,chosen.asset(asset),detailedSource);if(a.neutralDetail)rememberMountedCivilian(chosen,this.autoPrimary&&this.autoPrimaryPreference===null);}
           catch(e){chosen.fail(n.id);this.errors.push('Neutral visual candidate: '+String(e));a=this.create(n,asset,source);this.closeSecondNeutralDetail();}
         }else{a=this.create(n,asset,source);if(n.kind==='civilian')for(const reservation of this.neutralReservations)reservation.markOriginal(n.id);}
       }
@@ -367,6 +370,7 @@ export class SharedHumans {
       const floorTarget=floor+(royale?0:offset);
       a.root.position.y=floorStart+(floorTarget-floorStart)*(discontinuity?1:1-Math.exp(-elapsed*18))+(royale?offset:0);
       if(royale)a.royaleStanceOffset=offset;
+      if(n.health<=0)a.glance?.restore();
       if(!royale&&n.health<=0)a.deathAt??=time;else a.deathAt=undefined;
       const fall=a.deathAt===undefined?0:Math.min(1,(time-a.deathAt)/.6);
       // The Royale simulation uses atan2(dx, dz) and the normalized models
@@ -410,7 +414,11 @@ export class SharedHumans {
         }else if(royale){
           a.heldAim=undefined;a.heldId=undefined;
         }
-        this.pose(a,n,time,a.poseTime,held);a.poseTime=0;
+        a.glance?.restore();
+        this.pose(a,n,time,a.poseTime,held);
+        a.glance?.sample(viewer.x-a.root.position.x,viewer.z-a.root.position.z,yaw,a.poseTime,
+          discontinuity,!battery&&!this.calm?.matches&&onScreen&&neutralCivilianPose(n,a.gaitSpeed));
+        a.poseTime=0;
         this.held.pose(`shared-${n.id}`,a.root,n,time,held);
       }else if(first||onScreen&&(!royale||n.health<=0))this.held.pose(`shared-${n.id}`,a.root,n,time);
 

@@ -6,8 +6,9 @@ import {listArenaCharacters} from '../webapp/src/config/arenaCivilianCharacters.
 const chosen=listArenaCharacters('tabletennisroyal','sport-local-player');
 const asset=chosen.find(c=>c.id===DETAILED_TT_ID);
 const opts={manualOptIn:true,solo:true,saver:false};
-test('only four exact local sport receipts; no online or career admission',()=>{
-  assert.equal(chosen.length,4);assert.deepEqual(detailedLocalAppearances().map(c=>c.id),[DETAILED_TT_ID,CASUAL_WOMAN_TT_ID,BROADBUILD_TT_ID,CASUAL_CITIZEN_TT_ID]);
+test('all 15 exact local sport receipts; no online or career admission',()=>{
+  assert.equal(chosen.length, 15);
+  assert.deepEqual(new Set(detailedLocalAppearances().map(c => c.id)), new Set(chosen.map(c => c.id)));
   assert.equal(asset.sha256,DETAILED_TT_SHA);
   assert.equal(detailedLocalAppearance().id,DETAILED_TT_ID);
   assert.equal(listArenaCharacters('tabletennisroyal','sport-remote-player').length,0);
@@ -59,7 +60,7 @@ test('host scope: no persistence of detailed ID, local only and old materials sk
   assert.match(r,/isDetailedTTId\(requested\) && n === detailedSeat && wanted/);
   assert.match(r,/this\.renderer instanceof THREE\.WebGLRenderer && !dataSaverEnabled\(\)/);
   assert.match(r,/id===CASUAL_WOMAN_TT_ID&&!correctCasualWomanDepth\(model\)/);
-  assert.match(r,/bindHuman\(model, true, profile\.fit, id === CASUAL_WOMAN_TT_ID, opponentServeFit\)/);
+  assert.match(r,/bindHuman\(model, profile\)/);
   assert.match(g,/launch\?\.mode === 'ai' && !launch\.returns/);
   assert.match(g,/!room\.current && modeRef\.current === 'ai' && seat === 0/);
   assert.match(g,/setCharacter\(id\);\s*return; \/\/ never persist this session-only opt-in/);
@@ -98,7 +99,7 @@ test('detail selector checks renderer before consuming the one appearance attemp
   saver=false;run(host,true);run(host,false,true);run(host,false,false,'career');run(host,false,false,'ai',[]);assert.equal(attempts,0);assert.equal(choices,0);
   run(host);assert.equal(attempts,1);assert.equal(choices,1);
   run(host,true);assert.equal(attempts,1);assert.equal(choices,1);
-  for(const id of [CASUAL_WOMAN_TT_ID,BROADBUILD_TT_ID,CASUAL_CITIZEN_TT_ID]){
+  for (const {id} of chosen){
     const before=attempts;
     run(host,false,true,'ai',[{id}],id);
     run(host,true,false,'ai',[{id}],id);
@@ -154,26 +155,33 @@ test('female exact GLB admitted once with the existing reservation and invalid I
  assert.equal(fetches,1);loader.cancel();
 });
 
-test('Broadbuild exact GLB opponent receipt shares and consumes the existing local source budget',async()=>{
- const broad=chosen.find(c=>c.id===BROADBUILD_TT_ID);assert.equal(broad.sha256,BROADBUILD_TT_SHA);
- const profile=detailedTTProfile(BROADBUILD_TT_ID);assert.equal(profile.bytes,7567576);assert.equal(profile.sha256,BROADBUILD_TT_SHA);
- const source=await fs.readFile(new URL('../webapp/public'+broad.url,import.meta.url));
- globalThis.self=globalThis;globalThis.createImageBitmap=async()=>({width:1,height:1,close(){}});globalThis.ProgressEvent??=class{};
- const {GLTFLoader}=await import('../webapp/node_modules/three/examples/jsm/loaders/GLTFLoader.js');
- let fetches=0;const loader=createDetailedLocalLoader({fetcher:async url=>{fetches++;assert.equal(url,broad.url);return new Response(source,{headers:{'Content-Length':String(source.length)}})},parse:async bytes=>(await new GLTFLoader().parseAsync(bytes,'')).scene,discard:()=>{}});
- assert.equal(await loader.load({...opts,solo:false,id:BROADBUILD_TT_ID}),null);
- assert.ok(await loader.load({...opts,id:BROADBUILD_TT_ID}));assert.equal(fetches,1);
- assert.equal(await loader.load({...opts,id:DETAILED_TT_ID}),null);assert.equal(fetches,1);loader.cancel();
-});
-
-test('Casual citizen exact GLB opponent receipt shares and consumes the existing local source budget',async()=>{
- const broad=chosen.find(c=>c.id===CASUAL_CITIZEN_TT_ID);assert.equal(broad.sha256,CASUAL_CITIZEN_TT_SHA);
- const profile=detailedTTProfile(CASUAL_CITIZEN_TT_ID);assert.equal(profile.bytes,7974196);assert.equal(profile.sha256,CASUAL_CITIZEN_TT_SHA);
- const source=await fs.readFile(new URL('../webapp/public'+broad.url,import.meta.url));
- globalThis.self=globalThis;globalThis.createImageBitmap=async()=>({width:1,height:1,close(){}});globalThis.ProgressEvent??=class{};
- const {GLTFLoader}=await import('../webapp/node_modules/three/examples/jsm/loaders/GLTFLoader.js');
- let fetches=0;const loader=createDetailedLocalLoader({fetcher:async url=>{fetches++;assert.equal(url,broad.url);return new Response(source,{headers:{'Content-Length':String(source.length)}})},parse:async bytes=>(await new GLTFLoader().parseAsync(bytes,'')).scene,discard:()=>{}});
- assert.equal(await loader.load({...opts,solo:false,id:CASUAL_CITIZEN_TT_ID}),null);
- assert.ok(await loader.load({...opts,id:CASUAL_CITIZEN_TT_ID}));assert.equal(fetches,1);
- assert.equal(await loader.load({...opts,id:DETAILED_TT_ID}),null);assert.equal(fetches,1);loader.cancel();
+test('each verified GLB can occupy the court once, with the other seat left standard', async () => {
+  globalThis.self = globalThis;
+  globalThis.createImageBitmap = async () => ({width: 1, height: 1, close() {}});
+  globalThis.ProgressEvent ??= class {};
+  const { GLTFLoader } = await import('../webapp/node_modules/three/examples/jsm/loaders/GLTFLoader.js');
+  assert.equal(detailedTTProfile(BROADBUILD_TT_ID).sha256, BROADBUILD_TT_SHA);
+  assert.equal(detailedTTProfile(CASUAL_CITIZEN_TT_ID).sha256, CASUAL_CITIZEN_TT_SHA);
+  for (const { id, sha256, bytes, url } of chosen) {
+    const profile = detailedTTProfile(id);
+    assert.equal(profile.bytes, bytes);
+    assert.equal(profile.sha256, sha256);
+    assert.ok(profile.fit && profile.serve);
+    let fetches = 0;
+    const loader = createDetailedLocalLoader({
+      fetcher: async requested => {
+        fetches++;
+        assert.equal(requested, url);
+        return new Response(await fs.readFile(new URL('../webapp/public' + url, import.meta.url)));
+      },
+      parse: async data => (await new GLTFLoader().parseAsync(data, '')).scene,
+      discard() { assert.fail('unexpected discard for ' + id); }
+    });
+    assert.equal(await loader.load({...opts, solo: false, id}), null);
+    assert.equal(fetches, 0);
+    assert.ok(await loader.load({...opts, id}), id);
+    assert.equal(await loader.load({...opts, id: DETAILED_TT_ID}), null);
+    assert.equal(fetches, 1);
+    loader.cancel();
+  }
 });

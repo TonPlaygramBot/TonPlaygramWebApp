@@ -34,6 +34,20 @@ const longFingers = {
   }
 };
 
+// The 52-joint hands have longer distal pads. Calibrate the palm offset
+// from the middle proximal phalanx in solver metres after height fitting.
+const civilianFingers = {
+  pad: .027,
+  wide: {
+    spread: [.6127, -.3477, -.3646],
+    curl: [[1.3212, .371, -.8415], [.2156, 1.1352, 2.3709], [.3738, 1.4632, 2.9928], [.4689, 1.4844, 2.4879], [.5962, .9534, 1.9486]]
+  },
+  narrow: {
+    spread: [.6697, -.457, -.5387],
+    curl: [[1.1168, .2362, -.6953], [.1206, 1.2536, 2.4838], [.4912, 1.6315, 3.0939], [.4833, 1.4053, 2.9095], [.5518, 1.1177, 2.1467]]
+  }
+};
+
 /** Calibrate from the actual metacarpals while the rig is in its bind pose.
  * The GLBs have different wrist axes. Turi also has the two radial chains
  * labelled in reverse. Store joint rotations once, in parent space. */
@@ -44,7 +58,8 @@ export function fitBilliardGrip(rig: HumanRig, hand: Hand) {
   const digits = rig[`${hand}Fingers`];
   const chains = ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky'].map(name =>
     digits.filter(joint => joint.name.includes(name)).sort((a, b) => a.name.localeCompare(b.name)));
-  if (chains.some(chain => chain.length !== 4 || chain[0].parent !== wrist)) return;
+  const compact = chains.every(chain => chain.length === 3);
+  if (chains.some(chain => chain.length !== (compact ? 3 : 4) || chain[0].parent !== wrist)) return;
   if (chains[0][0].position.lengthSq() > chains[1][0].position.lengthSq()) {
     [chains[0], chains[1]] = [chains[1], chains[0]];
   }
@@ -57,11 +72,17 @@ export function fitBilliardGrip(rig: HumanRig, hand: Hand) {
   const unbind = basis.clone().invert();
   const scale = wrist.getWorldScale(new THREE.Vector3()).x;
   const centre = middle.clone().applyQuaternion(unbind).multiplyScalar(scale);
-  const profile = hand === 'right' ? (chains[2][1].position.length() > .03 ? longFingers : shortFingers) : null;
+  const length = chains[2][1].position.length();
+  const profile = hand !== 'right' ? null : compact ? civilianFingers : length > .03 ? longFingers : shortFingers;
   // Grip the butt between the middle and ring knuckles.
   if (profile) centre.x = (centre.x + chains[3][0].position.dot(across) * scale) * .5;
   centre.y -= (profile ? .004 : .012) * CFG.humanScale;
   centre.z += sign * (profile?.pad ?? .012) * CFG.humanScale;
+  if (profile === civilianFingers) {
+    const delta = length * scale - .037 * CFG.humanScale;
+    centre.y += .3 * delta;
+    centre.z += .68 * delta;
+  }
   const closed: { bone: THREE.Bone; wide: THREE.Quaternion; narrow: THREE.Quaternion }[] = [];
   for (const [index, chain] of chains.entries()) {
     const wide = new THREE.Quaternion(), narrow = new THREE.Quaternion();
@@ -70,7 +91,9 @@ export function fitBilliardGrip(rig: HumanRig, hand: Hand) {
     for (let j = 0; j < 3; j++) {
       const bone = chain[j];
       const rest = rig.restQuats.get(bone)!;
-      const child = chain[j + 1].position.clone().normalize().applyQuaternion(rest);
+      // The 52-joint rigs end at the distal phalanx. Its authored +Y axis
+      // points to the fingertip, with no extra end marker in the skin.
+      const child = (chain[j + 1]?.position.clone() ?? UP.clone()).normalize().applyQuaternion(rest);
       const joint = (parent: THREE.Quaternion, fit?: typeof shortFingers.wide) => {
         // Keep the existing left hand on the much thinner mechanical rest.
         const curl = fit?.curl[index][j] ?? restCurl[j];
