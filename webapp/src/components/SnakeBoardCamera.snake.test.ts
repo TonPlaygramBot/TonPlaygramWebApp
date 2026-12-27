@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { SNAKE_FINAL_TILE } from '../../../lib/snakeRules.js';
 import * as THREE from 'three';
-import { updateSnakeBoardLabels, computeDiceThrowLayout, getSnakeOverheadDistance, createSnakeBoardScene, SNAKE_SCENE_DIMENSIONS as sizes, updateSnakeBoardTokens, resolveSnakeFirearmAnimationId } from './SnakeBoard3D';
+import { updateSnakeBoardLabels, computeDiceThrowLayout, getSnakeOverheadDistance, createSnakeBoardScene, createCollectorSnakeBoardScene, updateSnakeBoardLadders, SNAKE_SCENE_DIMENSIONS as sizes, updateSnakeBoardTokens, resolveSnakeFirearmAnimationId } from './SnakeBoard3D';
 import { snakeSquareGuides } from '../utils/snakeBoardGuide';
 import { sampleSnakePawn } from '../utils/snakePawnMotion';
 import { createSnakeCameraDirector } from '../utils/snakeCameraDirector';
@@ -265,4 +265,83 @@ it('lifts a far-seat reserve pawn above the pyramid when it enters the game', ()
   expect(sample(0).equals(from)).toBe(true);
   expect(sample(.5).y).toBeGreaterThan(upper.y);
   expect(sample(1).equals(to)).toBe(true);
+});
+
+it.each([
+  ['classic', createSnakeBoardScene],
+  ['collector', createCollectorSnakeBoardScene]
+] as const)('batches %s ceramic finishes without changing touch targets, colours or glowing treads', (_, build) => {
+  const root = new THREE.Group(), teardown: (() => void)[] = [];
+  const board = build(root, new THREE.Vector3(), null, teardown);
+  board.rotationRoot.rotation.y = .47;
+  root.updateMatrixWorld(true);
+  const batch = root.getObjectByName('Snake ceramic treads') as THREE.Mesh<THREE.BufferGeometry, THREE.Material[]>;
+  const mesh = batch.geometry;
+  expect(mesh.groups).toHaveLength(3);
+  const originals = [...board.tileMeshes.values()] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial[]>[];
+  const total = originals.reduce((sum, tile) => sum + tile.geometry.index!.count, 0);
+  expect(mesh.index!.count).toBe(total);
+  expect(originals).toHaveLength(50);
+  const fromAbove = new THREE.Raycaster();
+  let base = 0;
+  for (const tile of originals) {
+    expect(tile.visible).toBe(false);
+    const at = tile.getWorldPosition(new THREE.Vector3());
+    fromAbove.set(at.add(new THREE.Vector3(0,1,0)), new THREE.Vector3(0,-1,0));
+    expect(fromAbove.intersectObjects(originals, false)[0].object).toBe(tile);
+    for (const group of tile.geometry.groups) {
+      const v = tile.geometry.index!.getX(group.start);
+      const tint = new THREE.Color().fromBufferAttribute(mesh.getAttribute('color'), base + v);
+      const src = tile.material[group.materialIndex!].color;
+      expect(Math.max(Math.abs(tint.r - src.r), Math.abs(tint.g - src.g), Math.abs(tint.b - src.b))).toBeLessThan(1e-6);
+      const local = new THREE.Vector3().fromBufferAttribute(tile.geometry.attributes.position, v).add(tile.position);
+      expect(new THREE.Vector3().fromBufferAttribute(mesh.attributes.position, base + v).distanceTo(local)).toBeLessThan(1e-6);
+    }
+    base += tile.geometry.attributes.position.count;
+    tile.userData.topMaterial.emissive.set(0);
+  }
+  for (const id of [1, 12, 13, 49]) board.tileMeshes.get(id).userData.topMaterial.emissive.set(0xffba00);
+  board.syncTreadHighlights();
+  expect(originals.filter(t => t.visible).map(t => t.userData.index)).toEqual([1, 12, 13, 49]);
+  const represented = originals.filter(t => t.visible).reduce((sum, t) => sum + t.geometry.index!.count, 0);
+  expect(mesh.groups.reduce((sum, g) => sum + g.count, represented)).toBe(total);
+  for (const tile of originals) tile.userData.topMaterial.emissive.set(0);
+  board.syncTreadHighlights();
+  expect(mesh.groups).toHaveLength(3);
+  const dispose = vi.spyOn(mesh, 'dispose');
+  teardown.forEach(fn => fn());
+  expect(dispose).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the same die markings and ladder paths and disposes the batches on board change', () => {
+  const teardown: (() => void)[] = [];
+  const board = createSnakeBoardScene(new THREE.Group(), new THREE.Vector3(), null, teardown);
+  const die = board.diceSet[0];
+  const pips = die.children.find(mesh => mesh.material === die.userData.materials.pip);
+  expect(die.children).toHaveLength(3);
+  expect(pips.count).toBe(21);
+  for (let value = 1; value <= 6; value++) {
+    die.userData.setValue(value);
+    let up = 0;
+    for (let i = 0; i < pips.count; i++) {
+      const matrix = new THREE.Matrix4();
+      pips.getMatrixAt(i, matrix);
+      const normal = new THREE.Vector3(0,1,0).transformDirection(matrix).applyQuaternion(die.quaternion);
+      if (normal.y > .99) up++;
+    }
+    expect(up).toBe(value);
+  }
+  const group = board.laddersGroup;
+  const replace = () => updateSnakeBoardLadders(group, { 8: 17, 18: 27 }, {}, board.indexToPosition, board.serpentineIndexToXZ, new THREE.Texture());
+  replace();
+  expect(group.children).toHaveLength(2);
+  expect([...group.userData.paths.keys()]).toEqual([8, 18]);
+  const previous = vi.spyOn(group.children[0].geometry, 'dispose');
+  replace();
+  expect(previous).toHaveBeenCalledTimes(1);
+  const current = vi.spyOn(group.children[0].geometry, 'dispose');
+  const dispose = vi.spyOn(pips, 'dispose');
+  teardown.forEach(fn => fn());
+  expect(current).toHaveBeenCalledTimes(1);
+  expect(dispose).toHaveBeenCalledTimes(1);
 });

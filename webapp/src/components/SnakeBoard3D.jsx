@@ -1,3 +1,4 @@
+import { batchSnakeParts, batchSnakeTreads } from '../games/snake/boardBatches.js';
 import { findSnakePhysicalLayout } from '../../../lib/snakePhysicalLayoutCatalog.mjs';
 import { physicalSnakeRoutePoints } from '../games/snake/physicalRouteData.mjs';
 import { snakeTreadLink } from '../utils/snakeTreadLink.mjs';
@@ -1937,6 +1938,14 @@ function makeDice(theme = {}) {
     }
   ];
 
+  const count = faces.reduce((sum, face) => sum + face.points.length, 0);
+  const pips = new THREE.InstancedMesh(pipGeo, pipMaterial, count);
+  pips.castShadow = pips.receiveShadow = true;
+  const rims = new THREE.InstancedMesh(pipRimGeo, rimMaterial, count);
+  rims.receiveShadow = true;
+  rims.renderOrder = 6;
+  const pose = new THREE.Object3D();
+  let index = 0;
   faces.forEach(({ normal, points }) => {
     const n = normal.clone().normalize();
     const helper = Math.abs(n.y) > 0.9 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);
@@ -1949,21 +1958,18 @@ function makeDice(theme = {}) {
         .addScaledVector(yAxis, gy)
         .addScaledVector(n, faceDepth - DICE_PIP_DEPTH * 0.5);
 
-      const pip = new THREE.Mesh(pipGeo, pipMaterial);
-      pip.castShadow = true;
-      pip.receiveShadow = true;
-      pip.position.copy(base).addScaledVector(n, DICE_PIP_DEPTH);
-      pip.quaternion.copy(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), n));
-      dice.add(pip);
+      pose.position.copy(base).addScaledVector(n, DICE_PIP_DEPTH);
+      pose.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), n);
+      pose.updateMatrix();
+      pips.setMatrixAt(index, pose.matrix);
 
-      const rim = new THREE.Mesh(pipRimGeo, rimMaterial);
-      rim.receiveShadow = true;
-      rim.renderOrder = 6;
-      rim.position.copy(base).addScaledVector(n, DICE_PIP_RIM_OFFSET);
-      rim.quaternion.copy(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), n));
-      dice.add(rim);
+      pose.position.copy(base).addScaledVector(n, DICE_PIP_RIM_OFFSET);
+      pose.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
+      pose.updateMatrix();
+      rims.setMatrixAt(index++, pose.matrix);
     });
   });
+  dice.add(pips, rims);
 
   dice.userData.materials = {
     body: bodyMaterial,
@@ -2992,6 +2998,28 @@ function buildArena(
   };
 }
 
+// Arena teardown detaches the board before the scene-wide resource walk.
+function releaseSnakeBoardParts(platformMeshes, labelGroup, diceGroup, laddersGroup) {
+  clearSnakeLadders(laddersGroup);
+  diceGroup.traverse(mesh => {
+    if (!mesh.isMesh) return;
+    if (mesh.isInstancedMesh) mesh.dispose();
+    mesh.geometry.dispose();
+    mesh.material.dispose();
+  });
+  const materials = new Set();
+  for (const mesh of platformMeshes) {
+    mesh.geometry?.dispose();
+    for (const material of [mesh.material].flat()) materials.add(material);
+  }
+  for (const material of materials) material.dispose();
+  for (const label of labelGroup.children) {
+    label.material.map.dispose();
+    label.material.dispose();
+    label.geometry.dispose();
+  }
+}
+
 function buildSnakeBoard(
   boardGroup,
   boardLookTarget,
@@ -3127,7 +3155,6 @@ function buildSnakeBoard(
     emissive: new THREE.Color('#f59e0b'),
     emissiveIntensity: 0.18
   });
-  platformMeshes.push({ material: spiralPathMaterial }, { material: milestoneRingMaterial });
 
   preciseTiles.forEach((tileSpec) => {
     const baseColor = useReferenceSpiral
@@ -3179,7 +3206,6 @@ function buildSnakeBoard(
     connector.receiveShadow = true;
     connector.renderOrder = 4;
     tileGroup.add(connector);
-    platformMeshes.push(connector);
   }
 
   preciseTiles.forEach((tileSpec) => {
@@ -3196,8 +3222,10 @@ function buildSnakeBoard(
     ring.receiveShadow = true;
     ring.renderOrder = 6;
     tileGroup.add(ring);
-    platformMeshes.push(ring);
   });
+
+  const syncTreadHighlights = batchSnakeTreads(tileGroup, tileMeshes, platformMeshes);
+  platformMeshes.push(...batchSnakeParts(tileGroup, spiralPathMaterial), ...batchSnakeParts(tileGroup, milestoneRingMaterial));
 
   const levelPlacements = [
     { tileTopY: 0.07 * preciseBoardScale + tileHeight },
@@ -3310,26 +3338,7 @@ function buildSnakeBoard(
     diceSet.push(die);
   }
   boardStaticRoot.add(diceGroup);
-
-  disposeHandlers.push(() => {
-    platformMeshes.forEach((mesh) => {
-      mesh.geometry?.dispose?.();
-      if (Array.isArray(mesh.material)) {
-        const uniqueMaterials = new Set(mesh.material);
-        uniqueMaterials.forEach((mat) => mat?.dispose?.());
-      } else {
-        mesh.material?.dispose?.();
-      }
-    });
-  });
-
-  disposeHandlers.push(() => {
-    labelGroup.children.forEach((sprite) => {
-      if (sprite.material?.map) sprite.material.map.dispose();
-      sprite.material?.dispose?.();
-      sprite.geometry?.dispose?.();
-    });
-  });
+  disposeHandlers.push(() => releaseSnakeBoardParts(platformMeshes, labelGroup, diceGroup, laddersGroup));
 
   if (boardLookTarget) {
     boardGroup.updateMatrixWorld(true);
@@ -3348,6 +3357,7 @@ function buildSnakeBoard(
     staticRoot: boardStaticRoot,
     platformGroup,
     tileMeshes,
+    syncTreadHighlights,
     indexToPosition,
     laddersGroup,
     snakesGroup,
@@ -3672,7 +3682,6 @@ function buildCollectorSnakeBoard(
     emissive: new THREE.Color('#f59e0b'),
     emissiveIntensity: 0.18
   });
-  platformMeshes.push({ material: spiralPathMaterial }, { material: milestoneRingMaterial });
 
   preciseTiles.forEach((tileSpec) => {
     const baseColor = useReferenceSpiral
@@ -3731,7 +3740,6 @@ function buildCollectorSnakeBoard(
     connector.receiveShadow = true;
     connector.renderOrder = 4;
     tileGroup.add(connector);
-    platformMeshes.push(connector);
   }
 
   preciseTiles.forEach((tileSpec) => {
@@ -3748,8 +3756,10 @@ function buildCollectorSnakeBoard(
     ring.receiveShadow = true;
     ring.renderOrder = 6;
     tileGroup.add(ring);
-    platformMeshes.push(ring);
   });
+
+  const syncTreadHighlights = batchSnakeTreads(tileGroup, tileMeshes, platformMeshes);
+  platformMeshes.push(...batchSnakeParts(tileGroup, spiralPathMaterial), ...batchSnakeParts(tileGroup, milestoneRingMaterial));
 
   const levelPlacements = [
     { tileTopY: 0.07 * preciseBoardScale + tileHeight },
@@ -3862,26 +3872,7 @@ function buildCollectorSnakeBoard(
     diceSet.push(die);
   }
   boardStaticRoot.add(diceGroup);
-
-  disposeHandlers.push(() => {
-    platformMeshes.forEach((mesh) => {
-      mesh.geometry?.dispose?.();
-      if (Array.isArray(mesh.material)) {
-        const uniqueMaterials = new Set(mesh.material);
-        uniqueMaterials.forEach((mat) => mat?.dispose?.());
-      } else {
-        mesh.material?.dispose?.();
-      }
-    });
-  });
-
-  disposeHandlers.push(() => {
-    labelGroup.children.forEach((sprite) => {
-      if (sprite.material?.map) sprite.material.map.dispose();
-      sprite.material?.dispose?.();
-      sprite.geometry?.dispose?.();
-    });
-  });
+  disposeHandlers.push(() => releaseSnakeBoardParts(platformMeshes, labelGroup, diceGroup, laddersGroup));
 
   if (boardLookTarget) {
     boardGroup.updateMatrixWorld(true);
@@ -3901,6 +3892,7 @@ function buildCollectorSnakeBoard(
     staticRoot: boardStaticRoot,
     platformGroup,
     tileMeshes,
+    syncTreadHighlights,
     indexToPosition,
     laddersGroup,
     snakesGroup,
@@ -3995,23 +3987,18 @@ function createTaperedSnakeBody(fullCurve, bodyRadius) {
 }
 
 
-function updateCollectorLadders(group, ladders, snakes, indexToPosition, serpentineIndexToXZ, railTexture, theme = {},plan=null) {
-  while (group.children.length) {
-    const child = group.children.pop();
-    if (child) {
-      child.traverse?.((o) => {
-        if (o.isMesh) {
-          o.geometry.dispose();
-          if (Array.isArray(o.material)) {
-            o.material.forEach((m) => m.dispose?.());
-          } else {
-            o.material.dispose?.();
-          }
-        }
-      });
-    }
+function clearSnakeLadders(group) {
+  const materials = new Set();
+  for (const part of group.children) {
+    part.geometry.dispose();
+    materials.add(part.material);
   }
+  group.clear();
+  for (const material of materials) material.dispose();
+}
 
+function updateCollectorLadders(group, ladders, snakes, indexToPosition, serpentineIndexToXZ, railTexture, theme = {},plan=null) {
+  clearSnakeLadders(group);
   const matRail = new THREE.MeshStandardMaterial({
     map: railTexture,
     color: toThreeColor(theme.ladderRail, 0xffffff),
@@ -4072,11 +4059,10 @@ function updateCollectorLadders(group, ladders, snakes, indexToPosition, serpent
     const rightCurve=new THREE.CatmullRomCurve3(centerCurve.points.map(p=>p.clone().addScaledVector(rightBase,railOffset)));
     const railGeomA = makeCurvedLadderRail(leftCurve, TILE_SIZE * 0.05);
     const railGeomB = makeCurvedLadderRail(rightCurve, TILE_SIZE * 0.05);
-    const railA = new THREE.Mesh(railGeomA, matRail.clone());
-    const railB = new THREE.Mesh(railGeomB, matRail.clone());
+    const railA = new THREE.Mesh(railGeomA, matRail);
+    const railB = new THREE.Mesh(railGeomB, matRail);
     const repeat = Math.max(3, len / (TILE_SIZE * 0.35));
-    railA.material.map.repeat.x = repeat;
-    railB.material.map.repeat.x = repeat;
+    matRail.map.repeat.x = repeat;
     group.add(railA, railB);
 
     const rungStep = TILE_SIZE * 0.5;
@@ -4097,6 +4083,8 @@ function updateCollectorLadders(group, ladders, snakes, indexToPosition, serpent
       end: centerCurve.getPoint(1)
     });
   });
+  batchSnakeParts(group, matRung);
+  batchSnakeParts(group, matRail);
 }
 
 function updateCollectorSnakes(group, snakes, ladders, indexToPosition, serpentineIndexToXZ, snakeTexture, theme = {},plan=null) {
@@ -4597,22 +4585,7 @@ function updateTokens(
 }
 
 function updateLadders(group, ladders, snakes, indexToPosition, serpentineIndexToXZ, railTexture, theme = {}) {
-  while (group.children.length) {
-    const child = group.children.pop();
-    if (child) {
-      child.traverse?.((o) => {
-        if (o.isMesh) {
-          o.geometry.dispose();
-          if (Array.isArray(o.material)) {
-            o.material.forEach((m) => m.dispose?.());
-          } else {
-            o.material.dispose?.();
-          }
-        }
-      });
-    }
-  }
-
+  clearSnakeLadders(group);
   const matRail = new THREE.MeshStandardMaterial({
     map: railTexture,
     color: toThreeColor(theme.ladderRail, 0xffffff),
@@ -4686,11 +4659,10 @@ function updateLadders(group, ladders, snakes, indexToPosition, serpentineIndexT
 
     const railGeomA = new THREE.TubeGeometry(leftCurve, 64, TILE_SIZE * 0.05, 12, false);
     const railGeomB = new THREE.TubeGeometry(rightCurve, 64, TILE_SIZE * 0.05, 12, false);
-    const railA = new THREE.Mesh(railGeomA, matRail.clone());
-    const railB = new THREE.Mesh(railGeomB, matRail.clone());
+    const railA = new THREE.Mesh(railGeomA, matRail);
+    const railB = new THREE.Mesh(railGeomB, matRail);
     const repeat = Math.max(3, len / (TILE_SIZE * 0.35));
-    railA.material.map.repeat.x = repeat;
-    railB.material.map.repeat.x = repeat;
+    matRail.map.repeat.x = repeat;
     group.add(railA, railB);
 
     const rungStep = TILE_SIZE * 0.5;
@@ -4711,6 +4683,8 @@ function updateLadders(group, ladders, snakes, indexToPosition, serpentineIndexT
       end: endPoint.clone()
     });
   });
+  batchSnakeParts(group, matRung);
+  batchSnakeParts(group, matRail);
 }
 
 function updateSnakes(group, snakes, ladders, indexToPosition, serpentineIndexToXZ, snakeTexture, theme = {}) {
@@ -6376,6 +6350,7 @@ export default function SnakeBoard3D({
       if (from) applyTileHighlight(from, tint, .68);
       if (to && to !== from) applyTileHighlight(to, tint, .44);
     }
+    board.syncTreadHighlights();
   }, [highlight, trail, offsetPopup, preview, keyForEffect, activePlayerCount]);
 
   useEffect(() => {
@@ -6725,6 +6700,7 @@ export {
   makeDice as createSnakeDie, getDiceOrientationQuaternion, attachSnakeSeatActor, fitSnakeSeatedView,
   createDiceRollAnimation as createSnakeDiceRollAnimation,
   buildArena as createSnakeArena, buildSnakeBoard as createSnakeBoardScene,
+  buildCollectorSnakeBoard as createCollectorSnakeBoardScene,
   updateTokens as updateSnakeBoardTokens,
   updateSeatWeaponDisplays as updateSnakeSeatWeapons,
   updateLadders as updateSnakeBoardLadders,
