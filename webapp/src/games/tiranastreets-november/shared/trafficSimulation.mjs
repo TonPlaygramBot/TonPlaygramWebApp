@@ -113,15 +113,17 @@ function roadGraph(){
     widths.set(key,r.w);
     if(r.w>=6.2&&r.w<6.5&&!r.bridge&&!r.tunnel&&/^(primary|secondary|tertiary)$/.test(r.highway))corridors.add(key);
   }}
-  const links=nodes.map(()=>[]),edges=[];
+  const links=nodes.map(()=>[]),edges=[],degree=new Uint8Array(nodes.length);
   WORLD.graph.edges.forEach(([a,b],i)=>{
     const w=widths.get(a<b?`${a}:${b}`:`${b}:${a}`)||5.5,len=Math.hypot(nodes[b][0]-nodes[a][0],nodes[b][1]-nodes[a][1]),direction=WORLD.graph.directions?.[i]||0;
     if(len<.01)return;
+    // Include incoming one-way streets, which do not appear in the exits.
+    degree[a]++;degree[b]++;
     const add=(from,to)=>{const busLane=w>=6.5||(w>=6.2&&corridors.has(a<b?`${a}:${b}`:`${b}:${a}`));
       const e={from,to,w,len,busLane,lane:direction?0:Math.min(1.65,Math.max(.5,w*.24))};links[from].push(e);if(len>18&&w>=5.5)edges.push(e);};
     if(direction!==-1)add(a,b);if(direction!==1)add(b,a);
   });
-  return graph={nodes,links,edges,at};
+  return graph={nodes,links,edges,at,degree};
 }
 export function lanePoint(e,t=1){const {nodes}=roadGraph(),a=nodes[e.from],b=nodes[e.to],dx=(b[0]-a[0])/e.len,dz=(b[1]-a[1])/e.len;return {x:a[0]+(b[0]-a[0])*t-dz*e.lane,z:a[1]+(b[1]-a[1])*t+dx*e.lane};}
 /** Emergency routes use the same right-hand lanes and one-way rules as traffic. */
@@ -262,9 +264,10 @@ export function trafficDecision(car,vehicles,pedestrians,time,civilianAmber=fals
 // The road graph includes survey points in the middle of an uninterrupted
 // lane. Keep normal braking and route selection for turns, changes in lane
 // offset, junctions, short exits and places where a bus cannot continue.
-const straightLinks=new WeakMap();
-function straightLink(g,edge){
-  if(straightLinks.has(edge))return straightLinks.get(edge);
+const continuations=new WeakMap();
+const MIN_BEND_COSINE=Math.cos(6.5*Math.PI/180);
+function laneContinuation(g,edge){
+  if(continuations.has(edge))return continuations.get(edge);
   const exits=g.links[edge.to];
   let through=null;
   if(exits.length<=2){
@@ -273,10 +276,16 @@ function straightLink(g,edge){
     if(options.length===1&&next.len>=24&&Math.abs(next.lane-edge.lane)<.1){
       const a=g.nodes[edge.from],b=g.nodes[edge.to],c=g.nodes[next.to];
       const cosine=((b[0]-a[0])*(c[0]-b[0])+(b[1]-a[1])*(c[1]-b[1]))/(edge.len*next.len);
-      if(cosine>.999)through=next;
+      if(cosine>.999)through={next};
+      // A shallow bend on a full-width road can carry ordinary Career
+      // traffic. Require clear run-up, identical lanes and no merge.
+      else if(cosine>=MIN_BEND_COSINE&&g.degree[edge.to]===2&&edge.len>=12&&
+        edge.w>=5.5&&edge.w===next.w&&edge.lane===next.lane){
+        through={next,bendHeading:Math.atan2(b[0]-c[0],b[1]-c[1])};
+      }
     }
   }
-  straightLinks.set(edge,through);
+  continuations.set(edge,through);
   return through;
 }
 
@@ -345,10 +354,11 @@ export function updateTraffic(state,dt,onImpact){
     if(!e){e=g.links[car.node]?.[0];if(!e){car.speed=0;continue;}car.next=e.to;}
     const goal=lanePoint(e),dx=goal.x-car.x,dz=goal.z-car.z,d=Math.hypot(dx,dz);
     const civilian=civilianDriver(car);
-    let through=civilian&&d<12?straightLink(g,e):null;
+    const careerDriver=civilian&&state.mode==='solo'&&car.model!=='tirana-bus';
+    const link=civilian&&d<12?laneContinuation(g,e):null;
+    let through=link&&(link.bendHeading==null||careerDriver)?link.next:null;
     if(through&&car.model==='tirana-bus'&&!through.busLane)through=null;
-    if(!through&&civilian&&state.mode==='solo'&&d<12&&car.model!=='tirana-bus')
-      through=shortStraightLink(g,e);
+    if(!through&&careerDriver&&d<12)through=shortStraightLink(g,e);
     if(d<.35&&!through){
       const reserved=state.junctionReservations[car.next];if(reserved?.id===car.id)delete state.junctionReservations[car.next];
       const old=car.node;car.node=car.next;
@@ -364,7 +374,10 @@ export function updateTraffic(state,dt,onImpact){
       if(next)setTrafficEdge(car,next);else{car.next=old;car.speed=0;}
       continue;
     }
-    const desired=d>1e-6?Math.atan2(-dx,-dz):car.heading;
+    let desired=d>1e-6?Math.atan2(-dx,-dz):car.heading;
+    // Look into the bend over roughly one wheelbase. The steering and speed
+    // controller both see the turn before the centre crosses the survey point.
+    if(through&&link?.bendHeading!=null&&d<3)desired+=turn(link.bendHeading-desired)*(1-d/3);
     const refresh=close||!car.awareness||state.elapsed>=car.awarenessAt;
     const nearbyPeople=refresh?people.near(car.x,car.z,50):[];
     if(refresh){car.awareness=trafficDecision(car,vehicles.near(car.x,car.z,55),nearbyPeople,state.elapsed,true,civilian);car.awarenessAt=state.elapsed+.25;}
