@@ -49,7 +49,11 @@ export function createPlayerByteCache({maxBytes = 24 * MiB, maxEntries = 2, ttl 
       throw Error('Character file is not a complete GLB 2.0 model.');
     return bytes;
   }
-  function load(url, {signal, reload = false} = {}) {
+  function armDeadline(request) {
+    request.timer = setTimeout(() => request.controller.abort(), 45000);
+    request.timer.unref?.();
+  }
+  function load(url, {signal, reload = false, warming = false} = {}) {
     if (signal?.aborted) return Promise.reject(aborted());
     const key = String(url);
     const cached = ready.get(key);
@@ -59,19 +63,26 @@ export function createPlayerByteCache({maxBytes = 24 * MiB, maxEntries = 2, ttl 
       return Promise.resolve(cached.bytes);
     }
     let request = pending.get(key);
-    if (!request) {
+    // An abort may have fired before the download's finally callback ran.
+    if (!request || request.controller.signal.aborted) {
       const controller = new AbortController();
-      request = {controller, users: 0, settled: false, promise: undefined};
+      request = {controller, warming, users: 0, settled: false, promise: undefined};
       const current = request;
-      const timer = setTimeout(() => controller.abort(), 45000); timer.unref?.();
+      armDeadline(current);
       request.promise = download(key, controller.signal).then(bytes => {
         if (!controller.signal.aborted) remember(key, bytes);
         return bytes;
       }).finally(() => {
-        current.settled = true; clearTimeout(timer);
+        current.settled = true; clearTimeout(current.timer);
         if (pending.get(key) === current) pending.delete(key);
       });
       pending.set(key, request);
+    } else if (request.warming && !warming) {
+      // A transfer started alongside the lazy module may already be near its
+      // deadline. Give it the normal live budget once, never per subscriber.
+      request.warming = false;
+      clearTimeout(request.timer);
+      armDeadline(request);
     }
     request.users++;
     return new Promise((resolve, reject) => {
