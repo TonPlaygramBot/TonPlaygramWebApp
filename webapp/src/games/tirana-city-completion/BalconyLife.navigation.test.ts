@@ -36,10 +36,22 @@ it('mounts all occupied variants inside the modelled slab, including wind displa
     life.flush(i,false);
     const m=find(root);
     if(i>=16){expect(m.visible).toBe(false);continue;}
-    const g=m.geometry,p=g.getAttribute('position'),wind=g.getAttribute('cloth');
-    expect(g.drawRange.count).toBeGreaterThan(36);
+    const g=m.geometry,index=g.getIndex()!,{start,count}=g.drawRange;
+    const p=g.getAttribute('position') as T.BufferAttribute,wind=g.getAttribute('cloth') as T.BufferAttribute;
+    expect(index).toBeTruthy();
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(count).toBeGreaterThan(36);
+    expect(count%3).toBe(0);
+    expect(start+count).toBeLessThanOrEqual(index.count);
+    // The draw range counts triangle indices. Only the uploaded prefix of
+    // the reusable position and wind buffers belongs to this balcony.
+    const active=p.updateRanges[0].count/p.itemSize;
+    expect(active).toBeLessThanOrEqual(p.count);
+    expect(wind.updateRanges[0].count).toBe(active);
     let sway=false;
-    for(let j=0;j<g.drawRange.count;j++){
+    for(let k=start;k<start+count;k++){
+      const j=index.getX(k);
+      if(j>=active)throw Error('Balcony '+i+' references inactive vertex '+j);
       const flex=wind.getX(j);
       const x=Math.abs(p.getX(j))+.03*flex,y=p.getY(j)-b.y,z=p.getZ(j);
       if(!Number.isFinite(x+y+z)||x>=width||y<deck-.001||y>1.09||z<0||z+.037*flex>depth)
@@ -76,7 +88,7 @@ it('batches, culls and recycles decor and freezes wind when motion is reduced',(
   expect(position.version).toBe(v);
   refresh(true);
   expect(mesh.userData.balconies).toBe(16);
-  expect(g.drawRange.count).toBeLessThanOrEqual(position.count);
+  expect(g.drawRange.start+g.drawRange.count).toBeLessThanOrEqual(g.getIndex()!.count);
   refresh(false,{x:0,z:73});
   expect(mesh.visible).toBe(false);
   expect(g.drawRange.count).toBe(0);
