@@ -80,28 +80,68 @@ function condenserFinish(shader:Parameters<T.Material['onBeforeCompile']>[0]){
     }`);
 }
 
-type Batch={mesh:T.InstancedMesh; original:T.Material|T.Material[]; stone:boolean};
+// Distances use the real frame sections, including the off-centre transom.
+// One profile for all instances. A derivative bump lets the small bevels
+// catch directional light without adding tessellation to the kit.
+function sashFinish(shader:Parameters<T.Material['onBeforeCompile']>[0]){
+  shader.vertexShader='attribute vec3 fittingPoint; varying vec3 vSash;\n'+shader.vertexShader
+    .replace('#include <begin_vertex>','#include <begin_vertex>\nvSash=fittingPoint;');
+  shader.fragmentShader='varying vec3 vSash;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+    #include <color_fragment>
+    vec2 section=abs(vSash.xy);
+    float door=step(.21,vSash.z);
+    vec2 opening=mix(vec2(.7,.79),vec2(.9875,1.145),door);
+    vec2 reveal=section-opening;
+    float rim=max(reveal.x,reveal.y);
+    float rail=mix(.0275,.0325,door)-section.x;
+    if(door<.5) rail=max(rail,.0175-abs(vSash.y-.10));
+    float edge=rim>=0. ? min(rim,.07-rim) : rail;
+    vec3 footprint=fwidth(vSash);
+    float aa=max(.0001,max(footprint.x,footprint.y));
+    float finish=(1.-smoothstep(.006,.021,aa))*step(mix(.174,.244,door),vSash.z)
+                 *(1.-smoothstep(.0001,.002,footprint.z));
+    float bead=1.-smoothstep(.001,.002+aa,abs(edge-.009));
+    float mitre=(1.-smoothstep(.0006,.0016+aa,abs(reveal.x-reveal.y)))*step(.0,rim);
+    float rebate=1.-smoothstep(.002,.005+aa,edge);
+    diffuseColor.rgb*=1.-finish*(.34*bead+.35*mitre+.41*rebate);
+    float cover=1.-smoothstep(.0,.19,opening.y+.07-vSash.y);
+    diffuseColor.rgb*=1.-mix(.28,.48,door)*cover;
+    float height=finish*(.003*smoothstep(0.,.006,edge)-.0012*bead-.0007*mitre);
+  `).replace('#include <normal_fragment_maps>',`
+    #include <normal_fragment_maps>
+    vec3 sx=-dFdx(vViewPosition),sy=-dFdy(vViewPosition);
+    vec3 du=cross(sy,normal),dv=cross(normal,sx);
+    float det=dot(sx,du);
+    vec3 slope=dFdx(height)*du+dFdy(height)*dv;
+    normal=normalize(normal-sign(det)*slope/max(abs(det),1.e-9));
+  `);
+}
+
+type Batch={mesh:T.InstancedMesh; original:T.Material|T.Material[]; finish:T.MeshStandardMaterial};
 
 export class FacadeHardware {
   private batches:Batch[]=[];
   private surfaces=new EnvironmentMaterials(true,true);
   private scan?:T.MeshStandardMaterial;
   private stone=new T.MeshStandardMaterial({name:'Tirana:cast-ledges',color:new T.Color(.67,.64,.58),roughness:.89});
+  private sash=new T.MeshStandardMaterial({name:'Tirana:profiled-sash',color:0xe2e6e2,roughness:.46,metalness:.09});
   private condenser=new T.MeshStandardMaterial({name:'Tirana:condenser',color:new T.Color(.76,.79,.76),roughness:.58,metalness:.12});
 
   constructor(){
     this.stone.onBeforeCompile=castFinish;
+    this.sash.onBeforeCompile=sashFinish;
     this.condenser.onBeforeCompile=condenserFinish;
   }
   bind(mesh:T.InstancedMesh,model:string,part:string,local:T.Matrix4){
     const stone=part==='stone';
-    if(!stone && !(model==='air_conditioner'&&(part==='frame'||part==='dark')))return;
+    const sash=part==='frame'&&(model==='window_bay'||model==='entrance_bay');
+    if(!stone&&!sash&&!(model==='air_conditioner'&&(part==='frame'||part==='dark')))return;
     projectPart(mesh.geometry,local,stone);
-    this.batches.push({mesh,original:mesh.material,stone});
+    this.batches.push({mesh,original:mesh.material,finish:stone?this.stone:sash?this.sash:this.condenser});
   }
   reset(){this.batches.length=0;}
   update(battery:boolean){
-    if(!battery&&typeof document!=='undefined'&&this.batches.some(b=>b.stone&&b.mesh.count))
+    if(!battery&&typeof document!=='undefined'&&this.batches.some(b=>b.finish===this.stone&&b.mesh.count))
       this.scan??=this.surfaces.create('rough_concrete');
     const scan=this.scan;
     if(!this.stone.map&&scan?.map&&scan.normalMap&&scan.roughnessMap){
@@ -112,12 +152,13 @@ export class FacadeHardware {
       this.stone.needsUpdate=true;
     }
     for(const b of this.batches)
-      b.mesh.material=battery||b.stone&&!this.stone.map ? b.original : b.stone ? this.stone : this.condenser;
+      b.mesh.material=battery||(b.finish===this.stone&&!this.stone.map) ? b.original : b.finish;
   }
   dispose(){
     this.reset();
     this.surfaces.dispose();
     this.stone.dispose();
     this.condenser.dispose();
+    this.sash.dispose();
   }
 }

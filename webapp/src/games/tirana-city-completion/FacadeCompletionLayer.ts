@@ -1,3 +1,4 @@
+import {FacadeContacts} from './FacadeContacts';
 import {FacadeHardware} from './FacadeHardware';
 import {indexPartyWalls,type PartyWalls} from '../tirana-neighbourhood/partyWalls.mjs';
 import * as T from 'three';
@@ -38,6 +39,7 @@ export class FacadeCompletionLayer {
  readonly group=new T.Group();
  private civic:CivicExteriorLayer;
  private hardware=new FacadeHardware();
+ private contacts=new FacadeContacts(this.group);
  private roofline=new Roofline(this.group);
  private sills=new WindowSills(this.group);
  private roofCache=new WeakMap<ReturnType<typeof facadeModules>,RoofEdge[]>();
@@ -125,7 +127,7 @@ export class FacadeCompletionLayer {
    this.last=-Infinity;
   }).catch(error=>{if(!this.dead)this.group.userData.assetError=String(error);});
  }
- update(seconds:number,viewer?:{x:number;z:number},battery=false){
+ update(seconds:number,viewer?:{x:number;z:number},battery=false,camera?:T.Vector3){
   if(this.dead||!viewer)return;
   this.balconies.clock(seconds,battery);
   if(seconds>=this.last&&seconds-this.last<.3)return;this.last=seconds;
@@ -138,7 +140,7 @@ export class FacadeCompletionLayer {
     let bays=this.cache.get(b.id);
     if(!bays){
       const publicShell=CIVIC_EXTERIORS.has(String(b.id));
-      bays=facadeModules(b,{allowEstimatedHeight:true,publicShell,overlapsShop:this.overlapsShop,partyWalls:this.partyWalls});
+      bays=facadeModules(b,{allowEstimatedHeight:true,publicShell,onWall:this.contacts.mount,overlapsShop:this.overlapsShop,partyWalls:this.partyWalls});
       this.cache.set(b.id,bays);
       // Mirror the ordinary apartment ownership gate; never retint a named,
       // reviewed, civic, retail or otherwise specifically owned facade.
@@ -173,10 +175,12 @@ export class FacadeCompletionLayer {
   this.street.update(openings,viewer,battery);
   this.trim.reset();this.plaques.reset();this.apartmentTrim.reset();this.shades.reset();
   // Nearest bays win regardless of footprint traversal and tall-building order.
-  modules.sort((a,b)=>Math.hypot(a.x-viewer.x,a.z-viewer.z)-Math.hypot(b.x-viewer.x,b.z-viewer.z));
+  const distanceSq=(p:{x:number;z:number})=>(p.x-viewer.x)**2+(p.z-viewer.z)**2;
+  modules.sort((a,b)=>distanceSq(a)-distanceSq(b));
   this.batches.forEach(meshes=>meshes.forEach(m=>m.count=0));
   for(const p of modules){const batch=this.batches.get(p.model)!;if(!batch.length)continue;
    const capacity=Math.min(batch[0].instanceMatrix.count,battery?(p.model==='window_bay'?320:50):Infinity);if(batch[0].count>=capacity)continue;
+   if(!battery)this.contacts.include(p,camera??viewer);
    if(p.model==='window_bay')this.windows.include(batch[0].count,p,viewer,battery,this.ordinaryWindowWeather.has(p));
    if(p.model==='balcony_bay')this.balconies.include(p,viewer,battery);
    this.dummy.position.set(p.x,p.y,p.z);this.dummy.rotation.set(0,p.yaw,0);this.dummy.scale.set(p.scaleX??1,p.scaleY??1,1);this.dummy.updateMatrix();
@@ -188,6 +192,7 @@ export class FacadeCompletionLayer {
    }
    for(const mesh of batch){const local=this.kitLocals.get(mesh);mesh.setMatrixAt(mesh.count++,local?this.form.multiplyMatrices(this.dummy.matrix,local):this.dummy.matrix);}
   }
+  this.contacts.flush();
   this.hardware.update(battery);
   this.balconies.flush(seconds,battery);
   this.windows.flush();
@@ -197,5 +202,5 @@ export class FacadeCompletionLayer {
   this.group.userData.visibleBuildings=buildings.length;
  }
  retire(){this.dead=true;}
- dispose(){if(this.dead&&this.batches.size===0)return;this.dead=true;this.hardware.dispose();this.civic.dispose();this.roofline.dispose();this.sills.dispose();this.street.dispose();this.balconies.dispose();this.apartmentTrim.dispose();this.shades.dispose();this.windows.dispose();this.trim.dispose();this.plaques.dispose();this.group.removeFromParent();this.batches.forEach(ms=>ms.forEach(m=>{m.dispose();if(!this.kitRoot)m.geometry.dispose();}));if(this.kitRoot)this.releaseKit(this.kitRoot);this.kitRoot=null;this.kitLocals.clear();this.materials.forEach(m=>m.dispose());this.batches.clear();this.cache.clear();this.group.clear();}
+ dispose(){if(this.dead&&this.batches.size===0)return;this.dead=true;this.contacts.dispose();this.hardware.dispose();this.civic.dispose();this.roofline.dispose();this.sills.dispose();this.street.dispose();this.balconies.dispose();this.apartmentTrim.dispose();this.shades.dispose();this.windows.dispose();this.trim.dispose();this.plaques.dispose();this.group.removeFromParent();this.batches.forEach(ms=>ms.forEach(m=>{m.dispose();if(!this.kitRoot)m.geometry.dispose();}));if(this.kitRoot)this.releaseKit(this.kitRoot);this.kitRoot=null;this.kitLocals.clear();this.materials.forEach(m=>m.dispose());this.batches.clear();this.cache.clear();this.group.clear();}
 }

@@ -16,9 +16,23 @@ test('neighbourhood condenser brackets land on the source walls and leave the wi
   const partyWalls=indexPartyWalls(buildings);
   let total=0,aligned=0,fallback=0;
   const faults=[];
+  const mounts={window_bay:0,balcony_bay:0,air_conditioner:0,entrance_bay:0};
   for(const b of buildings){
-    const bays=facadeModules(b,{allowEstimatedHeight:true,partyWalls});
     let edges;
+    const bays=facadeModules(b,{allowEstimatedHeight:true,partyWalls,onWall(bay,offset,side,below,above){
+      mounts[bay.model]++;
+      edges??=facadeEdges(b.p);
+      const nx=Math.sin(bay.yaw),nz=Math.cos(bay.yaw);
+      // Validate every contact footprint against the polygon, including
+      // angled edges, party walls, shifted AC mounts and ground windows.
+      if(!Number.isFinite(below+above+side)||!edges.some(e=>{
+        if(e.nx*nx+e.nz*nz<.999999)return false;
+        const dx=bay.x-e.a[0]-nx*offset,dz=bay.z-e.a[1]-nz*offset;
+        const along=dx*e.ux+dz*e.uz;
+        return Math.abs(dx*nx+dz*nz)<1e-6 &&
+          Math.abs(side-Math.min(along,e.length-along))<1e-6;
+      }))faults.push([b.id,bay.model,'wall']);
+    }});
     for(const [index,unit] of bays.entries()){
       if(unit.model!=='air_conditioner')continue;
       total++;
@@ -43,6 +57,8 @@ test('neighbourhood condenser brackets land on the source walls and leave the wi
     }
   }
   t.diagnostic(`${buildings.length} shells, ${total} condensers, ${aligned} on flats and ${fallback} on other bays`);
+  t.diagnostic('Contact candidates before distance and quality culling '+JSON.stringify(mounts));
+  assert.ok(Object.values(mounts).every(n=>n>0));
   assert.ok(aligned>0&&fallback>0);
   assert.equal(faults.length,0,JSON.stringify(faults.slice(0,8)));
 });
