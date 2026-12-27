@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { saveBoneRig, applySeatedBoardPose } from '../chess/seatedHumanRig.ts';
-import { PHYSICAL_MOVE_DURATION_MS, samplePhysicalMove, updatePhysicalPieceMove, rotateJointToTarget, normalizeRigBoneName } from '../chess/physicalPieceMove.ts';
+import { PHYSICAL_MOVE_DURATION_MS, samplePhysicalMove, seatedReachAt, updatePhysicalPieceMove, rotateJointToTarget, normalizeRigBoneName } from '../chess/physicalPieceMove.ts';
 import type { PhysicalMoveAction } from '../chess/physicalPieceMove.ts';
 
 export { PHYSICAL_MOVE_DURATION_MS };
@@ -128,9 +128,7 @@ export function updateCheckersHumanMove(entry: CheckersHumanActor | undefined, a
   const clearance = tile * 0.9;
   const frame = samplePhysicalMove(u, action.from, action.to, clearance);
   if (entry?.rig.rightHand) {
-    const row = (action.fromCell.r + action.toCell.r) / 2;
-    const forwardReach = entry.seat === 'bottom' ? 1 - row / 7 : row / 7;
-    const sideReach = ((action.fromCell.c + action.toCell.c) / 2 - 3.5) / 3.5;
+    const { forwardReach, sideReach } = seatedReachAt(frame.position, tile, entry.seat === 'top');
     applySeatedBoardPose(entry.rig, 'reachPiece', frame.reach, frame.grip, { forwardReach, sideReach });
     if (entry.settleSeat) {
       entry.prepareReach?.(frame.reach, forwardReach);
@@ -143,7 +141,7 @@ export function updateCheckersHumanMove(entry: CheckersHumanActor | undefined, a
     }
     // The same calibrated thumb/index/middle contact solver as Chess. Checker
     // grip dimensions come from the actual chip, not the taller chess pieces.
-    updatePhysicalPieceMove(entry.rig, action, u, clearance);
+    updatePhysicalPieceMove(entry.rig, action, u, clearance, frame);
     if (entry.settleSeat) {
       if (action.pinchPose && entry.cachedGrip?.pose !== action.pinchPose) {
         entry.cachedGrip = { tile, pose: action.pinchPose };

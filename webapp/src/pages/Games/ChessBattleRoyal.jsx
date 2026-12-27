@@ -1,3 +1,4 @@
+import { boardSurfaceY, createVeneerTile, mountBoardFinish } from '../../games/chess/boardCraft.ts';
 import { loadLocalRivals, detachRival } from '../../games/shared/localRivals.mjs';
 import { resolveLocalChessInitialSet } from '../../games/chess/localChessInitialSet.mjs';
 import SceneStartupError from '../../components/SceneStartupError.jsx';
@@ -7,7 +8,7 @@ import { bindBoardPointer } from '../../utils/boardPointer.mjs';
 import { saveBoneRig, addBoneRot, applySeatedBoardPose } from '../../games/chess/seatedHumanRig.ts';
 import { createSeatedHumanModelLibrary } from '../../games/chess/seatedHumanModel.js';
 import { measureCaptureLift, placeCapturedPiece } from '../../games/chess/captureTravel.js';
-import { PHYSICAL_MOVE_DURATION_MS, samplePhysicalMove, updatePhysicalPieceMove } from '../../games/chess/physicalPieceMove.ts';
+import { PHYSICAL_MOVE_DURATION_MS, samplePhysicalMove, seatedReachAt, updatePhysicalPieceMove } from '../../games/chess/physicalPieceMove.ts';
 import { START_FEN, PROMOTIONS, parseFEN, boardToFEN, cloneBoard, boardToWireBoard, parseWireBoard, inBoard, genMoves, findKing, isSquareAttacked, applyMove, revertMove, isPlayerInCheck, generateMoves, legalMoves, anyLegal, enPassantCaptureSquare, getBoardState, setBoardState, positionKey, getGameOutcome, getTimeoutOutcome, DRAW_LABELS } from '../../games/chess/chessRules.mjs';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -331,9 +332,7 @@ const FPV_LOOK_DRAG_SPEED = 0.0045;
 const FPV_LOOK_YAW_LIMIT = THREE.MathUtils.degToRad(18);
 const FPV_LOOK_PITCH_LIMIT = THREE.MathUtils.degToRad(12);
 const SEATED_HUMAN_MOVE_DURATION_MS = PHYSICAL_MOVE_DURATION_MS;
-const SEATED_HUMAN_PICKUP_PHASE_END = 0.24;
-const SEATED_HUMAN_CARRY_PHASE_END = 0.8;
-const SEATED_HUMAN_ATTACK_CARRY_PHASE_END = 0.93;
+
 const SEATED_HUMAN_HAND_GRIP_HEIGHT = 0.004;
 const SEATED_HUMAN_HAND_DROP_CLEARANCE = 0.01;
 const SEATED_HUMAN_CONTACT_HELPERS_ENABLED = false;
@@ -4200,9 +4199,9 @@ function buildBeautifulGameFallback(targetBoardSize, boardTheme = BEAUTIFUL_GAME
   const half = (N * tile) / 2;
   const base = new THREE.Mesh(
     new THREE.BoxGeometry(
-      targetBoardSize || N * tile + BOARD.rim * 2,
+      (targetBoardSize || N * tile + BOARD.rim * 2) * BOARD_MODEL_SPAN_BIAS,
       BOARD.baseH * 1.05,
-      targetBoardSize || N * tile + BOARD.rim * 2
+      (targetBoardSize || N * tile + BOARD.rim * 2) * BOARD_MODEL_SPAN_BIAS
     ),
     new THREE.MeshPhysicalMaterial({
       color: new THREE.Color(boardTheme.frameDark ?? BASE_BOARD_THEME.frameDark),
@@ -4213,6 +4212,9 @@ function buildBeautifulGameFallback(targetBoardSize, boardTheme = BEAUTIFUL_GAME
     })
   );
   base.position.y = BOARD.baseH * 0.5;
+  // Match the normalizer's outer span with the frame only. Scaling the
+  // squares as well would move the edge files out from under the pieces.
+  base.name = 'BoardFrame';
   boardModel.add(base);
   const top = new THREE.Mesh(
     new THREE.BoxGeometry(N * tile + BOARD.rim * 1.2, 0.14, N * tile + BOARD.rim * 1.2),
@@ -4225,9 +4227,11 @@ function buildBeautifulGameFallback(targetBoardSize, boardTheme = BEAUTIFUL_GAME
     })
   );
   top.position.y = BOARD.baseH + 0.07;
+  top.name = 'BoardTop';
   boardModel.add(top);
 
   const tiles = new THREE.Group();
+  const tileShape = createVeneerTile(tile, 0.06);
   boardModel.add(tiles);
   for (let r = 0; r < N; r += 1) {
     for (let c = 0; c < N; c += 1) {
@@ -4240,7 +4244,9 @@ function buildBeautifulGameFallback(targetBoardSize, boardTheme = BEAUTIFUL_GAME
         reflectivity: 0,
         specularIntensity: 0.18
       });
-      const tileMesh = new THREE.Mesh(new THREE.BoxGeometry(tile, 0.06, tile), mat);
+      const tileMesh = new THREE.Mesh(tileShape, mat);
+      tileMesh.name = isDark ? 'DarkSquare' : 'LightSquare';
+      tileMesh.receiveShadow = true;
       tileMesh.position.set(c * tile - half + tile / 2, BOARD.baseH + 0.12, r * tile - half + tile / 2);
       tiles.add(tileMesh);
     }
@@ -8953,11 +8959,14 @@ function Chess3D({
           currentPieceYOffset
         );
         currentPieceYOffset = preferredYOffset;
+        const surface = boardSurfaceY(boardModel, tile, boardTop - BOARD_SURFACE_DROP);
         boardGroup.add(boardModel);
         applyBeautifulGameBoardTheme(boardModel, paletteRef.current?.board ?? BEAUTIFUL_GAME_THEME);
         setProceduralBoardVisible(false);
         currentBoardModel = boardModel;
+        const removeFinish = mountBoardFinish(boardGroup, tile, surface);
         currentBoardCleanup = () => {
+          removeFinish();
           try {
             boardGroup.remove(boardModel);
           } catch {}
@@ -9499,10 +9508,6 @@ function Chess3D({
         const nowMs = performance.now();
         const liveFrom = fromWorldPos.clone();
         m.position.copy(liveFrom);
-        const normalizedFromForwardReach = moverSeatIndex === 0 ? 1 - sel.r / 7 : sel.r / 7;
-        const normalizedToForwardReach = moverSeatIndex === 0 ? 1 - rr / 7 : rr / 7;
-        const forwardReach = clamp01((normalizedFromForwardReach + normalizedToForwardReach) * 0.5);
-        const sideReach = THREE.MathUtils.clamp(((cc + sel.c) * 0.5 - 3.5) / 3.5, -1, 1);
         const existingAction = seatedHumanMoveActionsRef.current.get(moverSeatIndex);
         if (existingAction) {
           disposeSeatedHumanMoveAction(existingAction);
@@ -9514,8 +9519,6 @@ function Chess3D({
           to: toWorldPos.clone(),
           toSquare: { r: rr, c: cc },
           isCapture: Boolean(capturedPiece),
-          forwardReach,
-          sideReach,
           gripOffset: null,
           startMs: nowMs,
           durationMs: SEATED_HUMAN_MOVE_DURATION_MS,
@@ -9541,7 +9544,7 @@ function Chess3D({
         const kingAction = seatedHumanMoveActionsRef.current.get(moverSeatIndex);
         if (useHumanHandMove && kingAction) {
           kingAction.next = { mesh: rookMesh, from: rookMesh.position.clone(), to: rookTarget.clone(),
-            forwardReach: 0, sideReach: kingAction.sideReach, durationMs: SEATED_HUMAN_MOVE_DURATION_MS };
+            durationMs: SEATED_HUMAN_MOVE_DURATION_MS };
         } else animatePieceTo(rookMesh, rookTarget, 0.32);
       }
       const completePromotion = () => {
@@ -10164,33 +10167,6 @@ function Chess3D({
             return;
           }
           const u = clamp01(elapsedMs / Math.max(1, action.durationMs));
-          const carryPhaseEnd = action.isCapture
-            ? SEATED_HUMAN_ATTACK_CARRY_PHASE_END
-            : SEATED_HUMAN_CARRY_PHASE_END;
-          let mode = 'carryPiece';
-          let intensity = 1;
-          let grip = 1;
-          if (u < SEATED_HUMAN_PICKUP_PHASE_END) {
-            mode = 'reachPiece';
-            intensity = clamp01(u / SEATED_HUMAN_PICKUP_PHASE_END);
-            grip = 0.05;
-          } else if (u < 0.44) {
-            mode = 'gripPiece';
-            intensity = clamp01((u - SEATED_HUMAN_PICKUP_PHASE_END) / (0.44 - SEATED_HUMAN_PICKUP_PHASE_END));
-            grip = intensity;
-          } else if (u < carryPhaseEnd) {
-            mode = 'carryPiece';
-            intensity = clamp01((u - 0.44) / (carryPhaseEnd - 0.44));
-            grip = 1;
-          } else {
-            mode = 'placePiece';
-            intensity = clamp01((u - carryPhaseEnd) / (1 - carryPhaseEnd));
-            grip = 1 - intensity * 0.95;
-          }
-          applySeatedHumanPose(entry.rig, mode, intensity, grip, {
-            forwardReach: action.forwardReach,
-            sideReach: action.sideReach
-          });
           if (action?.mesh) {
             // By pickup the last capture has left the board and, in
             // castling, the king has landed before the rook starts to lift.
@@ -10199,10 +10175,9 @@ function Chess3D({
             }
             const clearance = action.clearance ?? SEATED_HUMAN_PICK_LIFT_HEIGHT;
             const frame = samplePhysicalMove(u, action.from, action.to, clearance);
-            applySeatedHumanPose(entry.rig, 'reachPiece', frame.reach, frame.grip, {
-              forwardReach: action.forwardReach, sideReach: action.sideReach
-            });
-            updatePhysicalPieceMove(entry.rig, action, u, clearance);
+            const reach = seatedReachAt(frame.position, tile, entry.playerIndex !== 0);
+            applySeatedHumanPose(entry.rig, 'reachPiece', frame.reach, frame.grip, reach);
+            updatePhysicalPieceMove(entry.rig, action, u, clearance, frame);
           }
           if (u >= 1) {
             if (action?.mesh) action.mesh.position.copy(action.to);

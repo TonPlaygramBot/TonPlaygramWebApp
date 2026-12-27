@@ -1,3 +1,4 @@
+import { createVeneerTile, mountBoardFinish } from '../../games/chess/boardCraft.ts';
 import './checkersSeatHud.css';
 import {native4kFloorLoader} from '../../games/shared/arenaNative4kFloor.mjs';
 import { TURI_CHARACTER } from '../../config/playerCharacter.js';
@@ -50,7 +51,6 @@ import {
   CHESS_TABLE_OPTIONS
 } from '../../config/chessBattleInventoryConfig.js';
 import { MURLAN_TABLE_FINISHES } from '../../config/murlanTableFinishes.js';
-import { bombSound } from '../../assets/coreSoundData.js';
 import coinConfetti from '../../utils/coinConfetti';
 import { getGameVolume, isGameMuted } from '../../utils/sound.js';
 import { giftSounds } from '../../utils/giftSounds.js';
@@ -485,11 +485,15 @@ function buildFallbackCheckersBoardModel() {
   const targetBoardSize = BOARD_TILE_SIZE * SIZE;
   const boardModel = new THREE.Group();
   boardModel.name = 'ChessBattleRoyalBoard';
-  const boardBaseY = TABLE_HEIGHT - 0.2;
+  // Build a visible plinth above the tabletop while retaining the same
+  // calibrated top plane as the immediate board and hit grid.
+  const boardBaseY = TABLE_HEIGHT;
+  const depth = CHECKER_BOARD_PIECE_BASE_HEIGHT_OFFSET;
 
   const frameSize = targetBoardSize * 1.14;
-  const frameHeight = 0.14;
-  const topHeight = 0.04;
+  const frameHeight = depth * 0.72;
+  const topHeight = depth * 0.16;
+  const tileHeight = depth - frameHeight - topHeight;
   const tileSize = targetBoardSize / SIZE;
 
   const frameDarkMat = new THREE.MeshStandardMaterial({
@@ -541,12 +545,13 @@ function buildFallbackCheckersBoardModel() {
   boardModel.add(frameTop);
 
   const tileGroup = new THREE.Group();
+  const tileShape = createVeneerTile(tileSize, tileHeight);
   tileGroup.position.y = boardBaseY + frameHeight + topHeight;
   for (let r = 0; r < SIZE; r += 1) {
     for (let c = 0; c < SIZE; c += 1) {
       const isDark = (r + c) % 2 === 1;
       const tileMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(tileSize, 0.04, tileSize),
+        tileShape,
         isDark ? darkMat : lightMat
       );
       tileMesh.userData = {
@@ -555,7 +560,7 @@ function buildFallbackCheckersBoardModel() {
       };
       tileMesh.position.set(
         (c - (SIZE - 1) / 2) * tileSize,
-        0.02,
+        tileHeight / 2,
         (r - (SIZE - 1) / 2) * tileSize
       );
       tileMesh.castShadow = true;
@@ -1940,6 +1945,7 @@ export default function CheckersBattleRoyal() {
     if (!mount) return;
 
     let sceneDisposed = false;
+    let removeFinish;
     gltfBoardRef.current = null;
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#0b1220');
@@ -2057,7 +2063,8 @@ export default function CheckersBattleRoyal() {
 
     moveSoundRef.current = new Audio(MOVE_SOUND_URL);
     moveSoundRef.current.volume = getGameVolume();
-    captureSoundRef.current = new Audio(bombSound);
+    captureSoundRef.current = new Audio(MOVE_SOUND_URL);
+    captureSoundRef.current.playbackRate = 0.82;
     captureSoundRef.current.volume = Math.max(
       0,
       Math.min(1, getGameVolume() * CAPTURE_SOUND_VOLUME_MULTIPLIER)
@@ -2237,7 +2244,8 @@ export default function CheckersBattleRoyal() {
         // The immediate board has no decorative rim. Align its tiles and top
         // surface with the chips and their input grid while the GLTF loads.
         boardBase.userData.unframedSquares = true;
-        const tileThickness = 0.04;
+        const tileThickness = CHECKER_BOARD_PIECE_BASE_HEIGHT_OFFSET;
+        const tileShape = createVeneerTile(BOARD_TILE_SIZE, tileThickness);
         const boardTheme =
           CHECKERS_BOARD_THEME_OPTIONS.find(
             (theme) => theme.id === appearance.boardTheme
@@ -2257,7 +2265,7 @@ export default function CheckersBattleRoyal() {
         for (let r = 0; r < SIZE; r += 1) {
           for (let c = 0; c < SIZE; c += 1) {
             const sq = new THREE.Mesh(
-              new THREE.BoxGeometry(BOARD_TILE_SIZE, tileThickness, BOARD_TILE_SIZE),
+              tileShape,
               (r + c) % 2 ? darkMat : lightMat
             );
             sq.position.set(
@@ -2292,6 +2300,7 @@ export default function CheckersBattleRoyal() {
         chairs: chairsRef.current
       });
 
+      removeFinish = mountBoardFinish(scene, boardOriginRef.current.tile, boardOriginRef.current.y);
       renderPiecesRef.current();
       renderCapturedPiecesRef.current();
       renderHighlights();
@@ -2334,6 +2343,8 @@ export default function CheckersBattleRoyal() {
         const tile = resolveCheckersPlayableTileSize(gltfBoardRef.current);
         const y = checkersSurfaceY(gltfBoardRef.current, tile, boardOriginRef.current.y);
         boardOriginRef.current = { x: 0, y, z: 0, tile };
+        removeFinish?.();
+        removeFinish = mountBoardFinish(scene, tile, y);
       }
       renderPiecesRef.current();
       renderCapturedPiecesRef.current();
@@ -2472,6 +2483,7 @@ export default function CheckersBattleRoyal() {
 
     return () => {
       sceneDisposed = true;
+      removeFinish?.();
       humanLoadRequestRef.current += 1;
       tableLoadRequestRef.current += 1;
       pendingHumanInstallRef.current = null;
