@@ -15,10 +15,18 @@ const matchMetaByGame = {
   tennisroyal: { format: 'quick', surface: 'grass' }
 };
 
-for (const { slug } of online) {
+for (const { slug, inviteFlow } of online) {
   test(slug + ' has a seat contract for its public online lobby', () => {
     const gameType = normalizeOnlineGameType(slug);
     const policy = GAME_ONLINE_POLICY[gameType];
+    if (inviteFlow === 'room-code') {
+      assert.equal(policy, undefined, 'Free rooms must stay outside the stake lobby');
+      const result = validateSeatTableRequest({
+        gameType: slug, maxPlayers: 2, stake: 100, matchMeta: { mode: 'online', token: 'TPG' }
+      });
+      assert.equal(result.error, 'unsupported_game_type');
+      return;
+    }
     assert.ok(policy, 'Online catalog game missing from the socket policy');
     for (const maxPlayers of policy.maxPlayers) {
       const result = validateSeatTableRequest({

@@ -1,4 +1,6 @@
 import * as T from 'three';
+import { BED, DISC, FINISHES, STEP, checkerPosition, fileX } from '../../../backgammon/layout.mjs';
+import { createGame } from '../../../backgammon/rules.mjs';
 import { buildArenaChair } from '../../../shared/arenaFurniture.js';
 import { createMurlanStyleTable } from '../../../../utils/murlanTable.js';
 import {
@@ -10,11 +12,56 @@ const colors = [0xbd262d, 0x1a9065, 0x265abb, 0xffbb27];
 const ivory = 0xffedd2;
 function batch(root: T.Group, g: T.BufferGeometry, cells: number[][]) {
   const m = new T.InstancedMesh(g, new T.MeshStandardMaterial({ roughness: 0.45 }), cells.length);
-  cells.forEach(([x, y, z, color], i) => {
-    m.setMatrixAt(i, new T.Matrix4().makeTranslation(x, y, z));
+  cells.forEach(([x, y, z, color, sx = 1, sy = 1, sz = 1], i) => {
+    m.setMatrixAt(i, new T.Matrix4().makeScale(sx, sy, sz).setPosition(x, y, z));
     m.setColorAt(i, new T.Color(color));
   });
   root.add(m);
+}
+// Match the playable board's opening and colours without its textures or animation loop.
+function backgammon(root: T.Group) {
+  root.name = 'Backgammon opening';
+  root.scale.setScalar(0.74);
+  const hex = (color: string) => new T.Color(color).getHex();
+  const palette = FINISHES.club;
+  const wood = hex(palette.wood);
+  const pointColors = palette.points.map(hex);
+  const checkerColors = palette.piece.map(hex);
+  const boxes = [
+    [0, BED / 2, 0, hex(palette.felt), 1.26, BED, 1],
+    [0, BED + 0.014, 0, wood, 0.1, 0.028, 1]
+  ];
+  const pips: number[][] = [];
+  for (const side of [-1, 1]) {
+    boxes.push(
+      [side * 0.66, 0.034, 0, wood, 0.06, 0.068, 1],
+      [0, 0.034, side * 0.53, wood, 1.38, 0.068, 0.06],
+      [0, 0.069, side * 0.53, 0xdba959, 1.36, 0.002, 0.006],
+      [0.3 + side * 0.05, BED + 0.032, 0, ivory, 0.064, 0.064, 0.064]
+    );
+    for (const n of side < 0 ? [0] : [-1, 0, 1])
+      pips.push([0.3 + side * 0.05 + n * 0.017, BED + 0.065, n * 0.017, 0x171923]);
+
+    // Reverse the base vertices on the far row so both faces point upwards.
+    const half = side * STEP * 0.47;
+    const triangle = new T.BufferGeometry();
+    triangle.setAttribute('position', new T.Float32BufferAttribute([
+      -half, 0, side * 0.49, half, 0, side * 0.49, 0, 0, side * 0.076
+    ], 3));
+    triangle.computeVertexNormals();
+    batch(root, triangle, Array.from({ length: 12 }, (_, i) => [
+      fileX(i), BED + 0.0005, 0, pointColors[(i + (side > 0 ? 1 : 0)) % 2]
+    ]));
+  }
+  batch(root, new T.BoxGeometry(), boxes);
+  batch(root, new T.CylinderGeometry(0.005, 0.005, 0.002, 8), pips);
+  const checkers: number[][] = [];
+  for (const [point, count] of createGame().points.entries()) {
+    const owner = count > 0 ? 0 : 1;
+    for (let i = 0; i < Math.abs(count); i++)
+      checkers.push([...checkerPosition(0, owner, point, i), checkerColors[owner]]);
+  }
+  batch(root, new T.CylinderGeometry(0.041, 0.043, DISC, 20), checkers);
 }
 function ludo(root: T.Group) {
   const unit = 0.062,
@@ -177,7 +224,8 @@ export async function setTable(root: T.Group, slug: string, dirty: () => void, s
       chair.rotation.y = angle + Math.PI;
       root.add(chair);
     }
-    if (slug === 'ludobattleroyal') ludo(play);
+    if (slug === 'backgammon') backgammon(play);
+    else if (slug === 'ludobattleroyal') ludo(play);
     else if (slug === 'texasholdem' || slug === 'murlanroyale') {
       const { createCardGeometry, createCardMesh } = await import('../../../../utils/cards3d.js');
       const geometry = createCardGeometry(0.115, 0.16, 0.002);

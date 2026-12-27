@@ -4,10 +4,17 @@ import games from '../webapp/src/config/gamesCatalog.js';
 import { validateSeatTableRequest } from '../bot/config/onlineGamePolicy.js';
 
 test('retired games cannot be discovered or start new stake reservations', () => {
-  for (const slug of ['royallanes','tavullbattleroyal','backgammon','bowling-royale','bowlingroyale','bowlingroyal','bowling']) {
+  for (const slug of ['royallanes','tavullbattleroyal','bowling-royale','bowlingroyale','bowlingroyal','bowling']) {
     assert.equal(games.some(game=>game.slug===slug),false);
     const result=validateSeatTableRequest({gameType:slug,maxPlayers:2,stake:100,matchMeta:{mode:'online',token:'TPG',format:'tenpin'}});
     assert.equal(result.ok,false,slug);
     assert.equal(result.error,'unsupported_game_type');
   }
+});
+
+test('Backgammon is discoverable again with free rooms only', () => {
+  assert.equal(games.find(game => game.slug === 'backgammon')?.inviteFlow, 'room-code');
+  assert.equal(validateSeatTableRequest({
+    gameType: 'backgammon', maxPlayers: 2, stake: 100, matchMeta: { mode: 'online', token: 'TPG' }
+  }).error, 'unsupported_game_type');
 });

@@ -43,6 +43,8 @@ import { applyAppTheme, getStoredTheme } from './utils/appTheme.js';
 
 applyAppTheme(getStoredTheme());
 
+const BackgammonLobby = React.lazy(() => import('./games/backgammon/Lobby.jsx'));
+const Backgammon = React.lazy(() => import('./games/backgammon/Game.jsx'));
 const SnakeAndLadder = React.lazy(
   () => import('./pages/Games/SnakeAndLadder.jsx')
 );
@@ -261,6 +263,8 @@ export default function App() {
                   </GameLiveAvatarOverlay>
                 }
               />
+              <Route path="/games/backgammon/lobby" element={<BackgammonLobby />} />
+              <Route path="/games/backgammon" element={<Backgammon />} />
               <Route path="/games/snake/mp" element={<SnakeMultiplayer />} />
               <Route path="/games/snake/results" element={<SnakeResults />} />
               <Route path="/games/tabletennisroyal/lobby" element={<TableTennisRoyalLobby />} />
