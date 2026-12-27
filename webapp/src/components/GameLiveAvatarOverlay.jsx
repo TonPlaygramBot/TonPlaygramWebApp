@@ -126,9 +126,14 @@ const AVATAR_FRAME_STYLES = Object.freeze({
   boxShadow: '0 0 0 1px rgb(110 231 183 / 0.85)'
 });
 
-export default function GameLiveAvatarOverlay({ gameSlug, children, onlineOnly = false }) {
+export default function GameLiveAvatarOverlay({ gameSlug, children, onlineOnly = false, tableId, matchAccountId }) {
   const { search } = useLocation();
-  const params = useMemo(() => new URLSearchParams(search), [search]);
+  // Backgammon receives its active seat from the server after matchmaking.
+  // A pasted invite URL alone must never create a camera session.
+  const params = useMemo(() => gameSlug === 'backgammon'
+    ? new URLSearchParams({ mode: 'online', tableId: tableId || '', accountId: matchAccountId || '' })
+    : new URLSearchParams(search), [search, gameSlug, tableId, matchAccountId]);
+  if (gameSlug === 'backgammon' && (!tableId || !matchAccountId)) return children;
   const isOnline = params.get('mode') === 'online';
   const previewOnly = gameSlug === 'poolroyale' && !isOnline;
   // A private elimination code is not a verified avatar room. Never attach
@@ -142,9 +147,10 @@ export default function GameLiveAvatarOverlay({ gameSlug, children, onlineOnly =
   // Leaving or changing matches releases media and requires a fresh opt-in.
   return (
     <LiveAvatarSession
-      key={previewOnly ? `pool-preview:${search}` : roomId}
+      key={previewOnly ? `pool-preview:${search}` : gameSlug === 'backgammon' ? `${roomId}:${matchAccountId}` : roomId}
       gameSlug={gameSlug}
       roomId={roomId}
+      matchAccountId={params.get('accountId') || ''}
       previewOnly={previewOnly}
     >
       {children}
@@ -152,11 +158,12 @@ export default function GameLiveAvatarOverlay({ gameSlug, children, onlineOnly =
   );
 }
 
-function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
+function LiveAvatarSession({ gameSlug, roomId, previewOnly, children, matchAccountId }) {
   const { search } = useLocation();
   const isCheckers = gameSlug === 'checkersbattleroyal';
+  const isBackgammon = gameSlug === 'backgammon';
   const isPool = gameSlug === 'poolroyale';
-  const compactCall = isCheckers || isPool;
+  const compactCall = isCheckers || isPool || isBackgammon;
   const isSnooker = gameSlug === 'snookerroyale';
   const avatarLayer = isPool || isSnooker ? 'z-[55]' : 'z-[18]';
   const usesOpponentAvatar = gameSlug === 'domino-royal' || compactCall || isSnooker;
@@ -198,7 +205,7 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
     enabled: liveMode,
     video: !audioOnly,
     localOnly: previewOnly,
-    matchAccountId: new URLSearchParams(search).get('accountId') || ''
+    matchAccountId
   });
 
   // Do not infer a multiplayer seat from a socket's arrival order or display name.
@@ -271,6 +278,7 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
       for (const context of contexts) {
         // Target only the photo: keep the Checkers name and turn ring visible.
         const selectors = isPool ? ['[data-pool-avatar="self"]'] :
+          isBackgammon ? ['[data-self-player="true"] .seat-badge-core'] :
           isSnooker ? ['[data-snooker-avatar="self"]'] :
           isCheckers ? ['[data-self-player="true"] img'] : AVATAR_ANCHOR_SELECTORS;
         for (const selector of selectors) {
@@ -337,7 +345,8 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
       const opponentNodes = [];
       const opponentBoundsList = [];
       if (!previewOnly && usesOpponentAvatar) for (const context of contexts) {
-        const selector = isPool ? '[data-pool-avatar="opponent"]' : isSnooker ? '[data-snooker-avatar="opponent"]' : isCheckers
+        const selector = isBackgammon ? '[data-self-player="false"] .seat-badge-core' :
+          isPool ? '[data-pool-avatar="opponent"]' : isSnooker ? '[data-snooker-avatar="opponent"]' : isCheckers
           ? '[data-self-player="false"] img'
           : '[data-player-index]:not([data-self-player="true"]) .seat-badge-core';
         context.doc.querySelectorAll(selector).forEach(candidate => {
@@ -436,7 +445,7 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
       window.removeEventListener('orientationchange', scheduleApply);
       window.removeEventListener('scroll', scheduleApply, true);
     };
-  }, [gameSlug, isCheckers, isPool, isSnooker, previewOnly, usesOpponentAvatar, search, liveMode]);
+  }, [gameSlug, isBackgammon, isCheckers, isPool, isSnooker, previewOnly, usesOpponentAvatar, search, liveMode]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
@@ -493,7 +502,7 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
   }, [opponentAnchorElement, remoteHasVideo, previewOnly]);
 
   useEffect(() => {
-    if (previewOnly || typeof window === 'undefined') return undefined;
+    if (previewOnly || isBackgammon || typeof window === 'undefined') return undefined;
     const handleStartEvent = (event) => {
       if (isSnooker && hasBlockingOverlay) return;
       const eventSlug = event?.detail?.gameSlug;
@@ -505,7 +514,7 @@ function LiveAvatarSession({ gameSlug, roomId, previewOnly, children }) {
     return () => {
       window.removeEventListener('tonplaygram:live-avatar:start', handleStartEvent);
     };
-  }, [gameSlug, hasBlockingOverlay, isSnooker, previewOnly]);
+  }, [gameSlug, hasBlockingOverlay, isBackgammon, isSnooker, previewOnly]);
 
   const poolAvatarCall = isPool ? {
     previewOnly,

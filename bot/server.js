@@ -23,6 +23,7 @@ import { createRacingExplore } from './services/racingExplore.js';
 import { createKartStakeService } from './services/kartStake.js';
 import KartMatch from './models/KartMatch.js';
 import { createAirHockeyElimination } from './services/airHockeyElimination.js';
+import { createBackgammon } from './services/backgammon.js';
 import { createTennisRoyal } from './services/tennisRoyal.js';
 import { LudoBattleGame } from './logic/ludoBattleGame.js';
 import { GameRoomManager } from './gameEngine.js';
@@ -750,6 +751,12 @@ function sendLiveChatPeers(roomId, excludedSocketId, event, payload) {
 const lobbyTables = {};
 const tableMap = new Map();
 const airElimination = createAirHockeyElimination();
+const backgammon = createBackgammon({
+  onInactive(tableId) {
+    const raw = `live-backgammon-${tableId}`;
+    pruneBilliardLiveMembers(raw, normalizeLiveChatRoomId(raw), parseBilliardLiveRoom(raw));
+  }
+});
 const tennisRoyal = createTennisRoyal({io,tableMap});
 const tabletennisRoyal = createTableTennisRoyal({io,tableMap});
 app.set('gameManager', gameManager);
@@ -2361,11 +2368,12 @@ function normalizeLiveChatRoomId(roomId) {
 }
 
 function parseBilliardLiveRoom(raw) {
-  const match = /^live-(poolroyale|snookerroyale)(?:-(.*))?$/.exec(raw);
+  const match = /^live-(poolroyale|snookerroyale|backgammon)(?:-(.*))?$/.exec(raw);
   return match ? { gameType: match[1], tableId: match[2] || '' } : null;
 }
 function billiardLiveAccount(socket, room, tableMap, now = Date.now()) {
   if (!socket?.connected || !room?.tableId) return null;
+  if (room.gameType === 'backgammon') return backgammon.liveAccount(socket, room.tableId, now);
   const auth = socket.data?.socialAuth;
   const accountId = String(auth?.auth?.accountId || '');
   const table = tableMap.get(room.tableId);
@@ -2457,6 +2465,7 @@ io.on('connection', (socket) => {
   });
   racingExplore.attach(socket);
   airElimination.attach(socket);
+  backgammon.attach(socket);
   tennisRoyal.attach(socket);
   tabletennisRoyal.attach(socket);
   const authAccountId = resolveTpcIdentity(socket.handshake?.auth || {});

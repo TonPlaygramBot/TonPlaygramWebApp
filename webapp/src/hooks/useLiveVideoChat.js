@@ -45,7 +45,7 @@ export default function useLiveVideoChat({ roomId, displayName, enabled, video =
 
   const safeRoomId = useMemo(() => String(roomId || '').trim(), [roomId]);
 
-  const securedBilliardRoom = !localOnly && /^live-(poolroyale|snookerroyale)-/.test(safeRoomId);
+  const securedBilliardRoom = !localOnly && /^live-(poolroyale|snookerroyale|backgammon)-/.test(safeRoomId);
   useEffect(() => {
     if (!enabled) deniedBilliardRoomRef.current = false;
   }, [enabled, safeRoomId]);
