@@ -317,11 +317,17 @@ export function aiInput(r, track, time, difficulty = 'street', racers = [], opti
   }
   const cornerCorrection=localCircuit&&rivalCornerCorrection(role,r,time,turn,safeSpeed,tactics.blocked);
   safeSpeed=Math.min(safeSpeed,tactics.speedLimit);
-  const misaligned = Math.abs(turn) > .55 && r.speed > 8;
-  const braking = blocked || misaligned || cornerCorrection || r.speed > safeSpeed + .55;
-  // Coast before braking on the same speed budget as the rest of the field.
-  // This limits pedal chatter and helps rivals carry pace out of a bend.
-  const accelerating = !braking && r.speed < safeSpeed - .35;
+  const tightTurn = Math.abs(turn) > .55;
+  // Keep a Pro rival on the brakes while the corner limit is falling.
+  // Once released, coast through the remaining gap. A tighter limit
+  // from traffic or a bump still owns the normal pedal thresholds.
+  const approaching = pace?.approaching && safeSpeed === pace.speed;
+  const brakeAt = approaching && r.braking ? safeSpeed - 1.2 : safeSpeed + .55;
+  const braking = blocked || (tightTurn && r.speed > 8) || cornerCorrection || r.speed > brakeAt;
+  // The full-lock cap is below the slowest planned corner. Avoid
+  // immediately accelerating back across it at the next fixed step.
+  const accelerating = !braking && r.speed < safeSpeed - (approaching ? 2 : .35) &&
+    (!pace || !tightTurn || r.speed < 7.5);
   const recovery=(r.aiStuckTime||0)>3 && time-(r.recoveryAt??-10)>6
     ? aiRecoveryPose(r,n,track,racers,localCircuit&&role?reservations??[]:undefined) : null;
   // A boost pickup would undermine the same clearance check as nitro.

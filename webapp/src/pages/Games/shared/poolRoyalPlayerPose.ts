@@ -294,6 +294,7 @@ export function createBridgeMotion(human: HumanRig) {
   const fitted = new THREE.Vector3();
   return {
     position, rotation, fingers,
+    restPole: undefined as THREE.Vector3 | undefined,
     capture(fit = 1) {
       if (fit) position.lerp(human.bones.leftHand!.getWorldPosition(fitted), fit);
       human.bones.leftHand!.getWorldQuaternion(rotation).normalize();

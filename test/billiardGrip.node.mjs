@@ -220,6 +220,78 @@ test('Turi lifts his bridge over the rail and picks it up from the shot as the w
   }
 });
 
+test('both seats reach for the mechanical rest and release it from the planted grip', async t => {
+  const turi = await loadTuri(t);
+  const model = await loadPoseModel();
+  for (const game of ['pool', 'snooker']) {
+    const snooker = game === 'snooker';
+    const m = snooker ? await readSnookerViewMetrics() : await readPoolRoyalMetrics();
+    const cueRadius = m.ballR * .009 / .0525;
+    const wood = createPoolRoyalCue({ ballRadius: m.ballR, length: m.cueLength, tipRadius: cueRadius, snooker });
+    const stick = new THREE.Group();
+    stick.add(wood.body);
+    const ball = new THREE.Vector3(0, m.ballY, snooker ? 0 : -.13 * m.playL);
+    const aimForward = new THREE.Vector3(0, 0, -1);
+    const cueTip = ball.clone().addScaledVector(aimForward, -m.ballR);
+    const cueBack = cueTip.clone().addScaledVector(aimForward, -wood.tipLocal.distanceTo(wood.buttLocal));
+    cueBack.y += .035 * m.cueLength;
+    // Centre-table left-side placement from resolveSnookerReachPlacement.
+    // Pool instead fits its own rest from the ball position.
+    const support = snooker ? {
+      restGrip: new THREE.Vector3(-7.856, 15.564, 87.441),
+      restDirection: new THREE.Vector3(.10858, -.06501, -.99196),
+      extensionRear: new THREE.Vector3(0, 13.83, 76.281)
+    } : null;
+    for (const activeSeat of ['A', 'B']) {
+      const scene = new THREE.Scene();
+      const players = new PoolRoyalHumanPlayers(scene, {
+        ...m, liveEquipment: game, realisticMovement: !snooker, model,
+        targetHeight: snooker ? (m.clothY - m.floorY) * 1.88 : undefined,
+        localPlayer: { seat: 'A', modelUrl: selectedPlayerUrl(), model: turi.scene },
+        carryCue: { stick, tip: wood.tipLocal, butt: wood.buttLocal }
+      });
+      t.after(() => players.dispose());
+      assert.ok(await players.ready);
+      const actor = players.players.find(player => player.seat === activeSeat);
+      const { leftHand, leftLowerArm } = actor.human.bones;
+      const finger = actor.human.leftFingers.find(b => b.name.endsWith('Middle3'));
+      const unit = players.referenceScale * CFG.humanScale;
+      const fps = activeSeat === 'B' ? 60 : 30;
+      let previous, planted;
+      for (let i = 0; i < fps; i++) {
+        const time = i / fps;
+        const state = !i || time >= .6 ? 'idle' : time < .5 ? 'dragging' : 'striking';
+        const cueBall = ball.clone().addScaledVector(aimForward, Math.max(0, time - .6) * 2 * unit);
+        players.update(1 / fps, {
+          activeSeat, state, cueBall, aimForward, cueTip, cueBack, cueRadius, nowMs: time * 1000, power: .3,
+          support: state === 'idle' ? null : support,
+          bridgeBounds: { halfWidth: m.playW / 2, halfLength: m.playL / 2 },
+          bridgeRailY: m.clothY + m.railH, bridgeObstacles: [{ position: cueBall, radius: m.ballR }]
+        });
+        scene.updateMatrixWorld(true);
+        const wrist = point(leftHand), pad = point(finger), elbow = point(leftLowerArm);
+        const rotation = leftHand.getWorldQuaternion(new THREE.Quaternion()).normalize();
+        const label = game + ' ' + activeSeat + ' frame ' + i;
+        assert.ok(actor.handClear, label);
+        if (previous) {
+          assert.ok(wrist.distanceTo(previous.wrist) < 5 * unit / fps, label + ' wrist jump');
+          assert.ok(pad.distanceTo(previous.pad) < 6 * unit / fps, label + ' finger jump');
+          assert.ok(elbow.distanceTo(previous.elbow) < 7 * unit / fps, label + ' elbow flip');
+          assert.ok(rotation.angleTo(previous.rotation) < 21 / fps, label + ' wrist flip');
+        }
+        if (state === 'striking') {
+          assert.ok(actor.lastRest && players.atTable, label + ' on the rest');
+          planted ??= pad;
+          assert.ok(pad.distanceTo(planted) < .0001 * unit, label + ' steady grip');
+        }
+        if (time === .6) assert.ok(pad.distanceTo(planted) < 1.5 * unit / fps, label + ' release');
+        previous = { wrist, pad, elbow, rotation };
+      }
+      assert.equal(actor.human.poseT, 0);
+    }
+  }
+});
+
 test('all 15 opponents grip and strike on each live table with Turi in either seat', async t => {
   const turi = await loadTuri(t);
   const stored = new Map();

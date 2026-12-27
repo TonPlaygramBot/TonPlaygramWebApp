@@ -607,13 +607,23 @@ export class PoolRoyalHumanPlayers {
       const lifting = state === 'idle' && player.carry && player.carry.weight > 0;
       const slope = lifting ? player.lastSlope ?? 0 : (back.y - tip.y) / Math.max(.001, back.distanceTo(tip));
       const raised = lifting ? player.lastRest : !!reachPose;
-      if (state !== 'idle') {
+      if (state !== 'idle' && !player.strokePose) {
         player.lastSlope = slope;
         player.lastRest = raised;
       }
+      const bridgeMotion = player.bridgeMotion;
       if (this.options.liveEquipment && raised && !player.strokePose) {
         clearRaisedHandle(human, aim, slope);
-        if (reachPose) player.restHand?.(reachPose.restGrip, reachPose.restDirection, .011 * CFG.scale);
+        if (reachPose && (!bridgeMotion || human.poseT > .1)) {
+          // Fit the final closed grip before blending the wrist in world
+          // space. The table removes its rest as soon as the shot ends.
+          const contact = player.restHand?.(reachPose.restGrip, reachPose.restDirection,
+            .011 * CFG.scale, bridgeMotion ? 1 : undefined);
+          if (bridgeMotion && contact) {
+            bridgeMotion.restPole = contact.restPole;
+            if (human.poseT < 1) bridgeMotion.capture();
+          }
+        }
       }
       if (player.strokePose) {
         human.modelRoot.position.copy(player.strokePose.position);
@@ -625,7 +635,7 @@ export class PoolRoyalHumanPlayers {
         const heel = .105 * CFG.humanScale;
         const onRail = contactScene && (Math.abs(bridge.x - heel * aim.x) >= contactScene.inner.halfWidth ||
           Math.abs(bridge.z - heel * aim.z) >= contactScene.inner.halfLength);
-        const bridgeMotion = raised ? undefined : player.bridgeMotion;
+        if (bridgeMotion && !raised) bridgeMotion.restPole = undefined;
         if (!raised) refinePoolRoyalBridge(human, bridge, aim, clothY, bridgeStyle,
           (this.options.realisticMovement || this.options.liveEquipment) && state !== 'idle'
             ? { back, tip, bridgeRoll, radius: (frame.cueRadius ?? (frame.cueBall.y - this.options.clothY) * 0.243) / this.referenceScale }
@@ -642,7 +652,8 @@ export class PoolRoyalHumanPlayers {
       // Snooker's table-owned rest has already cleared the rails and balls.
       // A second hand correction here would move the wrist off its handle.
       if (active && contactScene && human.poseT > 0.05 && !(support && reachPose)) {
-        player.handClear = protectPoolRoyalBridge(human, contactScene, aim, !player.strokePose && !reachPose);
+        player.handClear = protectPoolRoyalBridge(human, contactScene, aim, !player.strokePose && !reachPose,
+          bridgeMotion?.restPole);
       }
       if (rearGrip && (player.grip || player.carry)) {
         const axis = tip.clone().sub(back);

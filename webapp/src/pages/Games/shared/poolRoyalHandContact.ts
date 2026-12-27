@@ -87,11 +87,11 @@ export function poolRoyalHandContact(human: HumanRig, scene: HandContactScene) {
 /** Keep fingers and heel out of geometry even during the blend into the stance.
  * Prefer a nearby bridge along the shaft and lift the hand over a crowded rail. */
 export function protectPoolRoyalBridge(human: HumanRig, scene: HandContactScene,
-  forward: THREE.Vector3, allowSlide = true) {
+  forward: THREE.Vector3, allowSlide = true, restPole?: THREE.Vector3) {
   const b = human.bones;
   const original = b.leftHand!.getWorldPosition(new THREE.Vector3());
   const rotation = b.leftHand!.getWorldQuaternion(new THREE.Quaternion()).normalize();
-  const pole = new THREE.Vector3(forward.z, 0.16, -forward.x).addScaledVector(forward, -0.3).normalize();
+  const pole = restPole ?? new THREE.Vector3(forward.z, 0.16, -forward.x).addScaledVector(forward, -0.3).normalize();
   const place = (target: THREE.Vector3) => {
     solveArm(b.leftUpperArm!, b.leftLowerArm!, b.leftHand!, target, pole);
     b.leftHand!.quaternion.copy(b.leftHand!.parent!.getWorldQuaternion(new THREE.Quaternion()).normalize().invert().multiply(rotation)).normalize();

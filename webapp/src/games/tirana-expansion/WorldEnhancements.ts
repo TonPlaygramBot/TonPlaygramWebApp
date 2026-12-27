@@ -77,7 +77,7 @@ export class WorldEnhancements extends ExistingEnhancements {
   readonly junctionDetails:UrbanJunctionDetails;
   readonly dimensionalSigns:DimensionalSigns;
   readonly regionalArchitecture:RegionalArchitecture;
-  readonly housing=new HousingDetails();
+  readonly housing:HousingDetails;
   readonly eastern=new EasternDistricts();
   readonly tradeDetails:StreetLifeLayer;
   readonly fuelBrands:StreetLifeLayer;
@@ -118,6 +118,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     super(false);
     // Both close-detail kits must agree on who owns a ground-floor bay.
     // Do not reserve a window where the active race already excluded the shop.
+    this.housing=new HousingDetails(undefined,options.modeledGlass?options.streetGlassWeather:undefined);
     const raceRibbon=options.track?ribbonExclusion(options.track):undefined;
     this.tabakeve=new TabakeveQuarterLayer(options);
     const overlapsShop=this.tabakeve.shopClearance(storefrontOpenings([...STREET_LIFE.storefronts,...ADDITIONAL_COMMERCIAL_FRONTAGES,
@@ -198,6 +199,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.transit.setNightRetail();
     this.neighbourhood.setNightRetail();
     this.facadeCompletion.setNightWindows();
+    this.housing.setNightWindows();
     this.dimensionalSigns.setNightRetail();
     this.buildingBrands.setNightRetail();
     this.fuelBrands.setNightRetail();

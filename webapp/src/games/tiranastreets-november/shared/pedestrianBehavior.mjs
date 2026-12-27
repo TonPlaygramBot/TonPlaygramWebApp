@@ -110,7 +110,7 @@ export function rememberPedestrianThreat(n,source,time,duration=10){
 }
 /** Stay on connected walking paths; crossing vehicles get right of way before
  * stepping off a kerb. A threat changes the route goal, not world position. */
-export function pedestrianIntent(n,state,nearVehicles,nearPeople,world,neighbors=crowdNeighbors(n,nearPeople),players=Object.values(state.players),canSee=()=>true,measureVehicle){
+export function pedestrianIntent(n,state,nearVehicles,nearPeople,world,neighbors=crowdNeighbors(n,nearPeople),players=Object.values(state.players),canSee=()=>true,measureVehicle,canRest){
   const time=state.elapsed;
   if(!n.path?.length)return {goal:n,speed:0,anim:'idle'};
   if (n.cityHost && time >= n.panicUntil) {
@@ -185,7 +185,12 @@ export function pedestrianIntent(n,state,nearVehicles,nearPeople,world,neighbors
       // Rest away from a busy crossing so one idle person cannot dam the path.
       if(!beside&&n.motion!=='cycle'&&neighbors.length<3&&(hash(n)+n.visits)%4===0)n.restUntil=time+1.5+(hash(n)%30)/10;
     }
-    if(time<(n.restUntil||0)){n.behavior='rest';return {goal:n,speed:0,anim:'idle'};}
+    if(time<(n.restUntil||0)){
+      // Some walking waypoints are mid-crossing. Check the actual position
+      // even during a break, since a crowd can push someone off the curb.
+      if(!canRest||canRest(n)){n.behavior='rest';return {goal:n,speed:0,anim:'idle'};}
+      n.restUntil=0; // Keep the chosen exit and run the traffic checks below.
+    }
     n.behavior='walk';
   }
   let speed=panic?3.8:n.motion==='cycle'?4.2:n.role==='child'?1.9:1.05+(hash(n)%5)*.12;

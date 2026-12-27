@@ -28,6 +28,7 @@ import { tacticalGoal, vehicleBlocks, avoidVehicles, forceBehavior, tacticalFire
 
 // Gameplay-only, bounded systems. The server owns these values in connected runs.
 const clearPavement=(a,b)=>clearRoadSegment([a.x,a.z],[b.x,b.z],.37);
+const offRoad=n=>!onCarriageway(n.x,n.z,.4);
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 // A newly parked car can already overlap the margin. Still allow a
 // correction that moves the pedestrian out, including along a rotated side.
@@ -543,6 +544,7 @@ export function updateCityLife(state, dt, env, mission) {
     p.heat = wantedStars(p.wanted) / 5;
   }
   const {vehicles:vehicleGrid,people:peopleGrid}=citySpatialGrids(state);
+  const canRest=state.mode==='solo'&&env.world===WORLD?offRoad:undefined;
   updatePolicePatrols(state,dt,env,{vehicles:vehicleGrid,people:peopleGrid});
   const unitsById=new Map(),squadLeaders=new Map(),squads=new Map();
   for(const unit of state.units){unitsById.set(unit.id,unit);if(!squadLeaders.has(unit.squadId))squadLeaders.set(unit.squadId,unit);}
@@ -608,7 +610,7 @@ export function updateCityLife(state, dt, env, mission) {
       }
       const nearbyPeople=peopleGrid.near(n.x,n.z,10),neighbors=crowdNeighbors(n,nearbyPeople);
       const intent=greetingIntent(n,state.elapsed,nearVehicles,env.clear)??
-        pedestrianIntent(n,state,nearVehicles,nearbyPeople,env.world,neighbors,players,env.clear,vehicleSize);
+        pedestrianIntent(n,state,nearVehicles,nearbyPeople,env.world,neighbors,players,env.clear,vehicleSize,canRest);
       n.speed=0;
       if(intent.speed>0)walkTo(intent.goal,intent.speed,.4);
       else if(Number.isFinite(intent.glance)){
