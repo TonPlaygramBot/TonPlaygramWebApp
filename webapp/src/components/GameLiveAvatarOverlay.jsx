@@ -7,7 +7,7 @@ import { fitLiveAvatarDock, fitLiveAvatarFrame } from '../utils/liveAvatarFrame.
 
 const activeVideoTrack = (stream) => Boolean(stream?.getVideoTracks?.().some(track => track.readyState !== 'ended' && track.enabled !== false));
 
-function RemoteVideo({ peer, audioOnly = false, muted = false, avatarOnly = false }) {
+export function RemoteVideo({ peer, audioOnly = false, muted = false, avatarOnly = false }) {
   const videoRef = useRef(null);
 
   useEffect(() => {

@@ -163,6 +163,19 @@ const gamesCatalog = [
     description: 'Classic ludo chaos in a battle royale lobby.'
   },
   {
+    name: 'OLIGARCHS – Shqipëri',
+    slug: 'oligarchs',
+    route: '/games/oligarchs/lobby',
+    careerVenue: 'pazari',
+    category: 'Board',
+    inviteFlow: 'room-code',
+    badge: 'Beta',
+    keywords: 'oligarkët shqiperi prona tender ankand ekonomi oligark',
+    image: '/assets/icons/game-covers/oligarchs.jpg',
+    modes: ['Vs AI', 'Online', 'Private room'],
+    description: 'Build your empire. Trade properties and compete for tenders over 12 rounds.'
+  },
+  {
     name: 'Backgammon Royal',
     slug: 'backgammon',
     route: '/games/backgammon/lobby',

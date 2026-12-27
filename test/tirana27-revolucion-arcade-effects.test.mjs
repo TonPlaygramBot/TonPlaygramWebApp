@@ -232,3 +232,50 @@ test('muted and interrupted events drain, playback is bounded and previous attem
   audio.dispose();
   assert.equal(stopped,started);
 });
+
+test('Flaka plays the recorded impact once at contact and releases it on pause', async t => {
+  const {bombSound} = await import('../webapp/src/assets/coreSoundData.js');
+  const recording = {duration:10.704};
+  const played = [];
+  const node = {
+    connect(target) { return target; }, disconnect() {},
+    stop() { this.stopped = true; },
+    start(...args) { if (this.buffer === recording) played.push({source:this, args}); }
+  };
+  const original = globalThis.AudioContext;
+  const audio = new MarchAudio();
+  t.after(() => {
+    audio.dispose();
+    if (original) globalThis.AudioContext = original;
+    else delete globalThis.AudioContext;
+  });
+  globalThis.AudioContext = class {
+    state = 'running';
+    sampleRate = 8000;
+    currentTime = 7;
+    createBuffer(_,length) {
+      const data = new Float32Array(length);
+      return { getChannelData:()=>data };
+    }
+    createGain() { return {...node,gain:{}}; }
+    createBufferSource() { return {...node}; }
+    createBiquadFilter() { return {...node,frequency:{}}; }
+    async resume() {}
+    async suspend() {}
+    async close() {}
+  };
+  t.mock.method(audio,'loadRecording',async (ctx,signal,url)=>url===bombSound ? recording : undefined);
+  audio.enable(true);
+  await Promise.resolve();
+  const frame = game(), event = {...frame.duel.sounds.pop(),kind:'flare',author:-1};
+  frame.duel.sounds.push({...event,material:'',result:'miss'});
+  audio.arcade(frame);
+  assert.equal(played.length,0);
+  frame.duel.sounds.push(event, {...event});
+  audio.arcade(frame);
+  assert.equal(played.length,1);
+  assert.deepEqual(played[0].args,[7,.095,3.2]);
+  audio.enable(false);
+  assert.ok(played[0].source.stopped);
+  assert.equal(audio.arcadeVoices.size,0);
+});

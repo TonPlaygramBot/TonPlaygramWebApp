@@ -5,18 +5,7 @@ import { isCheckersTap } from '../../pages/Games/shared/checkersPresentation.js'
 const SIZE = 8;
 const CENTRE = (SIZE - 1) / 2;
 
-// An imported board can have a raised rim. Sample a playable square, not
-// the top of the decorative frame or the height of the loading board.
-export function checkersSurfaceY(board, tile, fallback) {
-  board.updateWorldMatrix(true, true);
-  const y = new THREE.Box3().setFromObject(board).max.y;
-  if (!Number.isFinite(y)) return fallback;
-  const ray = new THREE.Raycaster(
-    new THREE.Vector3(tile / 2, y + tile, -tile / 2),
-    new THREE.Vector3(0, -1, 0)
-  );
-  return ray.intersectObject(board, true)[0]?.point.y ?? fallback;
-}
+export { boardSurfaceY as checkersSurfaceY } from '../chess/boardCraft.ts';
 
 // The caller supplies the legal moves for this turn, including any
 // compulsory continuation. A piece with two jumps needs only one halo.

@@ -69,7 +69,7 @@ afterEach(async () => {
   delete globalThis.IS_REACT_ACT_ENVIRONMENT;
 });
 
-it('opens and closes inside the chess lobby preserving a private game without joining a table', async () => {
+it('the chess lobby keeps the private game code without opening tactics or joining a table', async () => {
   await act(async () =>
     root.render(
       <MemoryRouter
@@ -82,18 +82,29 @@ it('opens and closes inside the chess lobby preserving a private game without jo
     )
   );
   expect(find('input').value).toBe('CLUB');
-  await tap('button[aria-haspopup=dialog]');
+  expect(find('dialog')).toBeNull();
+  expect(find('button[aria-label="Close tactics"]')).toBeNull();
+  expect(account.emit).not.toHaveBeenCalled();
+  expect(account.balance).not.toHaveBeenCalled();
+});
+
+// The tactics entry was removed from the production lobby in 7f769d2d.
+// Exercise the retained puzzle component directly, including close and resume.
+it('closes a solved puzzle and resumes on the next board without joining a table', async () => {
+  const close = vi.fn(() => root.render(null));
+  const open = () => act(async () => root.render(<TacticsBoard onClose={close} />));
+  await open();
   expect(host.querySelectorAll('[data-square]')).toHaveLength(64);
   await sq('h5');
   expect(find('[data-square=f7]').classList.contains('take')).toBe(true);
   await sq('f7');
   expect(find('.ct-note.won').textContent).toContain('Checkmate');
   await tap('button[aria-label="Close tactics"]');
+  expect(close).toHaveBeenCalledOnce();
   expect(find('dialog')).toBeNull();
-  expect(find('input').value).toBe('CLUB');
   expect(account.emit).not.toHaveBeenCalled();
   expect(account.balance).not.toHaveBeenCalled();
-  await tap('button[aria-haspopup=dialog]');
+  await open();
   expect(find('.chess-tactics select').value).toBe('1');
   expect(find('.ct-board button').dataset.square).toBe('h1');
 });

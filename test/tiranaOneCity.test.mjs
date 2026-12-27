@@ -49,7 +49,8 @@ test('New halls use the live catalogue without duplicating contact NPCs or reope
   const player={health:100};
   assert.equal(CITY_VENUES.length,26);
   const games=new Set(CITY_VENUES.flatMap(v=>v.games.map(g=>g.slug)));
-  assert.equal(games.size,15);
+  assert.equal(games.size,16);
+  assert.equal(club('pazari').games.find(g=>g.slug==='oligarchs')?.route,'/games/oligarchs/lobby');
   assert.equal(club('pazari').games.find(g=>g.slug==='backgammon')?.route,'/games/backgammon/lobby');
   assert.equal([...games].some(id=>/golf|bowling/i.test(id)),false);
   for(const branch of CITY_VENUES.filter(v=>v.home)){

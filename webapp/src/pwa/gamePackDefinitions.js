@@ -112,6 +112,10 @@ const gamesWithoutPlayerCharacters = new Set([
 
 const covered = new Set(heavyPacks.flatMap(pack => pack.gameSlugs || []));
 const extraFiles = {
+  oligarchs: [
+    'assets/ludo/audio/step.wav',
+    ...Array.from({ length: 8 }, (_, i) => 'assets/tirana-streets/population/citizen-' + i + '.glb')
+  ],
   texasholdem: ['texas-holdem.js'],
   snake: [READY_PLAYER_ME_MODEL_URL.slice(1)],
   'domino-royal': ['domino-royal-game.js'],

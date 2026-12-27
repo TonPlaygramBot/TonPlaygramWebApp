@@ -147,7 +147,7 @@ export function applySeatedBoardPose(rig: SeatedHumanRig, mode = 'idle', intensi
   const breathe = Math.sin(performance.now() * 0.002) * 0.01;
 
   // Baseline pose tuned to match the seated portrait reference:
-  // upright torso, shoulders open, both arms spread and hovering over chair arms.
+  // upright torso and seated hips. The bundled RPM avatar has its own arm fit below.
   addBonePos(rig, rig.hips, 0, -0.332, -0.052);
   addBoneRot(rig, rig.hips, -0.02, 0, 0);
   addBoneRot(rig, rig.spine, 0.1 + breathe * 0.5, 0, 0);
@@ -261,6 +261,22 @@ export function applySeatedBoardPose(rig: SeatedHumanRig, mode = 'idle', intensi
   } else {
     addBoneRot(rig, rig.rightUpperArm, shoulderX, shoulderY, shoulderZ);
     addBoneRot(rig, rig.rightForeArm, forearmX, forearmY, forearmZ);
+  }
+  // Measured on chess-human.glb. Rest elbows beside the ribcage and
+  // wrists ~30 cm from the centreline, clear of the playing squares.
+  // Fade the right side into the original IK seed before fingers close.
+  if (rig.characterId === 'rpm-current' && !rig.root.userData.arenaDetail) {
+    addBoneRot(rig, rig.leftUpperArm, 0.008, 0.375, 0.571);
+    addBoneRot(rig, rig.leftForeArm, -1.118, -0.291, 0.425);
+    addBoneRot(rig, rig.leftHand, 0.307, 0.088, -0.26);
+    const rest = mode === 'idle' ? 1 : mode === 'reachPiece' ? 1 - t : 0;
+    addBoneRot(rig, rig.rightUpperArm,
+      shoulderX + 0.392 * rest, shoulderY - 0.295 * rest, shoulderZ + 0.458 * rest);
+    addBoneRot(rig, rig.rightForeArm,
+      forearmX - 0.521 * rest, forearmY + 0.349 * rest, forearmZ - 0.704 * rest);
+    wristX += 0.446 * rest;
+    wristY -= 0.055 * rest;
+    wristZ += 0.256 * rest;
   }
   addBoneRot(rig, rig.rightHand, wristX, wristY, wristZ);
   applyHandGrip(rig, 'right', rightHandGrip);

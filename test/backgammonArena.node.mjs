@@ -6,6 +6,7 @@ import * as THREE from '../webapp/node_modules/three/build/three.module.js';
 import { GLTFLoader } from '../webapp/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
 import { READY_PLAYER_ME_MODEL_URL, TURI_MODEL_URL } from '../webapp/src/config/playerCharacter.js';
 import { createArena } from '../webapp/src/games/backgammon/arena.js';
+import { BOARD_SCALE, fitCamera } from '../webapp/src/games/backgammon/perspective.mjs';
 
 const position = (object) => object.getWorldPosition(new THREE.Vector3());
 
@@ -28,6 +29,18 @@ test('Backgammon seats the local GLBs opposite one another and poses the correct
   await setImmediate();
   assert.deepEqual(urls, [TURI_MODEL_URL, READY_PLAYER_ME_MODEL_URL]);
   const seats = ['Turi', 'Opponent'].map((name) => scene.getObjectByName(name));
+  // Each corner must rest on the actual octagonal felt, not just its bounding box.
+  const felt = seats[0].parent.children
+    .flatMap((node) => node.children)
+    .find((mesh) => mesh.geometry?.type === 'ShapeGeometry');
+  assert.ok(felt);
+  felt.updateWorldMatrix(true, false);
+  const probe = new THREE.Raycaster();
+  for (const x of [-0.7, 0.7])
+    for (const z of [-0.56, 0.56]) {
+      probe.set(new THREE.Vector3(x * BOARD_SCALE, 1, z * BOARD_SCALE), new THREE.Vector3(0, -1, 0));
+      assert.ok(probe.intersectObject(felt, false).length > 0, 'case corner missed the felt');
+    }
   const palms = seats.map((seat) => seat.getObjectByName('snake-right-palm'));
   const rest = palms.map(position);
   for (const [i, seat] of seats.entries()) {
@@ -50,6 +63,23 @@ test('Backgammon seats the local GLBs opposite one another and poses the correct
     assert.ok(rest[1 - turn].distanceTo(position(palms[1 - turn])) > 0.14);
     assert.ok(rest[turn].distanceTo(position(palms[turn])) < 0.01);
   }
+  // The player view should clip the local head, leaving the moving hand in frame.
+  fitCamera(camera, 390, 570, 0);
+  for (const activity of ['idle', 'roll', 'move']) {
+    for (let i = 0; i < 25; i++) {
+      arena.update(1 / 60, 1, activity, new THREE.Vector3(0.12, 0.06, 0.03));
+      const hand = position(palms[0]).project(camera);
+      assert.ok(Math.max(Math.abs(hand.x), Math.abs(hand.y), Math.abs(hand.z)) < 1);
+    }
+    const actor = seats[0].children.find((node) => node.userData.playerCharacterId);
+    assert.ok(actor.visible);
+    const head = actor.getObjectByProperty('isSkinnedMesh', true).skeleton.bones.find((bone) =>
+      /head$/i.test(bone.name)
+    );
+    assert.ok(position(head).project(camera).z < -1, 'head entered the player view');
+  }
+  fitCamera(camera, 390, 570, 1);
+  assert.equal(camera.near, 0.025);
   camera.position.set(0, 0.6, 1.26);
   arena.update(1 / 60, 1, 'idle');
   const visible = [];
