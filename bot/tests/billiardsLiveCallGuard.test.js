@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 const server = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
 const hook = readFileSync(new URL('../../webapp/src/hooks/useLiveVideoChat.js', import.meta.url), 'utf8');
-function serverHarness() {
+function serverHarness(oligarchs) {
   const helper = server.slice(server.indexOf('function normalizeLiveChatRoomId('), server.indexOf('const billiardLiveSweep'));
   const handlers = server.slice(server.indexOf("  socket.on('liveChat:join'"), server.indexOf("  socket.on('friendCall:invite'"));
-  return new Function(`
+  return new Function('oligarchs',`
     const liveChatRooms=new Map(), tableMap=new Map(), io={sockets:{sockets:new Map()}};
     const sendLiveChatPeers=(room,excluded,e,p)=>{for(const sid of liveChatRooms.get(room)?.keys()||[])if(sid!==excluded)io.sockets.sockets.get(sid)?.emit(e,p)};
     const emitDirectSocket=(io,sid,e,p)=>io.sockets.sockets.get(sid)?.emit(e,p);
@@ -21,7 +21,7 @@ function serverHarness() {
       return {socket,h,events};
     }
     return {socketFor,tableMap,liveChatRooms,removeSocketFromLiveChat,pruneSocketBilliardLiveMembership};
-  `)();
+  `)(oligarchs);
 }
 test('billiard room requires strict proof, canonical game/table seat, room, and no duplicate device; signal and cleanup follow verified members', async()=>{
   const h=serverHarness(), roomId='live-snookerroyale-t', key='livechat:'+roomId;
@@ -90,4 +90,31 @@ test('secured call hook ignores wrong-room events and releases local resources f
   r=clientHarness();r.handleAuthenticationRequired();assert.equal(r.state.stopped,1);
   r=clientHarness();r.handleSocketDisconnect();assert.equal(r.state.stopped,1);
   r=clientHarness(false);r.handleRoomFull(wrong);assert.equal(r.state.stopped,0);assert(r.state.err);
+});
+test('OLIGARCHS call holds four verified seats, excludes outsiders and revokes expired members', async () => {
+  const roomId = 'live-oligarchs-TABLE2';
+  const key = 'livechat:' + roomId;
+  const active = new Set(['a', 'b', 'c', 'd']);
+  const h = serverHarness({
+    liveAccount(socket, code) {
+      return code === 'TABLE2' && active.has(socket.id) ? socket.data.playerId : null;
+    }
+  });
+  const [a, b, c, d, x] = ['a', 'b', 'c', 'd', 'x'].map(id => h.socketFor(id, id));
+  const join = p => p.h['liveChat:join']({ roomId });
+  await join(x);
+  assert.equal(x.events.at(-1)[0], 'liveChat:room-full');
+  for (const p of [a, b, c, d]) await join(p);
+  assert.equal(h.liveChatRooms.get(key).size, 4);
+  assert(!a.socket.rooms.has(key));
+  assert.equal(d.events.at(-1)[1].participants.length, 3);
+  assert(d.events.at(-1)[1].participants.every(p => !p.accountId));
+  const signal = { roomId, targetSocketId: 'a', data: { type: 'offer' } };
+  d.h['liveChat:signal'](signal);
+  assert.equal(a.events.at(-1)[0], 'liveChat:signal');
+  active.delete('d');
+  d.h['liveChat:signal'](signal);
+  assert.equal(a.events.at(-1)[0], 'liveChat:peer-left');
+  assert.equal(d.events.at(-1)[0], 'liveChat:room-full');
+  assert.equal(h.liveChatRooms.get(key).size, 3);
 });
