@@ -46,11 +46,12 @@ export function MarchBanner({game, march, hall}: Props & {hall?:{name:string;ent
   </section>;
 }
 
-const count = (march:March, kind:March['kit']) => kind === 'pad' ? '∞' : march.ammo[kind];
+type Bag=Pick<March,'kit'|'ammo'|'busy'>;
+const count = (march:Bag, kind:March['kit']) => kind === 'pad' ? '∞' : march.ammo[kind];
 
 // Reuse Career's quick rail and thumb layout. The event inventory belongs to
 // the current simulation and is never sent to the Career loadout or wallet.
-export function MarchGear({game, march}: Props) {
+export function MarchGear({game, march, street=false}: {game:StreetCareerRuntime;march:Bag;street?:boolean}) {
   const ready = count(march, march.kit) !== 0;
   return <div className="ts-weapon-switcher ts-weapon-quickhud tsc-carried-gear">
     <section aria-label="Revolucion gear" className="tsc-carried-panel">
@@ -58,6 +59,8 @@ export function MarchGear({game, march}: Props) {
         {items[march.kit].title} · {count(march, march.kit)} · {march.busy ? 'In use' : ready ? 'Hold + drag' : 'Switch gear'}
       </strong>
       <div className="ts-weapon-rail" role="group" aria-label="Revolucion quick select">
+        {street && <button type="button" aria-label="Return to Career gear" className="ts-weapon-all tsc-switch-kit"
+          onClick={()=>game.toggleStreetKit()}><span aria-hidden="true">⇄</span><small>Gear</small></button>}
         {swapOrder.map((kind, i)=>{
           const {icon: Icon, title} = items[kind];
           const ammo = count(march, kind);
@@ -74,7 +77,7 @@ export function MarchGear({game, march}: Props) {
   </div>;
 }
 
-export function MarchPrimary({march, pointer}: {march: March; pointer:ReturnType<typeof useStreetButtons>}) {
+export function MarchPrimary({march, pointer}: {march: Bag; pointer:ReturnType<typeof useStreetButtons>}) {
   const {icon: Icon, title} = items[march.kit];
   const ammo = count(march, march.kit);
   return <button type="button" data-action="march-fire" className="tsc-slot-primary"

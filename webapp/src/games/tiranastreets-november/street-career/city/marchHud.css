@@ -17,3 +17,10 @@
 .tsc .tsc-actions [data-action="march-fire"] {display:grid; place-content:center; justify-items:center}
 .tsc .tsc-actions [data-action="march-fire"] small {margin-top:1px; font-size:11px; font-weight:700}
 .tsc .tsc-actions [data-action="march-guard"][aria-pressed="true"] {color:#153239; background:#9de6d4}
+
+.tsc .ts-weapon-rail .tsc-switch-kit { color:#ffce9e; border-color:#efbb83a8; font-weight:700 }
+.tsc .ts-weapon-rail .tsc-switch-kit span { line-height:1; font-size:20px }
+.tsc .ts-weapon-rail:has(.tsc-switch-kit) {gap:clamp(2px,1vw,5px)}
+@media (max-width:400px) {
+  .tsc .ts-weapon-rail:has(.tsc-switch-kit) > button {width:clamp(40px,12.6vw,48px);min-width:40px}
+}

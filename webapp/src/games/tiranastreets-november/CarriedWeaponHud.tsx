@@ -29,9 +29,9 @@ function Tile({item}:{item:WeaponSlot}){
   : <span className="ts-weapon-icon" aria-hidden="true">{item.icon||'◇'}</span>;
 }
 
-export function CarriedWeaponHud({slots,items,active,disabled=false,status,onSelect,onAssign}:{
+export function CarriedWeaponHud({slots,items,active,disabled=false,status,onSelect,onAssign,onStreetKit}:{
  slots:(string|null)[];items:WeaponSlot[];active:string;disabled?:boolean;
- status?:ReturnType<typeof actionStatus>;
+ status?:ReturnType<typeof actionStatus>;onStreetKit?:()=>void;
  onSelect:(id:string)=>boolean;onAssign:(slot:number,id:string)=>boolean;
 }){
  const [open,setOpen]=useState(false),[target,setTarget]=useState<number|null>(null),[notice,setNotice]=useState('');
@@ -87,6 +87,8 @@ export function CarriedWeaponHud({slots,items,active,disabled=false,status,onSel
       onClick={()=>equip('')}><Tile item={hands}/></button>
     <button ref={bagRef} type="button" disabled={disabled} className="ts-weapon-all" aria-expanded={open} aria-label="Manage carried gear"
       onClick={()=>open?close():(setTarget(null),setOpen(true))}><span aria-hidden="true">▦</span><small>Bag</small></button>
+    {onStreetKit && <button type="button" aria-label="Use Revolucion gear" disabled={disabled}
+      className="ts-weapon-all tsc-switch-kit" onClick={onStreetKit}><span aria-hidden="true">⇄</span><small>Rally</small></button>}
    </div>
   </section>
   {open&&<section className="ts-weapon-picker tsc-carried-picker" aria-label="Manage carried gear">
