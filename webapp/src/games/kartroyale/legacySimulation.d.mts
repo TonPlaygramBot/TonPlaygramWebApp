@@ -2,6 +2,7 @@ export interface Input {
   useItem?: boolean;
   shootBack?: boolean;
   aiRecovery?:{x:number;z:number;yaw:number;index:number;lane?:number}|null;
+  aiEvading?: boolean;
   aiLane?: number;
   aiPassLane?: number;
   aiPassUntil?: number;
