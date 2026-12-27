@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { extinguisherGrip } from './fireKit.mjs';
 import { escortBaton, escortBoot, escortCycle } from './custodyMotion.mjs';
 import type { CustodyPose } from './custody.mjs';
 import type { OfficerSpray } from './officerSpray';
@@ -717,7 +718,7 @@ export function createArcadePose(
         aim.set(sign*(-.085+.56*raised),1.21+.57*raised,-.32-.104*(1-raised));
         point.lerp(group.localToWorld(aim),panic);
       } else if (extinguisher) {
-        point.copy(group.localToWorld(support ? aim.set(-.22,1.22,-.51) : aim.set(.24,1.13,-.35)));
+        point.copy(group.localToWorld(support ? extinguisherGrip(aim,cue?.fireAim,cue?.fireSpray,calm) : aim.set(.24,1.13,-.35)));
       }
       if (sprayHand) {
         // Shorten the reach and tuck the elbow toward the centre line

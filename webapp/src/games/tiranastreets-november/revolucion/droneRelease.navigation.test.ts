@@ -1,0 +1,87 @@
+// @vitest-environment node
+import { expect, it } from 'vitest';
+import { Group, InstancedMesh, Matrix4, Mesh, PerspectiveCamera, Vector3 } from 'three';
+import { createStarMist } from './starMistView';
+import { createFireKit, extinguisherGrip } from './fireKit.mjs';
+import { begin } from './campaign.mjs';
+import { preset } from './session.mjs';
+import { signalDuration, sampleLight } from './mistLight.mjs';
+
+it('lowers a full-size capsule, opens both jaws, then retracts with the aircraft',()=>{
+  const s=begin(0,false,preset('free'));
+  const root=new Group(), draw=createStarMist(root);
+  const {drone:d, light:l}=s.duel;
+  Object.assign(l,{phase:'signal',source:'drone',x:d.x,y:d.y-.48,z:d.z,age:0});
+  draw(s,false,false);
+  const cradle=root.getObjectByName('Drone · release cradle') as InstancedMesh;
+  const caseMesh=root.getObjectByName('Mist capsule · rolled casing') as Mesh;
+  expect(caseMesh.visible && cradle.visible).toBe(true);
+  const get=(i:number)=>{
+    const matrix=new Matrix4();
+    cradle.getMatrixAt(i,matrix);
+    return new Vector3().setFromMatrixPosition(matrix);
+  };
+  const jaw=get(3), scale=caseMesh.parent!.scale.clone();
+  l.age=signalDuration;
+  l.y=d.y-.66;
+  draw(s,false,false);
+  expect(get(3).x).toBeGreaterThan(jaw.x);
+  expect(get(3).y).toBeLessThan(jaw.y);
+  expect(caseMesh.parent!.scale).toEqual(scale);
+  Object.assign(l,{phase:'arrive',fromX:l.x,fromY:l.y,fromZ:l.z,toX:1,toZ:-15,age:.12});
+  sampleLight(l,l.age,l);
+  d.x+=.32;
+  const snapshot=structuredClone(l);
+  draw(s,false,false);
+  expect(l).toEqual(snapshot);
+  expect(cradle.getWorldPosition(new Vector3()).x).toBeCloseTo(d.x);
+  expect(caseMesh.getWorldPosition(new Vector3()).x).toBeCloseTo(l.x);
+  const matrices=cradle.instanceMatrix.array.slice();
+  draw(s,false,false);
+  expect(cradle.instanceMatrix.array).toEqual(matrices);
+  l.age=.8;
+  sampleLight(l,l.age,l);
+  draw(s,false,false);
+  expect(cradle.visible).toBe(false);
+  expect((root.getObjectByName('Mist capsule · billows') as InstancedMesh).count).toBe(16);
+  l.source='kart';
+  draw(s,false,false);
+  expect(caseMesh.visible).toBe(false);
+});
+
+it('aims the hose from the animated wrist, stops immediately, and reuses its spray buffer',()=>{
+  const root=new Group(), kit=createFireKit(root);
+  const mist=root.getObjectByName('FNSH · extinguisher spray') as InstancedMesh;
+  const rig=new Group(), camera=new PerspectiveCamera(), target={x:-.33,z:-2.23};
+  const matrix=new Matrix4();
+  const tip=()=>{
+    mist.getMatrixAt(0,matrix);
+    return new Vector3().setFromMatrixPosition(matrix);
+  };
+  const before=extinguisherGrip(new Vector3(),0,0,false);
+  expect(before.y).toBeLessThan(extinguisherGrip(new Vector3(),.38,0,false).y);
+  const spray=(t:number,calm=false)=>kit.draw(rig,target,t,camera,calm,.38,true);
+  spray(.04);
+  expect(mist.count).toBeGreaterThan(0);
+  expect(mist.count).toBeLessThan(30);
+  spray(.35);
+  expect(mist.count).toBe(38);
+  const data=mist.instanceMatrix.array;
+  const first=data.slice(), start=tip();
+  expect(start.distanceTo(extinguisherGrip(new Vector3(),.38,.35,false))).toBeCloseTo(.225);
+  spray(.35);
+  expect(data).toEqual(first);
+  spray(.88);
+  expect(mist.instanceMatrix.array).toBe(data);
+  expect(tip().distanceTo(start)).toBeGreaterThan(.05);
+  spray(1,true);
+  const still=data.slice();
+  spray(2,true);
+  expect(data).toEqual(still);
+  expect(tip().z).toBeCloseTo(-.735);
+  spray(0);
+  expect(mist.count).toBe(0);
+  expect(mist.visible).toBe(false);
+  kit.dispose();
+  expect(root.children).toHaveLength(0);
+});

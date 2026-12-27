@@ -439,20 +439,55 @@ export async function loadCrowd(signal: AbortSignal) {
   }
 }
 
+// A pitched, swept blade with a wider root and contrasting tips. Both
+// halves share one indexed buffer, instanced once per motor.
+function rotor() {
+  const blade=new THREE.BoxGeometry(.764,.018,.086,16);
+  const p=blade.attributes.position;
+  const color=new THREE.BufferAttribute(new Float32Array(p.count*3),3);
+  const paint=new THREE.Color();
+  for (let i=0;i<p.count;i++) {
+    const x=p.getX(i), u=Math.abs(x)/.382, side=Math.sign(x);
+    const chord=p.getZ(i)*(.56+.54*Math.sin(Math.PI*u));
+    p.setXYZ(i,x,p.getY(i)+side*chord*(.34-.25*u),chord+side*.044*u*u);
+    paint.setHex(u>.93 ? 0xffcb56 : u>.83 ? 0xdce3e7 : 0x455564);
+    color.setXYZ(i,paint.r,paint.g,paint.b);
+  }
+  blade.setAttribute('color',color);
+  blade.computeVertexNormals();
+  return blade;
+}
+
 export function createDrone(media=false) {
   const {box, round, prop} = model();
-  box(ink,[0,0,0],[.556,.277,.457]);
-  box(media ? 0xffb23a : cream,[0,.139,0],[.541,.089,.439]);
-  box(media ? 0xffb23a : 0x117eba,[0,0,.231],[.394,.179,.032]);
+  const white=0xe4e7e5, trim=media ? 0xffb23a : 0x276187, graphite=0x333d48, alloy=0x84939e;
+  // Stepped, chamfered airframe, battery pack, heat sink and GNSS cover.
+  round(ink,[0,-.05,0],[.59,.166,.57],1.13);
+  round(graphite,[0,.041,0],[.68,.077,.637],.99);
+  round(white,[0,.105,0],[.67,.073,.625],.86);
+  round(trim,[0,.142,0],[.572,.024,.535],.93);
+  round(white,[0,.164,-.026],[.288,.031,.253],.82);
+  box(ink,[0,.003,.292],[.332,.178,.091]);
+  box(alloy,[0,.042,.34],[.105,.022,.01]);
+  for (let i=0;i<4;i++) box(0x5bffac,[(i-1.5)*.036,-.016,.34],[.023,.012,.011]);
   for (const x of [-1,1]) {
-    box(ink,[0,0,0],[1.624,.079,.081],[0,x*.726,0]);
-    box(ink,[x*.264,.039-droneRestY,0],[.064,.078,.642]);
-    box(0x83c9e3,[x*.264,.047-droneRestY,.268],[.067,.05,.069]);
+    for (let i=-2;i<=2;i++) box(ink,[x*.312,.062,i*.036],[.014,.045,.018]);
+    // Carbon tubes terminate at the motor centres. Leave a clear channel
+    // underneath the fuselage for the retractable payload cradle.
+    box(ink,[0,0,0],[1.624,.071,.083],[0,x*.723,0]);
+    box(graphite,[x*.264,.039-droneRestY,0],[.055,.078,.642]);
     for (const z of [-1,1]) {
-      round(ink,[x*.598,.062,z*.527],[.197,.167,.197]);
-      round(cream,[x*.598,.168,z*.527],[.082,.074,.082]);
+      const mx=x*.598, mz=z*.527;
       box(ink,[x*.234,-.231,z*.184],[.04,.29,.053],[0,0,x*.207]);
-      round(z < 0 ? 0x48d4ff : scarlet,[x*.598,-.029,z*.527],[.162,.049,.162]);
+      box(alloy,[x*.264,-.385,z*.184],[.066,.062,.074]);
+      box(trim,[x*.264,-.387,z*.298],[.059,.071,.041]);
+      box(trim,[mx*.69,.002,mz*.69],[.098,.087,.095],[0,-x*z*.723,0]);
+      round(ink,[mx,.03,mz],[.195,.123,.195]);
+      round(alloy,[mx,.09,mz],[.205,.024,.205]);
+      round(graphite,[mx,.117,mz],[.185,.04,.185],.86);
+      round(ink,[mx,.146,mz],[.104,.033,.104]);
+      round(white,[mx,.184,mz],[.079,.043,.079],.65);
+      round(z < 0 ? 0x54f7b4 : scarlet,[mx,-.042,mz],[.147,.026,.147],1.22);
     }
   }
   if (media) {
@@ -462,12 +497,20 @@ export function createDrone(media=false) {
     round(0x18465b,[0,-.25,-.244],[.17,.048,.17],1,[Math.PI/2,0,0]);
     box(scarlet,[.137,-.2,-.18],[.047,.039,.025]);
   } else {
-    round(ink,[0,-.244,0],[.284,.279,.284]);
-    round(0x65c9e7,[0,-.267,-.133],[.163,.045,.163],1,[Math.PI/2,0,0]);
+    round(graphite,[0,-.159,0],[.315,.077,.315],1.09);
+    round(alloy,[0,-.21,0],[.212,.046,.212]);
+    round(ink,[0,-.238,0],[.16,.033,.16]);
+    // Stabilised forward camera and recessed lens, clear of the drop bay.
+    box(ink,[0,-.062,-.293],[.245,.174,.082]);
+    round(alloy,[0,-.07,-.341],[.169,.042,.169],1,[Math.PI/2,0,0]);
+    round(ink,[0,-.07,-.368],[.145,.027,.145],1,[Math.PI/2,0,0]);
+    round(0x277392,[0,-.07,-.384],[.1,.012,.1],1,[Math.PI/2,0,0]);
+    round(0xabe4f7,[.016,-.052,-.392],[.022,.006,.022],1,[Math.PI/2,0,0]);
   }
   const body=prop();
-  const blades=new THREE.InstancedMesh(new THREE.BoxGeometry(.764,.027,.06),
-    new THREE.MeshLambertMaterial({color:0xc4d8ec}),media ? 4 : 8);
+  const blades=new THREE.InstancedMesh(rotor(),
+    new THREE.MeshLambertMaterial({vertexColors:true}),media ? 4 : 8);
+  blades.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   body.add(blades);
   const matrix=new THREE.Matrix4();
   // A landed prop uses the same draw as the flying one. The hub and clipped
@@ -522,7 +565,9 @@ export function poseDrone(body:ReturnType<typeof createDrone>, air:ReturnType<ty
   if (!body.visible) return;
   body.position.set(air.x,air.y,air.z);
   if (air.flight==='hover') {
-    body.rotation.set(0,air.yaw,calm ? 0 : .12*Math.sin(time*3));
+    // Project a gentle world-space bank into the turning airframe.
+    const bank=calm ? 0 : .065*Math.sin(time*.47);
+    body.rotation.set(bank*Math.sin(air.yaw),air.yaw,bank*Math.cos(air.yaw),'YXZ');
     body.spin(calm || air.painted ? 0 : air.yaw*36);
     return;
   }
