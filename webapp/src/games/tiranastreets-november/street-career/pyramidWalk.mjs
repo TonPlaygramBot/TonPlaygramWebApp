@@ -60,5 +60,57 @@ export function pyramidWalk(world) {
       Math.abs(u)<2.55 || (u<0&&Math.abs(v)<2.55) ||
       Math.abs(Math.abs(u)-Math.abs(v))<1.25*Math.SQRT2;
   }
-  return {solids,floor,onFlight};
+  return {x,z,solids,floor,onFlight};
+}
+
+// Opposite flights leave the middle lane open to the player. Keep positions
+// and the current destination in city state so a restored visit can continue.
+export function pyramidVisitors(state, pyramid) {
+  if (!pyramid) return;
+  const {x,z}=pyramid;
+  for (const side of [-1,1]) {
+    const id = 'piramida-visitor-'+(side===1?'south':'north');
+    if (state.npcs.some(n=>n.id===id)) continue;
+    const path = [29.2,6.3].map(v=>({
+      x:x+side*(.73*c+v*s), z:z+side*(v*c-.73*s)
+    }));
+    const start = side===1 ? 0 : 1;
+    const p = path[start];
+    state.npcs.push({
+      id,kind:'civilian',role:'pyramid-visitor',motion:'walk',anim:'idle',
+      ...p, y:pyramid.floor(p.x,p.z), heading:PYRAMID.yaw, speed:0,
+      health:100,weapon:null,path,pathIndex:1-start,panicUntil:0,downUntil:0
+    });
+  }
+}
+
+export function walkVisitor(n,dt,now,pyramid) {
+  if (!pyramid || n.role!=='pyramid-visitor') return false;
+  n.speed=0;
+  n.anim='idle';
+  if (n.hitUntil>now) { n.anim='hit'; return true; }
+  const flee=n.panicUntil>now;
+  if (flee) n.pathIndex=0;
+  else if (n.restUntil>now) return true;
+  const goal=n.path[n.pathIndex], dx=goal.x-n.x, dz=goal.z-n.z;
+  const length=Math.hypot(dx,dz);
+  if (length<.001) {
+    if (!flee) {
+      n.restUntil=now+(n.pathIndex?6:3);
+      n.pathIndex=1-n.pathIndex;
+    }
+    return true;
+  }
+  const angle=Math.atan2(-dx,-dz)-n.heading;
+  const turn=Math.atan2(Math.sin(angle),Math.cos(angle));
+  n.heading+=Math.sign(turn)*Math.min(Math.abs(turn),dt*4);
+  if (Math.abs(turn)>.15) return true;
+  // Follow actual tread heights even at the distant pedestrian update rate.
+  const reach=Math.min(length,dt*(flee ? 1.55 : n.pathIndex ? .84 : 1.04));
+  n.x+=dx*reach/length;
+  n.z+=dz*reach/length;
+  n.y=pyramid.floor(n.x,n.z);
+  n.speed=reach/dt;
+  n.anim=flee?'run':'walk';
+  return true;
 }

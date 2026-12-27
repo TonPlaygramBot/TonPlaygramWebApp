@@ -56,3 +56,37 @@ test('the glass lanterns and the slide are not alternate staircases',()=>{
     assert.ok(p.y<.2);
   }
 });
+
+test('two free-roam visitors use opposite stairways, turn on the deck, and retreat down the steps on alarm',async()=>{
+  const {createState,FREE_ROAM}=await import('../webapp/src/games/tiranastreets-november/shared/engine.mjs');
+  const {StreetSimulation}=await import('../webapp/src/games/tiranastreets-november/street-career/StreetSimulation.mjs');
+  const state=createState([{id:'local',name:'Turi'}],FREE_ROAM.id,'solo');
+  const sim=new StreetSimulation(state,world);
+  const {pyramidVisitors}=await import('../webapp/src/games/tiranastreets-november/street-career/pyramidWalk.mjs');
+  pyramidVisitors(state,world.pyramid);
+  const visitors=state.npcs.filter(n=>n.role==='pyramid-visitor');
+  assert.equal(visitors.length,2);
+  for(const n of visitors){
+    let top=false,base=false,turns=0;
+    for(let tick=0;tick<1800;tick++){
+      const index=n.pathIndex;
+      state.elapsed=tick/20;
+      assert.ok(sim.hooks.life.managedNPC(n,.05));
+      if(index!==n.pathIndex) turns++;
+      if(tick%8===0){
+        assert.ok(world.pyramid.onFlight(n.x,n.z));
+        assert.ok(world.clearance(n,MOTOR.standing),JSON.stringify(n));
+        assert.equal(world.surface(n.x,n.z,n.y+.015),n.y);
+        if(n.y>=DECK&&n.anim==='idle')top=true;
+        if(n.y<.4&&n.anim==='idle')base=true;
+      }
+    }
+    assert.ok(top&&base&&turns>=2,JSON.stringify({n,turns,top,base}));
+    n.panicUntil=state.elapsed+55;
+    for(let i=0;i<75;i++){
+      state.elapsed+=.4;
+      sim.hooks.life.managedNPC(n,.4);
+    }
+    assert.ok(n.y<.4&&n.speed===0);
+  }
+});
