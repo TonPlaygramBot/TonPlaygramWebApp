@@ -1,7 +1,8 @@
-// A confirmed arrest owns two existing rigs. The street clock continues
-// for a crowd arrest. For Turi the result is final, with a skippable trip
-// on the same fixed tick, independent of the score and mission timers.
+// A transfer owns two existing rigs until the door shuts or a hit breaks
+// the grip. Turi's trip uses the fixed tick without advancing mission time.
 import { cameraBlocked } from './arcadePhysics.mjs';
+import { breakFree } from './contactRelease.mjs';
+import { knockDown, legInjury } from './evacuation.mjs';
 import { custodyBayFor, vanDoorway as door, vanLit } from './parkedVan.mjs';
 import { stepMarcherGait } from './marcherGait.mjs';
 import { stepOfficerMotion } from './officerMotion.mjs';
@@ -40,8 +41,12 @@ export function beginCustody(s,a,p) {
   if (s.session?.mode!=='free' || !van || van.charred || van.fire || s.tour?.walking ||
       crowd.agents[a.id]!==a || a.boarding || p.boarding || a.hidden || p.hidden) return;
   const player=p===s.player;
+  if (p.custodyPose || (player ? s.contact.respite : p.starBreak)) return;
   const id=player?-1:p.id;
   const bay=custodyBayFor(van.district);
+  const view=player ? {kind:s.session.camera.kind,detached:s.session.camera.detached,
+    selected:s.duel.player.selected} : null;
+  a.duel.gripHit=null;
   reserve(p,'detainee',a.id);
   reserve(a,'escort',id);
   if (player) {
@@ -65,7 +70,8 @@ export function beginCustody(s,a,p) {
     s.session.escortBlend=0;
     s.session.playerYaw=yaw;
   }
-  crowd.transfers.push({id,officer:a.id,age:0,inside:0,stuck:0,path:[],stop,
+  crowd.transfers.push({id,officer:a.id,age:0,inside:0,stuck:0,path:[],stop,view,
+    health:a.duel.health,armor:a.duel.armor,counted:!player && p.held,
     yaw,fromX:a.x,fromZ:a.z,delivered:false});
 }
 
@@ -254,10 +260,63 @@ function board(s,t,p,a,van,dt) {
 
 function release(a) {
   a.custodyPose=null;
+  a.duel.gripHit=null;
   a.boarding=0;
   a.duck=a.boardRise=a.vx=a.vz=0;
   a.duel.rejoin=1.5;
   a.regroupRest=1;
+}
+
+function freeDoor(van,a) {
+  if (van.doorOwner!==a.id) return;
+  delete van.doorOwner;
+  van.doorOpen=0;
+}
+
+function escape(s,t,p,a,van) {
+  const hit=a.duel.gripHit;
+  freeDoor(van,a);
+  release(a);
+  // Only after releasing the boarding reservation can the medical team
+  // take ownership. Preserve the hit location already resolved by physics.
+  if (hit?.head || a.duel.fall || hit?.legHit) {
+    a.duel.rejoin=0;
+    if (hit?.head || a.duel.fall) knockDown(s,a);
+    else legInjury(s,a,hit.legHit);
+  }
+  // Keep the walk position. If already on the step, clear the van collider.
+  if (t.inside && p.custodyPose.rise>0) {
+    const bay=custodyBayFor(van.district);
+    Object.assign(p,point(bay,Math.min(-bay.halfWidth-.55,door.stepX-.58),door.z));
+  }
+  if (t.id===-1) {
+    const u=s.session;
+    p.custodyPose=null;
+    p.vx=p.vz=0;
+    u.inCustody=false;
+    u.escortAngle=u.escortBlend=0;
+    u.camera.kind=t.view.kind;
+    u.camera.detached=t.view.detached;
+    s.duel.player.selected=t.view.selected;
+    s.duel.player.facing=u.camera.yaw;
+    u.playerYaw=-u.camera.yaw;
+    s.outcome='';
+    breakFree(s,a);
+    s.duel.message=s.notice;
+    s.duel.messageTime=s.noticeTime;
+  } else {
+    release(p);
+    p.held=p.paired=false;
+    p.heldTime=0;
+    p.dispersing=true;
+    p.starBreak=Math.max(p.starBreak,2);
+    if (t.counted && s.contact?.detained>0) s.contact.detained--;
+    if (s.player && gap(p,s.player)<9 && !s.contact.risk) {
+      s.notice='Marcher broke free · Regroup';
+      s.noticeTime=1.6;
+      s.events?.push('clashBeat');
+    }
+  }
 }
 
 export function stepCustody(s,dt) {
@@ -267,6 +326,20 @@ export function stepCustody(s,dt) {
   for (let i=0;i<list.length;) {
     const t=list[i],a=crowd.agents[t.officer],player=t.id===-1;
     const p=player?s.player:crowd.agents[t.id];
+    // Neighbouring districts have no player rig. A stale reservation
+    // cannot move the visitor, the officer or the door in a different scene.
+    if (!p) {
+      freeDoor(van,a);
+      release(a);
+      list.splice(i,1);
+      continue;
+    }
+    if (!t.delivered && (a.duel.gripHit || a.duel.health<t.health || a.duel.armor<t.armor ||
+        a.duel.fall || a.duel.withdraw || a.knockedOut || a.limping || a.injury)) {
+      escape(s,t,p,a,van);
+      list.splice(i,1);
+      continue;
+    }
     t.age+=dt;
     if (!player) {
       p.heldTime=Math.max(0,p.heldTime-dt);
@@ -292,10 +365,7 @@ export function stepCustody(s,dt) {
     }
     // A completely sealed path cannot hold the result or the actors forever.
     if (!arrived && !van.charred && t.age<48) { i++; continue; }
-    if (van.doorOwner===a.id) {
-      delete van.doorOwner;
-      van.doorOpen=0;
-    }
+    freeDoor(van,a);
     release(a);
     if (player) p.custodyPose=null;
     else if (!arrived) {
@@ -319,10 +389,7 @@ export function leaveCustody(s) {
   if (i>=0) {
     const [t]=crowd.transfers.splice(i,1);
     const a=crowd.agents[t.officer];
-    if (van.doorOwner===a.id) {
-      delete van.doorOwner;
-      van.doorOpen=0;
-    }
+    freeDoor(van,a);
     release(a);
   }
   Object.assign(s.player,custodyStop(custodyBayFor(van.district)),{vx:0,vz:0,custodyPose:null});

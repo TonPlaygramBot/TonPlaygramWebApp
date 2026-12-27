@@ -6,10 +6,10 @@ import { debit } from './impactCost.mjs';
 import { knockDown, legInjury, unavailableOfficer } from './evacuation.mjs';
 import { arcadeGrip } from './arcadeGrip.mjs';
 import { createVan } from './parkedVan.mjs';
-import { sweep, clearPath } from './arcadePhysics.mjs';
+import { sweep, clearPath, exposedHelper } from './arcadePhysics.mjs';
 import { answer, cancelNovaReply, giveColours, groupContact, invite, newChorus, reprise } from './crowdChorus.mjs';
 import { thinkArcade, stepWard, signalLine } from './arcadeMind.mjs';
-import { applySurgeZone } from './surgeZone.mjs';
+import { applySurgeZone, flareDistanceSq } from './surgeZone.mjs';
 import { cameraInput, turnCamera } from './sessionCamera.mjs';
 import { canPlayNeon, linkPaint, neonActive, paintContact } from './neon.mjs';
 
@@ -46,6 +46,7 @@ export function pose(facing) {
     selected: /** @type {Kit|null} */ (null), action: /** @type {Action|null} */ (null),
     brain: /** @type {import('./arcadeMind.mjs').ArcadeBrain|undefined} */ (undefined),
     surge: /** @type {import('./surgeZone.mjs').Surge | undefined} */ (undefined),
+    gripHit: /** @type {{head:boolean, legHit:import('./arcadePhysics.mjs').LegHit|null}|null} */ (null),
     withdraw:0, flareCue:0, flareAge:0, flareSources:/** @type {number[]} */ ([]), rejoin:0, groupLoad:0, volleyLoad:0,
     contactSpan:0, softContact:false, panelHit:0, novaBrace:0, lastRound:0, yieldTime:0, yieldX:0, yieldZ:0,
     painted: false, turn: 0, panelTags: 0, panelRest: 0, guard: 0, panelDown: false, reach: 0, reaction: 0, dx: 0, dz: 0, stun: 0, fall: 0, immunity: 0,
@@ -384,9 +385,10 @@ function impact(s, action, c) {
   const blocked = c.material === 'shield';
   const a = c.target === -1 ? s.player : d.actors[c.target];
   const target = c.target === -1 ? d.player : a?.duel;
-  // Keep the visible contact, but do not let further impacts restart a
-  // recovery, cancel an escort's grip or stack another stun on the patient.
-  if (a?.faction==='police' && unavailableOfficer(a))
+  // A patient remains protected. An exposed helper takes one normal
+  // contact before the owner of the shared grip detaches the pair.
+  const helping=exposedHelper(a);
+  if (a?.faction==='police' && unavailableOfficer(a) && (!helping || target.gripHit))
     return report(s,action,'hit',c,0,false);
   const canAffect = !target?.fall && !target?.withdraw && !target?.rejoin;
   const pebble = d.pebbles && action.kind === 'ink';
@@ -394,6 +396,12 @@ function impact(s, action, c) {
   const marked = markStreet(s,action,c);
   function consequence(first=true) {
     if (pressureOfficer(s,a,action,blocked)) interrupt(s,a,a.duel);
+    if (helping) {
+      if (first && canAffect && !blocked && !a.immune && !action.targets.includes(c.target) &&
+          (stoneFlight(d,action.kind) || action.kind==='flare' || action.kind==='nova'))
+        target.gripHit={head:!!c.head,legHit:c.legHit ?? null};
+      return;
+    }
     // A depleted balance or health meter can also start a fall on an
     // ordinary body hit. Give it the same single kit and rescue as a KO.
     const collapse=a?.unit==='fnsh' && target?.fall>0;
@@ -591,6 +599,20 @@ function fly(s, dt) {
   }
 }
 
+// The custody sequence freezes input and the regular simulation. Allow
+// previously released shots to finish their own swept flight, without
+// starting new actions or advancing AI, objective timers or animations.
+export function advanceEscortShots(s,dt) {
+  if (s.paused || !(dt>0) || s.outcome!=='arrested' || !s.player.custodyPose) return;
+  const d=s.duel;
+  ageEffects(d,dt);
+  ageZones(s,dt);
+  if (!d.shots.length && !d.zones.length) return;
+  fly(s,dt);
+  for (const actor of d.actors) if (actor.custodyPose?.role==='escort')
+    affect(d,s,actor,actor.duel,dt);
+}
+
 function animate(s, actor, p, dt) {
   const a = p.action;
   if (!a) return;
@@ -682,6 +704,14 @@ function affect(d,s,a,p,dt) {
     p.prevX=a.x;
     p.prevZ=a.z;
     p.surge=undefined;
+    if (a.custodyPose?.role==='escort' && exposedHelper(a) && !a.immune && !p.gripHit) {
+      for (const zone of d.zones) {
+        if (flareDistanceSq(s,a,zone)===Infinity) continue;
+        if (pressureOfficer(s,a,{id:zone.id,kind:'flare',author:-1},false))
+          p.gripHit={head:false,legHit:null};
+        break;
+      }
+    }
     return;
   }
   if (d.zones.length || p.surge) {
@@ -730,12 +760,28 @@ function practice(s) {
   other.shield = p.guard;
 }
 
+function ageZones(s,dt) {
+  const d=s.duel;
+  if (d.zones.length) followBursts(d,s.trucks);
+  for (let i=d.zones.length-1;i>=0;i--) {
+    if ((d.zones[i].age += dt) >= d.zones[i].life) d.zones.splice(i,1);
+  }
+}
+
+function ageEffects(d,dt) {
+  for (let i=d.effects.length-1;i>=0;i--) {
+    const e = d.effects[i];
+    if ((e.age += dt) >= (e.paint?.life ?? .7)) d.effects.splice(i,1);
+  }
+}
+
 function resetArcade(s) {
   const d = s.duel;
   cancelArcade(s);
   d.player.action = null;
   for (const a of d.actors) a.duel.action = null;
-  d.shots.length = d.zones.length = d.effects.length = 0;
+  if (!(s.outcome==='arrested' && s.player.custodyPose)) d.shots.length = d.zones.length = 0;
+  d.effects.length = 0;
 }
 
 export function finishArcade(s,dt) {
@@ -747,14 +793,8 @@ export function finishArcade(s,dt) {
     signalLine(s,d.actors[u.crowd.metrics.pushedId]);
   }
   if (!d.engaged && !p.selected && d.partner < 0 && !p.action && !p.dash) return;
-  for (let i=d.effects.length-1;i>=0;i--) {
-    const e = d.effects[i];
-    if ((e.age += dt) >= (e.paint?.life ?? .7)) d.effects.splice(i,1);
-  }
-  if (d.zones.length) followBursts(d,s.trucks);
-  for (let i=d.zones.length-1;i>=0;i--) {
-    if ((d.zones[i].age += dt) >= d.zones[i].life) d.zones.splice(i,1);
-  }
+  ageEffects(d,dt);
+  ageZones(s,dt);
   const observer = u && (u.camera.kind === 'spectator' || u.camera.kind === 'overview');
   recover(p,dt);
   p.facing = u?.camera.yaw ?? d.yaw;

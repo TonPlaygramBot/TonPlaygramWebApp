@@ -28,6 +28,18 @@ function stepAside(s, a, dx, dz) {
   return true;
 }
 
+// Custody uses the same footprint as ordinary movement, without applying
+// a separate sidestep to one member of a constrained pair.
+export function flareDistanceSq(s,actor,zone) {
+  const level = actor.level ?? 0;
+  if (zone.kind !== 'flare' || zone.cosmetic || zone.age < 0 || zone.age >= zone.life ||
+      zone.radius <= 0 || Math.abs(level - zone.y) > .3) return Infinity;
+  const gap = (actor.x - zone.x)**2 + (actor.z - zone.z)**2;
+  if (gap > zone.radius**2 || !clearPath(s, {x:zone.x,y:zone.y+.25,z:zone.z},
+    {x:actor.x,y:level+.25,z:actor.z})) return Infinity;
+  return gap;
+}
+
 // One pulse per exposure, even where successive rings overlap. The game
 // clock advances the lockout after leaving, but the pace effect ends at once.
 export function applySurgeZone(s, actor, p, dt) {
@@ -43,13 +55,9 @@ export function applySurgeZone(s, actor, p, dt) {
   const officer=s.session?.mode==='free' && actor.faction==='police';
   const seen=officer ? pulse?.seen ?? [] : null;
   const fires=officer ? pulse?.fires ?? [] : null;
-  const level = actor.level ?? 0;
   for (const zone of d.zones) {
-    if (zone.kind !== 'flare' || zone.cosmetic || zone.age < 0 || zone.age >= zone.life ||
-        zone.radius <= 0 || Math.abs(level - zone.y) > .3) continue;
-    const gap = (actor.x - zone.x)**2 + (actor.z - zone.z)**2;
-    if (gap > zone.radius**2 || !clearPath(s, {x:zone.x,y:zone.y+.25,z:zone.z},
-      {x:actor.x,y:level+.25,z:actor.z})) continue;
+    const gap = flareDistanceSq(s,actor,zone);
+    if (gap===Infinity) continue;
     if (gap < distance || gap === distance && zone.id < source.id) {
       source = zone;
       distance = gap;

@@ -243,8 +243,9 @@ export function scoreTour(s,dt=0) {
 // after a result. A failed encounter can be resumed outside the gathering.
 export function continueTour(s) {
   if (!s.tour?.contest || !s.outcome) return false;
-  if (s.tour.contest.winner) s.tour.contest.acknowledged=true;
   const arrested=s.outcome==='arrested';
+  if (arrested && s.player.custodyPose && !s.session.inCustody) scoreTour(s);
+  if (s.tour.contest.winner) s.tour.contest.acknowledged=true;
   s.outcome='';
   cancelArcade(s);
   resetLiveContact(s);

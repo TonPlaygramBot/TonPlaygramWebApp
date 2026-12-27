@@ -8,15 +8,16 @@ import { waterContact } from './waterCycle.mjs';
 import { clearPath } from './arcadePhysics.mjs';
 import { facesContact, nearbyActors, openContact } from './crowdSim.mjs';
 import { observeContact, responseRange, stepResponse } from './officerResponse.mjs';
-import { batonLimit, resetBaton, startBaton, stepBaton } from './batonSequence.mjs';
+import { batonLimit, startBaton, stepBaton } from './batonSequence.mjs';
 import { unavailableOfficer } from './evacuation.mjs';
+import { breakFree, releasePlayer, respiteTime, stopSpray } from './contactRelease.mjs';
 import { beginCustody } from './custody.mjs';
 
 export const crowdSize = 16;
 export const warningTime = .84;
 export const arrestTime = 2.8;
 export const marcherTime = 2.35;
-export const respiteTime = 1.6;
+export { respiteTime };
 export const resistRepeat = .30;
 const pressInterval = .13;
 const fadeDelay = .38;
@@ -219,26 +220,6 @@ function phase(officer, risk) {
   return risk < warningTime / arrestTime ? 'warn' : extension < 1 ? 'reach' : 'hold';
 }
 
-function stopSpray(c) {
-  c.pepper.ownerId = -1;
-  c.pepper.age = c.pepper.range = 0;
-}
-
-function releasePlayer(c) {
-  stopSpray(c);
-  resetBaton(c.baton);
-  if (c.alert) c.alertRest = respiteTime;
-  c.alert = c.pressedIn = false;
-  c.officer = c.ownerId = -1;
-  c.phase = 'idle';
-  c.risk = c.distress = 0;
-  c.tug = c.resistance = c.pressAge = 0;
-  c.pressed = false;
-  c.holdAge = -1;
-  c.warned = c.stung = false;
-  c.contested = c.braced = false;
-}
-
 // A successful effort buys a brief recovery window. In Story the actors
 // still collide while this runs. A live encounter needs a fresh push.
 function recovering(s, dt) {
@@ -277,18 +258,6 @@ function resist(s, officer, dt) {
   if (c.resistance < 1) return false;
   breakFree(s,officer);
   return true;
-}
-
-function breakFree(s,officer) {
-  const c = s.contact;
-  if (officer.duel) officer.duel.reach = 0;
-  c.releasedId = c.ownerId;
-  c.waitForRelease = !!s.resistHeld;
-  releasePlayer(c);
-  c.respite = 1;
-  s.notice = 'Broke free · Regroup';
-  s.noticeTime = respiteTime;
-  s.events.push('rally');
 }
 
 function releaseMarcher(c) {
@@ -500,7 +469,7 @@ function crowdAttempt(s, dt) {
     if (c.attendingId >= 0) clearPair(s);
     return;
   }
-  const available = a => a && !a.helper && !a.injury && !a.eyeSting && !a.held && !a.dispersing && !a.hidden && a.visible !== false &&
+  const available = a => a && !a.starBreak && !a.helper && !a.injury && !a.eyeSting && !a.held && !a.dispersing && !a.hidden && a.visible !== false &&
     a.state !== 'stumble' && a.state !== 'recover' && !unavailable(a.duel) && !a.duel.action;
   let a = agents[c.attendingId], p = agents[c.marcherId];
   if (c.attendingId < 0) {
