@@ -154,7 +154,51 @@ test('short-edge continuity yields to a real obstacle before the node',()=>{
   assert.ok(Math.hypot(car.x-obstacle.x,car.z-obstacle.z)>5.6);
 });
 
-test('Career does not coast into a short real junction or alter bus, response or other modes',()=>{
+test('Career drivers steer through shallow bends without a stopped tick at either update rate',()=>{
+  // Luigj Gurakuqi, Elbasanit and both directions on Pandi Dardha.
+  for(const route of [[515,516,1.65,517],[747,1251,1.488,1252],[3876,3877,1.488,3878],[3878,3877,1.488,3876]]){
+    const distances=[];
+    for(const dt of [.05,.2]){
+      const car=approach(route,10),state={...scene(car,dt===.2),mode:'solo'};
+      const exit=approach([route[1],route[3],route[2]]);
+      const direction=Math.sign(Math.sin(exit.heading-car.heading));
+      let preview=false,distance=0;
+      for(let i=0;i<Math.round(2.4/dt);i++){
+        const {x,z}=car;
+        advance(state,dt);
+        const move=Math.hypot(car.x-x,car.z-z);
+        assert.ok(move>6.6*dt&&move<=8.01*dt,'continuous travel at '+route[1]);
+        assert.ok(Math.abs(car.yawRate)<.32,'no sudden turn at '+route[1]);
+        if(car.node===route[0]&&car.steering*direction<-.005)preview=true;
+        distance+=move;
+      }
+      assert.ok(preview,'front wheels start turning before '+route[1]);
+      assert.deepEqual([car.node,car.next,car.seed],[route[1],route[3],1015568748]);
+      assert.ok(Math.cos(car.heading-exit.heading)>.9999);
+      distances.push(distance);
+    }
+    assert.ok(Math.abs(distances[0]-distances[1])<.25);
+  }
+});
+
+test('a queue or a walker just beyond the bend still stops Career traffic',()=>{
+  const route=[3876,3877,1.488],exit=[3877,3878,1.488];
+  const [a,b]=exit.map(id=>WORLD.graph.nodes[id]);
+  const length=Math.hypot(a[0]-b[0],a[1]-b[1]);
+  for(const dt of [.05,.2])for(const walker of [false,true]){
+    const car=approach(route,10),state={...scene(car,dt===.2),mode:'solo'};
+    const obstacle={...approach(exit,length-3),id:'obstacle',speed:0,vx:0,vz:0,npcDriver:false};
+    if(walker)state.npcs.push({...obstacle,health:100,motion:'idle'});
+    else state.cars.push(obstacle);
+    for(let i=0;i<6/dt;i++)advance(state,dt);
+    assert.equal(car.awareness.reason,walker?'pedestrian':'vehicle');
+    assert.equal(car.node,route[0]);
+    assert.ok(car.speed<.1);
+    assert.ok(Math.hypot(car.x-obstacle.x,car.z-obstacle.z)>(walker?5:8));
+  }
+});
+
+test('Career keeps normal braking at junctions, merges and tighter turns and preserves bus, response and other modes',()=>{
   const simulate=(route,mode,props={})=>{
     const car={...approach(route,7),...props},state={...scene(car),mode};
     const positions=[];
@@ -164,10 +208,12 @@ test('Career does not coast into a short real junction or alter bus, response or
     }
     return positions;
   };
-  const surveyed=[1224,1225,1.488],junction=[0,2636,1.488];
-  assert.deepEqual(simulate(junction,'solo'),simulate(junction,'online'));
-  assert.deepEqual(simulate(surveyed,'solo',{model:'tirana-bus'}),simulate(surveyed,'online',{model:'tirana-bus'}));
-  assert.deepEqual(simulate(surveyed,'solo',{model:'police',service:'police',responsePhase:'patrol'}),
-    simulate(surveyed,'online',{model:'police',service:'police',responsePhase:'patrol'}));
-  assert.notDeepEqual(simulate(surveyed,'solo'),simulate(surveyed,'online'));
+  // Pal Hasi has an incoming one-way road. Hamdi Sina turns almost nine degrees.
+  for(const route of [[0,2636,1.488],[3801,3802,1.488],[4057,4058,1.488]])
+    assert.deepEqual(simulate(route,'solo'),simulate(route,'online'));
+  for(const route of [[1224,1225,1.488],[3876,3877,1.488]]){
+    for(const actor of [{model:'tirana-bus'},{model:'police',service:'police',responsePhase:'patrol'}])
+      assert.deepEqual(simulate(route,'solo',actor),simulate(route,'online',actor));
+    assert.notDeepEqual(simulate(route,'solo'),simulate(route,'online'));
+  }
 });

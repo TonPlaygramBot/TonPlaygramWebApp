@@ -51,7 +51,7 @@ it('streams once near the far end of a march, reuses the cast and releases it ou
   expect(city.join(event.serial,p,true,1)).toBe(true);
   const visit=city.active!;
   city.draw(1/60);
-  expect(update).toHaveBeenCalledWith(visit.state,1/60,true);
+  expect(update).toHaveBeenCalledWith(visit.state,1/60,true,[]);
   city.leave();
   city.sync([event],at(160));
   expect(city.active).toBe(visit);

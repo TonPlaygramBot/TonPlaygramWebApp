@@ -54,3 +54,25 @@ Executed locally on the source subset:
 Added but not executed locally: the real-engine mission/dispatch tests, GLB/skin header checks and existing catalog-membership test in `test/tiranaStreetCareer.integration.test.mjs`; existing city/courier regressions; full webapp build and dependency-aware typecheck. The workflow invokes them without error suppression. No successful CI is claimed until actual run results exist.
 
 The container could not resolve raw.githubusercontent.com and does not contain the full project or its React/Three dependency tree. No actual-game browser rendering, physical-phone test, animation/weapon grip review, safe-area screenshot or mission accessibility pass was executed. Keep the PR draft pending these checks. No merge, deployment or paid/networking change is performed by this work.
+
+## Revolucion in local free roam
+
+Tirana Live and passing traffic measure distance to the same 72 m stretch
+at each of the seven original locations. Selecting a street on the phone
+routes to the closest point on that stretch. A rally in progress keeps its
+own target. The visible crowd does not start another game or change the save
+slot. Walk into a gathering on foot to participate. Leaving explicitly keeps
+the player in spectator mode until they opt back in or change district.
+
+The nearest encounter owns contact, input, scoring and audio. The same
+Three.js layer can show two neighbouring groups within 185 m, or one within
+130 m on battery quality. A 15 m exit margin limits flicker near a boundary.
+Background groups advance at 5 Hz. They keep street-local positions and use
+the same instanced characters and vehicles across handoffs. The remainder
+sleep until approached. The current round of each visited street is cached
+in memory. Reloading restores saved results, not an exact crowd snapshot.
+
+For a regression check, approach Dajti from Bashkia on the boulevard, look
+back, then return. People and trucks should remain in their original streets.
+Check both approaches to Piramida in the phone. At the far end the route
+should stop there instead of sending the player back to the start.

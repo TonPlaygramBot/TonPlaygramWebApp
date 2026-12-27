@@ -30,7 +30,8 @@ const extraSlots = [...districtParking.values()].reduce((n,row)=>n+row.length,0)
 // approach to a gathering. Per-district copies of the full fleet would also
 // create wet surfaces, particles and another set of textures for each street.
 export function createDistrictFleet(
-  fleet: ReturnType<typeof createWaterFleet>, support: ReturnType<typeof createSupportFleet>, shade: THREE.Mesh
+  fleet: ReturnType<typeof createWaterFleet>, support: ReturnType<typeof createSupportFleet>, shade: THREE.Mesh,
+  { streetExtras = true } = {}
 ) {
   const group = new THREE.Group();
   group.name = 'Free Protest · neighbouring fleets';
@@ -118,7 +119,9 @@ export function createDistrictFleet(
     staticDistrict = stationary ? activeDistrict : undefined;
     // Only Free Protest draws this group. The same surface stays put in
     // city space when a neighbouring gathering becomes the active street.
-    const bays = !travelling && activeDistrict===kuvendiDistrict
+    // Career already supplies street paving and traffic. Only the actual
+    // simulated trucks may be repeated there, never the scenic parking.
+    const bays = !streetExtras ? undefined : !travelling && activeDistrict===kuvendiDistrict
       ? origin : streets.find(s=>s.index===kuvendiDistrict);
     if (bays) {
       if (!paving) {
@@ -146,11 +149,11 @@ export function createDistrictFleet(
         const pulse = calm ? 0 : .25 * Math.sin(elapsed * 5 + (t.model === 'black' ? 1.3 : 0));
         place(t,street,c,s,t.state === 'offline',pulse);
       }
-      if (street.index !== undefined && (travelling || street.index !== activeDistrict)) {
+      if (streetExtras && street.index !== undefined && (travelling || street.index !== activeDistrict)) {
         park(street.index,street,c,s);
       }
     }
-    if (!travelling) park(activeDistrict,origin,1,0);
+    if (streetExtras && !travelling) park(activeDistrict,origin,1,0);
     group.visible = shadows.count > 0 || !!bays;
     for (const mesh of batches) {
       mesh.visible = mesh.count > 0;

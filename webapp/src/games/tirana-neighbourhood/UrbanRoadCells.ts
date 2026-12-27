@@ -723,11 +723,7 @@ export class UrbanRoadCells {
      batch.positions.length=batch.styles.length=batch.indices.length=0;
     };
     for(let index=start;index<Math.min(start+256,roads.length);index++){
-     const record=roads[index],deck=this.reviewedBridgePaving(record);
-     const visual=deck ? {...record,w:deck.width,
-       a:[record.a[0]+deck.ox,record.a[1]+deck.oz],
-       b:[record.b[0]+deck.ox,record.b[1]+deck.oz]} : record;
-     const ring=roadRing(visual,visual.w,.06,this.bends);
+     const record=roads[index],ring=roadRing(record,record.w,.06,this.bends);
      const r=reviewedSurface(record),style=streetSurfaceStyle(r);
      if(ring){const positions=r.walk?walk:drive;
       const y=this.plazaContact?.(r,ring)?SQUARE_CONTACT_PATH_Y:r.bridge?.16:r.walk?.071:.09;
@@ -752,8 +748,8 @@ export class UrbanRoadCells {
       }else if(ring.every(p=>urbanDistance(p[0],p[1])===0)){
        const batch=r.walk?path:road;
        const firstIndex=batch.indices.length;
-       appendStreetStrip(batch,ring,visual.w,y,packedStyle,lateral,r.walk&&y===.071?30:undefined);
-       const masks=cuts.get(record);
+       appendStreetStrip(batch,ring,record.w,y,packedStyle,lateral,r.walk&&y===.071?30:undefined);
+       const masks=record.bridge&&record.walk?this.reviewedBridgePaving(record):cuts.get(record);
        if(masks){
         cutJunctionStrip(batch,firstIndex,masks,y,packedStyle,lateral);
         compactStreetIndices(batch,firstIndex);

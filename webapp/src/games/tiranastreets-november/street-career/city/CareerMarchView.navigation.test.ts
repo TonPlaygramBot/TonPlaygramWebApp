@@ -9,6 +9,8 @@ import { districts, toWorld } from '../../revolucion/cityWalk.mjs';
 import { toptaniIndex } from '../../revolucion/toptani.mjs';
 import { cityAssetBytes } from '../../cityAssetBytes.mjs';
 import { humanoidBones } from '../humanoidRig.mjs';
+import { CareerMarch } from './careerMarch.mjs';
+import { openCityEvents } from './events.mjs';
 import { CareerMarchView } from './CareerMarchView';
 
 afterEach(() => {
@@ -149,6 +151,65 @@ it('projects live rigs, trucks and a joined objective through all seven Career f
     view.dispose();
     expect(released).toHaveBeenCalledTimes(1);
     expect(scene.children).toEqual([player]);
+  }
+}, 30_000);
+
+it('projects an adjacent march and its trucks without duplicating rigs or keeping stale batches',async()=>{
+  browser();
+  const scene = new T.Scene(), camera = new T.PerspectiveCamera(65,.55,.035,1300);
+  const view = new CareerMarchView(scene,camera);
+  const root = scene.getObjectByName('Career · Revolucion')!;
+  const position = new T.Vector3();
+  try {
+    expect(await view.ready).toBe(true);
+    // The camera is still in the Bashkia street frame, looking ahead
+    // towards Dajti. Only the background cast is in the field of view.
+    const calendar = openCityEvents(0);
+    const hall = new CareerMarch(calendar.find(e=>e.district===5)!,30);
+    const hotel = new CareerMarch(calendar.find(e=>e.district===2)!,30);
+    const record = hotel.inFrame(5,60);
+    const focus = toWorld(2,{x:0,z:-25});
+    camera.position.set(30,2.4,210);
+    camera.lookAt(focus.x,1,focus.z);
+    const matrix = new T.Matrix4();
+    const points = record.crowd.agents.map(a=>toWorld(2,a));
+    const rendered = () => {
+      let count=0;
+      root.updateMatrixWorld(true);
+      root.traverseVisible(mesh=>{
+        if (!(mesh instanceof T.InstancedMesh) || !mesh.morphTexture) return;
+        for (let i=0;i<mesh.count;i++) {
+          mesh.getMatrixAt(i,matrix);
+          position.setFromMatrixPosition(matrix.premultiply(mesh.matrixWorld));
+          if (points.some(p=>Math.hypot(p.x-position.x,p.z-position.z)<.001)) count++;
+        }
+      });
+      return count;
+    };
+    const rigCount = () => {
+      let n=0;
+      scene.traverse(o=>{ if (o instanceof T.SkinnedMesh) n++; });
+      return n;
+    };
+    view.update(hall.state,.016,false,[]);
+    const rigs = rigCount();
+    view.update(hall.state,.016,false,[record]);
+    const fleet=root.getObjectByName('Free Protest · neighbouring fleets')!;
+    expect(fleet.visible).toBe(true);
+    expect(rendered()).toBeGreaterThan(0);
+    expect(rigCount()).toBe(rigs);
+    // No extra scene or unrelated parked vehicles. Moving out of range
+    // clears the instances, and returning reuses the same fleet.
+    view.update(hall.state,.016,false,[]);
+    expect(rendered()).toBe(0);
+    expect(fleet.visible).toBe(false);
+    view.update(hall.state,.016,false,[record]);
+    expect(root.getObjectByName(fleet.name)).toBe(fleet);
+    expect(rendered()).toBeGreaterThan(0);
+    expect(rigCount()).toBe(rigs);
+  } finally {
+    view.dispose();
+    expect(scene.children).toHaveLength(0);
   }
 }, 30_000);
 

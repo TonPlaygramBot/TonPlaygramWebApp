@@ -1,3 +1,5 @@
+import {appendStreetStrip,compactStreetIndices} from '../tirana-neighbourhood/streetSampling';
+import {cutJunctionStrip,roadRing} from './roadSurfaceCore.mjs';
 import {reviewedBridgePavingFor} from './reviewedBridgePaving.mjs';
 import {bridgeRailSections,lanaBridgeDeck} from './infrastructureCore.mjs';
 import {CHANNEL_LINER_RUN} from './riverShapeCore.mjs';
@@ -147,6 +149,32 @@ function bridgeSurface(material:T.MeshStandardMaterial,repeat:number){
   return material;
 }
 
+// The structural slab stops at .14 m. Close just the exposed 3 cm
+// perimeter, with separate vertices for the vertical face normals.
+function bridgePavingGeometry({positions,indices}:{positions:number[];indices:number[]},repeat:number){
+  const uv:number[]=[],edges=new Map<string,[number,number]>();
+  for(let i=0;i<positions.length;i+=3)uv.push(positions[i]/repeat,positions[i+2]/repeat);
+  for(let i=0;i<indices.length;i+=3){
+    for(let j=0;j<3;j++){
+      const a=indices[i+j],b=indices[i+(j+1)%3];
+      if(!edges.delete(b+':'+a))edges.set(a+':'+b,[a,b]);
+    }
+  }
+  for(const [a,b] of edges.values()){
+    const x=positions[a*3],z=positions[a*3+2],u=positions[b*3],v=positions[b*3+2];
+    const i=positions.length/3,span=Math.hypot(u-x,v-z)/repeat;
+    positions.push(x,.17,z,u,.17,v,x,.14,z,u,.14,v);
+    uv.push(0,.03/repeat,span,.03/repeat,0,0,span,0);
+    indices.push(i+1,i,i+2,i+1,i+2,i+3);
+  }
+  const geometry=new T.BufferGeometry();
+  geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
 function bridgeMaterials(source:EnvironmentMaterials,loadAssets:boolean){
   return {
     concrete:bridgeSurface(source.create('rough_concrete',0xb7b9b0),2.45),
@@ -190,12 +218,12 @@ export class InfrastructureLayer {
   private railRows=new Map<T.InstancedMesh,readonly RailRow[]>();
   private reviewedBridgePaving:ReturnType<typeof reviewedBridgePavingFor>;
   constructor(private loadAssets=true, private blocked?: (x:number,z:number,pad:number)=>boolean, reviewBridgePaving=false){
-    this.reviewedBridgePaving=reviewedBridgePavingFor(WORLD.roads,reviewBridgePaving);
     this.group.name='Tirana:mapped-bridges-and-roadside-ironwork';
     this.surfaces=new EnvironmentMaterials(loadAssets);
     this.marker.name='Lana · recessed bridge markers';
     const bins=new Map<string,Cell>();
     const roads=WORLD.roads.filter(r=>r.bridge&&!r.tunnel&&Math.hypot(r.b[0]-r.a[0],r.b[1]-r.a[1])>.2);
+    this.reviewedBridgePaving=reviewedBridgePavingFor(roads,reviewBridgePaving);
     for(const road of roads){
       const x=Math.floor((road.a[0]+road.b[0])/480)*240+120,z=Math.floor((road.a[1]+road.b[1])/480)*240+120,key=`${x}:${z}`;
       if(!bins.has(key))bins.set(key,{x,z,roads:[],used:0});bins.get(key)!.roads.push(road);
@@ -271,6 +299,10 @@ export class InfrastructureLayer {
   private build(cell:Cell){
     const {concrete,paving,wood,asphalt}=this.finishes??=bridgeMaterials(this.surfaces,this.loadAssets);
     const root=new T.Group(),batches=new Map<T.Material,T.Matrix4[]>();
+    // A box cannot follow an oblique carriageway edge. Batch the few
+    // reviewed tops per material in this cell, leaving the original slab,
+    // footings and rail transforms intact.
+    const pavingCuts=new Map<T.Material,{positions:number[];indices:number[];styles:number[]}>();
     let lanaCell=false;
     const box=(material:T.Material,x:number,y:number,z:number,w:number,h:number,d:number,yaw:number)=>{
       this.dummy.position.set(x,y,z);this.dummy.rotation.set(0,yaw,0);this.dummy.scale.set(w,h,d);this.dummy.updateMatrix();
@@ -290,7 +322,15 @@ export class InfrastructureLayer {
         const finish=deck?.surface??('tags' in r?(r.tags as {surface?:string}|undefined)?.surface:undefined);
         const material=finish==='wood'?wood:finish==='concrete'?concrete:finish==='asphalt'?asphalt:paving;
         const reviewed=this.reviewedBridgePaving(r);
-        box(material,x+(reviewed?.ox??0),.155,z+(reviewed?.oz??0),reviewed?.width??r.w,.03,length,yaw);
+        const ring=reviewed&&roadRing(r,r.w,0);
+        if(reviewed&&ring){
+          const batch=pavingCuts.get(material)??{positions:[],indices:[],styles:[]};
+          const first=batch.indices.length;
+          appendStreetStrip(batch,ring,r.w,.17,0);
+          cutJunctionStrip(batch,first,reviewed,.17,0);
+          compactStreetIndices(batch,first);
+          pavingCuts.set(material,batch);
+        }else box(material,x,.155,z,r.w,.03,length,yaw);
       }
       for(const side of [-1,1]){
         if(!r.walk)box(paving,x+nx*side*(r.w/2+.64),.19,z+nz*side*(r.w/2+.64),1.24,.1,length,yaw);
@@ -394,6 +434,11 @@ export class InfrastructureLayer {
           }
         }
       }
+    }
+    for(const [material,batch] of pavingCuts){
+      const mesh=new T.Mesh(bridgePavingGeometry(batch,material.userData.bridgeRepeat),material);
+      mesh.receiveShadow=true;
+      root.add(mesh);
     }
     for(const [material,matrices] of batches){
       const shape=lanaCell&&material.userData.bridgeRepeat ? this.spanUnit : this.unit;
@@ -502,7 +547,13 @@ export class InfrastructureLayer {
     this.streamRails(this.pedestrianMeshes[0],close);
     this.streamRails(this.pedestrianMeshes[1],far);
   }
-  private release(cell:Cell){cell.object?.traverse(o=>{if(o instanceof T.InstancedMesh)o.dispose();});cell.object?.removeFromParent();cell.object?.clear();cell.object=undefined;}
+  private release(cell:Cell){
+    cell.object?.traverse(o=>{
+      if(o instanceof T.InstancedMesh)o.dispose();
+      else if(o instanceof T.Mesh)o.geometry.dispose();
+    });
+    cell.object?.removeFromParent();cell.object?.clear();cell.object=undefined;
+  }
   dispose(){if(this.dead)return;this.dead=true;
     this.railRows.clear();
     for(const mesh of this.pedestrianMeshes){mesh.geometry.dispose();mesh.dispose();}

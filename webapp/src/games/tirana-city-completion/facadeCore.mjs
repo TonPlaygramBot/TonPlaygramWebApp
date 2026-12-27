@@ -71,8 +71,9 @@ export function facadeModules(b,{allowEstimatedHeight=false,overlapsShop,partyWa
   // faces sit in front of the merged fallback plane (+.055m), not on it.
   const scaleX=aligned?glassWidth/1.34:style?Math.max(.8,Math.min(1.23,glassWidth/1.45)):1;
   const offset=aligned ? .065 : 0;
-  // Ignore rows already hidden in the exact neighbouring footprint.
-  const first=storeys?firstExposedRow(rows,coveredTo(partyWalls?.get(e.a),datum)):0;
+  // The shell and merged glass omit covered apartment rows too. Keep the
+  // original floor index so exposed panes retain their lighting and trim.
+  const first=aligned?firstExposedRow(rows,coveredTo(partyWalls?.get(e.a),datum)):0;
   for(let floor=first;floor<rows.length;floor++)for(let j=0;j<columns;j++){
    const row=rows[floor];
    const u=(j+.5)*e.length/columns,x=e.a[0]+e.ux*u+e.nx*offset,z=e.a[1]+e.uz*u+e.nz*offset;
@@ -93,7 +94,17 @@ export function facadeModules(b,{allowEstimatedHeight=false,overlapsShop,partyWa
    modules.push(window);
    if(dedicated)continue;
    if(balcony)modules.push({...base,model:'balcony_bay'});
-   else if(residential&&(j+floor+seed)%5===0&&allowsFacadeAirConditioner(b,row.y-.60))modules.push({...base,x:x+e.ux*1.22,z:z+e.uz*1.22,y:y-.25,model:'air_conditioner'});
+   else if(residential&&(j+floor+seed)%5===0&&allowsFacadeAirConditioner(b,row.y-.61)){
+    // The Blender casing is .8 m wide, with its bracket .015 m in front
+    // of the pivot. Mount it on the wall, independently of the glass offset.
+    // Allow 6 cm past the scaled window stone and 4 cm to the bay boundary.
+    const side=flats?Math.max(1.22,.88*scaleX+.46):1.22;
+    if(flats&&side+.44>e.length/(2*columns))continue;
+    const back=flats?offset+.015:0;
+    const cx=x+e.ux*side-e.nx*back,cz=z+e.uz*side-e.nz*back;
+    if(flats&&overlapsShop?.upper?.(b.id,cx,cz,e.nx,e.nz,.8))continue;
+    modules.push({...base,x:cx,z:cz,y:y-.25,model:'air_conditioner'});
+   }
   }
   // The existing ground-height shells previously had no window tier at all.
   // Fit the existing modeled window module inside a single visible storey.

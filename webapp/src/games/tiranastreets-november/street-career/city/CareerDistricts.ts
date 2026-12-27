@@ -3,6 +3,7 @@ import type { StreetSimulation, StreetIntent } from '../StreetSimulation.mjs';
 import type { Point } from '../../shared/engine.mjs';
 import type { Kit } from '../../revolucion/arcade.mjs';
 import type { MarchAudio } from '../../revolucion/sound';
+import type { District } from '../../revolucion/districtLife.mjs';
 import type { CareerMarch } from './careerMarch.mjs';
 import type { CareerMarchView } from './CareerMarchView';
 import { cityEvents, marchDistance, meters, streamedMarch } from './events.mjs';
@@ -22,15 +23,19 @@ const load = async () => {
   return {CareerMarch,CareerMarchView,MarchAudio};
 };
 
-// One streamed cast for the nearest scheduled district. Keep only simulation
-// records for the other unexpired visits, never their GLBs or audio voices.
+// One cast, one camera and one interactive street. Adjacent streets borrow
+// the same pose atlas and vehicle geometry. Other unexpired visits sleep.
 export class CareerDistricts {
   private visits = new Map<number,CareerMarch>();
+  private readonly nearby:CareerMarch[] = [];
+  private readonly frames:District[] = [];
+  private March?:typeof CareerMarch;
+  private loading?:{ events:Site[]; player:Point };
   private view?:CareerMarchView;
   private audio?:MarchAudio;
   private site?:Site;
   private generation=0;
-  private preparing=false;
+  private get preparing() { return !!this.loading; }
   private failureUntil=0;
   private previous={x:0,z:0};
   private suppressed=false;
@@ -45,50 +50,78 @@ export class CareerDistricts {
     this.loadLayer=loadLayer;
   }
 
+  private visit(site:Site, March:typeof CareerMarch) {
+    let march=this.visits.get(site.serial);
+    if (!march) {
+      march=new March(site,this.renderer.quality==='battery'?30:60);
+      if (this.renderer.simulation) march.fitStreet(this.renderer.simulation.world);
+      this.visits.set(site.serial,march);
+    }
+    march.event=site;
+    return march;
+  }
+
+  // Only called on the host's district refresh, never per render. Rank by
+  // distance to the full road segment, even if approaching its unmarked end.
+  private refresh(events:Site[], player:Point, March:typeof CareerMarch) {
+    const site=this.site!;
+    const battery=this.renderer.quality==='battery';
+    this.active=this.visit(site,March);
+    const candidates=events.filter(e=>e.district!==site.district)
+      .map(event=>({event,distance:marchDistance(event,player)}))
+      .filter(({distance,event})=>distance <= (battery?130:185) +
+        (this.nearby.some(m=>m.event.serial===event.serial)?15:0))
+      .sort((a,b)=>a.distance-b.distance || a.event.district-b.event.district);
+    this.nearby.length=this.frames.length=0;
+    for (const {event,distance} of candidates.slice(0,battery?1:2)) {
+      const other=this.visit(event,March);
+      this.nearby.push(other);
+      this.frames.push(other.inFrame(site.district,distance));
+    }
+  }
+
   sync(events:Site[], player:Point) {
     const site:Site|undefined = streamedMarch(events,player,this.site);
     for (const key of this.visits.keys())
       if (!events.some(e=>e.serial===key)) this.visits.delete(key);
-    if (site?.serial===this.site?.serial && site?.phase===this.site?.phase &&
-        (!site || this.active || this.preparing || Date.now()<this.failureUntil)) return;
-    const serialChanged = this.site?.serial!==site?.serial;
-    if (!site) { this.clear(); return; }
-    if (serialChanged || site.phase!=='riot') {
+    if (!site) {
+      if (this.site) this.clear();
+      return;
+    }
+    if (this.site?.serial!==site.serial || site.phase!=='riot') {
       this.leave();
       this.optedOut=undefined;
     }
-    this.site = site;
-    if (this.active && !serialChanged) {
-      this.active.event=site;
+    this.site=site;
+    // A handoff must not hide a frame or reload the same GLBs. A driver
+    // crossing a district boundary during decode uses the latest position.
+    if (this.March) {
+      this.refresh(events,player,this.March);
       return;
     }
-    this.active=undefined;
-    this.view?.update(null,0,false);
-    const token = ++this.generation;
-    this.preparing=true;
+    if (Date.now()<this.failureUntil) return;
+    const inFlight=this.preparing;
+    this.loading={events,player};
+    if (inFlight) return;
+    const token=++this.generation;
     this.failureUntil=0;
     void this.loadLayer().then(async layer=>{
       if (token!==this.generation) return;
-      const view = this.view ??= new layer.CareerMarchView(this.renderer.scene,this.renderer.camera);
+      const view=new layer.CareerMarchView(this.renderer.scene,this.renderer.camera);
+      this.view=view;
       const ready=await view.ready;
-      if (token!==this.generation) return;
+      if (token!==this.generation || !this.loading) return;
       if (!ready) throw new Error('Revolucion actors unavailable');
-      let march = this.visits.get(site.serial);
-      if (!march) {
-        march = new layer.CareerMarch(site,this.renderer.quality==='battery'?30:60);
-        if (this.renderer.simulation) march.fitStreet(this.renderer.simulation.world);
-      }
-      march.event=site;
-      this.visits.set(site.serial,march);
-      this.active=march;
-      this.audio ??= new layer.MarchAudio();
-      this.preparing=false;
+      this.audio=new layer.MarchAudio();
+      this.refresh(this.loading.events,this.loading.player,layer.CareerMarch);
+      this.March=layer.CareerMarch;
+      this.loading=undefined;
     }).catch(error=>{
       if (token!==this.generation) return;
-      this.view?.dispose();
-      this.view=undefined;
+      const failedSite=this.site;
+      this.clear();
+      this.site=failedSite;
       this.failureUntil=Date.now()+30000;
-      this.preparing=false;
       console.warn('[tirana:revolucion] Career remains available',error);
     });
   }
@@ -162,6 +195,7 @@ export class CareerDistricts {
     const m=this.active, site=this.site;
     if (!m || !site) return;
     const p=sim.player, b=sim.body, s=m.state;
+    for (const other of this.nearby) other.observe(dt,p,!!p.carId,true);
     const distance=marchDistance(site,p);
     const walking=!p.carId && !p.aircraftId && !sim.lanaSki?.current && !p.arrest && p.health>0 &&
       !b.resting && !sim.access.travel && elevation<2.4;
@@ -207,7 +241,7 @@ export class CareerDistricts {
     if (!this.view || !m) return;
     const v=m.state.duel.player;
     this.renderer.marchPose=m.joined ? {hands:m.hands(),guard:!!v.guard,fall:v.fall,health:v.health} : undefined;
-    this.view.update(m.state,dt,m.joined);
+    this.view.update(m.state,dt,m.joined,this.frames);
   }
 
   status(player:Point, canVisit:boolean):MarchStatus|undefined {
@@ -233,7 +267,9 @@ export class CareerDistricts {
     ++this.generation;
     this.optedOut=undefined;
     this.leave();
-    this.preparing=false;
+    this.loading=undefined;
+    this.March=undefined;
+    this.nearby.length=this.frames.length=0;
     this.site=undefined;
     this.active=undefined;
     this.view?.dispose();

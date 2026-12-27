@@ -4,6 +4,7 @@ import {expect,it,vi} from 'vitest';
 import {StreetCareerGame} from './StreetCareerGame';
 import {StreetInput} from './StreetInput';
 import {CityAppBoundary, retryableApp} from './city/CityAppBoundary';
+import {toWorld} from '../revolucion/cityWalk.mjs';
 import {openCityEvents} from './city/events.mjs';
 import {CITY_VENUES, careerReturnRoute} from './city/venues.mjs';
 
@@ -297,6 +298,23 @@ it('joins and leaves on the street with the same camera, joystick, inventory and
   expect(game).toBe(runtime);
   key('KeyT');
   expect(game.marchInput).toHaveBeenCalledTimes(6);
+}));
+
+it('routes to the approaching end of a march and displays the same distance',()=>cityHud(async(host,show,runtime)=>{
+  vi.spyOn(Date,'now').mockReturnValue(marchNow);
+  const arrival=toWorld(1,{x:0,z:-72});
+  Object.assign(runtime.state.players.local,toWorld(1,{x:0,z:-94.5}));
+  show(undefined);
+  act(()=>host.querySelector('[aria-label="Open game phone"]').click());
+  act(()=>host.querySelector('.tl-launch').click());
+  const route=host.querySelector('[aria-label="Route to Revolucion"]');
+  expect(route.textContent).toContain('23 m');
+  act(()=>route.click());
+  const [goal]=runtime.setDestination.mock.calls.at(-1);
+  expect(goal).toMatchObject({id:'march-1',name:'Piramida'});
+  expect(goal.x).toBeCloseTo(arrival.x);
+  expect(goal.z).toBeCloseTo(arrival.z);
+  expect(runtime.paused).toBe(false);
 }));
 
 it('routes via Tirana Live and resumes the same Career after joining, without reopening on an expired event',()=>cityHud(async(host,show,runtime)=>{

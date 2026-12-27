@@ -15,5 +15,11 @@ collision, elevations, deck footprint, lane widths and railings stay unchanged.
   ribbon overlapped the final asphalt polygon of way 725394223:0 by 29.51 m².
   Both render owners clip the inward sidewalk top to clear the asphalt.
   The pedestrian-side outer edge stays fixed, retaining over 1.40 m of
-  visual pavement. Only Tirana 27 opts in; all other roads remain unchanged.
-* Next visual candidate: Rruga e Shkodrës (3.69 m², same mapped grade).
+  visual pavement. Only Tirana 27 opts in.
+* The follow-up includes Rruga e Shkodrës, Rruga e Elbasanit and five
+  spans of way 1349098675. These seven account for an additional 9.73 m²
+  of same-grade overlap. Across the eight reviewed spans, the two render
+  paths now clip against the actual carriageway edges with a 4 mm margin.
+  The mesh test checks the 16 resulting Float32 surfaces against asphalt.
+  The rule is limited to known pairs and skips mismatched layers, missing
+  spans, crossings and strips too narrow to retain 1.2 m of pavement.

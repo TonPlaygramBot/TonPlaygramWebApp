@@ -1,7 +1,7 @@
 import { begin, step } from '../../revolucion/campaign.mjs';
 import { preset } from '../../revolucion/session.mjs';
 import { districts, toLocal, toWorld } from '../../revolucion/cityWalk.mjs';
-import { advanceDistrict, leaveGathering, slideBay } from '../../revolucion/districtLife.mjs';
+import { advanceDistrict, district, inDistrictFrame, leaveGathering, slideBay } from '../../revolucion/districtLife.mjs';
 import { mediaBay } from '../../revolucion/newsroom.mjs';
 import { vanPose, custodyBayFor } from '../../revolucion/parkedVan.mjs';
 import { hasRails, slideRails } from '../../revolucion/railCollision.mjs';
@@ -24,7 +24,8 @@ export class CareerMarch {
     this.joined = false;
     this.kit = 'chalk';
     this.pending = 0;
-    this.ambient = { ...s.session, index:event.district, trucks:s.trucks, van:s.duel.van, patrolAge:-1 };
+    this.ambient = district(event.district, s.session, s.trucks);
+    this.ambient.van = s.duel.van;
     this.action = this.tap = this.guard = this.fire = false;
     this.retarget();
   }
@@ -136,12 +137,20 @@ export class CareerMarch {
     u.near = false;
   }
 
+  inFrame(host, distance) {
+    this.ambient.distance = distance;
+    return inDistrictFrame(this.ambient, host);
+  }
+
   // A passer-by can see the real crowd without triggering contact or scoring.
-  observe(dt, position, driving) {
+  observe(dt, position, driving, distant = false) {
+    this.pending += dt;
+    // The background cast is never interactive. Defer even the coordinate
+    // conversion between ticks, keeping the near street at its usual rate.
+    if (distant && this.pending + 1e-8 < .2) return;
     const s = this.state, visitor = toLocal(this.event.district,position);
     s.player.x = visitor.x;
     s.player.z = visitor.z;
-    this.pending += dt;
     const hz = Math.abs(visitor.x)<32 && visitor.z<24 && visitor.z>-96 ? 15 : 5;
     if (this.pending+1e-8 < 1/hz) return;
     const yaw = (position.heading || 0) - districts[this.event.district].yaw;
