@@ -97,12 +97,19 @@ export function housingGeometry(b:any,streamed=false){
 }
 /** One batch per nearby 240 m cell; distant massing uses the building shells. */
 export class HousingDetails {
+ // The shell paints this grid before the cell finishes streaming. Keep
+ // ownership stable across LOD changes and omit excluded economy homes.
+ readonly fittedHouses=new Set<string>();
  readonly group=new T.Group();private material=new T.MeshStandardMaterial({vertexColors:true,roughness:.78});
  private cells=new Map<string,{x:number;z:number;buildings:any[];mesh?:T.Mesh}>();private jobs=new CellWorkQueue();private viewer={x:Infinity,z:Infinity};private battery?:boolean;private dead=false;
  constructor(buildings:any[]=WORLD.buildings){
   buildings=buildings.filter(b=>!ECONOMY_RESIDENCE_IDS.has(String(b.id)));
   this.group.name='Tirana:Blender-private-houses-and-Studenti';
-  for(const b of buildings){if(!housingProfile(b))continue;const x=b.p.reduce((s:number,p:number[])=>s+p[0]/b.p.length,0),z=b.p.reduce((s:number,p:number[])=>s+p[1]/b.p.length,0),key=`${Math.floor(x/240)}:${Math.floor(z/240)}`;if(!this.cells.has(key))this.cells.set(key,{x,z,buildings:[]});this.cells.get(key)!.buildings.push(b);}
+  for(const b of buildings){
+    const profile=housingProfile(b);
+    if(!profile)continue;
+    if(houseGrid(b,profile))this.fittedHouses.add(String(b.id));
+    const x=b.p.reduce((s:number,p:number[])=>s+p[0]/b.p.length,0),z=b.p.reduce((s:number,p:number[])=>s+p[1]/b.p.length,0),key=`${Math.floor(x/240)}:${Math.floor(z/240)}`;if(!this.cells.has(key))this.cells.set(key,{x,z,buildings:[]});this.cells.get(key)!.buildings.push(b);}
  }
  private *build(cell:{buildings:any[];mesh?:T.Mesh}){const parts:T.BufferGeometry[]=[];try{for(const b of cell.buildings){parts.push(housingGeometry(b,true));yield;}const geo=parts.length?mergeGeometries(parts.filter(g=>g.hasAttribute('position')),false):null;if(geo){cell.mesh=new T.Mesh(geo,this.material);cell.mesh.castShadow=true;cell.mesh.receiveShadow=true;this.group.add(cell.mesh);}}finally{parts.forEach(g=>g.dispose());}}
  update(viewer?:{x:number;z:number},battery=false){if(!viewer||this.dead)return;
@@ -110,5 +117,5 @@ export class HousingDetails {
   this.jobs.run(battery?1:2,60);
  }
  retire(){this.dead=true;this.jobs.dispose();}
- dispose(){this.retire();for(const c of this.cells.values())c.mesh?.geometry.dispose();this.material.dispose();this.group.clear();this.group.removeFromParent();}
+ dispose(){this.retire();for(const c of this.cells.values())c.mesh?.geometry.dispose();this.fittedHouses.clear();this.material.dispose();this.group.clear();this.group.removeFromParent();}
 }

@@ -2,6 +2,7 @@
 import {it,expect,vi} from 'vitest';
 import * as T from 'three';
 import {FacadeContacts} from './FacadeContacts';
+import {HousingDetails} from "../tirana-east/HousingDetails";
 import {facadeModules} from './facadeCore.mjs';
 import {FacadeCompletionLayer} from './FacadeCompletionLayer';
 import {NEIGHBOURHOOD} from '../tirana-neighbourhood/data.mjs';
@@ -78,4 +79,25 @@ it('uses cached fittings across quality switches and leaves civic walls alone',(
     expect(contacts()).toBe(original);
     expect(original?.visible).toBe(true);
   }finally{layer.dispose();}
+});
+
+it('keeps just the fitted house kit at Rruga e Kavajës when the city streams both layers',()=>{
+  const house=NEIGHBOURHOOD.buildings.find(b=>String(b.id)==='396719982')!;
+  const fixture=facadeModules(house,{allowEstimatedHeight:true}).find(p=>p.model==='window_bay')!;
+  const camera=new T.Vector3(fixture.x+2*Math.sin(fixture.yaw),fixture.y,fixture.z+2*Math.cos(fixture.yaw));
+  const housing=new HousingDetails([house]);
+  const fallback=new FacadeCompletionLayer([house]);
+  const city=new FacadeCompletionLayer([house],undefined,undefined,undefined,undefined,housing.fittedHouses);
+  try{
+    expect(housing.fittedHouses.has('396719982')).toBe(true);
+    fallback.update(1,camera);
+    expect(fallback.group.getObjectByName('Tirana:facade-contact')?.visible).toBe(true);
+    for(let second=1;second<=3;second++){
+      city.update(second,camera,second===2);
+      expect(city.group.getObjectByName('Tirana:facade-contact')).toBeUndefined();
+      const active=city.group.children.filter(child=>child instanceof T.InstancedMesh&&child.count);
+      expect(active).toHaveLength(0);
+    }
+  }finally{city.dispose();fallback.dispose();housing.dispose();}
+  expect(housing.fittedHouses.size).toBe(0);
 });

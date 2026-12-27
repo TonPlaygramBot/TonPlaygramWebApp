@@ -24,6 +24,7 @@ import {HomeWindows} from './homeWindows';
 import {plainCivilianWall} from '../tirana-neighbourhood/plainCivilianWall.mjs';
 import type {StreetGlassWeather} from '../tirana-neighbourhood/upperFacade';
 import {facadeModules} from './facadeCore.mjs';
+import {ENTRANCE_POINTS} from './entrancePoints.mjs';
 import {bakedParts,bakedMaterial} from './bakedGeometry';
 import {bounds,spatialIndex,nearestFacadeBuildings} from './placementCore.mjs';
 import {NEIGHBOURHOOD_REFERENCE_PROFILES} from '../tirana-city-source/neighbourhoodProfiles.mjs';
@@ -62,7 +63,7 @@ export class FacadeCompletionLayer {
  private kitRequested=false;
  private form=new T.Matrix4();
  private dummy=new T.Object3D();private last=-Infinity;private dead=false;
- constructor(buildings:any[]=NEIGHBOURHOOD.buildings,activeBuildings?:readonly any[],private raceRibbon?:Ribbon,private readonly overlapsShop?:ShopOpening,streetGlassWeather?:StreetGlassWeather){
+ constructor(buildings:any[]=NEIGHBOURHOOD.buildings,activeBuildings?:readonly any[],private raceRibbon?:Ribbon,private readonly overlapsShop?:ShopOpening,streetGlassWeather?:StreetGlassWeather,fittedHouses?:ReadonlySet<string>){
   this.windows=new HomeWindows(this.group,streetGlassWeather);
   // World overlays can replace a fallback height without replacing its source
   // polygon. Read those resolved heights, but do not mount new feature IDs.
@@ -73,7 +74,11 @@ export class FacadeCompletionLayer {
     !NEIGHBOURHOOD_REFERENCE_PROFILES[b.id]&&b.reviewedWall==null&&resolved.get(String(b.id))?.reviewedWall==null)
    .map(b=>resolved.has(String(b.id))?{...b,h:resolved.get(String(b.id))!.h}:b);
   this.partyWalls=indexPartyWalls(eligible);
-  this.near=spatialIndex(eligible,(b:any)=>bounds(b.p));this.group.name='Tirana:Blender-near-facade-completion';
+  // Retain every party wall above, including houses that hide neighbouring
+  // windows. The house kit already owns its aligned frames and doorway.
+  // An explicit entrance survey still takes precedence over either grid.
+  const candidates=fittedHouses?eligible.filter(b=>!fittedHouses.has(String(b.id))||ENTRANCE_POINTS[b.id]):eligible;
+  this.near=spatialIndex(candidates,(b:any)=>bounds(b.p));this.group.name='Tirana:Blender-near-facade-completion';
   for(const name of MODELS){
    this.batches.set(name,bakedParts(name).map(p=>{
     if(!this.materials.has(p.material))this.materials.set(p.material,bakedMaterial(p.material));
