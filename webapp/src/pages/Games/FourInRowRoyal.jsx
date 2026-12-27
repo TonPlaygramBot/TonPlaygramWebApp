@@ -813,7 +813,7 @@ export default function FourInRowRoyal() {
       },
       game: 'Four in Row Royal',
       // Floor detail is chosen only during the normal venue construction.
-      floorPreset: fourFloorPreset(appearance.graphics),
+      floorPreset: appearance.graphics === 'hd50' ? 'low' : fourFloorPreset(appearance.graphics),
       native4kFloor: entryGraphics==='uhd120'&&appearance.graphics==='uhd120'?native4kFloorLoader(renderer):undefined,
       radius: TABLE_RADIUS * 2.25 * ARENA_VISUAL_SCALE,
       unitsPerMetre: (TABLE_HEIGHT * ARENA_VISUAL_SCALE) / 0.76,

@@ -173,6 +173,7 @@ export function createArena(scene, { renderer, camera, low = false, seat = 0, di
     game: 'OLIGARCHS',
     floorY: FLOOR,
     reflections: !low,
+    floorPreset: low ? 'low' : undefined,
     unitsPerMetre: 1,
     radius: (RADIUS + SNAKE_SEATING.depth + 0.055) * 1.7,
     tableSize: [2 * RADIUS, 2 * RADIUS],

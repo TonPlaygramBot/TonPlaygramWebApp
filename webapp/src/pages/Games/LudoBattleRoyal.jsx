@@ -9217,7 +9217,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         focusObject: () => stateRef.current?.animation?.token ?? diceRef.current,
         readout: show => ludoReadout(show, stateRef.current, GOAL_PROGRESS),
         game: 'Ludo Battle Royal',
-        floorPreset: entryFloorPreset,
+        floorPreset: frameRateId === 'hd50' ? 'low' : entryFloorPreset,
         native4kFloor: entryFloorPreset==='uhd120'?native4kFloorLoader(renderer):undefined,
         radius: TABLE_RADIUS * 2.25,
         unitsPerMetre: LUDO_FURNITURE_UNIT,

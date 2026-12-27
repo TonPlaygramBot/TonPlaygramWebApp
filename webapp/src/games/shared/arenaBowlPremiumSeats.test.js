@@ -113,6 +113,9 @@ test('table halls opt into the same scanned grandstand without extra render obje
     'Domino Royal','Murlan Royale','Texas Hold’em','Four in Row Royal','Ludo Battle Royal','Snake & Ladder']) {
     const detailed = detailedTableArena(renderer,game,'fhd60',{deviceMemory:4});
     assert.equal(detailed,true,game);
+    for (const preset of ['low', 'sd30']) {
+      assert.equal(detailedTableArena(renderer, game, preset, {deviceMemory: 8, hardwareConcurrency: 8}), false, game);
+    }
     for(const device of [{deviceMemory:2}, {deviceMemory:8,connection:{saveData:true}}, {}]) {
       assert.equal(detailedTableArena(renderer,game,'fhd60',device),false);
     }

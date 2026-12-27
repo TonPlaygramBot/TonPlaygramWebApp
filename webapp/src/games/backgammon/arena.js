@@ -158,6 +158,7 @@ export function createArena(
   const venue = installTonPlayGramArena(scene, renderer, {
     game: 'Backgammon',
     reflections: !low,
+    floorPreset: low ? 'low' : undefined,
     floorY: FLOOR,
     unitsPerMetre: 1,
     radius: (Math.max(...distance) + SNAKE_SEATING.depth / 2) * 1.7,

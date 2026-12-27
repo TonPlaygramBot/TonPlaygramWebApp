@@ -8127,6 +8127,7 @@ function Chess3D({
           ui.draw ? 'draw' : ui.winner === 'White' ? 0 : ui.winner === 'Black' ? 1 : null);
       },
       game: 'Chess Battle Royal',
+      floorPreset: graphicsId === 'hd50' ? 'low' : undefined,
       radius: TABLE_RADIUS * 2.2,
       unitsPerMetre: CHESS_FIT.unit,
       tableSize: [TABLE_RADIUS * 2, TABLE_RADIUS * 2],
