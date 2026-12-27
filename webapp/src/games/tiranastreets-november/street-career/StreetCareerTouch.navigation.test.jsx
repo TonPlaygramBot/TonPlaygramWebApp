@@ -461,6 +461,8 @@ it('swaps the free-roam bag and Revolucion rail without opening a mission, pausi
     expect(host.querySelector('[aria-label="Leave Revolucion"]')).toBeNull();
     act(()=>host.querySelector('[data-kit="nova"]').click());
     expect(game.selectMarchKit).toHaveBeenCalledWith('nova');
+    act(()=>window.dispatchEvent(new KeyboardEvent('keydown',{code:'Digit4'})));
+    expect(game.selectMarchKit).toHaveBeenLastCalledWith('flare');
     act(()=>host.querySelector('[aria-label="Return to Career gear"]').click());
     expect(game.toggleStreetKit).toHaveBeenCalledTimes(2);
     show();
@@ -472,3 +474,13 @@ it('swaps the free-roam bag and Revolucion rail without opening a mission, pausi
     delete globalThis.IS_REACT_ACT_ENVIRONMENT;
   }
 });
+
+it('hides item controls only for the duration of an escort without removing Leave',()=>cityHud(async(host,show)=>{
+  show({...march,joined:true,escorted:true,canJoin:false,hint:'Escorted to the van'});
+  expect(host.textContent).toContain('Escorted to the van');
+  expect(host.querySelector('[aria-label="Leave Revolucion"]')).toBeTruthy();
+  expect(host.querySelector('[data-action="march-fire"],[data-kit]')).toBeNull();
+  show({...march,joined:true,escorted:false,canJoin:false});
+  expect(host.querySelector('[data-action="march-fire"]')).toBeTruthy();
+  expect(host.querySelectorAll('[data-kit]')).toHaveLength(6);
+}));

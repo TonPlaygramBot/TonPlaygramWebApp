@@ -679,6 +679,7 @@ export class StreetCareerRuntime {
     return !this.storyPreview && !this.royalePreview && this.renderer.thirdPersonOnFoot;
   }
   action(action: string, targetId?: string | null) {
+    if (this.marches?.active?.escorted) return false;
     if (this.marches?.joined && /^(?:equip:|buy:|aim$|guard$|punch$|kick$|reload$|holster$|fire$)/.test(action)) return false;
     if (this.streetKit?.active && /^(equip:|holster$|buy:)/.test(action)) this.holsterStreetKit();
     if (this.storyPreview && /^(buy:|equip:)/.test(action)) return false;
@@ -961,6 +962,7 @@ export class StreetCareerRuntime {
         this.updateDistricts();
       }
     }
+    if (!marches?.active && this.cityState===this.state) marches?.step(this.simulation,dt,0);
     if (joined && !marches?.joined) {
       this.streetKit?.leave(joined);
       // A pedestrian crossing the boundary keeps the same selection.

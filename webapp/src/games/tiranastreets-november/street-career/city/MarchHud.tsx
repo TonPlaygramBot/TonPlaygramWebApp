@@ -34,7 +34,7 @@ export function MarchBanner({game, march, hall}: Props & {hall?:{name:string;ent
       <button type="button" aria-label={"Enter "+hall.name} {...menuClickAction(hall.enter)}>
         <LayoutGrid size={15} aria-hidden="true"/>Club
       </button>}
-    {joined && target && !march.near &&
+    {joined && !march.escorted && target && !march.near &&
       <button type="button" aria-label="Route to rally point" {...menuClickAction(()=>game.setDestination(target))}>
         <Navigation size={14} aria-hidden="true"/>
         {targetDistance != null && <span>{Math.ceil(targetDistance)} m</span>}
@@ -52,6 +52,17 @@ const count = (march:Bag, kind:March['kit']) => kind === 'pad' ? '∞' : march.a
 // Reuse Career's quick rail and thumb layout. The event inventory belongs to
 // the current simulation and is never sent to the Career loadout or wallet.
 export function MarchGear({game, march, street=false}: {game:StreetCareerRuntime;march:Bag;street?:boolean}) {
+  useEffect(()=>{
+    const select=(e:KeyboardEvent)=>{
+      const slot=/^(?:Digit|Numpad)([1-6])$/.exec(e.code);
+      if (!slot || e.defaultPrevented || e.repeat || e.altKey || e.ctrlKey || e.shiftKey || e.metaKey ||
+          e.target instanceof Element && e.target.closest('input,textarea,select,dialog,[contenteditable=true]')) return;
+      game.selectMarchKit(swapOrder[Number(slot[1])-1]);
+      e.preventDefault();
+    };
+    window.addEventListener('keydown',select);
+    return ()=>window.removeEventListener('keydown',select);
+  },[game]);
   const ready = count(march, march.kit) !== 0;
   return <div className="ts-weapon-switcher ts-weapon-quickhud tsc-carried-gear">
     <section aria-label="Revolucion gear" className="tsc-carried-panel">
@@ -115,10 +126,8 @@ export function MarchControls({game, march}: Props) {
       }
       if (e.repeat || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey ||
           e.target instanceof Element && e.target.closest('input,textarea,select,dialog,[contenteditable=true]')) return;
-      const slot = /^(?:Digit|Numpad)([1-6])$/.exec(e.code);
-      if (command) change(command,e.code,true);
-      else if (slot && !e.shiftKey) game.selectMarchKit(swapOrder[Number(slot[1])-1]);
-      else return;
+      if (!command) return;
+      change(command,e.code,true);
       e.preventDefault();
     };
     window.addEventListener('keydown',keys);

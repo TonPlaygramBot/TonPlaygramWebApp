@@ -125,6 +125,7 @@ const armPose = solveHumanoidLimb;
 type Palm = {right:number;height:number;forward:number};
 export type MarchPose = {
   guard:boolean; fall:number; health:number;
+  escort?:{yaw:number;speed:number;impact:number;duck:number;rise:number;door?:{x:number;z:number}};
   hands?:{right:Palm;left?:Palm;open:boolean};
 };
 
@@ -458,6 +459,7 @@ export class FirstPersonBody {
     root.rotation.set(0, yaw, 0);
     this.previousYaw = yaw;
     root.scale.setScalar(1);
+    if (march?.escort && !firstPerson) root.rotateX(-.09-.17*march.escort.impact-.26*march.escort.duck);
     const down=p.arrest?.phase==='down'||p.arrest?.phase==='backup',seated=p.arrest?.phase==='transport';
     this.custodyDown+=(Number(down)-this.custodyDown)*(1-Math.exp(-dt*10));
     if(this.custodyDown>.001){

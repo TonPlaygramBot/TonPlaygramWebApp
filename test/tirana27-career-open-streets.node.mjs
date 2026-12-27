@@ -4,7 +4,8 @@ import {CareerDistricts} from '../webapp/src/games/tiranastreets-november/street
 import {CareerMarch} from '../webapp/src/games/tiranastreets-november/street-career/city/careerMarch.mjs';
 import {cityEvents,openCityEvents,eventSites,applyCityTraffic,marchDistance,streamedMarch,validResult} from '../webapp/src/games/tiranastreets-november/street-career/city/events.mjs';
 import {normalizeCity,resolveEvent} from '../webapp/src/games/tiranastreets-november/street-career/city/careerCity.mjs';
-import {beginCustody} from '../webapp/src/games/tiranastreets-november/revolucion/custody.mjs';
+import {custodyBayFor} from '../webapp/src/games/tiranastreets-november/revolucion/parkedVan.mjs';
+import {beginCustody,custodyStop} from '../webapp/src/games/tiranastreets-november/revolucion/custody.mjs';
 import {toWorld} from '../webapp/src/games/tiranastreets-november/revolucion/cityWalk.mjs';
 
 const minute=60000, now=7*12*minute+minute;
@@ -261,11 +262,25 @@ test('result, recovery, a new time slot and an arrest never eject an on-foot Car
   assert.equal(city.status(p,true).joined,true);
   assert.equal(city.status(p,true).serial,e.serial);
   const officer=s.session.crowd.agents.find(a=>a.faction==='police');
+  const start={...p};
+  Object.assign(officer,{x:s.player.x-.65,z:s.player.z});
+  sim.world.move=(q,dx,dz)=>{q.x+=dx;q.z+=dz;};
   beginCustody(s,officer,s.player);
   s.outcome='arrested';
   assert.ok(s.session.crowd.transfers.some(t=>t.id===-1));
-  tick();
   const elapsed=s.elapsed;
+  for (let i=0;i<75;i++) tick();
+  assert.equal(city.status(p,true).escorted,true);
+  assert.equal(m.pace,0);
+  assert.equal(m.select('ink'),false);
+  assert.ok(Math.hypot(p.x-start.x,p.z-start.z)>.1,'escort walks the Career player');
+  const grip={...p};
+  officer.duel.health-=7;
+  tick();
+  assert.equal(city.status(p,true).escorted,false);
+  assert.ok(s.contact.respite>0);
+  assert.ok(Math.hypot(p.x-grip.x,p.z-grip.z)<.1,'break grip where Turi stands');
+  assert.equal(s.session.crowd.takenIn,0);
   tick();
   assert.ok(s.elapsed>elapsed);
   assert.equal(s.session.crowd.transfers.some(t=>t.id===-1),false);
@@ -285,4 +300,45 @@ test('result, recovery, a new time slot and an arrest never eject an on-foot Car
   city.before(at(e,6.04));
   assert.equal(city.walkIn(sim,0),undefined,'opt-out survives a new round on that street');
   assert.equal(save.news.length,1);
+});
+
+test('Career escort keeps the host outside the van and will not drag Turi through a blocked pavement',async t=>{
+  t.mock.method(Date,'now',()=>now);
+  const e=openCityEvents(now).find(site=>site.district===1);
+  const stop=custodyStop(custodyBayFor(e.district));
+  for (const blocked of [false,true]) {
+    class View { ready=Promise.resolve(true); update(){} dispose(){} }
+    class Audio { enable(){} dispose(){} tick(){} cue(){} arcade(){} }
+    const renderer={yaw:0,pitch:0,quality:'battery'};
+    const city=new CareerDistricts(renderer,async()=>({CareerMarch,CareerMarchView:View,MarchAudio:Audio}));
+    t.after(()=>city.dispose());
+    const p={...at(e,stop.x-1.15,stop.z),health:91},start={...p};
+    const sim={player:p,body:{grounded:true},access:{},intent:{x:0,y:0,yaw:0,pitch:0,fire:false},
+      world:{move(q,dx,dz){if (!blocked) {q.x+=dx;q.z+=dz;}}}};
+    city.sync([e],p);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.ok(city.join(e.serial,p,false,0));
+    const m=city.active,s=m.state;
+    const officer=s.session.crowd.agents.find(a=>a.unit==='fnsh');
+    Object.assign(officer,{x:stop.x-1.15,z:stop.z+.65});
+    beginCustody(s,officer,s.player);
+    s.outcome='arrested';
+    let boarded=false;
+    for(let i=0;i<370 && m.escorted;i++) {
+      city.before(p);
+      city.step(sim,1/60,0);
+      city.draw(1/60);
+      if (m.boarding) boarded=true;
+      if (m.escorted) assert.ok(Number.isFinite(renderer.marchPose.escort.yaw));
+      assert.ok(Math.hypot(start.x-p.x,start.z-p.z)<1.3);
+    }
+    assert.equal(m.escorted,false);
+    assert.equal(boarded,!blocked);
+    assert.equal(s.session.crowd.takenIn,blocked?0:1);
+    assert.equal(s.session.crowd.transfers.length,0);
+    assert.equal(s.session.inCustody,false);
+    assert.equal(officer.boarding,0);
+    assert.equal(city.joined,true);
+    assert.equal(p.health,91);
+  }
 });

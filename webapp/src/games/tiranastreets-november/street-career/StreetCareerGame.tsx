@@ -490,7 +490,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
           {driving && <RadioControls radio={view.radio} onAction={action=>runtime.current?.radioAction(action)}
             onVolume={value=>runtime.current?.setRadioVolume(value)}/>}
           {!participating&&!driving&&!flying&&!riding&&<AccessEquipmentControls actions={view.actions} onAction={id=>{runtime.current?.action(id);}}/>}
-          {carried && runtime.current ?
+          {participating?.escorted ? null : carried && runtime.current ?
             <MarchGear game={runtime.current} march={carried} street={!participating}/> :
             !driving && !flying && !riding && <CarriedWeaponHud
             status={status} slots={p.carriedSlots || []} active={p.weapon || ''}
@@ -539,7 +539,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                   BRAKE
                 </button>
               </>
-            ) : (
+            ) : participating?.escorted ? null : (
               <>
                 {participating && runtime.current ? <MarchControls key={participating.serial} game={runtime.current} march={participating}/> : streetBag ? null : <>
                   {actionButton(p.weapon && p.weapon!=='punch' ? 'aim' : 'guard', 'aim')}

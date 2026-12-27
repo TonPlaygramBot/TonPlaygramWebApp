@@ -11,7 +11,7 @@ import { cityEvents, marchDistance, meters, streamedMarch } from './events.mjs';
 type Site = ReturnType<typeof cityEvents>[number];
 export type MarchStatus = {
   serial:number; district:number; name:string; phase:'gathering'|'riot'|'recovery'; distance:number;
-  joined:boolean; canJoin:boolean; loading:boolean; near:boolean; rounds:number;
+  joined:boolean; escorted?:boolean; canJoin:boolean; loading:boolean; near:boolean; rounds:number;
   progress:number; targetDistance?:number; target?:Point & {id:string;name:string};
   hint?:string; kit:Kit; ammo:Record<string,number>; health:number; stamina:number; busy:boolean;
 };
@@ -95,8 +95,10 @@ export class CareerDistricts {
     const site=keep?current:streamedMarch(visible,player,current);
     // Keep the shared pose atlas available between distant gatherings
     // when the camera is following a group through a quiet block.
-    this.syncStreet(visible,player,site ?? (current && this.flow?.near(player)
-      ? visible.find(e=>e.district===current.district) : undefined));
+    const following=!site && this.flow?.near(player);
+    const frame=following ? visible.find(e=>e.district===current?.district) ??
+      visible.find(e=>e.district===this.flow?.walkers.find(w=>meters(w,player)<95)?.dest) : undefined;
+    this.syncStreet(visible,player,site ?? frame);
     return visible;
   }
 
@@ -213,7 +215,10 @@ export class CareerDistricts {
 
   step(sim:StreetSimulation, dt:number, elevation:number) {
     const m=this.active, site=this.site;
-    if (!m || !site) return;
+    if (!m || !site) {
+      this.flow?.step(sim,dt,undefined,this.nearby);
+      return;
+    }
     const p=sim.player, b=sim.body, s=m.state;
     for (const other of this.nearby) other.observe(dt,p,!!p.carId,true);
     const distance=marchDistance(site,p);
@@ -231,7 +236,9 @@ export class CareerDistricts {
           this.outwardSteps>=2) this.leave();
     }
     if (m.joined) {
+      const escorting=m.escorted;
       m.play(dt,p,sim.intent,!this.renderer.thirdPersonOnFoot,sim);
+      if (escorting!==m.escorted) this.suppressed=true;
       this.audio?.arcade(s);
       this.audio?.tick(s.elapsed,s.session!.tension/100,s.clash.active);
       for (const cue of s.events) this.audio?.cue(cue);
@@ -250,7 +257,7 @@ export class CareerDistricts {
 
     // Never displace visitors across floors, through an existing building,
     // or back onto the protest axis. Ignore spawns inside a vehicle.
-    if (distance>80 || (!walking && !p.carId) || meters(p,this.previous)>2) return;
+    if (m.boarding || distance>80 || (!walking && !p.carId) || meters(p,this.previous)>2) return;
     const contact=m.contact(this.previous,p,p.carId?1.05:.34);
     const gap=meters(contact,p);
     if (!(gap>1e-6 && gap<2)) return;
@@ -265,6 +272,9 @@ export class CareerDistricts {
       const q={x:p.x,y:b.y,z:p.z};
       const scale=Math.min(1,(meters(p,this.previous)+dt*8)/gap);
       sim.world.move(q,(contact.x-p.x)*scale,(contact.z-p.z)*scale,b.height);
+      // The visibility graph knows the police fleet. The Career motor
+      // additionally knows street geometry, fences and buildings.
+      if (m.escorted) m.escortBlocked=meters(q,p)<gap*.25 ? m.escortBlocked+dt : 0;
       p.x=q.x;
       p.z=q.z;
       if (b.grounded) b.y=q.y;
@@ -275,7 +285,7 @@ export class CareerDistricts {
     const m=this.active;
     if (!this.view || !m) return;
     const v=m.state.duel.player;
-    this.renderer.marchPose=m.joined ? {hands:m.hands(),guard:!!v.guard,fall:v.fall,health:v.health} : undefined;
+    this.renderer.marchPose=m.joined ? {hands:m.hands(),escort:m.escortPose(),guard:!!v.guard,fall:v.fall,health:v.health} : undefined;
     if (this.flow?.walkers.length) this.view.update(m.state,dt,m.joined,this.frames,this.flow.walkers);
     else this.view.update(m.state,dt,m.joined,this.frames);
   }
@@ -289,6 +299,7 @@ export class CareerDistricts {
       e.phase==='recovery' ? (m?.owner==='marchers'?'Rally complete':'Streets reopening') :
       e.phase==='gathering' ? 'The crowd is gathering' :
       !m?.joined ? (!canVisit?'Approach on foot':this.optedOut===e.district?'Watching · Join to return':'Walk into the crowd to take part') :
+      m.escorted ? 'Escorted to the van' :
       s?.contact.risk ? 'Hold Guard · break contact' :
       s?.duel.messageTime ? s.duel.message :
       u?.crowd.line?.notice ? u.crowd.line.notice :
@@ -296,7 +307,7 @@ export class CareerDistricts {
       m.owner ? (m.owner==='marchers'?'Rally won':'Regroup')+' · Stay or walk away' :
       'Rallies '+(u?.rounds??0)+'/2 · '+(u?.near?'Tap Rally':'Reach the marker');
     return {serial:e.serial,district:e.district,name:e.name,phase:e.phase as MarchStatus['phase'],
-      distance:m?.joined && target ? meters(player,target) : marchDistance(e,player),joined:!!m?.joined,loading:this.preparing,
+      distance:m?.joined && target ? meters(player,target) : marchDistance(e,player),joined:!!m?.joined,escorted:!!m?.escorted,loading:this.preparing,
       canJoin:!m?.joined && canVisit && this.eligible(player),rounds:u?.rounds??0,progress:u?.progress??0,
       near:!!u?.near,target,targetDistance:target?meters(player,target):undefined,hint,
       kit:(m?.kit??'chalk') as Kit,ammo:{...v?.ammo},health:v?.health??100,stamina:s?.stamina??100,busy:!!v?.action};
