@@ -29,6 +29,24 @@ export function roundaboutGap(car,time){
 const junctions=new Map(ROUNDABOUTS.map(s=>[s.id,s]));
 const queues=new WeakMap();
 export function directTraffic(n,time,grid){
+ if(n.diversion){
+  const {gate}=n.diversion;
+  let incoming,best=36;
+  if(grid)for(const car of grid.near(gate.x,gate.z,36)){
+   if(car.destroyed||car.burning||(!car.driver&&!car.npcDriver))continue;
+   const dx=car.x-gate.x,dz=car.z-gate.z,d=Math.hypot(dx,dz);
+   if(d>=best||dx*Math.sin(car.heading)+dz*Math.cos(car.heading)<.65*d)continue;
+   incoming=car;best=d;
+  }
+  n.speed=0;
+  n.behavior=incoming?'guide':'all-stop';
+  n.anim=incoming?'direct':'signal-stop';
+  if(incoming){
+   const turn=Math.atan2(n.x-incoming.x,n.z-incoming.z)-n.heading;
+   n.lookYaw=Math.atan2(Math.sin(turn),Math.cos(turn));
+  }else n.lookYaw=.32*Math.sin(time*.85);
+  return;
+ }
  const s=junctions.get(n.junctionId);if(!s)return;
  const phase=junctionPhase(s,time);
  n.trafficPhase=phase;

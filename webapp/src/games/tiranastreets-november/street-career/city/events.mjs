@@ -1,4 +1,5 @@
-import { cafeHome, rememberPedestrianThreat } from "../../shared/pedestrianBehavior.mjs";
+import { setTrafficDiversions } from '../../shared/trafficDiversions.mjs';
+import { cafeHome, noticeGathering, rememberPedestrianThreat } from "../../shared/pedestrianBehavior.mjs";
 // One timetable, seven existing Revolucion locations, including while offline.
 // The calendar is for local gameplay only. It grants no currency or server rank.
 import { districts } from '../../revolucion/districtLocations.mjs';
@@ -63,9 +64,19 @@ export function validResult(result) {
 const pace = { gathering: 4, riot: 2, recovery: 5 };
 // Run at the district update rate, independently of frame rate.
 export function applyCityTraffic(state, events) {
+  if (state.mode==='solo') {
+    const closures=events.filter(e=>e.phase==='riot' && districts[e.district]).map(e=>{
+      const {yaw}=districts[e.district];
+      return {district:e.district,x:e.x,z:e.z,length:marchLength,s:Math.sin(yaw),c:Math.cos(yaw)};
+    });
+    setTrafficDiversions(state,closures);
+  }
   for (const car of state.traffic) {
     const nearby = streetEvent(events, car, 100);
-    car.cityPace = nearby ? pace[nearby.phase] : undefined;
+    if (nearby?.phase==='riot' && districts[nearby.district]) {
+      const distance=marchDistance(nearby,car);
+      car.cityPace = 2 + Math.max(0,distance-20)*.075;
+    } else car.cityPace = nearby ? pace[nearby.phase] : undefined;
   }
   for (const person of state.npcs) {
     if (person.kind !== 'civilian' || !(person.health > 0) || person.cityHost) continue;
@@ -73,9 +84,11 @@ export function applyCityTraffic(state, events) {
     // clears. Measuring from the displaced guest would make them oscillate.
     const home = person.role === 'cafe-guest' && cafeHome(person);
     if (!home && person.motion !== 'walk' && person.motion !== 'cycle') continue;
-    const nearby = streetEvent(events, home || person, 40);
-    if (nearby?.phase === 'riot')
-      rememberPedestrianThreat(person, nearestMarchPoint(nearby, person), state.elapsed, 2);
+    const nearby = streetEvent(events, home || person, home ? 40 : 55);
+    const street = nearby?.phase==='riot' ? nearestMarchPoint(nearby,person) : undefined;
+    noticeGathering(person,street);
+    if (street && (home || meters(street,person)<25) && !(person.panicUntil>state.elapsed+2))
+      rememberPedestrianThreat(person, street, state.elapsed, 2);
   }
 }
 
