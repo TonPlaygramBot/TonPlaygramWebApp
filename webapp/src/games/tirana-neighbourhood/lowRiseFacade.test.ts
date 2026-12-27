@@ -3,7 +3,7 @@ import * as T from 'three';
 import {NEIGHBOURHOOD} from './data.mjs';
 import {windowRows} from './buildingAppearance';
 import {appendBuildingShell,shellGeometry} from './buildingShell';
-import {LOW_WALL,lowRiseFinish} from './lowRiseFacade';
+import {LOW_WALL,lowRiseFinish,lowRiseFront} from './lowRiseFacade';
 import {paneCode} from './upperFacade';
 import {MappedBuildingCells} from './MappedBuildingCells';
 import {installFacadePhotomaterials} from './facadePhotomaterials';
@@ -27,7 +27,7 @@ test('low wall finish respects recorded exteriors, retail owners and separate sh
  expect(lowRiseFinish(sample,[...rows,...rows])).toBe(0);
 });
 
-test('same bay codes in early district geometry and close glass, with unchanged positions, height and UV sizes',()=>{
+test('same bay codes in early district geometry and close glass, with unchanged shell and packed stride',()=>{
  const wall=new T.MeshStandardMaterial(),glass=new T.MeshStandardMaterial();
  const cells=new MappedBuildingCells([sample],wall,glass,true,false,true);
  const group=cells.build([sample],true);
@@ -42,8 +42,10 @@ test('same bay codes in early district geometry and close glass, with unchanged 
   const a=far.getAttribute('cityWindow');
   expect(a.array.byteLength).toBe(a.count*8);
   const expected:number[]=[],finish=lowRiseFinish(sample,windowRows(sample));
+  const front=lowRiseFront(sample,finish);
+  expect(front?.columns).toBe(2);
   for(const e of facadeEdges(sample.p)){
-    const columns=Math.floor(e.length/4);
+    const columns=front&&e.a===front.start?front.columns:Math.floor(e.length/4);
     for(let c=0;c<columns;c++)expected.push(...Array(6).fill(paneCode(finish&255,c,0)));
   }
   expect(Array.from(codes)).toEqual(expected);
@@ -63,10 +65,12 @@ test('measured coverage counts only mapped outlines with a projected pane',()=>{
   const rows=windowRows(b),finish=lowRiseFinish(b,rows);
   if(!finish)continue;
   let count=0;
+  const front=lowRiseFront(b,finish);
   for(let i=0;i<b.p.length;i++){
     const p=b.p[i],q=b.p[(i+1)%b.p.length];
     const span=wallWindowProjection(b,rows,Math.hypot(p[0]-q[0],p[1]-q[1]),null,true);
-    if(span){faces++;count+=span.columns;}
+    const columns=front&&front.start===p?front.columns:span?.columns;
+    if(columns){faces++;count+=columns;}
   }
   if(!count)continue;
   shells++;bays+=count;styles.add(finish%4);
@@ -88,6 +92,8 @@ test('the treatment shares the wall material and remains available without exter
  expect(shader.fragmentShader).toContain('packedFinish>=256.');
  expect(shader.fragmentShader).toContain('closeDetail*(1.-coverage)');
  expect(shader.vertexShader).toContain('step(2.5,cityWindow.y * 128.)');
- expect(Object.keys(shader.uniforms).length).toBe(4);
+ // Count the four textures separately from their readiness and atlas flags.
+ const samplers=Array.from(shader.fragmentShader.matchAll(/uniform sampler2D (city\w+);/g),m=>m[1]);
+ expect(samplers.filter(k=>Object.hasOwn(shader.uniforms,k))).toHaveLength(4);
  lifecycle.dispose();material.dispose();
 });

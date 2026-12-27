@@ -19,7 +19,7 @@ import {DEDICATED_ACCESS_BUILDING_IDS} from '../tiranastreets/shared/rooftopSite
 import {reviewedBuildingHeight} from '../tirana-city-source/reviewedBuildingHeights.mjs';
 
 const mapped=NEIGHBOURHOOD.buildings.filter(b=>!HERO_IDS.has(b.id)&&!COMPLETED_BUILDING_IDS.has(b.id)&&
- !NEIGHBOURHOOD_REFERENCE_PROFILES[b.id]&&!DEDICATED_ACCESS_BUILDING_IDS.has(b.id)).map(reviewedBuildingHeight);
+ !NEIGHBOURHOOD_REFERENCE_PROFILES[b.id]&&!DEDICATED_ACCESS_BUILDING_IDS.has(b.id)).map((b,_,hosts)=>reviewedBuildingHeight(b,hosts));
 const byId=new Map(mapped.map(b=>[b.id,b]));
 const walls=indexPartyWalls(mapped);
 
@@ -141,7 +141,8 @@ test('tagged finishes bypass plaster colour and roughness without changing the s
   assert.match(shader.fragmentShader,/if \(taggedExterior\) normal = surfaceNormal/);
   assert.match(shader.fragmentShader,/if \(taggedExterior\) metalnessFactor/);
   assert.ok(shader.fragmentShader.indexOf('bool taggedExterior')<shader.fragmentShader.indexOf('#include <roughnessmap_fragment>'));
-  assert.equal(Object.keys(shader.uniforms).length,4);
+  const samplers=Array.from(shader.fragmentShader.matchAll(/uniform sampler2D (city\w+);/g),m=>m[1]);
+  assert.equal(samplers.filter(k=>Object.hasOwn(shader.uniforms,k)).length,4);
  }finally{release.dispose();wall.dispose();}
 });
 

@@ -1,3 +1,5 @@
+import { lowRiseFinish, lowRiseFront } from '../tirana-neighbourhood/lowRiseFacade';
+import { windowRows } from '../tirana-neighbourhood/buildingAppearance';
 import { coveredTo,firstExposedRow,type PartyWalls } from '../tirana-neighbourhood/partyWalls.mjs';
 import { CIVIC_EXTERIORS } from '../tirana-city-source/CivicExteriorSites';
 import { cityFacadeCharacter } from '../tirana-neighbourhood/districtFacadeCharacter.mjs';
@@ -47,6 +49,12 @@ export function buildingDetails(b: any, overlapsShop?: ShopOpening, partyWalls?:
   const apartments = !!mappedApartmentWindowRows(b);
   const grid = apartments || dressed || CIVIC_EXTERIORS.has(String(b.id)) ? null : mappedFacadeStoreys(b);
   const style = grid ? cityFacadeCharacter(b) : null;
+  // A yard may keep its own entrance and pane spacing. Even there,
+  // regional frames should follow the glass already painted on the shell.
+  const lowRows = b.neighbourhood&&!b.eastern&&!dressed&&b.h<=4.45 ? windowRows(b) : [];
+  const low = lowRows.length ? lowRiseFinish(b,lowRows) : 0;
+  const front = lowRiseFront(b,low);
+  const aligned = grid ?? (low ? lowRows : null);
   for (const [index,e] of edges.entries()) {
     // The dedicated upper-floor layer includes its own corner trims and
     // downpipes. Keep the roof and neighbouring faces on the original kit.
@@ -84,27 +92,32 @@ export function buildingDetails(b: any, overlapsShop?: ShopOpening, partyWalls?:
     if (apartments) continue;
     // Keep the regional budget, but select actual bays rather than stretching
     // six columns or eight tiers over a larger, explicitly mapped facade.
-    const span=grid ? regionalWindowBayDimensions(e.length,style) : null;
-    const floors = Math.max(1,Math.min(8,grid?.length ?? Math.round(b.levels||b.h/3.2))), step=b.h/floors;
+    // On short civilian shells, share the actual glass plane on every
+    // exposed side. Avoid a second, wider grid cutting through its mullions.
+    const entrance=front?.start===e.a?front:undefined;
+    const span=entrance??(aligned ? regionalWindowBayDimensions(e.length,style) : null);
+    const floors = Math.max(1,Math.min(8,aligned?.length ?? Math.round(b.levels||b.h/3.2))), step=b.h/floors;
     const columns=span?.columns ?? Math.floor(e.length/3.6);
     const bays = Math.min(6,columns);
-    const first=grid?firstExposedRow(grid,covered):0;
+    const first=aligned?firstExposedRow(aligned,covered):0;
     for(let floor=first;floor<floors;floor++)for(let col=0;col<bays;col++){
       const slot=span?Math.floor((col+.5)*columns/bays):col;
-      const u=(slot+.5)*e.length/(span?columns:bays);
-      const y=grid?.[floor].y ?? step*floor+Math.min(1.65,step*.52);
+      const u=entrance?(slot+.5-entrance.inset)*entrance.pitch:(slot+.5)*e.length/(span?columns:bays);
+      const y=aligned?.[floor].y ?? step*floor+Math.min(1.65,step*.52);
       if(y+.95>b.h||y-.95<=covered+.02)continue;
       // Bespoke two-storey glazing also owns its upper sill, balcony
       // and AC space. Ordinary ground-floor tenants keep the upper grid.
       if(floor>0&&overlapsShop?.upper?.(b.id,e.a[0]+e.ux*u,e.a[1]+e.uz*u,e.nx,e.nz,2.1))continue;
-      if(grid&&span&&!floor){
+      if(aligned&&span&&!floor){
         // The city kit already owns the upper panes. Keep the ground kit
         // and place its sill outside any existing door or storefront.
         const width=span.glassWidth/1.4;
-        const height=regionalWindowHeight(grid[floor].height,style)/1.5;
+        const height=regionalWindowHeight(aligned[floor].height,style)/1.5;
         const porch=entry&&Math.abs(u-e.length/2)<1.5+.9*width;
-        if(!porch&&!reserved(u,1.8*width))place('window',u,y,.06,width,height);
-      }else if(!grid&&!dressed){
+        // Seat the baked blue pane at +.04, behind the streamed room
+        // glass (+.055) but in front of plaster. The mullion starts at +.07.
+        if(!porch&&!reserved(u,1.8*width))place('window',u,y,low?-.08:.06,width,height);
+      }else if(!aligned&&!dressed){
         // 1.4 m half-canopy, 0.9 m half-sill and 0.1 m clearance.
         // Omit the centre slot on odd runs. On even runs move just the
         // inner pair within their cells, keeping full-sized frames.

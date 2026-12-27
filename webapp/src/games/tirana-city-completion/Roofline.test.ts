@@ -1,3 +1,4 @@
+import {lowRiseFinish,lowRiseFront} from '../tirana-neighbourhood/lowRiseFacade';
 import {expect,test} from 'vitest';
 import * as T from 'three';
 import {NEIGHBOURHOOD} from '../tirana-neighbourhood/data.mjs';
@@ -19,6 +20,7 @@ test('a measured footprint and the existing pane grid control the fittings',()=>
   expect(layout.length).toBeGreaterThanOrEqual(3);
   expect(layout).toEqual(rooflineLayout(sample,door));
   const row=windowRows(sample)[0],base=buildingGround(sample);
+  const front=lowRiseFront(sample,lowRiseFinish(sample,[row]));
   let tubes=0,shades=0;
   for(const edge of layout){
     const e=facadeEdges(sample.p).find(q=>q.x===edge.x&&q.z===edge.z)!;
@@ -34,7 +36,7 @@ test('a measured footprint and the existing pane grid control the fittings',()=>
       const u=(s.x-e.a[0])*e.ux+(s.z-e.a[1])*e.uz;
       expect(u).toBeGreaterThan(s.width/2);
       expect(e.length-u).toBeGreaterThan(s.width/2);
-      const col=u/e.length*Math.floor(e.length/4);
+      const col=front&&front.start===e.a?u/front.pitch+front.inset:u/e.length*Math.floor(e.length/4);
       expect(col-Math.floor(col)).toBeCloseTo(.5,5);
     }
     if(edge.pipe){

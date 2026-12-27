@@ -3,7 +3,7 @@ import {buildingGround} from '../tirana-east/terrainCore.mjs';
 import {housingProfile} from '../tirana-east/housingCore.mjs';
 import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
 import {ordinaryRoofTint,windowRows} from '../tirana-neighbourhood/buildingAppearance';
-import {lowRiseFinish,type Building} from '../tirana-neighbourhood/lowRiseFacade';
+import {lowRiseFinish,lowRiseFront,type Building} from '../tirana-neighbourhood/lowRiseFacade';
 import {streetLevelFit} from '../tirana-neighbourhood/upperWallFinish';
 import {regionalWindowBayDimensions} from '../tirana-neighbourhood/wallWindows.mjs';
 import {eastOwnsWall} from '../tirana-tabakeve/eastAnchors.mjs';
@@ -31,7 +31,9 @@ export function rooflineLayout(b:House,door?:Point,blocked?:Ribbon,partyWalls?:P
   if(!b.neighbourhood||b.eastern||b.h<3.1||b.h>4.45||b.roofShape||b.roofHeight!=null||
     !b.tags||Object.keys(b.tags).some(k=>k.startsWith('roof:'))||housingProfile(b))return edges;
   const rows=windowRows(b);
-  if(!lowRiseFinish(b,rows)||!streetLevelFit(b))return edges;
+  const finish=lowRiseFinish(b,rows);
+  if(!finish||!streetLevelFit(b))return edges;
+  const front=lowRiseFront(b,finish);
   // Reuse the existing strict anonymous flat-roof gate for material only.
   const ordinarySurface=ordinaryRoofTint(b)!==null;
   const seed=hash(String(b.id)),mixed=Math.imul(seed^(seed>>>16),0x85ebca6b)>>>0;
@@ -68,11 +70,12 @@ export function rooflineLayout(b:House,door?:Point,blocked?:Ribbon,partyWalls?:P
       const p=shift(((mixed>>>6)&1) ? .32 : e.length-.32);
       if(away(p,.18))edge.pipe={...p,y,yaw,width:1,height:b.h/3.2,tint:zinc[(mixed>>>5)&3]};
     }
-    const {columns,glassWidth}=regionalWindowBayDimensions(e.length,null);
+    const entrance=front?.start===e.a?front:undefined;
+    const {columns,glassWidth}=entrance??regionalWindowBayDimensions(e.length,null);
     const shaded=(mixed>>>4)%3!==0 && shadeY>=2.87 && shadeY+.11<b.h-.15;
     const width=glassWidth+.6;
     for(let j=0;j<columns;j++){
-      const p=shift((j+.5)*e.length/columns);
+      const p=shift(entrance?(j+.5-entrance.inset)*entrance.pitch:(j+.5)*e.length/columns);
       // The same pane controls the fabric above and the ironwork or
       // flower box below. A corner pipe is never closer than 1.68 m.
       if(away(p,glassWidth*.61)){
