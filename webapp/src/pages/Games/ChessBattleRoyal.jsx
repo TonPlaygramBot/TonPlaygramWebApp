@@ -1,3 +1,4 @@
+import { duelTableFit, duelBoardShape } from '../../games/chess/duelTableFit.js';
 import { boardSurfaceY, createVeneerTile, mountBoardFinish } from '../../games/chess/boardCraft.ts';
 import { loadLocalRivals, detachRival } from '../../games/shared/localRivals.mjs';
 import { resolveLocalChessInitialSet, restoreOriginalPieces } from '../../games/chess/localChessInitialSet.mjs';
@@ -258,15 +259,8 @@ const CAMERA_TABLE_SPAN_FACTOR = 2.6;
 const WALL_PROXIMITY_FACTOR = 0.5; // Bring arena walls 50% closer
 const WALL_HEIGHT_MULTIPLIER = 2; // Double wall height
 const CHAIR_SCALE = 0.94 * LAYOUT_SCALE_FACTOR * TABLE_LAYOUT_SCALE_FACTOR;
-const CHAIR_WIDTH_SCALE = 1.14; // Shrink chair width a bit more to match tighter portrait framing.
-const CHAIR_VERTICAL_OFFSET = -0.065 * MODEL_SCALE;
+const CHESS_FIT = duelTableFit(TABLE_HEIGHT);
 const CHAIR_CLEARANCE = AI_CHAIR_GAP;
-const PLAYER_CHAIR_EXTRA_CLEARANCE = 0.1 * MODEL_SCALE; // keep the local bottom chair/human closer to the table in portrait framing.
-const OPPONENT_CHAIR_EXTRA_CLEARANCE = 0.06 * MODEL_SCALE; // keep the opponent chair/human closer to the table while preserving top visibility.
-const CHAIR_TABLE_PUSHBACK = -0.015 * MODEL_SCALE;
-const CHAIR_TABLE_GAP_MIN = 0.055 * MODEL_SCALE;
-const CHAIR_TABLE_GAP_MAX = 0.42 * MODEL_SCALE;
-const CHAIR_HUMAN_LEG_GAP = 0.02 * MODEL_SCALE;
 const CAMERA_PHI_OFFSET = 0;
 const CAMERA_TOPDOWN_EXTRA = 0;
 const CAMERA_INITIAL_PHI_EXTRA = 0;
@@ -304,8 +298,7 @@ const PLAYER_FACE_CAMERA_LOOK_DRAG_SPEED = 0.0045;
 const SAND_TIMER_RADIUS_FACTOR = 0.68;
 const SAND_TIMER_SURFACE_OFFSET = 0.2;
 const SAND_TIMER_SCALE = 0.36;
-const SEATED_HUMAN_TARGET_HEIGHT = BACK_HEIGHT * 3.2;
-const SEATED_HUMAN_VISUAL_SCALE_MULTIPLIER = 3.2; // Make seated humans a bit bigger while preserving seated proportions.
+const SEATED_HUMAN_TARGET_HEIGHT = CHESS_FIT.playerHeight / CHAIR_SCALE;
 const SEATED_HUMAN_SEAT_Y_OFFSET = -0.98 * MODEL_SCALE * STOOL_SCALE; // Lower the seated humans a bit more for portrait framing.
 const SEATED_HUMAN_SEAT_Z_OFFSET = SEAT_DEPTH * 0.2;
 const SEATED_HUMAN_FACING_Y = 0;
@@ -344,24 +337,10 @@ const SEATED_HUMAN_REACH_SIDE_GAIN = 0.3;
 const SEATED_HUMAN_GRIP_CONTACT_BLEND = 0.98;
 const SEATED_HUMAN_CONTACT_IK_STRENGTH = 0.98;
 
-function resolveChairDistanceForDirection(tableInfo, ...layoutArgs) {
-  const seatDepth = Number.isFinite(layoutArgs[1]) ? layoutArgs[1] : SEAT_DEPTH;
-  const tableRadius = Number.isFinite(tableInfo?.radius) ? tableInfo.radius : TABLE_RADIUS;
-  const clearance = clamp(
-    CHAIR_CLEARANCE + seatDepth * 0.1 + CHAIR_HUMAN_LEG_GAP,
-    CHAIR_TABLE_GAP_MIN,
-    CHAIR_TABLE_GAP_MAX
-  );
-  return tableRadius + seatDepth / 2 + clearance + CHAIR_TABLE_PUSHBACK;
-}
-
 function positionChessBattleChairRing(chairs = [], tableInfo = null) {
-  const playerChairDistance =
-    resolveChairDistanceForDirection(tableInfo, new THREE.Vector2(0, 1), SEAT_DEPTH) +
-    PLAYER_CHAIR_EXTRA_CLEARANCE;
-  const opponentChairDistance =
-    resolveChairDistanceForDirection(tableInfo, new THREE.Vector2(0, -1), SEAT_DEPTH) +
-    OPPONENT_CHAIR_EXTRA_CLEARANCE;
+  const edge = (side) => tableInfo?.getOuterRadius?.(new THREE.Vector2(0, side)) ?? TABLE_RADIUS;
+  const playerChairDistance = CHESS_FIT.distance(edge(1), true);
+  const opponentChairDistance = CHESS_FIT.distance(edge(-1), false);
   if (chairs[0]?.group) {
     chairs[0].group.position.z = playerChairDistance;
   }
@@ -481,7 +460,7 @@ const applySeatedHumanPose = applySeatedBoardPose;
 const { loadSeatedHumanTemplate, computeSeatedHumanScale, getRenderableMeshBounds, positionSeatedHumanChestAvatarAnchor } = createSeatedHumanModelLibrary({
   createLoader: createConfiguredGLTFLoader,
   targetHeight: SEATED_HUMAN_TARGET_HEIGHT,
-  visualScaleMultiplier: SEATED_HUMAN_VISUAL_SCALE_MULTIPLIER
+  visualScaleMultiplier: 1
 });
 
 function getDisplayMetrics() {
@@ -2194,25 +2173,16 @@ function mapChairOptionToTheme(chairOption) {
 
 function alignChessHips(chair, actor, rig, customY) {
   if (!rig.hips || !chair.group) return;
-  const unit = TABLE_HEIGHT / 0.76;
   const hips = chair.group.worldToLocal(rig.hips.getWorldPosition(new THREE.Vector3()));
-  const restingY = TARGET_CHAIR_MIN_Y + 0.57 * unit / CHAIR_SCALE;
+  const restingY = TARGET_CHAIR_MIN_Y + CHESS_FIT.hipsY / CHAIR_SCALE;
   actor.position.y += restingY + customY - hips.y;
   actor.updateMatrixWorld(true);
 }
 
 function createProceduralChair(theme) {
-  const unit = TABLE_HEIGHT / 0.76;
-  const widthScale = CHAIR_SCALE * CHAIR_WIDTH_SCALE;
-  const floorY = TARGET_CHAIR_MIN_Y;
-  const heightScale = CHAIR_SCALE;
   return buildArenaChair({
     style: arenaChairStyle(theme?.id ?? theme?.chairId),
-    width: 0.62 * unit / widthScale,
-    depth: 0.58 * unit / widthScale,
-    floorY,
-    seatY: floorY + 0.46 * unit / heightScale,
-    backHeight: 0.55 * unit / heightScale,
+    ...CHESS_FIT.chair(CHAIR_SCALE, CHAIR_SCALE, TARGET_CHAIR_MIN_Y),
     seatColor: theme?.seatColor,
     legColor: theme?.legColor
   });
@@ -2285,7 +2255,7 @@ async function buildTableFromTheme(theme, options = {}) {
     woodOption,
     clothOption,
     baseOption,
-    shapeOption,
+    shapeOption: duelBoardShape(shapeOption),
     rotationY: (legacyGeometry ? selectedTheme.rotationY ?? 0 : 0) + rotationY,
     textureLoader,
     maxAnisotropy,
@@ -8055,7 +8025,7 @@ function Chess3D({
       avatarAnchor.userData = { index };
       g.add(avatarAnchor);
 
-      g.scale.set(CHAIR_SCALE * CHAIR_WIDTH_SCALE, CHAIR_SCALE, CHAIR_SCALE * CHAIR_WIDTH_SCALE);
+      g.scale.setScalar(CHAIR_SCALE);
       return {
         group: g,
         anchor: avatarAnchor,
@@ -8071,7 +8041,7 @@ function Chess3D({
     const chairA = makeChair(0);
     chairA.group.position.set(
       0,
-      CHAIR_BASE_HEIGHT + CHAIR_VERTICAL_OFFSET,
+      initialArenaFloorY - TARGET_CHAIR_MIN_Y * CHAIR_SCALE,
       playerChairDistance
     );
     chairA.group.rotation.y = Math.PI;
@@ -8081,7 +8051,7 @@ function Chess3D({
     const chairB = makeChair(1);
     chairB.group.position.set(
       0,
-      CHAIR_BASE_HEIGHT + CHAIR_VERTICAL_OFFSET,
+      initialArenaFloorY - TARGET_CHAIR_MIN_Y * CHAIR_SCALE,
       -opponentChairDistance
     );
     arena.add(chairB.group);
@@ -8158,7 +8128,7 @@ function Chess3D({
       },
       game: 'Chess Battle Royal',
       radius: TABLE_RADIUS * 2.2,
-      unitsPerMetre: TABLE_HEIGHT / 0.76,
+      unitsPerMetre: CHESS_FIT.unit,
       tableSize: [TABLE_RADIUS * 2, TABLE_RADIUS * 2],
       floorY: environmentFloorY,
       x: tablePlacementOffset.x,

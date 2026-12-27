@@ -1,3 +1,4 @@
+import { duelTableFit, duelBoardShape } from '../../games/chess/duelTableFit.js';
 import { createVeneerTile, mountBoardFinish } from '../../games/chess/boardCraft.ts';
 import './checkersSeatHud.css';
 import {native4kFloorLoader} from '../../games/shared/arenaNative4kFloor.mjs';
@@ -5,7 +6,7 @@ import { TURI_CHARACTER } from '../../config/playerCharacter.js';
 import {
   addCheckersHints, bindCheckersPointer, checkersSurfaceY, pickCheckerCell
 } from '../../games/checkers/checkersBoardInput.js';
-import { fitCheckersTable } from '../../games/checkers/checkersTableFit.ts';
+import { fitCheckersTable, CHECKERS_TABLE_FOOTPRINTS } from '../../games/checkers/checkersTableFit.ts';
 import { createSeatedHumanModelLibrary } from '../../games/chess/seatedHumanModel.js';
 import { CHECKER_PIECE_SURFACE_OFFSET_MULTIPLIER, createCheckerMesh, setCrowningProgress } from '../../games/checkers/checkerToken.js';
 import { allowCheckersOpponentDetail, createCheckersHumanActor, updateCheckersHumanMove, idleCheckersHuman, disposeCheckersHuman, setCheckersHumanView, checkersSeatForSide, checkersPortraitFov, CHECKERS_HUMAN_CAMERA_TARGET_HEIGHT, PHYSICAL_MOVE_DURATION_MS } from '../../games/checkers/checkersHumanActors.ts';
@@ -264,7 +265,7 @@ const CHAIR_GROUNDING_EPSILON = 0.012 * MODEL_SCALE;
 const CHECKERS_TABLE_BASE_FLOOR_Y = -CHAIR_GROUND_SINK - CHAIR_GROUNDING_EPSILON;
 // The seated rig moves forward for reach. Put its cushion under the pelvis
 // without changing the arm animation, board camera or interaction anchors.
-const CUSHION_ADVANCE = TABLE_RADIUS * 2.4 * 0.17 - 0.08 * (TABLE_HEIGHT - CHECKERS_TABLE_BASE_FLOOR_Y) / 0.76;
+const CHECKERS_FIT = duelTableFit(TABLE_HEIGHT, CHECKERS_TABLE_BASE_FLOOR_Y);
 const SHADOW_CATCHER_SIZE = CHECKERS_ROOM_HALF_SPAN * 2.9;
 const SHADOW_CATCHER_OPACITY = 0.26;
 const SHADOW_CATCHER_ELEVATION = 0.004;
@@ -373,7 +374,7 @@ const CAPTURE_STRIP_OFFSET_ROWS = 1.15;
 const CAPTURE_STRIP_PIECE_GAP = 0.82;
 const ONLINE_SOCKET_CONNECT_TIMEOUT_MS = 6000;
 const checkersHumanModels = createSeatedHumanModelLibrary({
-  createLoader: createConfiguredGLTFLoader, targetHeight: TABLE_RADIUS * 2.4, visualScaleMultiplier: 1
+  createLoader: createConfiguredGLTFLoader, targetHeight: CHECKERS_FIT.playerHeight, visualScaleMultiplier: 1
 });
 
 async function ensureOnlineSocketConnected(timeoutMs = ONLINE_SOCKET_CONNECT_TIMEOUT_MS) {
@@ -1151,7 +1152,7 @@ function createCheckersArenaTable(scene, renderer, appearance) {
   const table = createMurlanStyleTable({
     arena: scene, renderer, tableRadius: TABLE_RADIUS, tableHeight: TABLE_HEIGHT,
     floorY: CHECKERS_TABLE_BASE_FLOOR_Y, flushPlayingSurface: true, pedestalHeightScale: 1.14,
-    woodOption: finish?.woodOption, clothOption, shapeOption
+    woodOption: finish?.woodOption, clothOption, shapeOption: duelBoardShape(shapeOption)
   });
   table.userData = { selectedTableId: appearance.tableId };
   fitCheckersTable(table.group, { tableId: appearance.tableId, surfaceY: TABLE_HEIGHT });
@@ -1159,16 +1160,11 @@ function createCheckersArenaTable(scene, renderer, appearance) {
 }
 
 function createProceduralChairFallback(chairColor, legColor, id) {
-  const unit = (TABLE_HEIGHT - CHECKERS_TABLE_BASE_FLOOR_Y) / 0.76;
   const heightScale = CHAIR_VISUAL_SCALE * CHAIR_VISUAL_HEIGHT_SCALE;
   const widthScale = CHAIR_VISUAL_SCALE * CHAIR_NON_POLYHAVEN_SIDE_SCALE;
   return buildArenaChair({
     style: arenaChairStyle(id),
-    width: 0.60 * unit / widthScale,
-    depth: 0.56 * unit / widthScale,
-    floorY: 0,
-    seatY: 0.46 * unit / heightScale,
-    backHeight: 0.53 * unit / heightScale,
+    ...CHECKERS_FIT.chair(widthScale, heightScale),
     seatColor: chairColor,
     legColor
   }).chairTemplate;
@@ -1621,6 +1617,8 @@ export default function CheckersBattleRoyal() {
         CHESS_CHAIR_OPTIONS.find((c) => c.id === chairId) || CHESS_CHAIR_OPTIONS[0];
       const chairColor = chairOption?.primary || chairOption?.seatColor || '#8b0000';
       const legColor = chairOption?.legColor || '#111827';
+      const footprint = CHECKERS_TABLE_FOOTPRINTS[appearance.tableId] ?? CHECKERS_TABLE_FOOTPRINTS['murlan-default'];
+      const cushionZ = z => Math.sign(z) * CHECKERS_FIT.distance(footprint[1] / 2, z > 0);
       const chairSideScale =
         chairOption?.source === 'polyhaven' ? 1 : CHAIR_NON_POLYHAVEN_SIDE_SCALE;
 
@@ -1656,7 +1654,7 @@ export default function CheckersBattleRoyal() {
           CHAIR_VISUAL_SCALE * CHAIR_VISUAL_HEIGHT_SCALE,
           CHAIR_VISUAL_SCALE * chairSideScale
         );
-        g.position.set(0, CHAIR_HEIGHT, z - Math.sign(z) * CUSHION_ADVANCE);
+        g.position.set(0, CHAIR_HEIGHT, cushionZ(z));
         g.rotation.y = ry;
         groundGroupToFloor(g, -CHAIR_GROUNDING_EPSILON - CHAIR_GROUND_SINK);
         scene.add(g);
@@ -1684,7 +1682,7 @@ export default function CheckersBattleRoyal() {
             CHAIR_VISUAL_SCALE * CHAIR_VISUAL_HEIGHT_SCALE,
             CHAIR_VISUAL_SCALE * chairSideScale
           );
-          g.position.set(0, CHAIR_HEIGHT, z - Math.sign(z) * CUSHION_ADVANCE);
+          g.position.set(0, CHAIR_HEIGHT, cushionZ(z));
           g.rotation.y = ry;
           groundGroupToFloor(g, -CHAIR_GROUNDING_EPSILON - CHAIR_GROUND_SINK);
           scene.add(g);
@@ -1697,7 +1695,7 @@ export default function CheckersBattleRoyal() {
         activeChairIdRef.current = chairOption?.id || null;
       }
     },
-    [appearance.chairId]
+    [appearance.chairId, appearance.tableId]
   );
 
   loadHumansRef.current = async () => {
@@ -1724,8 +1722,8 @@ export default function CheckersBattleRoyal() {
         const entry = createCheckersHumanActor(result.value, {
           seat,
           distance: index === 0 ? BOTTOM_CHAIR_DISTANCE : CHAIR_DISTANCE,
-          seatY: TABLE_HEIGHT - 0.12,
-          height: TABLE_RADIUS * 2.4
+          seatY: CHECKERS_FIT.hipsY,
+          height: CHECKERS_FIT.playerHeight
         });
         setCheckersHumanView(entry, viewModeRef.current);
         const previous = humanActorsRef.current.find((actor) => actor.seat === seat);
@@ -1985,9 +1983,9 @@ export default function CheckersBattleRoyal() {
       floorPreset: entryFloorPreset,
       native4kFloor: entryFloorPreset==='uhd120'?native4kFloorLoader(renderer):undefined,
       radius: TABLE_RADIUS * 2.15,
-      unitsPerMetre: (TABLE_HEIGHT - CHECKERS_TABLE_BASE_FLOOR_Y) / 0.76,
-      tableSize: [TABLE_RADIUS * 2, TABLE_RADIUS * 2],
-      floorY: 0
+      unitsPerMetre: CHECKERS_FIT.unit,
+      tableSize: CHECKERS_TABLE_FOOTPRINTS[appearance.tableId] ?? CHECKERS_TABLE_FOOTPRINTS['murlan-default'],
+      floorY: CHECKERS_TABLE_BASE_FLOOR_Y
     });
     venueRef.current = venue;
 
@@ -2360,7 +2358,7 @@ export default function CheckersBattleRoyal() {
       void import('../../games/checkers/detailedOpponent.mjs').then(async ({ createCheckersOpponent }) => {
         if (sceneDisposed) return;
         opponent = createCheckersOpponent({
-          distance: CHAIR_DISTANCE, height: TABLE_RADIUS * 2.4,
+          distance: CHAIR_DISTANCE, height: CHECKERS_FIT.playerHeight,
           tableY: TABLE_HEIGHT, floorY: CHECKERS_TABLE_BASE_FLOOR_Y
         });
         detailedActor = await opponent.load();

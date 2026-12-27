@@ -1,3 +1,4 @@
+import { duelBoardShape, duelTableFit } from '../webapp/src/games/chess/duelTableFit.js';
 import * as THREE from '../webapp/node_modules/three/build/three.module.js';
 import { createMurlanStyleTable, TABLE_SHAPE_OPTIONS } from '../webapp/src/utils/murlanTable.js';
 import { createCheckersHumanActor } from '../webapp/src/games/checkers/checkersHumanActors.ts';
@@ -32,15 +33,16 @@ export function createTable(tableId) {
   return createMurlanStyleTable({
     arena: new THREE.Group(), tableRadius: radius, tableHeight: tableY,
     pedestalHeightScale: 1.14, floorY: -0.44 - 0.012 * modelScale, flushPlayingSurface: true,
-    shapeOption: TABLE_SHAPE_OPTIONS.find(shape => shape.id === shapeId)
+    shapeOption: duelBoardShape(TABLE_SHAPE_OPTIONS.find(shape => shape.id === shapeId))
   });
 }
 
 export async function createHumans() {
   const template = await loadCheckersHumanTemplate();
+  const fit = duelTableFit(tableY, -.44 - .012 * modelScale);
   return ['bottom', 'top'].map(seat => createCheckersHumanActor(template, {
     seat, distance: radius + 0.56 * scale - 0.075 + (seat === 'bottom' ? 0.025 : 0),
-    seatY: tableY - 0.12, height: radius * 2.4
+    seatY: fit.hipsY, height: fit.playerHeight
   }));
 }
 

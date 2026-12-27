@@ -1,3 +1,4 @@
+import { duelTableFit } from '../chess/duelTableFit.js';
 import { Quaternion, Vector3 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { createArenaCivilianReservation } from '../../config/arenaCivilianCharacters.mjs';
@@ -15,7 +16,7 @@ function fitSeat(entry, template, { height, floorY, tableY }) {
   const { root, actor } = entry;
   // The imported pelvis is behind its origin. Bring it forward onto this
   // cushion without changing the chair, standing height or playing surface.
-  actor.position.z += height * 0.09;
+  actor.position.z += height * 0.11;
   root.updateMatrixWorld(true);
   const feet = humanoidBones(template);
   const bones = humanoidBones(actor);
@@ -112,7 +113,7 @@ export function createCheckersOpponent({
         });
         const template = await library.loadSeatedHumanTemplate(profile, null, 2);
         if (loader.closed()) return null;
-        actor = createCheckersHumanActor(template, { seat: 'top', distance, height, seatY: tableY - 0.12 });
+        actor = createCheckersHumanActor(template, { seat: 'top', distance, height, seatY: duelTableFit(tableY, floorY).hipsY });
         fitSeat(actor, template, { height, tableY, floorY });
         return actor;
       } catch {

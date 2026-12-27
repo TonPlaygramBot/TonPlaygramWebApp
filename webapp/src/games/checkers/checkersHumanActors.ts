@@ -111,7 +111,7 @@ export function createCheckersHumanActor(template: THREE.Object3D, options: {
   root.rotation.y = (options.seat === 'bottom' ? Math.PI : 0) + (template.userData.seatedYawOffset || 0);
   // Sit on the front of the existing chair cushion so the far king row is
   // reachable without stretching the imported arm bones.
-  const seatedDistance = options.distance - options.height * 0.17 + (template.userData.seatedZOffset || 0);
+  const seatedDistance = options.distance - options.height * 0.20 + (template.userData.seatedZOffset || 0);
   root.position.z = options.seat === 'bottom' ? seatedDistance : -seatedDistance;
   root.updateMatrixWorld(true);
   const firstPerson = options.seat === 'bottom' ? createFirstPersonArms(actor) : { originals: [], arms: [] };

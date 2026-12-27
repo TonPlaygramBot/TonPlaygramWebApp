@@ -1,3 +1,4 @@
+import { duelTableFit } from '../webapp/src/games/chess/duelTableFit.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from '../webapp/node_modules/three/build/three.module.js';
@@ -13,7 +14,8 @@ const tableY = 0.98 * modelScale - 0.09 * modelScale * stoolScale * 0.85 - 0.4 *
 const distance = tableRadius + 0.56 * scale - 0.075;
 const tile = ((8 * 4.2 + 3 * 2) * 0.049 * scale * 0.62) / 8;
 const cellPosition = ({ r, c }) => new THREE.Vector3((c - 3.5) * tile, tableY + 0.022 + tile * 0.012, (r - 3.5) * tile);
-const makeActor = seat => createCheckersHumanActor(template, { seat, distance: distance + (seat === 'bottom' ? 0.025 : 0), seatY: tableY - 0.12, height: tableRadius * 2.4 });
+const fit = duelTableFit(tableY, -.44-.012*modelScale);
+const makeActor = seat => createCheckersHumanActor(template, { seat, distance: distance + (seat === 'bottom' ? 0.025 : 0), seatY: fit.hipsY, height: fit.playerHeight });
 
 test('character selection maps to the local seat for either colour without rotating the board', () => {
   assert.equal(checkersSeatForSide('light', 'light'), 'bottom');
@@ -30,7 +32,7 @@ test('both actors clone the actual Chess skeleton and sit at the intended height
     assert.equal(actor.rig.rightThumb.length, 3);
     assert.equal(actor.rig.rightIndex.length, 3);
     assert.equal(actor.rig.rightMiddle.length, 3);
-    assert.ok(Math.abs(actor.rig.hips.getWorldPosition(new THREE.Vector3()).y - (tableY - 0.12)) < 1e-6);
+    assert.ok(Math.abs(actor.rig.hips.getWorldPosition(new THREE.Vector3()).y - fit.hipsY) < 1e-6);
   }
   a.rig.rightHand.rotateX(0.4);
   assert.ok(a.rig.rightHand.quaternion.angleTo(b.rig.rightHand.quaternion) > 0.3);
