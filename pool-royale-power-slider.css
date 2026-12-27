@@ -116,3 +116,15 @@
     transform: scale(.78) !important;
   }
 }
+
+/* The rail is only 12 px from the right edge. Keep the full Pool hint
+   inside that edge. Snooker's live coach already gives both instructions. */
+.pool-royale-power-shell .ps.ps-theme-pool-royale::after {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
+.snooker-power-shell .ps.ps-theme-pool-royale::after {
+  content: none;
+}
