@@ -37,7 +37,7 @@ import {prepareTuriWardrobe,selectedTuriOutfit} from './turiWardrobe.mjs';
 import {HumanModelLoader} from './HumanModelLoader';
 import {loadPlayerModelBytes,discardPlayerModelBytes} from './playerModelBytes.mjs';
 import {prepareHumanMaterials} from './street-career/humanMaterials.mjs';
-import {prepareTuriPortrait} from './turiPortrait.mjs';
+import {prepareTiranaPortrait, setTiranaPortraitDetail} from './turiPortrait.mjs';
 import {normalizePlayableHuman, humanoidBones, HumanoidLegPose, solveHumanoidLimb, hideAuthoredPlayerWeapon} from './street-career/humanoidRig.mjs';
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
 import {LandscapeVisuals} from './landscapeVisuals';
@@ -907,10 +907,10 @@ export class CityRenderer {
           });
           if(!isHuman)prepareCityAssetTextures(wrapper,this.renderer.capabilities.getMaxAnisotropy());
           if (isHuman) {
-            const prepare = name === 'local-player' ? prepareTuriPortrait : prepareHumanMaterials;
-            this.humanMaterialReleases.push(prepare(wrapper, {
-              maxAnisotropy: this.renderer.capabilities.getMaxAnisotropy()
-            }));
+            const maxAnisotropy = this.renderer.capabilities.getMaxAnisotropy();
+            this.humanMaterialReleases.push(name === 'local-player'
+              ? prepareTiranaPortrait(wrapper, {maxAnisotropy, high: this.quality === 'high'})
+              : prepareHumanMaterials(wrapper, {maxAnisotropy}));
           }
           if(name==='local-player')prepareTuriWardrobe(wrapper,selectedTuriOutfit());
           this.models.set(name, wrapper);
@@ -1109,6 +1109,8 @@ export class CityRenderer {
   }
   private applyGraphics(preset: GraphicsPreset) {
     this.quality = preset;
+    const player = this.models.get('local-player');
+    if (player) setTiranaPortraitDetail(player, preset === 'high');
     this.centralReliefQuality.value=!this.sceneryOnly&&preset!=='battery'?1:0;
     if (preset !== 'high' || this.qualitySetting !== 'high') retireSoloFacadeNormalDetail(this.soloBackgroundMaterials,this.worldTextures);
     const profile = GRAPHICS_PROFILES[preset];

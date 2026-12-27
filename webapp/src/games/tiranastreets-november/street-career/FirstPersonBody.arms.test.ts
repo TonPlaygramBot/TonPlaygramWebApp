@@ -168,3 +168,22 @@ for(const royale of [false,true])test('Turi plants both boots in guard and faces
     expect(actor.group.position.y).toBeCloseTo(start,5);
   }finally{rig.dispose();}
 });
+
+test.each([false,true])('Turi keeps the authored fingertip curl between unchanged Idle keys (eye view %s)',async eye=>{
+  const {actor,bones,rig,frame,body}=await avatar(eye);
+  try{
+    const joint=bones.get('righthandring3')!;
+    const track=actor.idle!.getClip().tracks.find(t=>t.name===joint.name+'.quaternion')!;
+    const authored=new T.Quaternion().fromArray(track.values).normalize();
+    const check=()=>expect(joint.quaternion.clone().normalize().angleTo(authored)).toBeLessThan(1e-5);
+    for(let i=0;i<20;i++){frame();check();}
+    body.guard=true;
+    for(let i=0;i<18;i++)frame();
+    expect(joint.quaternion.clone().normalize().angleTo(authored)).toBeGreaterThan(.05);
+    body.guard=false;
+    for(let i=0;i<18;i++)frame();
+    check();
+    frame(0);
+    check();
+  }finally{rig.dispose();}
+});

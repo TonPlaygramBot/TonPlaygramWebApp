@@ -13,6 +13,7 @@ import {urbanDistance} from '../tirana-east/terrainCore.mjs';
 import * as T from 'three';
 import {streetSurfaceStyle,streetProjection,reviewedSurface} from './streetCorridorMaterial.mjs';
 import {appendStreetStrip,compactStreetIndices,samplePaving} from './streetSampling';
+import {refineSurface} from '../tirana-east/refineSurface';
 import {alignWalkReliefSteps,publishWalkReliefMesh,WALK_RELIEF_DIRECT_SPAN} from './walkReliefSampling';
 import {CellWorkQueue} from './cellWorkQueue.mjs';
 import {EnvironmentMaterials} from '../tirana-environment/EnvironmentMaterials';
@@ -645,7 +646,7 @@ export class UrbanRoadCells {
  }
  private *publishSurface(root:T.Group,positions:number[],walk:boolean,styles:number[],indices?:number[]){
   const mesh=this.surfaceMesh(positions,walk,styles,indices);
-  if(walk)yield* publishWalkReliefMesh(root,mesh,.071);
+  if(walk)yield* publishWalkReliefMesh(root,mesh,.071,SQUARE_CONTACT_PATH_Y);
   else root.add(mesh);
  }
  private *appendSurface(root:T.Group,positions:number[],walk:boolean,a:number[],b:number[],c:number[],offset:number,styles:number[],style:number,lateral?:{x:number;z:number;bias:number}):Generator<void,void>{
@@ -752,6 +753,7 @@ export class UrbanRoadCells {
       if(pieces){
        for(const piece of pieces){
         const geometry=drapeGeometry(surfaceGeometry(piece.polygon,piece.inside?SQUARE_CONTACT_PATH_Y:y),PAVEMENT_REPEAT_METRES);
+        if(piece.inside)refineSurface(geometry,WALK_RELIEF_DIRECT_SPAN);
         const p=geometry.getAttribute('position'),tri=geometry.index;
         const offset=path.positions.length/3;
         for(let j=0;j<p.count;j++){
@@ -856,10 +858,10 @@ export class UrbanRoadCells {
      const geometry=drapeGeometry(surfaceGeometry(polygon,level,PAVEMENT_REPEAT_METRES),PAVEMENT_REPEAT_METRES);
      parts.push(geometry); // cancelled jobs release in-progress visual geometry
      if(polygon[0].every(p=>urbanDistance(p[0],p[1])===0)){
-      if(r.walk&&!raised&&!inside){
+      if(r.walk&&!raised){
        geometry.computeBoundingBox();const {min,max}=geometry.boundingBox!;
        if(Math.max(max.x-min.x,max.z-min.z)>WALK_RELIEF_DIRECT_SPAN)samplePaving(geometry,PAVEMENT_REPEAT_METRES);
-       yield* alignWalkReliefSteps(geometry,PATH_LEVEL);
+       yield* alignWalkReliefSteps(geometry,PATH_LEVEL,SQUARE_CONTACT_PATH_DETAIL_Y);
       }else samplePaving(geometry,PAVEMENT_REPEAT_METRES);
      }
      if(raised&&projection)sides.add(geometry,r.w,projection,frame);

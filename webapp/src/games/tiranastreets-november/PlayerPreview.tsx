@@ -2,7 +2,8 @@ import {useEffect,useRef} from 'react';
 import * as T from 'three';
 import {HumanModelLoader} from './HumanModelLoader';
 import {loadPlayerModelBytes,discardPlayerModelBytes} from './playerModelBytes.mjs';
-import {prepareTuriPortrait} from './turiPortrait.mjs';
+import {currentDevicePreset} from './graphicsQuality';
+import {prepareTiranaPortrait} from './turiPortrait.mjs';
 import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js';
 import {normalizePlayableHuman} from './street-career/humanoidRig.mjs';
 import {createTuriPosture} from './street-career/turiPosture.mjs';
@@ -31,7 +32,8 @@ export function PlayerPreview({url,label,outfit='original',onState}:{url:string|
     try {
       renderer=new T.WebGLRenderer({antialias:true,alpha:false,powerPreference:'low-power'});
       loader.configure(renderer);
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.5));
+      const high=currentDevicePreset()==='high';
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,high?2:1.5));
       renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.2;
       renderer.domElement.setAttribute('aria-label',`${label} 3D preview`);renderer.domElement.setAttribute('role','img');
       root.appendChild(renderer.domElement);renderer.domElement.addEventListener('webglcontextlost',lost);
@@ -59,7 +61,7 @@ export function PlayerPreview({url,label,outfit='original',onState}:{url:string|
         const gltf=await loader.parseAsync(bytes,new URL('.',new URL(url,window.location.href)).href).catch(error=>{discardPlayerModelBytes(url);throw error;});
         if(closed){disposeWeaponResources([gltf.scene]);return;}
         try{model=normalizePlayableHuman(gltf.scene);}catch(error){disposeWeaponResources([gltf.scene]);throw error;}
-        releaseMaterials=prepareTuriPortrait(model,{maxAnisotropy:renderer!.capabilities.getMaxAnisotropy()});
+        releaseMaterials=prepareTiranaPortrait(model,{high,maxAnisotropy:renderer!.capabilities.getMaxAnisotropy()});
         wardrobe.current=prepareTuriWardrobe(model,outfitRef.current);
         posture=createTuriPosture(model);
         scene.add(model);

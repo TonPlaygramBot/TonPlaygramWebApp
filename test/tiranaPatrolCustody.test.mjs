@@ -7,6 +7,7 @@ import {StreetWorld} from '../webapp/src/games/tiranastreets/street-career/spati
 import {POLICE_STATION} from '../webapp/src/games/tiranastreets/street-career/ArrestSimulation.mjs';
 import {clearStreetPoint,clearRoadSegment} from '../webapp/src/games/tiranastreets/shared/streetSafety.mjs';
 import {CANOPY_TREES,CANOPY_SOURCE_TREES} from '../webapp/src/games/tirana-street-life/canopyRegistry.mjs';
+import {QUARTER} from '../webapp/src/games/tirana-tabakeve/quarterData.mjs';
 import {RAILINGS} from '../webapp/src/games/tiranastreets/shared/landscape.mjs';
 import {WORLD} from '../webapp/src/games/tiranastreets/shared/world.mjs';
 const original=createState([{id:'local',name:'Tester'}],'free-roam','solo');
@@ -43,7 +44,11 @@ test('custody goes through backup and escort before arrival at the mapped police
 test('paired foot patrols, every corrected trunk and every collision railing stay clear of driving lanes',()=>{
  const patrols=original.npcs.filter(n=>n.patrol);assert.equal(patrols.length,32);
  for(const n of patrols){assert.ok(clearStreetPoint(n,.45));assert.ok(clearRoadSegment([n.path[0].x,n.path[0].z],[n.path[1].x,n.path[1].z],.45));assert.ok(WEAPON_BY_ID.has(n.weapon));}
- assert.equal(CANOPY_TREES.length,CANOPY_SOURCE_TREES.length);
+ // Tabakëve contributes its own surveyed trees alongside the city sources.
+ // Count every ID exactly once so a duplicate cannot mask an omitted trunk.
+ const expected=[...CANOPY_SOURCE_TREES,...QUARTER.trees].map(t=>t.id);
+ assert.equal(new Set(expected).size,expected.length);
+ assert.deepEqual(CANOPY_TREES.map(t=>t.id).sort(),expected.sort());
  for(const t of CANOPY_TREES)assert.ok(clearStreetPoint(t,Math.max(.45,Math.min(.8,t.crown*.08))),t.id);
  for(const r of RAILINGS)assert.ok(clearRoadSegment(r.a,r.b,.32),r.id);
  assert.equal(WORLD.buildings.find(b=>String(b.id)==='1255594721').h,140);

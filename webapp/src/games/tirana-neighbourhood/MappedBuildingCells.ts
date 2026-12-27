@@ -2,7 +2,7 @@ import {indexPartyWalls,coveredTo,firstExposedRow,type PartyWalls} from './party
 import {buildingSurfaceUV} from '../tirana-environment/buildingSurfaceUV.mjs';
 import {siteFormwork} from './siteFormwork';
 import {upperWallEligible,streetLevelFit,parapetTrim} from './upperWallFinish';
-import {lowRiseFinish} from './lowRiseFacade';
+import {lowRiseFinish,lowRiseFront} from './lowRiseFacade';
 import {facadeFinish,installUpperGlass,paneCode,streetPaneCode} from './upperFacade';
 import {DEDICATED_ACCESS_BUILDING_IDS,ROOFTOP_HEIGHT_ESTIMATES} from '../tiranastreets/shared/rooftopSiteConfig.mjs';
 import {CITY_RADIUS, CITY_CACHE, runCityWork} from '../tiranastreets/renderSettings';
@@ -489,6 +489,7 @@ export class MappedBuildingCells {
    const storeys=windowRows(original);
    const bareEdge=this.photoFacades&&storeys.length===1?bareLowRiseEdge(original,storeys,character):-1;
    const finish=this.photoFacades ? facadeFinish(original,character,storeys[0]) || lowRiseFinish(original,storeys) : 0;
+   const front=lowRiseFront(original,finish);
    const street=coping && storeys.length>1 && (finish&16) && streetLevelFit(original);
    const ordinarySills=this.photoFacades&&ordinarySillEligible(original,storeys,edges.map(edge=>edge.length),character);
    const ordinarySurrounds=ordinarySills&&reserveOrdinarySurround(surroundBudget,ordinarySurroundPaneCount(original,storeys,edges.map(edge=>edge.length),character));
@@ -520,8 +521,9 @@ export class MappedBuildingCells {
      for(let i=0;i<rgb.length;i+=3){rgb[i]=color.r;rgb[i+1]=color.g;rgb[i+2]=color.b;}
      trim.setAttribute('color',new T.BufferAttribute(rgb,3));balconyTrim.push(trim);
     }
-    const ordinary=regionalWindowBayDimensions(edge.length,character);
-    const narrow=this.photoFacades&&!details.length&&!ordinary.columns?
+    const entrance=front?.start===edge.a?front:undefined;
+    const ordinary=entrance??regionalWindowBayDimensions(edge.length,character);
+    const narrow=!entrance&&this.photoFacades&&!details.length&&!ordinary.columns?
      narrowFacadeBay(original,storeys,edge.length,character,original.p.indexOf(edge.a)===bareEdge&&bareEdge>=0):null;
     const {columns,glassWidth}=narrow??ordinary;if(!columns)continue;
     const stoneSills:ReturnType<typeof reviewedFrontage>=[];
@@ -533,7 +535,7 @@ export class MappedBuildingCells {
     for(let floor=first;floor<end;floor++)for(let j=0;j<columns;j++){
      const row=storeys[floor];
      const code=street && floor===0 ? streetPaneCode(finish,j) : paneCode(finish,j,floor);
-     const u=(j+.5)*edge.length/columns;
+     const u=entrance?(j+.5-entrance.inset)*entrance.pitch:(j+.5)*edge.length/columns;
      const x=edge.a[0]+edge.ux*u+edge.nx*.055,z=edge.a[1]+edge.uz*u+edge.nz*.055,y=base+row.y,halfW=glassWidth/2,halfH=regionalWindowHeight(row.height,character)/2;
      putGlass(edge,x,y,z,halfW,halfH,code);
      // Shallow stone lip below the already projected pane, in the existing

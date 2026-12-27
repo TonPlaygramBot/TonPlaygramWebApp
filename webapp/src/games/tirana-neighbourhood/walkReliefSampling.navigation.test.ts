@@ -72,3 +72,26 @@ it('real queue cancellation releases unpublished walk mesh exactly once, and com
  queue.run(Infinity,10000,()=>0);expect(root.children).toEqual([mesh]);
  queue.dispose();complete.dispose();mat.dispose();
 });
+
+it('conforms the low through-paths in a mixed walk batch without moving a raised bridge',()=>{
+ const g=make(.004,true);
+ const p=g.getAttribute('position');
+ const batch=new T.BufferGeometry();
+ const levels=[.004,.071,.16];
+ batch.setAttribute('position',new T.Float32BufferAttribute(
+   levels.flatMap(y=>vertices.flatMap(([x,z])=>[x,y,z])),3));
+ batch.setIndex(levels.flatMap((_,i)=>[0,1,2,0,2,3].map(v=>v+i*p.count)));
+ const steps=alignWalkReliefSteps(batch,.071,.004);
+ while(!steps.next().done){}
+ const q=batch.getAttribute('position'),idx=batch.index!;
+ let raised=0;
+ const cuts=new Set<number>();
+ for(let i=0;i<idx.count;i++){
+   const v=idx.getX(i),mm=Math.round(q.getY(v)*1000);
+   if(mm===160){raised++;continue;}
+   if(q.getX(v)+q.getZ(v)===15&&q.getX(v)===7.5)cuts.add(mm);
+ }
+ expect(raised).toBe(6);
+ expect(cuts).toEqual(new Set([4,71]));
+ batch.dispose();g.dispose();
+});

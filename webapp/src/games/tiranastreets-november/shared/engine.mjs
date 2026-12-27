@@ -27,7 +27,7 @@ import {
 } from './airMobility.mjs';
 import { difficultyOf } from './weapons.mjs';
 import { populateTraffic, updateTraffic, vehicleSeparation, vehicleSize } from './trafficSimulation.mjs';
-import { initCityPopulation, shopObstacles, shopObstaclesNear } from './cityPopulation.mjs';
+import { citySites, initCityPopulation, shopObstacles, shopObstaclesNear } from './cityPopulation.mjs';
 import {updateEmergencyResponse} from './emergencyResponse.mjs';
 import {footprintIndex} from '../../tirana-city-source/footprintIndex.mjs';
 
@@ -456,20 +456,11 @@ export function cameraDistance(x, z, y, yaw, wanted, pitch) {
   }
   return Math.max(1.15, wanted * fraction - 0.5);
 }
-for (const b of collisionBuildings) {
+// Reuse the indexed footprint bounds for collision queries as well as sight.
+for (const b of cameraBuildings) {
   if((b.minHeight??0)>1.8)continue;
-  const xs = b.p.map((p) => p[0]),
-    zs = b.p.map((p) => p[1]);
-  for (
-    let x = Math.floor((Math.min(...xs) - 3) / 40);
-    x <= Math.floor((Math.max(...xs) + 3) / 40);
-    x++
-  )
-    for (
-      let z = Math.floor((Math.min(...zs) - 3) / 40);
-      z <= Math.floor((Math.max(...zs) + 3) / 40);
-      z++
-    ) {
+  for(let x=Math.floor((b.minX-3)/40);x<=Math.floor((b.maxX+3)/40);x++)
+    for(let z=Math.floor((b.minZ-3)/40);z<=Math.floor((b.maxZ+3)/40);z++) {
       const key = `${x},${z}`;
       if (!cells.has(key)) cells.set(key, []);
       cells.get(key).push(b);
@@ -479,6 +470,8 @@ export function collide(entity, radius, buildings = true, replacedFootprint) {
   let hit = false;
   const polys = [...(cells.get(`${Math.floor(entity.x / 40)},${Math.floor(entity.z / 40)}`)||[]),...shopObstaclesNear(entity.x,entity.z)];
   for (const building of buildings ? polys : []) {
+    if(entity.x+radius<building.minX||entity.x-radius>building.maxX||
+       entity.z+radius<building.minZ||entity.z-radius>building.maxZ)continue;
     if (replacedFootprint !== undefined && String(building.id) === replacedFootprint) continue;
     const p=building.p,holes=building.holes??[];
     let q = null,
@@ -561,6 +554,8 @@ export function collideVehicle(car) {
       for(const building of cells.get(`${x},${z}`)||[])polygons.add(building);
   const contacts=[];
   for(const building of polygons){
+    if(car.x+radius<building.minX||car.x-radius>building.maxX||
+       car.z+radius<building.minZ||car.z-radius>building.maxZ)continue;
     const contact=vehiclePolygonContact(car,building);
     if(contact){car.x+=contact.x;car.z+=contact.z;contacts.push(contact);}
   }
@@ -694,7 +689,9 @@ export function createState(
     state.message='Drop into the city';
     return state;
   }
-  populateTraffic(state, SPAWN);
+  // Resolve shop obstacles before checking any traffic, even on the first run.
+  citySites(lifeEnvironment);
+  populateTraffic(state, SPAWN, lifeEnvironment.vehicleClear);
   state.rival=createMissionRival(mission,SPAWN,[...state.cars,...state.traffic]);
   initCityLife(state, lifeEnvironment, mission);
   initAirMobility(state, WORLD);
@@ -726,6 +723,25 @@ export function startSessionMission(state, missionId, difficulty='normal') {
 const SOLO_STARTER_PARKING = Object.freeze({
   x: -24.346699713865448, z: 189.9015567509559, heading: -1.3646418668536968
 });
+// A wall can push the last car in a row back into the previous driver's
+// space. Check both the full car and the driver's standing spot at each bay.
+function teamParking(state,car){
+  const cars=[...state.cars,...(state.traffic||[]),...(state.units||[]),...(state.rival?[state.rival]:[])];
+  const people=[...Object.values(state.players),...(state.npcs||[])].filter(n=>n.motion!=='drive'&&!n.carId);
+  const clear=c=>{
+    if(collideVehicle({...c}).length)return false;
+    const p={x:c.x+Math.cos(c.heading)*2.8,z:c.z-Math.sin(c.heading)*2.8,w:.8,d:.8,heading:0};
+    if(collide(p,.4))return false;
+    if(cars.some(other=>distance(c,other)<16&&(vehicleSeparation(c,other)||vehicleSeparation(p,other))))return false;
+    return !people.some(n=>distance(c,n)<6&&(distance(p,n)<.8||
+      vehicleSeparation(c,{x:n.x,z:n.z,w:.8,d:.8,heading:0})));
+  };
+  if(clear(car))return;
+  for(let i=1;i<=MAX_PLAYERS;i++){
+    const bay={...car,x:SPAWN.x+Math.sin(car.heading)*i*6,z:SPAWN.z+Math.cos(car.heading)*i*6};
+    if(clear(bay)){car.x=bay.x;car.z=bay.z;return;}
+  }
+}
 export function addPlayer(
   state,
   member,
@@ -748,6 +764,7 @@ export function addPlayer(
   );
   if(slot===0){c.collectionVehicle='golf-gti';c.npcDriver=false;}
   collide(c, 1.4);
+  if(slot>0&&state.mode!=='royale-local-3d')teamParking(state,c);
   state.cars.push(c);
   const p = {
     id: member.id,
@@ -1034,7 +1051,7 @@ export function upgradeState(state) {
   }
   if (state.lifeVersion === 2) {
     if(!state.policeVersion)initPoliceDispatch(state,lifeEnvironment);
-    if(!state.populationVersion){initCityPopulation(state,lifeEnvironment);populateTraffic(state,SPAWN);}
+    if(!state.populationVersion){initCityPopulation(state,lifeEnvironment);populateTraffic(state,SPAWN,lifeEnvironment.vehicleClear);}
     else if(state.populationVersion<2)initCityPopulation(state,lifeEnvironment);
     return state;
   }
@@ -1077,6 +1094,7 @@ export function publicState(state) {
 const lifeEnvironment = {
   world: WORLD,
   spawn: SPAWN,
+  vehicleClear: car=>collideVehicle({...car}).length===0,
   collide,
   emptyInput,
   roadPoint,

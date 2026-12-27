@@ -1,7 +1,7 @@
 import { FORCE_VEHICLE_BOUNDS,FORCE_ASSET_BY_ID } from './albanianForces.mjs';
 import {scheduledActorStep} from './actorSchedule.mjs';
 import { forceWeaponFor } from './uploadedWeapons.mjs';
-import { TrafficGrid, trafficDecision, trafficLanePoints } from './trafficSimulation.mjs';
+import { TrafficGrid, trafficDecision, trafficLanePoints, vehicleSeparation } from './trafficSimulation.mjs';
 import {pursuitGoal} from './forceTactics.mjs';
 
 const distance = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
@@ -30,12 +30,51 @@ export function policeStations(world,env) {
       return {id:String(b.id),name:b.name,building:{x,z},...env.roadPoint(x,z)};});
 }
 
+// Keep the same 40 road starts as a stable full sort, including ties and
+// short segments. The length check belongs to the placement pass below.
+export function stationRoads(roads,station) {
+  const nearest=[], distances=[];
+  for(const road of roads){
+    if(road.walk||!(road.w>=6))continue;
+    const dx=road.a[0]-station.x,dz=road.a[1]-station.z;
+    const limit=distances[39]??Infinity;
+    if(Math.abs(dx)>limit||Math.abs(dz)>limit)continue;
+    const d=Math.hypot(dx,dz);
+    if(d>=limit)continue;
+    let i=nearest.length;
+    while(i>0&&d<distances[i-1])i--;
+    nearest.splice(i,0,road);
+    distances.splice(i,0,d);
+    if(nearest.length>40){nearest.pop();distances.pop();}
+  }
+  return nearest;
+}
+
+function stationBay(roads,vehicle,occupied,env) {
+  const bounds=FORCE_VEHICLE_BOUNDS.find(b=>b.id===vehicle),width=bounds?.w||2.4,length=bounds?.d||5.5;
+  for(const r of roads){
+    const len=Math.hypot(r.b[0]-r.a[0],r.b[1]-r.a[1]);if(len<18)continue;
+    const ux=(r.b[0]-r.a[0])/len,uz=(r.b[1]-r.a[1])/len;
+    for(const t of [.3,.7])for(const side of [-1,1]){
+      const offset=side*(r.w/2+width/2+.5),p={x:r.a[0]+ux*len*t-uz*offset,z:r.a[1]+uz*len*t+ux*offset};
+      const pose={...p,heading:Math.atan2(-ux,-uz)},body={...pose,w:width,d:length};
+      // A long bus can still reach the bay beyond the usual 10 m spacing.
+      if(occupied.near(p.x,p.z,16).some(c=>distance(c,p)<10||vehicleSeparation(body,c)))continue;
+      const probes=[p,...[-1,1].flatMap(a=>[-1,1].map(b=>({x:p.x+ux*a*length/2-uz*b*width/2,z:p.z+uz*a*length/2+ux*b*width/2})))];
+      if(probes.some(q=>{const check={...q};env.collide(check,.3);return distance(q,check)>.1;}))continue;
+      if(!env.clear(p,{x:r.a[0]+ux*len*t,z:r.a[1]+uz*len*t}))continue;
+      if(env.vehicleClear&&!env.vehicleClear(body))continue;
+      return pose;
+    }
+  }
+}
+
 /** Allocate once, before play. Dispatch changes orders, never positions or IDs. */
 export function initPoliceDispatch(state,env) {
   if(state.policeVersion===1)return;
   state.policeStations=policeStations(env.world,env);
   state.dispatchQueue={};
-  const occupied=[...state.cars,...state.traffic,...state.units];
+  const occupied=new TrafficGrid([...state.cars,...state.traffic,...state.units,...(state.rival?[state.rival]:[])]);
   const legacyUnits=state.units;state.units=[];
   const add=(car,role='patrol',station=null,reserve=false)=>{
     const bounds=FORCE_VEHICLE_BOUNDS.find(b=>b.id===car.forceVehicle);
@@ -65,29 +104,14 @@ export function initPoliceDispatch(state,env) {
   const roles=['shqiponja','fnsh','renea','army'];
   state.policeStations.forEach((station,i)=>{
     const specialist=roles[i%roles.length];
-    const roads=env.world.roads.filter(r=>!r.walk&&r.w>=6)
-      .sort((a,b)=>Math.hypot(a.a[0]-station.x,a.a[1]-station.z)-Math.hypot(b.a[0]-station.x,b.a[1]-station.z));
+    const roads=stationRoads(env.world.roads,station);
     for(const role of [specialist,'patrol']){
-    const vehicle={shqiponja:'shqiponja_bike',fnsh:'fnsh_armored_van',renea:'renea_armored_van',army:'renea_armored_van',patrol:'police_van'}[role];
-    const bounds=FORCE_VEHICLE_BOUNDS.find(b=>b.id===vehicle),width=bounds?.w||2.4,length=bounds?.d||5.5;
-    let placement;
-    for(const r of roads.slice(0,40)){
-      const len=Math.hypot(r.b[0]-r.a[0],r.b[1]-r.a[1]);if(len<18)continue;
-      const ux=(r.b[0]-r.a[0])/len,uz=(r.b[1]-r.a[1])/len;
-      for(const t of [.3,.7])for(const side of [-1,1]){
-        const offset=side*(r.w/2+width/2+.5),p={x:r.a[0]+ux*len*t-uz*offset,z:r.a[1]+uz*len*t+ux*offset};
-        if(occupied.some(c=>distance(c,p)<10))continue;
-        const probes=[p,...[-1,1].flatMap(a=>[-1,1].map(b=>({x:p.x+ux*a*length/2-uz*b*width/2,z:p.z+uz*a*length/2+ux*b*width/2})))];
-        if(probes.some(q=>{const check={...q};env.collide(check,.3);return distance(q,check)>.1;}))continue;
-        if(!env.clear(p,{x:r.a[0]+ux*len*t,z:r.a[1]+uz*len*t}))continue;
-        placement={...p,heading:Math.atan2(-ux,-uz)};break;
-      }
-      if(placement)break;
-    }
-    if(!placement)continue;
-    const car={...placement,id:`station-${station.id}-${role}`,model:'police',forceVehicle:vehicle,custodyCapable:role==='patrol',
-      speed:0,vx:0,vz:0,steering:0,driver:'npc'};
-    add(car,role,station,true);occupied.push(car);
+      const vehicle={shqiponja:'shqiponja_bike',fnsh:'fnsh_armored_van',renea:'renea_armored_van',army:'renea_armored_van',patrol:'police_van'}[role];
+      const placement=stationBay(roads,vehicle,occupied,env);
+      if(!placement)continue;
+      const car={...placement,id:`station-${station.id}-${role}`,model:'police',forceVehicle:vehicle,custodyCapable:role==='patrol',
+        speed:0,vx:0,vz:0,steering:0,driver:'npc'};
+      add(car,role,station,true);occupied.add(car);
     }
   });
   state.policeVersion=1;

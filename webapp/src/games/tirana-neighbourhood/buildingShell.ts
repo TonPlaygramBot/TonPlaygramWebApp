@@ -5,7 +5,7 @@ import {buildingSurfaceUV} from '../tirana-environment/buildingSurfaceUV.mjs';
 import {UPPER_WALL,UPPER_ONLY,upperWallEligible,streetLevelFit} from './upperWallFinish';
 import {plainCivilianWall,plainOfficeUpperWall,plainRecordedBrickWall,plainRecordedStoneWall,plainRecordedConcreteWall} from './plainCivilianWall.mjs';
 import {CIVIC_EXTERIORS} from '../tirana-city-source/CivicExteriorSites';
-import {lowRiseFinish} from './lowRiseFacade';
+import {lowRiseFinish,lowRiseFront} from './lowRiseFacade';
 import {facadeFinish} from './upperFacade';
 import {buildingGround} from '../tirana-east/terrainCore.mjs';
 import * as T from 'three';
@@ -156,6 +156,7 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
  const character=rows.length?cityFacadeCharacter(b):null;
  const bareEdge=rows.length===1?bareLowRiseEdge(b,rows,character):-1;
  const finish=facadeFinish(b,character,rows[0]) || (windows && rows.length===1 ? lowRiseFinish(b,rows) : 0);
+ const front=lowRiseFront(b,finish);
  const officeUpper=reviewedStreetPanels&&!!batch&&!!facades&&!!windows&&wallFacade===5&&character?.id==='city-retail'&&
    !CIVIC_EXTERIORS.has(String(b.id))&&plainOfficeUpperWall(b,rows);
  const officeScanBit=officeUpper?64:0;
@@ -200,12 +201,19 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
    const first=other?firstExposedRow(rows,coveredTo(other,base)):0;
    const dx=c[0]-a[0],dz=c[1]-a[1],length=Math.hypot(dx,dz);
    const house=grid&&houseFace(grid,length,i===grid.front);
-   const span=house??(first<rows.length?wallWindowProjection(b,rows,length,character,true,true,index===0&&i===bareEdge):null);
+   let span=house??(first<rows.length?wallWindowProjection(b,rows,length,character,true,true,index===0&&i===bareEdge):null);
+   let inset=0;
+   if(span&&index===0&&front&&front.start===a){
+    const {columns,pitch,glassWidth}=front;
+    inset=columns?front.inset/columns:0;
+    // Preserve the packed height byte and the original pane seed.
+    span=columns?{...span,columns,size:Math.round(255*glassWidth/pitch)*256+(span.size&255)}:null;
+   }
    // Keep the original projection and floor indices above the neighbour.
    // Split only partially covered walls, at the inter-storey boundary.
    const split=span&&first ? base+(rows[first-1].y+rows[first].y)*.5 : low;
-   const uv=span?[windowVertex(span,0,split-base),windowVertex(span,1,split-base),
-    windowVertex(span,1,high-base),windowVertex(span,0,high-base)]:null;
+   const uv=span?[windowVertex(span,inset,split-base),windowVertex(span,1-inset,split-base),
+    windowVertex(span,1-inset,high-base),windowVertex(span,inset,high-base)]:null;
    // Keep the same four normalized shorts per vertex for projected panes.
    // Finish codes 1–12 are unused by the civilian pane palettes (32+).
    // A one-based code masks the doorway on just the lowest row.

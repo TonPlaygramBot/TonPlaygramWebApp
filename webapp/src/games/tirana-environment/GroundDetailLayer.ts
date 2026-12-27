@@ -1,3 +1,4 @@
+import {EnvironmentMaterials} from './EnvironmentMaterials';
 import {grassSurface} from './grassSurface';
 import {MedianPlanting} from './MedianPlanting';
 import {MappedCourts,overCourt} from './MappedCourts';
@@ -8,7 +9,7 @@ import {ParkGroundCover} from './ParkGroundCover';
 import {CHANNEL_RINGS} from './riverGeometry';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {clipParkSurfaces,parkTrackCuts,ownParkSurfaceGeometry} from './parkClip.mjs';
-import {isSquarePavingPolygon,SQUARE_CONTACT_STONE_Y} from './squarePavingContact';
+import {fitSquareRelief,isSquarePavingPolygon,SQUARE_CONTACT_STONE_Y} from './squarePavingContact';
 import {skenderbejStoneMask,squareGreenSurfaces,squareWaterCuts,europaUnderlayMask,hasCompleteParkSurface,type EuropaUnderlayMask} from './squareGreenSurfaces';
 import {cityRoadMasks} from './cityRoadMasks';
 import {WORLD} from '../tiranastreets/shared/world.mjs';
@@ -28,6 +29,8 @@ export class GroundDetailLayer {
   private readonly courts:MappedCourts;
   private readonly median:MedianPlanting;
   readonly europaUnderlay?:EuropaUnderlayMask;
+  private squareStone?:T.MeshStandardMaterial;
+  private squareGrain?:EnvironmentMaterials;
   private cells:{mesh:T.Object3D;x:number;z:number}[]=[];
   constructor(world:any,options:StreetDetailOptions&ParkGroundOptions={},errors:string[]=[]){
     this.group.name='Tirana:mapped-park-ground-and-stone-paving';this.group.userData={references:PAVING_REFERENCES,accuracy:'Existing OSM area boundaries; authored textures and vegetation infill'};
@@ -91,11 +94,13 @@ export class GroundDetailLayer {
           const geometry=parts.length===1?parts[0]:mergeGeometries(parts);
           if(parts.length>1)for(const part of parts)part.dispose();
           if(!geometry)continue;
+          if(trim)fitSquareRelief(geometry,SQUARE_CONTACT_STONE_Y);
           if(material.vertexColors)squareStonePalette(geometry);
           const mesh=new T.Mesh(geometry,material);
           mesh.name='Tirana:Skenderbej-square-stone';
           mesh.receiveShadow=true;
           this.group.add(mesh);
+          if(trim&&options.squareStoneFinish)this.squareStone=material;
         }
       }
     }
@@ -143,8 +148,19 @@ export class GroundDetailLayer {
       new GLTFLoader().load('/assets/tirana-streets/street-furniture.glb',g=>{if(this.dead){this.release(g.scene);return;}this.source=g.scene;g.scene.visible=false;this.group.add(g.scene);const tree=g.scene.getObjectByName('tree');if(!tree){errors.push('Existing tree model unavailable');return;}tree.updateWorldMatrix(true,true);const d=new T.Object3D();tree.traverse(o=>{if(!(o instanceof T.Mesh))return;const instance=new T.InstancedMesh(o.geometry,o.material,points.length);points.forEach((p,i)=>{d.position.set(p.x,.03,p.z);d.scale.setScalar(p.scale);d.rotation.y=i*2.399;d.updateMatrix();instance.setMatrixAt(i,new T.Matrix4().multiplyMatrices(d.matrix,o.matrixWorld));});instance.computeBoundingSphere();this.group.add(instance);});},undefined,()=>{if(!this.dead)errors.push('Existing park-tree glTF failed to load');});
     }
   }
-  update(viewer?:{x:number;z:number},battery=false){if(this.dead)return;this.cover.update(viewer,battery);if(viewer){this.courts.update(viewer,battery);this.median.update(viewer,battery);}}
-  retire(){this.dead=true;this.cover.retire();this.median.group.visible=false;}
+  update(viewer?:{x:number;z:number},battery=false){
+    if(this.dead)return;
+    // Square vertices use six metres per UV. Use the existing CC0 aggregate
+    // normal and roughness at 2 m without painting over the regional stone.
+    // Defer until close to Skënderbej, preserving the lean battery path.
+    if(this.squareStone&&!this.squareGrain&&!battery&&viewer&&viewer.x**2+(viewer.z+70)**2<360**2){
+      this.squareGrain=new EnvironmentMaterials(true,true);
+      this.squareStone.normalScale.setScalar(.17);
+      this.squareStone.roughness=.96;
+      this.squareGrain.applyGrain(this.squareStone,'rough_concrete',3);
+    }
+    this.cover.update(viewer,battery);if(viewer){this.courts.update(viewer,battery);this.median.update(viewer,battery);}}
+  retire(){this.dead=true;this.squareGrain?.dispose();this.cover.retire();this.median.group.visible=false;}
   private release(root:T.Object3D){const g=new Set<T.BufferGeometry>(),m=new Set<T.Material>(),t=new Set<T.Texture>();root.traverse(o=>{if(o instanceof T.Mesh){g.add(o.geometry);for(const mat of Array.isArray(o.material)?o.material:[o.material]){m.add(mat);for(const v of Object.values(mat))if(v instanceof T.Texture)t.add(v);}}});g.forEach(x=>x.dispose());m.forEach(x=>x.dispose());t.forEach(x=>x.dispose());}
   dispose(){if(this.disposed)return;this.disposed=true;this.retire();this.median.dispose();this.courts.dispose();this.cover.dispose();this.release(this.group);for(const t of this.textures)t.dispose();this.group.removeFromParent();}
 }

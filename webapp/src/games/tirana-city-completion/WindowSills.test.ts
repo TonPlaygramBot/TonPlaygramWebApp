@@ -1,3 +1,4 @@
+import {lowRiseFinish,lowRiseFront} from '../tirana-neighbourhood/lowRiseFacade';
 import {expect,test} from 'vitest';
 import * as T from 'three';
 import {buildingGround} from '../tirana-east/terrainCore.mjs';
@@ -17,15 +18,17 @@ const edges=rooflineLayout(house,door);
 test('physical surrounds track the mapped pane grid on a diagonal wall and clear doors, shades and pipes',()=>{
   const {y,height}=windowRows(house)[0],base=buildingGround(house);
   const profile=cityFacadeCharacter(house);
+  const front=lowRiseFront(house,lowRiseFinish(house,windowRows(house)));
   const designs=new Set<number>();
   expect(edges).toEqual(rooflineLayout(house,door));
   for(const edge of edges){
     const e=facadeEdges(house.p).find(q=>q.x===edge.x&&q.z===edge.z)!;
-    const {columns,glassWidth}=regionalWindowBayDimensions(e.length,profile);
+    const entry=front?.start===e.a?front:undefined;
+    const {columns,glassWidth}=entry??regionalWindowBayDimensions(e.length,profile);
     for(const p of edge.sills){
       designs.add(p.design);
       const u=(p.x-e.a[0])*e.ux+(p.z-e.a[1])*e.uz;
-      const bay=u/e.length*columns;
+      const bay=entry?u/entry.pitch+entry.inset:u/e.length*columns;
       expect(bay-Math.floor(bay)).toBeCloseTo(.5,5);
       expect(p.width).toBeCloseTo(glassWidth);
       expect(p.height).toBeCloseTo(regionalWindowHeight(height,profile));

@@ -18,7 +18,7 @@ export function transitStarts(edges,point,stops,free,limit=2){
       if(!findMappedBusStop(bus,start,end,edge.w,[stop]))continue;
       const along=(stop.x-start.x)*(end.x-start.x)+(stop.z-start.z)*(end.z-start.z);
       const berth=point(edge,(along/edge.len-7.5)/edge.len);
-      if(!free(origin)||!free(berth)||starts.some(s=>distance(s.origin,origin)<38))continue;
+      if(!free(origin,bus.heading)||!free(berth,bus.heading)||starts.some(s=>distance(s.origin,origin)<38))continue;
       starts.push({origin,edge,stop,berth});
       if(starts.length>=limit)return starts;
       used.add(stop.id);

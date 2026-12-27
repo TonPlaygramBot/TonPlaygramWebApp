@@ -1,3 +1,4 @@
+import {byRoadStart} from './roadOrder.mjs';
 import {pickCarriedItem,equipCarriedItem} from './carriedLoadout.mjs';
 import { groundHeight } from '../../tirana-east/terrainCore.mjs';
 import { WORLD } from './world.mjs';
@@ -33,7 +34,7 @@ export function citySites(env) {
       return Math.max(...xs)>p.x-7&&Math.min(...xs)<p.x+7&&Math.max(...zs)>p.z-11&&Math.min(...zs)<p.z+4;
     });
   };
-  const ordered=[...roads].sort((a,b)=>Math.hypot(a.a[0]-env.spawn.x,a.a[1]-env.spawn.z)-Math.hypot(b.a[0]-env.spawn.x,b.a[1]-env.spawn.z));
+  const ordered=byRoadStart(roads,env.spawn);
   for(let i=0;i<ordered.length*4&&shops.length<CITY_POPULATION.shops;i++){
     const r=ordered[i<150?i:(i*997)%ordered.length],dx=r.b[0]-r.a[0],dz=r.b[1]-r.a[1],len=Math.hypot(dx,dz);
     const offset=r.w/2+13+(Math.floor(i/ordered.length)%2)*9,side=i%2?1:-1;
@@ -44,7 +45,7 @@ export function citySites(env) {
   }
   if(shops.length!==CITY_POPULATION.shops)throw Error(`Unable to place all ${CITY_POPULATION.shops} weapon stores safely`);
   const guns=WEAPONS.filter(w=>!w.radius&&w.id!=='fpsGunAttack'&&w.id!=='punch'&&!['throwable','equipment'].includes(w.category));
-  const sorted=[...walks].sort((a,b)=>Math.hypot(a.a[0]-env.spawn.x,a.a[1]-env.spawn.z)-Math.hypot(b.a[0]-env.spawn.x,b.a[1]-env.spawn.z));
+  const sorted=byRoadStart(walks,env.spawn);
   for(let i=0;i<sorted.length*3&&pickups.length<CITY_POPULATION.weapons;i++){
     const r=sorted[i<90?i:(i*811)%sorted.length],t=.2+(i%7)*.1;
     const p={x:r.a[0]+(r.b[0]-r.a[0])*t,z:r.a[1]+(r.b[1]-r.a[1])*t};
@@ -70,6 +71,23 @@ export function citySites(env) {
   pickups.push(...caches);
   shopGeometry=shops.flatMap(shop=>{const layout=shopLayout(shop);shop.y=layout.standingY;return layout.solids;});
   for(const b of shopGeometry)if(b.h>.3)for(let x=Math.floor((b.minX-3)/40);x<=Math.floor((b.maxX+3)/40);x++)for(let z=Math.floor((b.minZ-3)/40);z<=Math.floor((b.maxZ+3)/40);z++){const k=`${x},${z}`;if(!shopCells.has(k))shopCells.set(k,[]);shopCells.get(k).push(b);}
+  // A collision correction can leave a pickup inside the next wall. Repair
+  // just that spot after allocating IDs so later pickups and saves stay put.
+  for(const item of pickups){
+    if(item.kind==='ammo'||!env.collide({...item},.4))continue;
+    const others=pickups.filter(other=>other!==item);
+    let best,range=Infinity;
+    for(const {a,b} of walks){
+      const p={x:(a[0]+b[0])/2,z:(a[1]+b[1])/2};
+      const d=(item.x-p.x)**2+(item.z-p.z)**2;
+      if(d>=range||onCarriageway(p.x,p.z,.2)||env.collide({...p},.45))continue;
+      if(others.some(q=>Math.hypot(q.x-p.x,q.z-p.z)<(q.kind==='ammo'?10:32)))continue;
+      best=p;
+      range=d;
+    }
+    if(!best)throw Error(`No clear pedestrian path for ${item.id}`);
+    Object.assign(item,best,{y:groundHeight(best.x,best.z)+.15});
+  }
   sites={shops,pickups};return sites;
 }
 export function initCityPopulation(state,env){

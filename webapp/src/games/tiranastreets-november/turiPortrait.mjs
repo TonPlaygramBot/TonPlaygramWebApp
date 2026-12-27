@@ -3,10 +3,10 @@ import {prepareHumanMaterials} from './street-career/humanMaterials.mjs';
 // The Hija portrait has baked highlights and a dark patch on opposite profiles.
 // Mask in the original mesh coordinates (metres), before skinning. This
 // keeps each correction anchored across UV seams and animated head turns.
-function balanceHead(material) {
+function balanceHead(material, cityLighting) {
   const previous = material.onBeforeCompile;
   const previousKey = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => previousKey + ':turi-hija-head-v3';
+  material.customProgramCacheKey = () => previousKey + (cityLighting ? ':turi-hija-head-city-v1' : ':turi-hija-head-v3');
   material.onBeforeCompile = function(shader, renderer) {
     previous.call(this, shader, renderer);
     const varying = 'varying vec3 vTuriRest;\n';
@@ -53,6 +53,40 @@ function balanceHead(material) {
          totalEmissiveRadiance = mix(totalEmissiveRadiance, skin, nape * speckle);
        }`
     );
+    if (cityLighting) {
+      // Smooth the scan's faceted shading over the cheeks and brow.
+      // Blend toward the normal of an ellipsoid fitted to the head in
+      // bind space. The skinning pass rotates it with the existing bones.
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <beginnormal_vertex>',
+        `#include <beginnormal_vertex>
+         vec3 headNormal = normalize((position - vec3(0.0, 1.598, -0.006)) * vec3(1.55, 0.68, 1.0));
+         float face = smoothstep(0.005, 0.065, position.z);
+         objectNormal = normalize(mix(objectNormal, headNormal, 0.31 + 0.46 * face));`
+      );
+      // Hija stores the entire portrait in the emissive slot over black.
+      // Use that same corrected sample in the standard lighting pass. Keep
+      // a little of the baked fill so facial details survive deep shadow.
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <lights_physical_fragment>',
+        `// Reduce only the sparse highlights above the local range
+         // of the moustache and beard. Keep the lips and cheeks clear.
+         if (vTuriRest.y < 1.563 && vTuriRest.z > 0.052) {
+           float beard = smoothstep(0.052, 0.073, vTuriRest.z)
+                       * (1.0 - smoothstep(1.554, 1.563, vTuriRest.y));
+           float lip = (1.0 - smoothstep(0.019, 0.028, abs(vTuriRest.x)))
+                     * (1.0 - smoothstep(0.005, 0.009, abs(vTuriRest.y - 1.531)));
+           float fleck = smoothstep(0.16, 0.31, totalEmissiveRadiance.g);
+           totalEmissiveRadiance = mix(totalEmissiveRadiance, min(totalEmissiveRadiance,
+             vec3(0.105, 0.065, 0.043)), beard * (1.0 - lip) * fleck);
+         }
+         float skin = smoothstep(0.045, 0.19, totalEmissiveRadiance.g);
+         diffuseColor.rgb = totalEmissiveRadiance * 0.88;
+         totalEmissiveRadiance *= 0.145;
+         roughnessFactor = mix(0.86, 0.62, skin);
+         #include <lights_physical_fragment>`
+      );
+    }
   };
 }
 
@@ -89,10 +123,41 @@ export function prepareTuriPortrait(root, options) {
   return release;
 }
 
+// Only these scenes supply calibrated illumination for the portrait.
+// Shared games without matching lights retain the original baked portrait.
+export function prepareTiranaPortrait(root, options) {
+  const release = prepareHumanMaterials(root, options);
+  const maps = applyTuriPortraitShaders(root, true);
+  const limit = options?.maxAnisotropy;
+  if (!maps || !Number.isFinite(limit) || limit < 9) return release;
+  // Only the three owned colour views on Hija. All cloned actors reuse
+  // these views. Leave normal maps and shared city actors on their budget.
+  const portrait = {maps, limit: Math.min(16, Math.floor(limit))};
+  portraitMaps.set(root, portrait);
+  setTiranaPortraitDetail(root, options.high);
+  return instances => {
+    if (portraitMaps.get(root) === portrait) portraitMaps.delete(root);
+    release(instances);
+  };
+}
+
+const portraitMaps = new WeakMap();
+export function setTiranaPortraitDetail(root, high) {
+  const portrait = portraitMaps.get(root);
+  if (!portrait) return;
+  const taps = high ? portrait.limit : 8;
+  for (const map of portrait.maps) {
+    if (map && map.anisotropy !== taps) {
+      map.anisotropy = taps;
+      map.needsUpdate = true;
+    }
+  }
+}
+
 // Racing prepares the surface once on the source, then clones its materials.
 // Restore shader hooks on those clones without duplicating geometry or atlases.
-export function applyTuriPortraitShaders(root) {
-  let skeleton, hands, sleeve;
+export function applyTuriPortraitShaders(root, cityLighting = false) {
+  let head, hands, sleeve;
   root.traverse(mesh => {
     if (mesh.isSkinnedMesh && mesh.material?.name === 'model' &&
         mesh.material.userData.humanSurfacePrepared && mesh.geometry.attributes.position.count === 105634) sleeve = mesh;
@@ -101,12 +166,13 @@ export function applyTuriPortraitShaders(root) {
     if (mesh.isSkinnedMesh && mesh.material?.name === 'Turi multi-view head' &&
         mesh.material.emissiveMap && mesh.material.userData.humanSurfacePrepared &&
         mesh.geometry.attributes.position.count === 130154 && mesh.geometry.index?.count === 288306) {
-      skeleton = mesh.skeleton;
-      balanceHead(mesh.material);
+      head = mesh;
+      balanceHead(mesh.material, cityLighting);
     }
   });
   // SkeletonUtils.clone creates one Skeleton per mesh. The meshes still
   // share the same ordered bones, which distinguishes a clone from another actor.
+  const skeleton = head?.skeleton;
   const sharesRig = mesh => mesh?.skeleton === skeleton || (
     mesh?.skeleton?.bones.length === skeleton.bones.length &&
     skeleton.bones.every((bone, i) => bone === mesh.skeleton.bones[i])
@@ -114,5 +180,6 @@ export function applyTuriPortraitShaders(root) {
   if (skeleton && sharesRig(hands) && sharesRig(sleeve)) {
     tuckUnderCuffs(hands.material, false);
     tuckUnderCuffs(sleeve.material, true);
+    if (cityLighting) return [head.material.emissiveMap, sleeve.material.map, hands.material.map];
   }
 }

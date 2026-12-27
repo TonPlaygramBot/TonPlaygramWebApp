@@ -1,3 +1,4 @@
+import {byRoadStart} from './roadOrder.mjs';
 import {equipCarriedItem,holsterCarriedItem} from './carriedLoadout.mjs';
 import {placeGreeter,greetingIntent} from './streetTransit.mjs';
 import {placeCafeConversation} from './cafeConversations.mjs';
@@ -19,7 +20,7 @@ import {footDuty,noticePassersby} from './streetDuty.mjs';
 import {clearRoadSegment} from './streetSafety.mjs';
 import {onCarriageway} from './streetLayout.mjs';
 import {WORLD} from './world.mjs';
-import {vehicleSize,citySpatialGrids} from './trafficSimulation.mjs';
+import {vehicleSize,citySpatialGrids,TrafficGrid,serviceLane} from './trafficSimulation.mjs';
 import { CITY_POPULATION, initCityPopulation, nearestShop, dropWeapon, collectWeapon } from './cityPopulation.mjs';
 import { WEAPON_BY_ID, STARTER_WEAPON, ensureStarterWeapons, difficultyOf } from "./weapons.mjs";
 import {forceWeaponFor} from './uploadedWeapons.mjs';
@@ -117,20 +118,61 @@ export function initCityLife(state, env, mission) {
     downUntil: 0,
   });
   for(const shop of state.shops.slice(1))state.npcs.push({...shop,id:`dealer-${shop.id}`,kind:"dealer",motion:"idle",heading:0,speed:0,health:100,weapon:null,downUntil:0});
-  const paths = env.world.roads
-    .filter(
-      (r) =>
-        r.walk && dist({ x: r.a[0], z: r.a[1] }, { x: r.b[0], z: r.b[1] }) > 10,
-    )
-    .sort(
-      (a, b) =>
-        dist({ x: a.a[0], z: a.a[1] }, env.spawn) -
-        dist({ x: b.a[0], z: b.a[1] }, env.spawn),
-    );
+  // Ambulance, fire brigade and patrol vehicles share the road graph and can be
+  // promoted to incident responders without a second traffic simulation.
+  const existing=[...state.cars,...state.traffic,...(state.rival?[state.rival]:[])];
+  const occupied=new TrafficGrid(existing);
+  for (const [i, service] of ["ambulance", "fire-brigade", "police-patrol"].entries()) {
+    if (existing.some(c => c.id === `service-${service}`)) continue;
+    const car={
+      id: `service-${service}`, speed: 0, vx: 0, vz: 0, steering: 0,
+      driver: null, model: service === "police-patrol" ? "police" : service === "ambulance" ? "taxi" : "sedan",
+      service, responding: false, seed: 700 + i * 41, cruise: 7 + i,
+      ...(service === "police-patrol" ? {forceVehicle: "patrol_sedan", forceCharacter: "patrol_officer"} : {}),
+    };
+    const pose=serviceLane(car,env.spawn.x+35+i*14,env.spawn.z-30,occupied,env.vehicleClear);
+    if(!pose)continue;
+    Object.assign(car,pose);
+    state.traffic.push(car);
+    occupied.add(car);
+  }
+  const paths=byRoadStart(env.world.roads.filter(r=>r.walk&&
+    Math.hypot(r.b[0]-r.a[0],r.b[1]-r.a[1])>10),env.spawn);
   const calls=state.traffic.filter(car=>car.model==='tirana-bus'&&car.stopTarget);
+  const people=new TrafficGrid([...state.npcs,...Object.values(state.players)]);
+  const clearStart=p=>{
+    if(people.near(p.x,p.z,1).some(other=>dist(p,other)<.8))return false;
+    for(const car of occupied.near(p.x,p.z,12)){
+      const size=vehicleSize(car);
+      if(sweptVehicleConflict(car,p,{x:0,z:0},size.width/2+.4,size.length/2+.4,0))return false;
+    }
+    return !env.collide({x:p.x,z:p.z},.4);
+  };
+  // A pavement can be obstructed, or two sampled paths may share a start.
+  // Retry on that path first, then use the next mapped walking segment.
+  const addWalker=(n,index)=>{
+    if(!clearStart(n)){
+      let placed=false;
+      for(let i=0;i<paths.length&&!placed;i++){
+        const {a,b}=paths[(index+i)%paths.length];
+        for(const t of [.5,.25,.75,.1,.9]){
+          const p={x:a[0]+(b[0]-a[0])*t,z:a[1]+(b[1]-a[1])*t};
+          if(!clearStart(p))continue;
+          n.x=p.x;n.z=p.z;
+          n.path=[{x:a[0],z:a[1]},{x:b[0],z:b[1]}];
+          n.pathIndex=1;
+          placed=true;
+          break;
+        }
+      }
+      if(!placed)throw Error(`No clear pavement for ${n.id}`);
+    }
+    state.npcs.push(n);
+    people.add(n);
+  };
   // Populate the full city; the renderer selects only nearby pedestrians.
   for (let i = 0; i < CITY_POPULATION.pedestrians && paths.length; i++) {
-    const r = paths[i < 144 ? (i * 2) % paths.length : (i * 59) % paths.length];
+    const index=(i<144?i*2:i*59)%paths.length, r=paths[index];
     const t = (i * 0.173) % 1;
     const n = {
       id: `citizen-${i}`,
@@ -153,13 +195,11 @@ export function initCityLife(state, env, mission) {
     if(calls.length&&n.motion==='walk'&&i>=144){
       const bus=calls.pop();
       placeGreeter(n,bus,paths,(p,end)=>{
-        const probe={...p};env.collide(probe,.4);
-        return dist(probe,p)<.01&&clearPavement(p,end)&&env.clear(p,end)&&env.clear(p,bus)
-          &&!state.npcs.some(other=>dist(p,other)<1);
+        return clearStart(p)&&clearPavement(p,end)&&env.clear(p,end)&&env.clear(p,bus)
+          &&!people.near(p.x,p.z,1).some(other=>dist(p,other)<1);
       });
     }
-    env.collide(n, 0.4);
-    state.npcs.push(n);
+    addWalker(n,index);
   }
   // Distinct, deterministic neighborhood routines keep the city readable online.
   const parks = env.world.parks.filter((p) => p.length >= 3);
@@ -177,8 +217,8 @@ export function initCityLife(state, env, mission) {
     });
   }
   for (let i = 0; i < 6 && paths.length; i++) {
-    const r = paths[(i * 7 + 3) % paths.length];
-    state.npcs.push({
+    const index=(i*7+3)%paths.length,r=paths[index];
+    addWalker({
       id: `dog-walker-${i}`,
       kind: "civilian",
       role: "dog-walker",
@@ -186,7 +226,7 @@ export function initCityLife(state, env, mission) {
       x: r.a[0], z: r.a[1], heading: 0, speed: 0, health: 100, weapon: null,
       path: [{ x: r.a[0], z: r.a[1] }, { x: r.b[0], z: r.b[1] }],
       pathIndex: 1, panicUntil: 0, downUntil: 0,
-    });
+    },index);
   }
   // Keep the existing ten guest IDs and population budget. Pair up only
   // where the real walking strip can fit both without lowering path clearance.
@@ -212,21 +252,6 @@ export function initCityLife(state, env, mission) {
       if(state.mode==='solo')rememberCafePlace(guest,pair?r:fallback,(a,b)=>clearPavement(a,b)&&cafeClear(a,b));
       state.npcs.push(guest);
     }
-  }
-  // Ambulance, fire brigade and patrol vehicles share the road graph and can be
-  // promoted to incident responders without a second traffic simulation.
-  for (const [i, service] of ["ambulance", "fire-brigade", "police-patrol"].entries()) {
-    if ([...state.cars, ...state.traffic].some(c => c.id === `service-${service}`)) continue;
-    const node = env.nearestNode(env.spawn.x + 35 + i * 14, env.spawn.z - 30);
-    const p = env.world.graph.nodes[node];
-    const next = env.world.graph.edges.find((e) => e[0] === node)?.[1] ?? node;
-    state.traffic.push({
-      id: `service-${service}`,
-      x: p[0], z: p[1], heading: 0, speed: 0, vx: 0, vz: 0, steering: 0,
-      driver: null, model: service === "police-patrol" ? "police" : service === "ambulance" ? "taxi" : "sedan",
-      service, responding: false, node, next, seed: 700 + i * 41, cruise: 7 + i,
-      ...(service === "police-patrol" ? {forceVehicle: "patrol_sedan", forceCharacter: "patrol_officer"} : {}),
-    });
   }
   spawnCombatCrew(state,env,mission);
   state.npcs.push(...createInstitutionGuards(env.world,env));
