@@ -50,13 +50,20 @@ const floorFragment = /* glsl */ `
     c=2.*c*c-1.;
     c=2.*c*c-1.;
     float bays=.885-.115*c*(4.*c*c-3.);
-    float width=.49+.38*min(1.,length(sight));
+    // Grain, pores and joints break up the reflected light. Use the same
+    // mip-filtered parquet sample, so distant wood cannot sparkle.
+    float varnish=smoothstep(.028,.26,dot(base,vec3(.2126,.7152,.0722)));
+    float grazing=1.-inversesqrt(1.+dot(sight,sight));
+    float width=mix(.66,.42,varnish)+.28*grazing;
     float inner=lobe(reach-4.,width);
     float outer=lobe(reach-6.44,width);
     vec3 rings=inner*vec3(.49,.83,1.)+outer*vec3(1.,.82,.57);
     // Keep the table's contact shadow and the dark board seams legible.
     float edge=smoothstep(.75,1.42,length(impact/tableHalf));
-    float sheen=edge*smoothstep(.002,.077,base.b);
+    float sheen=edge*smoothstep(.002,.077,base.b)*(.68+.42*varnish+.32*grazing);
+    // A soft key and warm reflected fill fall off towards the perimeter.
+    float pool=1.-smoothstep(.3,4.8,length(impact-vec2(-.48,.45)));
+    base*=mix(vec3(.91,.93,.98),vec3(1.18,1.115,1.045),pool);
     vec2 fascia=impact+.65*sight;
     float strip=lobe(length(fascia)-5.38,.067+.092*min(1.,length(sight)));
     float glow=celebration.z*min(1.,abs(dot(fascia,celebration.xy))/5.38);
