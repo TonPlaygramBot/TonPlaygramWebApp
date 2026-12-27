@@ -74,3 +74,43 @@ test('a checker is held by its turned rim regardless of promotion, and the fit i
   assert.equal(pawn.pinchPose, king.pinchPose);
   assert.equal(pawn.gripHeight, king.gripHeight);
 });
+
+test('bundled seated avatar rests clear of the board and transitions continuously into pickup', async () => {
+  const { loadCheckersHumanTemplate } = await import('./checkersHumanFixture.mjs');
+  const { createCheckersHumanActor, idleCheckersHuman, disposeCheckersHuman } =
+    await import('../webapp/src/games/checkers/checkersHumanActors.ts');
+  const { applySeatedBoardPose } = await import('../webapp/src/games/chess/seatedHumanRig.ts');
+  const { tipPosition } = await import('../webapp/src/games/chess/physicalPieceMove.ts');
+  const template = await loadCheckersHumanTemplate();
+  template.userData.playerCharacterId = 'rpm-current';
+  const scale = 0.48 * 0.68, radius = 2.6 * 0.75 * scale;
+  const tile = (8 * 4.2 + 6) * 0.049 * scale * 0.62 / 8;
+  const point = joint => joint.getWorldPosition(new THREE.Vector3());
+  for (const seat of ['top', 'bottom']) {
+    const actor = createCheckersHumanActor(template, {
+      seat, distance: radius + 0.56 * scale - 0.075 + (seat === 'bottom' ? 0.025 : 0),
+      seatY: -0.12, height: radius * 2.4
+    });
+    const { rig } = actor;
+    idleCheckersHuman(actor);
+    for (const side of ['left', 'right']) {
+      const hand = point(rig[side + 'Hand']);
+      const elbow = point(rig[side + 'ForeArm']);
+      const offset = Math.abs(hand.x) / actor.actor.scale.x;
+      assert.ok(offset > 0.28 && offset < 0.32, 'wrists near the chair sides');
+      assert.ok(Math.abs(elbow.x) < Math.abs(hand.x));
+      for (const digit of ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky']) {
+        const tip = tipPosition(rig[side + digit]);
+        assert.ok(Math.abs(tip.x) > tile * 4 && tip.y > 0.022, 'clear of grid and tabletop');
+      }
+    }
+    const joints = [rig.rightUpperArm, rig.rightForeArm, rig.rightHand];
+    let previous = joints.map(j => j.quaternion.clone());
+    for (let i = 0; i <= 100; i++) {
+      applySeatedBoardPose(rig, 'reachPiece', i / 100, 0, { forwardReach: 1, sideReach: 1 });
+      joints.forEach((joint, k) => assert.ok(joint.quaternion.angleTo(previous[k]) < 0.04));
+      previous = joints.map(j => j.quaternion.clone());
+    }
+    disposeCheckersHuman(actor);
+  }
+});
