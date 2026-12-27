@@ -14,7 +14,7 @@ test('packed CC0 fabric resource is the verified 512x512 RGBA texture',()=>{
   assert.equal(asset.readUInt32BE(20),512);
   assert.equal(asset[25],6);
 });
-test('premium upholstery only for Pool and Snooker; same seat transforms, draw objects and one owned scan',()=>{
+test('premium upholstery by default for Pool and Snooker; same seat transforms, draw objects and one owned scan',()=>{
   let loads=0,disposes=0;
   const T={...THREE,TextureLoader:class{load(url,done){loads++;assert.equal(url,'/assets/arena/seat-fabric084-packed-v1.png');const t=new THREE.Texture();t.addEventListener('dispose',()=>disposes++);done(t);return t;}}};
   const totals=group=>group.children.reduce((num,o)=>num+(o.geometry?.index?.count||0)/3,0);
@@ -25,7 +25,10 @@ test('premium upholstery only for Pool and Snooker; same seat transforms, draw o
     for(const game of ['Pool Royale','Pool Royal','Snooker Royal']){
       const premium=new T.Group(),beforeLoads=loads,b=buildBowl(T,game,premium,[2,4],unit,false);
       assert.deepEqual(b.seats,defaultBowl.seats);assert.equal(premium.children.length,10);
-      assert.equal(totals(premium),32362);assert.equal(loads,beforeLoads+1);
+      // The existing rail has ten six-sided tubes and eight hexagonal
+      // caps in place of the older thirteen flat quads in each section.
+      const railDelta = 8 * (10 * 6 * 2 + 8 * 4 - 13 * 2);
+      assert.equal(totals(premium),32362 + railDelta);assert.equal(loads,beforeLoads+1);
       assert(premium.children.filter(o=>o.name.startsWith('Terrace')).every(o=>o.geometry.getAttribute('arenaSeatDetail')));
       assert(premium.children.every(o=>Array.from(o.geometry.attributes.position.array).every(Number.isFinite)));
       const beforeDisposes=disposes;b.dispose();assert.equal(disposes,beforeDisposes+1);
@@ -100,4 +103,31 @@ test('premium fascia preserves every printed screen vertex, color, atlas UV, sea
     }
     a.dispose();
   }
+});
+
+test('table halls opt into the same scanned grandstand without extra render objects, with mobile fallback', async () => {
+  const { detailedTableArena } = await import('./arenaGraphics.js');
+  const renderer = { isWebGLRenderer: true, capabilities: { isWebGL2:true, maxTextureSize: 4096 } };
+  const T = { ...THREE, TextureLoader:class{load(_url,done){const t=new THREE.Texture();done(t);return t;}} };
+  for (const game of ['Chess Battle Royal','Checkers Battle Royal','Backgammon','OLIGARCHS',
+    'Domino Royal','Murlan Royale','Texas Hold’em','Four in Row Royal','Ludo Battle Royal','Snake & Ladder']) {
+    const detailed = detailedTableArena(renderer,game,'fhd60',{deviceMemory:4});
+    assert.equal(detailed,true,game);
+    for (const preset of ['low', 'sd30']) {
+      assert.equal(detailedTableArena(renderer, game, preset, {deviceMemory: 8, hardwareConcurrency: 8}), false, game);
+    }
+    for(const device of [{deviceMemory:2}, {deviceMemory:8,connection:{saveData:true}}, {}]) {
+      assert.equal(detailedTableArena(renderer,game,'fhd60',device),false);
+    }
+    assert.equal(detailedTableArena(renderer,game,'qhd90',{hardwareConcurrency:8}),true);
+    const root = new T.Group();
+    const venue = buildBowl(T, game, root, [1.4,1.4], 1, false, 1024, false, undefined, detailed);
+    assert.equal(venue.seats.length,240);
+    assert.equal(root.children.length,10);
+    const terrace = root.children.find(obj=>obj.name.startsWith('Terrace'));
+    assert.ok(terrace.geometry.getAttribute('arenaSeatDetail'));
+    assert.ok(terrace.material.userData.arenaSeatFabric);
+    venue.dispose();
+  }
+  assert.equal(detailedTableArena(renderer,'Air Hockey','uhd120',{deviceMemory:8}),false);
 });

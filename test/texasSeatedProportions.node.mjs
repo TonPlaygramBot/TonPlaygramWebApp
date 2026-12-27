@@ -15,7 +15,7 @@ const settings = source.slice(source.indexOf('const MODEL_SCALE ='), source.inde
 const { layout, dimensions, baseline, local, themes } = Function('THREE', 'TABLE_RADIUS', 'CARD_D', settings + `
   return {
     themes: TEXAS_REFERENCE_HUMAN_THEMES,
-    dimensions: { width: TEXAS_CHAIR_WIDTH, depth: SEAT_DEPTH, backHeight: TEXAS_CHAIR_BACK_HEIGHT, chairY: CHAIR_BASE_HEIGHT },
+    dimensions: { width: TEXAS_CHAIR_WIDTH, depth: TEXAS_CHAIR_DEPTH, backHeight: TEXAS_CHAIR_BACK_HEIGHT, chairY: CHAIR_BASE_HEIGHT },
     baseline: { width: SEAT_WIDTH, backHeight: BACK_HEIGHT, stature: SEAT_WIDTH * 2.7 },
     layout: {
       scale: TEXAS_ARENA_UNITS_PER_METRE, targetHeight: TEXAS_HUMAN_TARGET_HEIGHT,
@@ -56,7 +56,7 @@ test('Poker fits the actual Turi and Chess-reference bodies on the same adults�
     });
     const chairMeshes = [];
     chair.chairTemplate.traverse(obj => { if (obj.isMesh) chairMeshes.push(obj); });
-    group.position.copy(anchors.forward).multiplyScalar(TABLE_RADIUS + dimensions.depth/2 + .065).setY(dimensions.chairY);
+    group.position.copy(anchors.forward).multiplyScalar(TABLE_RADIUS + dimensions.depth/2 + (index === 0 ? .045 : .055) * layout.targetHeight / 1.78).setY(dimensions.chairY);
     group.lookAt(0, dimensions.chairY, 0);
     group.add(chair.chairTemplate);
     arena.add(group);
@@ -86,6 +86,16 @@ test('Poker fits the actual Turi and Chess-reference bodies on the same adults�
   assert.equal(mount.visible, true);
   assert.ok(Math.abs(localBody.scale.x * turiHeight - layout.targetHeight) < .02);
   assert.ok(Math.abs(opponent.scale.x * boardHeight - layout.targetHeight) < .02);
+  const bodyMetre = opponent.scale.x * boardHeight / 1.78;
+  for (const [key, metres] of [['width', .56], ['depth', .54], ['backHeight', .48]]) {
+    assert.ok(Math.abs(dimensions[key] / bodyMetre - metres) < .004, `chair ${key} relative to adult stature`);
+  }
+  arena.updateMatrixWorld(true);
+  for (const seat of seats) {
+    const origin = seat.group.position.clone().setY(TABLE_HEIGHT + 1);
+    const [hit] = new THREE.Raycaster(origin, new THREE.Vector3(0, -1, 0)).intersectObjects(seat.chairMeshes, false);
+    assert.ok(Math.abs(hit.point.y - dimensions.chairY - layout.seatTop) < 1e-5, 'seat surface coincides with rig anchor');
+  }
   const pose = actor => {
     arena.updateMatrixWorld(true);
     const bb = new THREE.Box3().setFromObject(actor, true);
@@ -166,7 +176,7 @@ test('Poker fits the actual Turi and Chess-reference bodies on the same adults�
     assert.ok(afterTorso >= beforeTorso*1.13, `seated torso size ${beforeTorso} → ${afterTorso}px`);
     const beforeChair = chairWidth(priorChair.children,camera,width);
     const afterChair = chairWidth(seats[1].chairMeshes,camera,width);
-    assert.ok(afterChair >= beforeChair*1.17, `chair silhouette ${beforeChair} → ${afterChair}px`);
+    assert.ok(Math.abs(afterChair/beforeChair - dimensions.width/baseline.width) < .04, `chair silhouette ${beforeChair} → ${afterChair}px`);
     if (process.env.TEXAS_PROJECTION_METRICS === '1') {
       console.info(`${width}×${height}: shoulders ${beforeShoulders.toFixed(1)}→${afterShoulders.toFixed(1)}px; torso ${beforeTorso.toFixed(1)}→${afterTorso.toFixed(1)}px; chair ${beforeChair.toFixed(1)}→${afterChair.toFixed(1)}px`);
     }

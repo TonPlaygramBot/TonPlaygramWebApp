@@ -21,10 +21,9 @@ let nextSeat = Math.floor(Math.random() * seats.length);
 
 // Keep the same standing height and chip solver as the original opponent.
 // World-space targets are relative to the seat, including in a translated arena.
-function fitOpponent(entry, radius, bindFeet) {
+function fitOpponent(entry, radius, tableY, bindFeet) {
   const { root, actor } = entry;
   actor.position.z += radius * 0.15;
-  actor.position.y += radius * 0.085;
   root.updateMatrixWorld(true);
   const bones = humanoidBones(actor);
   const target = new Vector3(),
@@ -34,11 +33,12 @@ function fitOpponent(entry, radius, bindFeet) {
       const sign = side === 'left' ? 1 : -1;
       const foot = bones.get(side + 'foot');
       // The soles retain their authored flat orientation as the hips lean.
-      target.set(sign * 0.64, bind.height, side === 'left' ? 0.68 : 0.61).multiplyScalar(radius);
+      // Keep both feet within reach of the shorter rigs as the hips turn.
+      target.set(sign * 0.41, bind.height, side === 'left' ? 0.59 : 0.53).multiplyScalar(radius);
       solveHumanoidLimb(root, bones, side, root.localToWorld(target), true);
       foot.quaternion.copy(foot.parent.getWorldQuaternion(inverse).invert()).multiply(bind.rotation);
       if (idle || side === 'left') {
-        target.set(sign * 0.31, 0.775, 0.24).multiplyScalar(radius);
+        target.set(sign * 0.31 * radius, tableY + 0.07 * radius, 0.24 * radius);
         solveHumanoidLimb(root, bones, side, root.localToWorld(target));
       }
     }
@@ -116,8 +116,8 @@ export function createFourOpponent({
             return [side, { height, rotation: foot.getWorldQuaternion(new Quaternion()) }];
           })
         );
-        actor = createFourInRowHuman(template, 'ai', radius, tableY);
-        fitOpponent(actor, radius, bindFeet);
+        actor = createFourInRowHuman(template, 'ai', radius, tableY, false);
+        fitOpponent(actor, radius, tableY, bindFeet);
         return actor;
       } catch {
         dispose();

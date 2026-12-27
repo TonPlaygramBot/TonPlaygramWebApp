@@ -262,6 +262,11 @@ export function applySeatedBoardPose(rig: SeatedHumanRig, mode = 'idle', intensi
     addBoneRot(rig, rig.rightUpperArm, shoulderX, shoulderY, shoulderZ);
     addBoneRot(rig, rig.rightForeArm, forearmX, forearmY, forearmZ);
   }
+  // Ease the torso toward the far rank before the hand IK pass. This
+  // parent joint leaves the pelvis, legs and bone lengths untouched.
+  if (mode === 'reachPiece' && rig.spine && !rig.root?.userData?.arenaDetail) {
+    rig.spine.rotation.x += 0.4 * t * forwardReach ** 2;
+  }
   // Measured on chess-human.glb. Rest elbows beside the ribcage and
   // wrists ~30 cm from the centreline, clear of the playing squares.
   // Fade the right side into the original IK seed before fingers close.

@@ -23,7 +23,7 @@ const smooth = (time: number, start: number, end: number) => {
   return t * t * (3 - 2 * t);
 };
 
-export function createFourInRowHuman(template: THREE.Object3D, token: PlayerToken, tableRadius: number, tableY: number) {
+export function createFourInRowHuman(template: THREE.Object3D, token: PlayerToken, tableRadius: number, tableY: number, fitSoles = true) {
   const height = tableRadius * 2.4;
   const entry: FourInRowHuman = createCheckersHumanActor(template, {
     seat: token === 'player' ? 'bottom' : 'top',
@@ -32,6 +32,15 @@ export function createFourInRowHuman(template: THREE.Object3D, token: PlayerToke
     height
   });
   entry.root.name = `four-in-row-human-${token}`;
+  // Fit the loaded shoes once. The detailed opponent has a separate
+  // two-foot solver that performs this measurement after the seat settles.
+  if (fitSoles) {
+    entry.actor.updateWorldMatrix(true, true);
+    const soleY = new THREE.Box3().setFromObject(entry.actor, true).min.y;
+    const floorY = tableY - 0.76 * height / 1.78;
+    if (Number.isFinite(soleY)) entry.actor.position.y += floorY - soleY;
+    entry.root.updateMatrixWorld(true);
+  }
   setCheckersHumanView(entry, '3d');
   if (token === 'player') entry.seatedEye = entry.root.worldToLocal(eyeWorldPosition(entry));
   return entry;

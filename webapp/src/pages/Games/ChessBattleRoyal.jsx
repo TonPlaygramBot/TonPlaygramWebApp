@@ -1,6 +1,7 @@
+import { duelTableFit, duelBoardShape } from '../../games/chess/duelTableFit.js';
 import { boardSurfaceY, createVeneerTile, mountBoardFinish } from '../../games/chess/boardCraft.ts';
 import { loadLocalRivals, detachRival } from '../../games/shared/localRivals.mjs';
-import { resolveLocalChessInitialSet } from '../../games/chess/localChessInitialSet.mjs';
+import { resolveLocalChessInitialSet, restoreOriginalPieces } from '../../games/chess/localChessInitialSet.mjs';
 import SceneStartupError from '../../components/SceneStartupError.jsx';
 import { TURI_CHARACTER_ID } from '../../config/playerCharacter.js';
 import { createFirstPersonArms } from '../../games/checkers/checkersHumanActors.ts';
@@ -258,15 +259,8 @@ const CAMERA_TABLE_SPAN_FACTOR = 2.6;
 const WALL_PROXIMITY_FACTOR = 0.5; // Bring arena walls 50% closer
 const WALL_HEIGHT_MULTIPLIER = 2; // Double wall height
 const CHAIR_SCALE = 0.94 * LAYOUT_SCALE_FACTOR * TABLE_LAYOUT_SCALE_FACTOR;
-const CHAIR_WIDTH_SCALE = 1.14; // Shrink chair width a bit more to match tighter portrait framing.
-const CHAIR_VERTICAL_OFFSET = -0.065 * MODEL_SCALE;
+const CHESS_FIT = duelTableFit(TABLE_HEIGHT);
 const CHAIR_CLEARANCE = AI_CHAIR_GAP;
-const PLAYER_CHAIR_EXTRA_CLEARANCE = 0.1 * MODEL_SCALE; // keep the local bottom chair/human closer to the table in portrait framing.
-const OPPONENT_CHAIR_EXTRA_CLEARANCE = 0.06 * MODEL_SCALE; // keep the opponent chair/human closer to the table while preserving top visibility.
-const CHAIR_TABLE_PUSHBACK = -0.015 * MODEL_SCALE;
-const CHAIR_TABLE_GAP_MIN = 0.055 * MODEL_SCALE;
-const CHAIR_TABLE_GAP_MAX = 0.42 * MODEL_SCALE;
-const CHAIR_HUMAN_LEG_GAP = 0.02 * MODEL_SCALE;
 const CAMERA_PHI_OFFSET = 0;
 const CAMERA_TOPDOWN_EXTRA = 0;
 const CAMERA_INITIAL_PHI_EXTRA = 0;
@@ -304,8 +298,7 @@ const PLAYER_FACE_CAMERA_LOOK_DRAG_SPEED = 0.0045;
 const SAND_TIMER_RADIUS_FACTOR = 0.68;
 const SAND_TIMER_SURFACE_OFFSET = 0.2;
 const SAND_TIMER_SCALE = 0.36;
-const SEATED_HUMAN_TARGET_HEIGHT = BACK_HEIGHT * 3.2;
-const SEATED_HUMAN_VISUAL_SCALE_MULTIPLIER = 3.2; // Make seated humans a bit bigger while preserving seated proportions.
+const SEATED_HUMAN_TARGET_HEIGHT = CHESS_FIT.playerHeight / CHAIR_SCALE;
 const SEATED_HUMAN_SEAT_Y_OFFSET = -0.98 * MODEL_SCALE * STOOL_SCALE; // Lower the seated humans a bit more for portrait framing.
 const SEATED_HUMAN_SEAT_Z_OFFSET = SEAT_DEPTH * 0.2;
 const SEATED_HUMAN_FACING_Y = 0;
@@ -344,24 +337,10 @@ const SEATED_HUMAN_REACH_SIDE_GAIN = 0.3;
 const SEATED_HUMAN_GRIP_CONTACT_BLEND = 0.98;
 const SEATED_HUMAN_CONTACT_IK_STRENGTH = 0.98;
 
-function resolveChairDistanceForDirection(tableInfo, ...layoutArgs) {
-  const seatDepth = Number.isFinite(layoutArgs[1]) ? layoutArgs[1] : SEAT_DEPTH;
-  const tableRadius = Number.isFinite(tableInfo?.radius) ? tableInfo.radius : TABLE_RADIUS;
-  const clearance = clamp(
-    CHAIR_CLEARANCE + seatDepth * 0.1 + CHAIR_HUMAN_LEG_GAP,
-    CHAIR_TABLE_GAP_MIN,
-    CHAIR_TABLE_GAP_MAX
-  );
-  return tableRadius + seatDepth / 2 + clearance + CHAIR_TABLE_PUSHBACK;
-}
-
 function positionChessBattleChairRing(chairs = [], tableInfo = null) {
-  const playerChairDistance =
-    resolveChairDistanceForDirection(tableInfo, new THREE.Vector2(0, 1), SEAT_DEPTH) +
-    PLAYER_CHAIR_EXTRA_CLEARANCE;
-  const opponentChairDistance =
-    resolveChairDistanceForDirection(tableInfo, new THREE.Vector2(0, -1), SEAT_DEPTH) +
-    OPPONENT_CHAIR_EXTRA_CLEARANCE;
+  const edge = (side) => tableInfo?.getOuterRadius?.(new THREE.Vector2(0, side)) ?? TABLE_RADIUS;
+  const playerChairDistance = CHESS_FIT.distance(edge(1), true);
+  const opponentChairDistance = CHESS_FIT.distance(edge(-1), false);
   if (chairs[0]?.group) {
     chairs[0].group.position.z = playerChairDistance;
   }
@@ -481,7 +460,7 @@ const applySeatedHumanPose = applySeatedBoardPose;
 const { loadSeatedHumanTemplate, computeSeatedHumanScale, getRenderableMeshBounds, positionSeatedHumanChestAvatarAnchor } = createSeatedHumanModelLibrary({
   createLoader: createConfiguredGLTFLoader,
   targetHeight: SEATED_HUMAN_TARGET_HEIGHT,
-  visualScaleMultiplier: SEATED_HUMAN_VISUAL_SCALE_MULTIPLIER
+  visualScaleMultiplier: 1
 });
 
 function getDisplayMetrics() {
@@ -763,6 +742,9 @@ function selectPerformanceProfile(overrideOption = null) {
 }
 
 const BEAUTIFUL_GAME_URLS = [
+  // Same full, two-colour Khronos set as the first mirror, pinned by our
+  // asset build. Also works when the external URL resolver hasn't loaded.
+  '/assets/external/raw.githubusercontent.com/KhronosGroup/glTF-Sample-Models/master/2.0/ABeautifulGame/glTF/ABeautifulGame.gltf',
   'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Models/master/2.0/ABeautifulGame/glTF/ABeautifulGame.gltf',
   'https://cdn.jsdelivr.net/gh/KhronosGroup/glTF-Sample-Models@master/2.0/ABeautifulGame/glTF/ABeautifulGame.gltf',
   'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/ABeautifulGame/glTF/ABeautifulGame.gltf',
@@ -2191,25 +2173,16 @@ function mapChairOptionToTheme(chairOption) {
 
 function alignChessHips(chair, actor, rig, customY) {
   if (!rig.hips || !chair.group) return;
-  const unit = TABLE_HEIGHT / 0.76;
   const hips = chair.group.worldToLocal(rig.hips.getWorldPosition(new THREE.Vector3()));
-  const restingY = TARGET_CHAIR_MIN_Y + 0.57 * unit / CHAIR_SCALE;
+  const restingY = TARGET_CHAIR_MIN_Y + CHESS_FIT.hipsY / CHAIR_SCALE;
   actor.position.y += restingY + customY - hips.y;
   actor.updateMatrixWorld(true);
 }
 
 function createProceduralChair(theme) {
-  const unit = TABLE_HEIGHT / 0.76;
-  const widthScale = CHAIR_SCALE * CHAIR_WIDTH_SCALE;
-  const floorY = TARGET_CHAIR_MIN_Y;
-  const heightScale = CHAIR_SCALE;
   return buildArenaChair({
     style: arenaChairStyle(theme?.id ?? theme?.chairId),
-    width: 0.62 * unit / widthScale,
-    depth: 0.58 * unit / widthScale,
-    floorY,
-    seatY: floorY + 0.46 * unit / heightScale,
-    backHeight: 0.55 * unit / heightScale,
+    ...CHESS_FIT.chair(CHAIR_SCALE, CHAIR_SCALE, TARGET_CHAIR_MIN_Y),
     seatColor: theme?.seatColor,
     legColor: theme?.legColor
   });
@@ -2282,7 +2255,7 @@ async function buildTableFromTheme(theme, options = {}) {
     woodOption,
     clothOption,
     baseOption,
-    shapeOption,
+    shapeOption: duelBoardShape(shapeOption),
     rotationY: (legacyGeometry ? selectedTheme.rotationY ?? 0 : 0) + rotationY,
     textureLoader,
     maxAnisotropy,
@@ -3900,10 +3873,13 @@ function adornPiecePrototypes(piecePrototypes, tileSize = BOARD.tile) {
 async function resolveBeautifulGameBoardStrict(targetBoardSize) {
   const gltf = await loadBeautifulGameSet();
   if (!gltf?.scene) throw new Error('A Beautiful Game board failed to load');
-  return extractBeautifulGameAssets(gltf.scene, targetBoardSize, {
+  const board = extractBeautifulGameAssets(gltf.scene, targetBoardSize, {
     source: 'remote',
     assetScale: 1
   });
+  // Each extractor clones its inputs. Reuse the decoded model, including
+  // both native material sets and the glass child of every pawn.
+  return { ...board, sourceScene: gltf.scene };
 }
 
 function buildLathe(profile, segments = 32) {
@@ -5024,7 +5000,8 @@ async function loadGltfResilient(url, loader) {
   }
 }
 
-async function loadBeautifulGamePiecesOnly(targetBoardSize) {
+async function loadBeautifulGamePiecesOnly(targetBoardSize, sourceScene) {
+  if (sourceScene) return buildBeautifulGameSwapPrototypes(sourceScene, targetBoardSize);
   const loader = createConfiguredGLTFLoader();
   const tried = new Set();
   let lastError = null;
@@ -5057,9 +5034,9 @@ async function resolveBeautifulGameAssets(targetBoardSize) {
   }
 
   try {
-    const swapAssets = await loadBeautifulGamePiecesOnly(targetBoardSize);
+    const swapAssets = await loadBeautifulGamePiecesOnly(targetBoardSize, boardAssets?.sourceScene);
     if (boardAssets) {
-      const { userData: boardUserData, tileSize, pieceYOffset, ...rest } = boardAssets;
+      const { sourceScene, userData: boardUserData, tileSize, pieceYOffset, ...rest } = boardAssets;
       return {
         ...rest,
         boardModel: boardAssets.boardModel,
@@ -6389,6 +6366,8 @@ function Chess3D({
   const [p1QuickIdx, setP1QuickIdx] = useState(2);
   const [p2QuickIdx, setP2QuickIdx] = useState(3);
   const [headQuickIdx, setHeadQuickIdx] = useState(0);
+  const pieceChoices = useRef(null);
+  pieceChoices.current = { p1QuickIdx, p2QuickIdx, headQuickIdx };
   const [boardQuickIdx, setBoardQuickIdx] = useState(0);
   const [whiteTime, setWhiteTime] = useState(60);
   const [blackTime, setBlackTime] = useState(60);
@@ -8046,7 +8025,7 @@ function Chess3D({
       avatarAnchor.userData = { index };
       g.add(avatarAnchor);
 
-      g.scale.set(CHAIR_SCALE * CHAIR_WIDTH_SCALE, CHAIR_SCALE, CHAIR_SCALE * CHAIR_WIDTH_SCALE);
+      g.scale.setScalar(CHAIR_SCALE);
       return {
         group: g,
         anchor: avatarAnchor,
@@ -8062,7 +8041,7 @@ function Chess3D({
     const chairA = makeChair(0);
     chairA.group.position.set(
       0,
-      CHAIR_BASE_HEIGHT + CHAIR_VERTICAL_OFFSET,
+      initialArenaFloorY - TARGET_CHAIR_MIN_Y * CHAIR_SCALE,
       playerChairDistance
     );
     chairA.group.rotation.y = Math.PI;
@@ -8072,7 +8051,7 @@ function Chess3D({
     const chairB = makeChair(1);
     chairB.group.position.set(
       0,
-      CHAIR_BASE_HEIGHT + CHAIR_VERTICAL_OFFSET,
+      initialArenaFloorY - TARGET_CHAIR_MIN_Y * CHAIR_SCALE,
       -opponentChairDistance
     );
     arena.add(chairB.group);
@@ -8148,8 +8127,9 @@ function Chess3D({
           ui.draw ? 'draw' : ui.winner === 'White' ? 0 : ui.winner === 'Black' ? 1 : null);
       },
       game: 'Chess Battle Royal',
+      floorPreset: graphicsId === 'hd50' ? 'low' : undefined,
       radius: TABLE_RADIUS * 2.2,
-      unitsPerMetre: TABLE_HEIGHT / 0.76,
+      unitsPerMetre: CHESS_FIT.unit,
       tableSize: [TABLE_RADIUS * 2, TABLE_RADIUS * 2],
       floorY: environmentFloorY,
       x: tablePlacementOffset.x,
@@ -8863,14 +8843,18 @@ function Chess3D({
         console.warn('Chess Battle Royal: failed to sync remote board', error);
       }
     };
+    // Scale the actual model. Pawn, promoted piece and late-loading
+    // placeholder can each have different native scale and orientation.
+    const instantiatePiece = (prototype, type) => {
+      const piece = cloneWithShadows(prototype);
+      piece.scale.multiplyScalar(PIECE_SCALE_FACTOR);
+      if (PROFILE_VIEW_ROTATION_TYPES.has(type)) piece.rotation.y += PROFILE_VIEW_ROTATION_RADIANS;
+      return piece;
+    };
     const paintPiecesFromPrototypes = (prototypes, styleId = currentPieceSetId) => {
       if (!prototypes) return;
       const colorKey = (p) => (p.w ? 'white' : 'black');
       const build = (p) => prototypes[colorKey(p)]?.[p.t] ?? null;
-      const applyProfileViewRotation = (pieceMesh, pieceType) => {
-        if (!pieceMesh || !PROFILE_VIEW_ROTATION_TYPES.has(pieceType)) return;
-        pieceMesh.rotation.y += PROFILE_VIEW_ROTATION_RADIANS;
-      };
       const yOffset = currentPieceYOffset;
 
       allPieceMeshes.splice(0, allPieceMeshes.length).forEach((m) => {
@@ -8888,9 +8872,7 @@ function Chess3D({
           }
           const proto = build(p);
           if (!proto) continue;
-          const clone = cloneWithShadows(proto);
-          clone.scale.multiplyScalar(PIECE_SCALE_FACTOR);
-          applyProfileViewRotation(clone, p.t);
+          const clone = instantiatePiece(proto, p.t);
           clone.position.set(
             c * tile - half + tile / 2,
             yOffset,
@@ -9040,6 +9022,14 @@ function Chess3D({
     const initialPieceSet = waitForLocalOpening
       ? resolveLocalChessInitialSet(pieceSetPromise, buildOpeningFallback)
       : pieceSetPromise;
+    let lateOriginals = null;
+    if (waitForLocalOpening) {
+      Promise.all([initialPieceSet, pieceSetPromise]).then(([opening, preferred]) => {
+        if (!cancelled && opening !== preferred && preferred?.userData?.preserveOriginalMaterials) {
+          lateOriginals = preferred.piecePrototypes;
+        }
+      }, () => { /* The existing opening remains playable without the asset. */ });
+    }
     const initialSetApplied = initialPieceSet
       .then((assets) => {
         if (cancelled) return false;
@@ -9552,9 +9542,7 @@ function Chess3D({
         const color = board[rr][cc].w ? 'white' : 'black';
         const queenProto = currentPiecePrototypes[color]?.[promotion || 'Q'];
         if (queenProto) {
-          const replacement = cloneWithShadows(queenProto);
-          replacement.scale.copy(m.scale);
-          replacement.quaternion.copy(m.quaternion);
+          const replacement = instantiatePiece(queenProto, promotion || 'Q');
           replacement.position.copy(m.position);
           replacement.userData = {
             ...m.userData,
@@ -10047,6 +10035,25 @@ function Chess3D({
       const animDt = Math.min(0.5, rawDt);
       lastTime = now;
       const arenaState = arenaRef.current;
+      // A slow connection can exceed the local opening deadline. Wait for
+      // an idle frame and change only the art, never the match or the clock.
+      if (lateOriginals && localOpeningReady && arenaState && !sel &&
+          !isMoveInteractionLocked() && !isReplayingRef.current && !promotionCommitRef.current &&
+          !activePieceAnimations.length && !seatedHumanMoveActionsRef.current.size) {
+        const restored = restoreOriginalPieces(allPieceMeshes, lateOriginals, {
+          clone: cloneWithMaterials, swap: swapMaterialsBetweenMeshes, dispose: disposeObject3D
+        });
+        lateOriginals = null;
+        if (restored) {
+          currentPiecePrototypes = restored;
+          arenaState.piecePrototypes = restored;
+          pawnHeadMaterialCacheRef.current.clear();
+          const choices = pieceChoices.current;
+          applySideColorHex('white', QUICK_SIDE_COLORS[choices.p1QuickIdx]?.hex);
+          applySideColorHex('black', QUICK_SIDE_COLORS[choices.p2QuickIdx]?.hex);
+          applyPawnHeadPreset(QUICK_HEAD_PRESETS[choices.headQuickIdx]?.id ?? 'current');
+        }
+      }
       if (seatedHumanActorsRef.current.length) {
         seatedHumanActorsRef.current.forEach((entry) => {
           positionSeatedHumanChestAvatarAnchor(entry?.chair, entry?.actor);

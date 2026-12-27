@@ -71,7 +71,6 @@ const TABLE_AND_CHAIR_PROPORTION_BOOST = 1.2;
 const TABLE_AND_CHAIR_SIZE_MULTIPLIER = 1.6;
 const BOARD_AND_CHIPS_BASE_SCALE = 0.7;
 const TABLE_SIZE_REDUCTION_FACTOR = 0.74;
-const TABLE_HEIGHT_REDUCTION_FACTOR = 0.88;
 const BOARD_AND_CHIPS_SIZE_REDUCTION_FACTOR = 0.35;
 const BOARD_VISUAL_SIZE_BOOST = 1.9;
 const TOKEN_SIZE_BOOST = 1;
@@ -95,18 +94,13 @@ const CAMERA_LOOK_DOWN_LIMIT = THREE.MathUtils.degToRad(6);
 const CAMERA_LOOK_YAW_DRAG_FACTOR = -0.0048;
 const CAMERA_LOOK_PITCH_DRAG_FACTOR = -0.0032;
 const ARENA_VISUAL_SCALE = 1;
-const TABLE_RADIUS = 3.4 * MODEL_SCALE * TABLE_SCALE;
-const TABLE_HEIGHT =
-  1.2 *
-  ROW_GAME_SCALE_REDUCTION *
-  TABLE_HEIGHT_REDUCTION_FACTOR *
-  TABLE_SIZE_REDUCTION_FACTOR *
-  TABLE_CHAIR_BOARD_GLOBAL_SCALE_BOOST *
-  TABLE_AND_CHAIR_SIZE_MULTIPLIER *
-  TABLE_SET_SIZE_BOOST;
-// createFourInRowHuman advances the pelvis by 17% of standing height.
-// Centre the chair just behind that pelvis rather than its original mark.
-const CHAIR_DISTANCE = TABLE_RADIUS + 0.025 + (TABLE_HEIGHT / 0.76) * 0.08;
+// Keep the authored rack, chip pickup and camera coordinates. Measure the
+// furniture from the same standing adult as Snake & Ladder, not the rack.
+const RACK_RADIUS = 3.4 * MODEL_SCALE * TABLE_SCALE;
+const FURNITURE_UNIT = RACK_RADIUS * 2.4 / 1.78;
+const TABLE_HEIGHT = 0.76 * FURNITURE_UNIT;
+const TABLE_RADIUS = 0.696 * FURNITURE_UNIT;
+const CHAIR_DISTANCE = TABLE_RADIUS + 0.25 * FURNITURE_UNIT;
 const BOARD_TABLE_CLEARANCE = 0.015 * BOARD_AND_CHIPS_SCALE;
 const BOARD_VERTICAL_LIFT = 0.06 * BOARD_AND_CHIPS_SCALE;
 const BOARD_FRAME_THICKNESS = 0.12 * BOARD_AND_CHIPS_SCALE;
@@ -246,7 +240,7 @@ const vibrate = (pattern) => {
   }
 };
 
-const createHumanModels = () => createSeatedHumanModelLibrary({ createLoader: createConfiguredGLTFLoader, targetHeight: TABLE_RADIUS * 2.4, visualScaleMultiplier: 1 });
+const createHumanModels = () => createSeatedHumanModelLibrary({ createLoader: createConfiguredGLTFLoader, targetHeight: RACK_RADIUS * 2.4, visualScaleMultiplier: 1 });
 let humanModels = createHumanModels();
 
 export default function FourInRowRoyal() {
@@ -681,10 +675,10 @@ export default function FourInRowRoyal() {
   const rebuildChairs = (chairId) => {
     const theme = FOUR_IN_ROW_CHAIR_OPTIONS.find(item => item.id === chairId) ?? FOUR_IN_ROW_CHAIR_OPTIONS[0];
     chairFurnitureRef.current.forEach(chair => chair.dispose());
-    const unit = TABLE_HEIGHT / 0.76;
+    const unit = FURNITURE_UNIT;
     chairFurnitureRef.current = chairMeshesRef.current.map(seat => {
       const chair = createArenaArmchair({
-        width: 0.62 * unit, depth: 0.58 * unit, height: 1.01 * unit, seatY: 0.46 * unit,
+        width: 0.56 * unit, depth: 0.54 * unit, height: 0.94 * unit, seatY: 0.46 * unit,
         upholstery: theme.primary, frame: theme.legColor, accent: theme.accent
       });
       seat.userData.seatColor = theme.primary;
@@ -709,7 +703,7 @@ export default function FourInRowRoyal() {
         // A local appearance change must leave an installed rival intact.
         if (index === 1 && detailedRivalRef.current) return;
         const token = index === 0 ? 'player' : 'ai';
-        const actor = createFourInRowHuman(result.value, token, TABLE_RADIUS, TABLE_HEIGHT);
+        const actor = createFourInRowHuman(result.value, token, RACK_RADIUS, TABLE_HEIGHT);
         const previous = humanActorsRef.current.find(entry => entry.seat === actor.seat);
         if (previous) disposeFourInRowHuman(previous);
         humanActorsRef.current = [...humanActorsRef.current.filter(entry => entry.seat !== actor.seat), actor];
@@ -768,8 +762,8 @@ export default function FourInRowRoyal() {
     rendererRef.current = renderer;
 
     const perspective = new THREE.PerspectiveCamera(52, 1, 0.015, 200);
-    const cameraRadius = TABLE_RADIUS * 1.04;
-    perspective.position.set(0, arenaRoot.position.y + TABLE_HEIGHT + TABLE_RADIUS * 0.92, cameraRadius);
+    const cameraRadius = RACK_RADIUS * 1.04;
+    perspective.position.set(0, arenaRoot.position.y + TABLE_HEIGHT + RACK_RADIUS * 0.92, cameraRadius);
     cameraLockedPositionRef.current.copy(perspective.position);
     perspectiveCameraRef.current = perspective;
 
@@ -819,7 +813,7 @@ export default function FourInRowRoyal() {
       },
       game: 'Four in Row Royal',
       // Floor detail is chosen only during the normal venue construction.
-      floorPreset: fourFloorPreset(appearance.graphics),
+      floorPreset: appearance.graphics === 'hd50' ? 'low' : fourFloorPreset(appearance.graphics),
       native4kFloor: entryGraphics==='uhd120'&&appearance.graphics==='uhd120'?native4kFloorLoader(renderer):undefined,
       radius: TABLE_RADIUS * 2.25 * ARENA_VISUAL_SCALE,
       unitsPerMetre: (TABLE_HEIGHT * ARENA_VISUAL_SCALE) / 0.76,
@@ -1032,7 +1026,7 @@ export default function FourInRowRoyal() {
     const capacity = reserveCapacity(rows, cols);
     for (const token of ['player', 'ai']) {
       const prototype = createTokenMesh(token);
-      const reserve = createReserveInstances(prototype, capacity, token, slotRadius, TOKEN_THICKNESS * 1.16, TABLE_HEIGHT, TABLE_RADIUS);
+      const reserve = createReserveInstances(prototype, capacity, token, slotRadius, TOKEN_THICKNESS * 1.16, TABLE_HEIGHT, RACK_RADIUS);
       reserve.setCount(reserveCount(boardRef.current, token));
       reserveRef.current[token] = reserve;
       boardGroup.add(reserve.group);
@@ -1100,7 +1094,7 @@ export default function FourInRowRoyal() {
     if (allowFourOpponentDetail(rivalOptions())) {
       void import('../../games/fourinrow/detailedOpponent.mjs').then(async ({ createFourOpponent }) => {
         if (arenaRoot !== arenaRootRef.current) return;
-        rival = createFourOpponent({ radius: TABLE_RADIUS, tableY: TABLE_HEIGHT });
+        rival = createFourOpponent({ radius: RACK_RADIUS, tableY: TABLE_HEIGHT });
         const candidate = await rival.load(rivalOptions());
         if (!candidate || arenaRoot !== arenaRootRef.current) return;
         const installRival = () => {
@@ -1382,7 +1376,7 @@ export default function FourInRowRoyal() {
     const mesh = createTokenMesh(board[r][c]);
     const token = board[r][c];
     const remaining = reserveCount(board, token);
-    const from = reservePosition(remaining, token, reserveCapacity(rows, cols), slotRadius, TOKEN_THICKNESS * 1.16, TABLE_HEIGHT, TABLE_RADIUS);
+    const from = reservePosition(remaining, token, reserveCapacity(rows, cols), slotRadius, TOKEN_THICKNESS * 1.16, TABLE_HEIGHT, RACK_RADIUS);
     reserveRef.current[token]?.setCount(remaining);
     mesh.position.copy(from);
     mesh.rotation.set(0, 0, 0);

@@ -255,13 +255,14 @@ const TEXAS_REFERENCE_HUMAN_THEMES = Object.freeze(Array.from({ length: 7 }, (_,
   id: 'board-reference-' + (i + 1), model: 'chess', build: 1, preserveMaterials: true
 })));
 const TEXAS_ARENA_UNITS_PER_METRE = 1.82;
-// Raise both original rigs and give the seat shell a broader silhouette
-// without lengthening the chair footprint toward cards or adjacent seats.
 const TEXAS_HUMAN_PRESENTATION_SCALE = 1.14;
-const TEXAS_CHAIR_PRESENTATION_SCALE = 1.18;
-const TEXAS_CHAIR_WIDTH = SEAT_WIDTH * TEXAS_CHAIR_PRESENTATION_SCALE;
-const TEXAS_CHAIR_BACK_HEIGHT = BACK_HEIGHT * TEXAS_CHAIR_PRESENTATION_SCALE;
 const TEXAS_HUMAN_TARGET_HEIGHT = SEAT_WIDTH * 2.7 * TEXAS_HUMAN_PRESENTATION_SCALE;
+// The rigs keep their calibrated hand, cushion and shoe anchors. Match the
+// visible shell to the 1.78 m reference body used by Snake & Ladder.
+const TEXAS_CHAIR_METRE = TEXAS_HUMAN_TARGET_HEIGHT / 1.78;
+const TEXAS_CHAIR_WIDTH = 0.56 * TEXAS_CHAIR_METRE;
+const TEXAS_CHAIR_DEPTH = 0.54 * TEXAS_CHAIR_METRE;
+const TEXAS_CHAIR_BACK_HEIGHT = 0.48 * TEXAS_CHAIR_METRE;
 const TEXAS_MURLAN_SEATED_OFFSET_Y = -0.92;
 const TEXAS_MURLAN_SEATED_OFFSET_Z = -0.24;
 const TEXAS_MURLAN_CHARACTER_EXTRA_OUTWARD_OFFSET = 0.88;
@@ -1369,7 +1370,7 @@ function extractChairMaterials(model) {
 
 function createProceduralChair(theme) {
   return buildArenaChair({
-    style: arenaChairStyle(theme?.id), width: TEXAS_CHAIR_WIDTH, depth: SEAT_DEPTH,
+    style: arenaChairStyle(theme?.id), width: TEXAS_CHAIR_WIDTH, depth: TEXAS_CHAIR_DEPTH,
     floorY: -CHAIR_BASE_HEIGHT, seatY: SEAT_THICKNESS, backHeight: TEXAS_CHAIR_BACK_HEIGHT,
     seatColor: theme?.seatColor ?? theme?.primary ?? '#7c3aed',
     legColor: theme?.legColor ?? DEFAULT_STOOL_THEME.legColor
@@ -1477,12 +1478,16 @@ function clampValue(value, min, max) {
   return Math.min(Math.max(value, low), high);
 }
 
+function texasChairRadius(info, forward, self) {
+  const edge = info.getOuterRadius?.(forward) ?? TABLE_RADIUS;
+  return edge + TEXAS_CHAIR_DEPTH * 0.5 + (self ? 0.045 : 0.055) * TEXAS_CHAIR_METRE;
+}
+
 function createSeatLayout(count, tableInfo) {
   return Array.from({ length: count }, (_, i) => {
     const anchors = seatSurface(i, count, tableInfo.surfaceY);
     const { forward, cardAnchor, chipAnchor, betAnchor } = anchors;
-    const outer = tableInfo.getOuterRadius?.(forward) ?? TABLE_RADIUS;
-    const seatPos = forward.clone().multiplyScalar(outer + SEAT_DEPTH * 0.5 + 0.065);
+    const seatPos = forward.clone().multiplyScalar(texasChairRadius(tableInfo, forward, i === 0));
     seatPos.y = CHAIR_BASE_HEIGHT;
     return {
       ...anchors, seatPos, cardRailAnchor: cardAnchor, chipRailAnchor: chipAnchor,
@@ -2815,7 +2820,17 @@ function TexasHoldemArena({ search, onSceneError }) {
         three.tableInfo?.dispose?.();
         three.tableInfo = nextTable;
         three.tableShapeId = shapeOption?.id ?? nextTable.shapeId;
-        three.seatGroups.forEach(seat => { seat.tableInfo = nextTable; });
+        three.seatGroups.forEach(seat => {
+          seat.tableInfo = nextTable;
+          const radius = texasChairRadius(nextTable, seat.forward, seat.isHuman);
+          seat.seatPos.copy(seat.forward).multiplyScalar(radius).setY(CHAIR_BASE_HEIGHT);
+          seat.stoolAnchor.copy(seat.seatPos).setY(STOOL_HEIGHT);
+          seat.group.position.copy(seat.seatPos);
+          seat.nameplate.position.copy(seat.seatPos).addScaledVector(seat.forward, seat.labelOffset.forward);
+          seat.nameplate.position.y += seat.labelOffset.height;
+        });
+        three.turi?.refit();
+        three.opponents?.refit();
         three.tableThemeId = tableTheme.id;
         three.tableRadius = nextTable.radius;
         if (three.deckAnchor) {

@@ -91,3 +91,55 @@ test('only local start uses fallback and 32-piece rendering gate', () => {
   assert.match(source, /if \(!waitForLocalOpening\) return true;\s*if \(allPieceMeshes.length !== 32\)/);
   assert.match(source, /isMoveInteractionLocked = \(\) => !localOpeningReady \|\| getMoveLockRemainingMs\(\) > 0/);
 });
+
+test('late native models retain on-board, captured and replay handles without partially replacing a set', async () => {
+  const { Group, Mesh } = await import('three');
+  const { restoreOriginalPieces } = await import('../src/games/chess/localChessInitialSet.mjs');
+  const pieces = [];
+  const prototypes = { white: {}, black: {} };
+  const swaps = [];
+  const disposed = [];
+  const hooks = {
+    clone: (original) => original.clone(true),
+    swap: (light, dark) => swaps.push([light.name, dark.name]),
+    dispose: (holder) => disposed.push(holder)
+  };
+  for (const color of ['white', 'black']) {
+    for (const t of 'PRNBQK') {
+      const native = new Mesh();
+      native.name = color + t;
+      native.position.set(12, 1, 15);
+      native.scale.setScalar(0.75);
+      if (t === 'P') native.add(new Mesh());
+      prototypes[color][t] = native;
+      const holder = new Group();
+      holder.userData = { w: color === 'white', t };
+      holder.add(new Mesh());
+      holder.position.set(pieces.length, 0.3, t === 'N' ? 21 : -3);
+      pieces.push(holder);
+    }
+  }
+  const current = pieces.map((p) => p.children[0]);
+  const replay = pieces[2];
+  const incomplete = { white: prototypes.white, black: { ...prototypes.black, P: null } };
+  assert.equal(restoreOriginalPieces(pieces, incomplete, hooks), null);
+  assert.equal(disposed.length, 0);
+  assert.ok(pieces.every((p, i) => p.children[0] === current[i]));
+  const installed = restoreOriginalPieces(pieces, prototypes, hooks);
+  assert.ok(installed);
+  assert.equal(swaps.length, 5);
+  assert.equal(disposed.length, pieces.length);
+  assert.equal(replay, pieces[2]);
+  for (const [i, holder] of pieces.entries()) {
+    const { w, t } = holder.userData;
+    const color = w ? 'white' : 'black';
+    assert.deepEqual(holder.position.toArray(), [i, 0.3, t === 'N' ? 21 : -3]);
+    const model = holder.children[0];
+    assert.equal(model.name, color + t);
+    assert.equal(model.scale.x, 0.75);
+    assert.equal(model.userData.__pieceColor, color);
+    assert.equal(model.children.length, t === 'P' ? 1 : 0);
+    assert.deepEqual(model.position.toArray(), [0, 0, 0]);
+    assert.equal(prototypes[color][t].position.x, 12);
+  }
+});

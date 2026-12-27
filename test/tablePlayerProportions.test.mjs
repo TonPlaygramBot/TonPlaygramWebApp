@@ -65,9 +65,15 @@ for (const [kind, tableHeight] of [['murlan', .722993175], ['domino', .70892025]
       }
     }
     for (const time of [0, 415]) {
+      if (time > 0) {
+        for (const chair of chairs) chair.position.multiplyScalar(1.06);
+        game.refit();
+      }
       game.update(time, null, 2);
       world.updateMatrixWorld(true);
       for (const [index, frame] of frames.entries()) {
+        assert.equal(frame.position.x, chairs[index].position.x);
+        assert.equal(frame.position.z, chairs[index].position.z);
         const root = frame.children[0];
         const bones = humanoidBones(root);
         const pelvis = frame.worldToLocal(bones.get('hips').getWorldPosition(new T.Vector3()));

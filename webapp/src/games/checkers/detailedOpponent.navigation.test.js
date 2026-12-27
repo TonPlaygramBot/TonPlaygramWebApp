@@ -1,3 +1,4 @@
+import { duelTableFit } from '../chess/duelTableFit.js';
 import { readFile } from 'node:fs/promises';
 import { webcrypto } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -14,11 +15,11 @@ const model = 0.75 * scale;
 const radius = 2.6 * model;
 const tileSize = (8 * 4.2 + 6) * 0.049 * scale * 0.62 / 8;
 const dimensions = {
-  height: radius * 2.4,
   distance: radius + 0.56 * scale - 0.075,
   tableY: 0.63 * model + 0.15 * 0.09 * model * 1.02 * scale,
   floorY: -0.44 - 0.012 * model
 };
+dimensions.height = duelTableFit(dimensions.tableY, dimensions.floorY).playerHeight;
 const opponents = listArenaCharacters('checkersbattleroyal', 'board-local-opponent');
 const fetcher = async (path) => new Response(await readFile('public' + path));
 afterEach(() => vi.unstubAllGlobals());

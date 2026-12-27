@@ -1,6 +1,6 @@
 import { createTurnSeatFocus } from './shared/turnSeatFocus.js';
-import { createTablePlayers, fitSeatModel } from './shared/tablePlayers.js';
-import { buildArenaChair, arenaChairStyle } from '../../games/shared/arenaFurniture.js';
+import { ARENA_BOARD_HUMAN_HEIGHT, createTablePlayers, fitSeatModel } from './shared/tablePlayers.js';
+import { buildArenaChair, arenaChairStyle, mountArenaPedestal } from '../../games/shared/arenaFurniture.js';
 import { installTonPlayGramArena } from '../../games/shared/tonPlayGramArena.js';
 import { useEffect, useState } from 'react';
 import GiftPopup from '../../components/GiftPopup.jsx';
@@ -47,7 +47,7 @@ export default function DominoRoyalArena({ loadRuntime = importRuntime, onLobby 
       .then(({ startDominoRoyal }) => {
         if (!active || !appRoot) return;
         window.__DOMINO_ROYAL_SOCKET__ = socket;
-        stopGame = startDominoRoyal(installTonPlayGramArena, createTablePlayers, fitSeatModel, buildArenaChair, arenaChairStyle, createTurnSeatFocus, setGiftTable);
+        stopGame = startDominoRoyal(installTonPlayGramArena, createTablePlayers, fitSeatModel, buildArenaChair, arenaChairStyle, createTurnSeatFocus, setGiftTable, mountArenaPedestal, ARENA_BOARD_HUMAN_HEIGHT);
         // Keep any status the game already set for its opening animation or turn.
         if (statusNode?.textContent === 'Loading Domino Royal…') statusNode.textContent = 'Ready';
       })

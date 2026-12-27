@@ -8,20 +8,22 @@ import {
 import { LUDO_DICE_TIMING, sampleLudoDiceThrow } from '../../utils/ludoDiceMotion.ts';
 import { ludoChairBearing } from '../../utils/ludoSeatLayout.js';
 import { applyLudoSeatedHumanPose } from '../../utils/ludoSeatedPose.js';
-import { createMurlanStyleTable, makeRoughClothTexture } from '../../utils/murlanTable.js';
+import { createMurlanStyleTable, makeRoughClothTexture, TABLE_SHAPE_OPTIONS } from '../../utils/murlanTable.js';
 import { createRoyalDiceMotion } from '../../utils/royalDiceMotion.ts';
 import { createSnakeHumanInteraction } from '../../utils/snakeHumanInteraction.ts';
 import { applyWoodTextures, WOOD_FINISH_PRESETS } from '../../utils/woodMaterials.js';
 import { buildArenaChair } from '../shared/arenaFurniture.js';
+import { boardOctagon, boardSeatDistance, SNAKE_SEATING } from '../shared/boardTableLayout.js';
 import { detachRival, loadLocalRivals } from '../shared/localRivals.mjs';
 import { installTonPlayGramArena } from '../shared/tonPlayGramArena.js';
 import { SHARED_GAME_CAST } from '../tiranastreets-november/street-career/SharedGameCast.ts';
 import { activeSeat } from './rules.mjs';
 import { discardSnakeDetailedModel } from '../snake/detailedOpponent.mjs';
 
-const FLOOR = -0.76,
-  RADIUS = 1.1,
-  SEAT = 1.26;
+const FLOOR = -SNAKE_SEATING.tableHeight;
+// Leave cloth under all four corners of the 1.38 m square case.
+const RADIUS = 1.15;
+const oligarchsTop = boardOctagon(TABLE_SHAPE_OPTIONS, 0.945);
 
 export const ROLL_MS = 900,
   DIE_HALF = 0.042;
@@ -32,6 +34,7 @@ function furniture(group, low) {
   const table = createMurlanStyleTable({
     arena: group,
     tableRadius: RADIUS,
+    shapeOption: oligarchsTop,
     tableHeight: 0,
     floorY: FLOOR,
     flushPlayingSurface: true,
@@ -63,7 +66,7 @@ function furniture(group, low) {
 // mirroring the north player, which reverses wrists on the two side seats.
 function sit(template, chair) {
   const body = createRestoredSeatedHumanActor(template, chair, {
-    targetHeight: 1.78,
+    targetHeight: SNAKE_SEATING.playerHeight,
     visualScaleMultiplier: 1
   });
   if (!body) throw Error('Missing seat rig');
@@ -72,19 +75,20 @@ function sit(template, chair) {
   chair.updateWorldMatrix(true, true);
   const hips = chair.worldToLocal(rig.hips.getWorldPosition(new T.Vector3()));
   actor.position.y += FLOOR - new T.Box3().setFromObject(actor, true).min.y;
-  actor.position.z += -0.06 - hips.z;
+  actor.position.z += -0.065 - hips.z;
   actor.updateMatrixWorld(true);
   const hands = createSnakeHumanInteraction(actor, { relaxArms: false });
   if (!hands) {
     detachRival(actor);
     throw Error('Missing seat hands');
   }
+  const distance = Math.hypot(chair.position.x, chair.position.z);
   const { forward } = hands;
   const right = new T.Vector3().crossVectors(forward, T.Object3D.DEFAULT_UP);
   const leftQ = hands.orientation('left', right, forward);
   const rightQ = hands.orientation('right', right.clone().negate(), forward);
-  const left = forward.clone().multiplyScalar(-0.845).addScaledVector(right, -0.204).setY(0.073);
-  const rest = forward.clone().multiplyScalar(-0.856).addScaledVector(right, 0.186).setY(0.073);
+  const left = forward.clone().multiplyScalar(0.415 - distance).addScaledVector(right, -0.204).setY(0.073);
+  const rest = forward.clone().multiplyScalar(0.404 - distance).addScaledVector(right, 0.186).setY(0.073);
   const palm = new T.Vector3();
   let focus = 0,
     yaw = 0;
@@ -93,7 +97,7 @@ function sit(template, chair) {
     dispose: hands.dispose,
     pose(dt, time, active, target, sample, die) {
       focus = T.MathUtils.damp(focus, active ? 1 : 0, 5, dt);
-      const look = Math.atan2(-target.dot(right), SEAT + target.dot(forward));
+      const look = Math.atan2(-target.dot(right), distance + target.dot(forward));
       yaw = T.MathUtils.damp(yaw, T.MathUtils.clamp(look, -0.72, 0.72), 7, dt);
       const reach = sample?.reach ?? 0;
       hands.reset();
@@ -121,7 +125,7 @@ function startRoll(roll, chair, now) {
   const forward = new T.Vector3(0, 0, 1).applyQuaternion(chair.quaternion);
   const start = chair.position
     .clone()
-    .addScaledVector(forward, SEAT - 0.811)
+    .addScaledVector(forward, 0.449)
     .addScaledVector(new T.Vector3().crossVectors(forward, T.Object3D.DEFAULT_UP), 0.17)
     .setY(DIE_HALF);
   return { roll, forward, start, now };
@@ -169,8 +173,9 @@ export function createArena(scene, { renderer, camera, low = false, seat = 0, di
     game: 'OLIGARCHS',
     floorY: FLOOR,
     reflections: !low,
+    floorPreset: low ? 'low' : undefined,
     unitsPerMetre: 1,
-    radius: 2.65,
+    radius: (RADIUS + SNAKE_SEATING.depth + 0.055) * 1.7,
     tableSize: [2 * RADIUS, 2 * RADIUS],
     focusObject: () => focus,
     readout: (show) =>
@@ -185,11 +190,11 @@ export function createArena(scene, { renderer, camera, low = false, seat = 0, di
   const table = furniture(group, low);
   const { chairTemplate } = buildArenaChair({
     style: 'club',
-    width: 0.62,
-    depth: 0.58,
+    width: SNAKE_SEATING.width,
+    depth: SNAKE_SEATING.depth,
     seatY: 0,
-    floorY: -0.46,
-    backHeight: 0.55,
+    floorY: -SNAKE_SEATING.seatY,
+    backHeight: SNAKE_SEATING.backHeight,
     seatColor: '#642335',
     legColor: '#292425'
   });
@@ -198,11 +203,13 @@ export function createArena(scene, { renderer, camera, low = false, seat = 0, di
     const bearing = ludoChairBearing((4 - slot) % 4, 4);
     const chair = new T.Group();
     chair.name = 'Oligarchs seat ' + index;
-    chair.position.set(SEAT * Math.cos(bearing), FLOOR + 0.46, SEAT * Math.sin(bearing));
+    const direction = new T.Vector3(Math.cos(bearing), 0, Math.sin(bearing));
+    const distance = boardSeatDistance(table, direction, slot === 0);
+    chair.position.copy(direction).multiplyScalar(distance).setY(FLOOR + SNAKE_SEATING.seatY);
     chair.rotation.y = -Math.PI / 2 - bearing;
     chair.add(chairTemplate.clone());
     group.add(chair);
-    return { index, slot, chair, last: -1 };
+    return { index, slot, chair, distance, last: -1 };
   });
   const templates = [];
   const load = async (option) => {
@@ -211,7 +218,7 @@ export function createArena(scene, { renderer, camera, low = false, seat = 0, di
       renderer,
       createLoader: () => new GLTFLoader(),
       cacheTemplate: false,
-      targetHeight: 1.78,
+      targetHeight: SNAKE_SEATING.playerHeight,
       visualScaleMultiplier: 1,
       maxAnisotropy: low ? 1 : 4
     });
@@ -305,7 +312,7 @@ export function createArena(scene, { renderer, camera, low = false, seat = 0, di
         const { body, index, chair, last } = entry;
         if (!body) continue;
         const depth =
-          (camera.position.x * chair.position.x + camera.position.z * chair.position.z) / SEAT;
+          (camera.position.x * chair.position.x + camera.position.z * chair.position.z) / entry.distance;
         // Hide the near avatar only if its head would obscure the near properties.
         body.actor.visible = depth < 1 || camera.position.y - 0.085 > (depth - 0.64) * 1.42;
         if (reduced || !body.actor.visible) continue;

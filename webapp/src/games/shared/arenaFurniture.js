@@ -96,7 +96,7 @@ export function buildArenaChair({
     b = backHeight;
   const classic = style === 'classic',
     swivel = style === 'club';
-  const seat = new THREE.MeshStandardMaterial({ color: seatColor, roughness: swivel ? 0.45 : 0.66, metalness: 0.04 });
+  const seat = new THREE.MeshStandardMaterial({ color: seatColor, roughness: swivel ? 0.54 : 0.71, metalness: 0.015 });
   const leg = new THREE.MeshStandardMaterial({
     color: legColor,
     roughness: classic ? 0.38 : 0.29,
@@ -112,6 +112,16 @@ export function buildArenaChair({
     [seatY - 0.069 * h, rx, 0.492 * d, 0.85],
     [seatY - 0.016 * h, rx * 0.95, 0.464 * d, 1.07],
     [seatY, rx * 0.83, 0.42 * d, 0.96]
+  ]);
+  // A rolled seam catches the key light along the cushion. Separate
+  // radii keep the piping inside the existing chair envelope and the
+  // sitting surface flat, including non-square imported seat layouts.
+  pad.loft(cushion, [
+    [seatY - 0.052 * h, rx * .983, .483 * d, .39],
+    [seatY - 0.047 * h, rx * .995, .489 * d, .96],
+    [seatY - 0.042 * h, rx * .997, .490 * d, 1.68],
+    [seatY - 0.036 * h, rx * .989, .487 * d, 1.16],
+    [seatY - 0.031 * h, rx * .958, .471 * d, .58]
   ]);
   frame.loft(rounded, [
     [seatY - 0.25 * h, 0.36 * w, 0.355 * d, 0.55],
@@ -196,6 +206,27 @@ export function buildArenaChair({
         [seatY + 0.142 * b, 0.073 * w, 0.049 * d, 1.01, x, z],
         [seatY + 0.829 * b, 0.073 * w, 0.05 * d, 1.02, x, z - 0.051 * d],
         [seatY + 0.888 * b, 0.062 * w, 0.025 * d, 0.71, x, z - 0.05 * d]
+      ]);
+    }
+  }
+  // Brushed ferrules and a recessed shadow line are part of the existing
+  // frame batch. They follow the feet without changing the floor datum.
+  if (swivel) {
+    frame.loft(turned, [
+      [floorY+.076*h,.102*w,.102*d,.46],
+      [floorY+.104*h,.178*w,.178*d,.78],
+      [floorY+.116*h,.176*w,.176*d,2.1],
+      [floorY+.13*h,.136*w,.136*d,1.25],
+      [floorY+.156*h,.113*w,.113*d,.75]
+    ]);
+  } else if (classic) {
+    for (const sx of [-1,1]) for (const sz of [-1,1]) {
+      const x = sx*.415*w, z = sz*.414*d;
+      frame.loft(post, [
+        [floorY+.061*h,.028*w,.03*d,.52,x,z],
+        [floorY+.069*h,.035*w,.037*d,1.24,x,z],
+        [floorY+.088*h,.036*w,.037*d,2.06,x,z],
+        [floorY+.096*h,.029*w,.031*d,.49,x,z]
       ]);
     }
   }

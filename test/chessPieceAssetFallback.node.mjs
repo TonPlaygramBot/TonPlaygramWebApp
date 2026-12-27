@@ -35,3 +35,37 @@ test('Chess preserves available hosted board or swap assets', async () => {
   assert.equal(await fixture(denied, async () => swap, noFallback)(9), swap);
   assert.equal((await fixture(async () => board, async () => swap, noFallback)(9)).piecePrototypes, swap.piecePrototypes);
 });
+
+test('Chess keeps the full original set and shares the parsed board scene with the piece loader', async () => {
+  const urls = arena.match(/const BEAUTIFUL_GAME_URLS = \[([\s\S]*?)\];/)[1];
+  const [local, mirror] = [...urls.matchAll(/'([^']+ABeautifulGame\.gltf)'/g)].map((m) => m[1]);
+  assert.equal(local, '/assets/external/' + mirror.replace(/^https:\/\//, ''));
+  const source = {};
+  const original = { white: {}, black: {} };
+  const result = await fixture(
+    async () => ({ boardModel: {}, sourceScene: source }),
+    async (size, scene) => {
+      assert.equal(size, 9);
+      assert.equal(scene, source);
+      return { piecePrototypes: original };
+    },
+    () => assert.fail('native source must win')
+  )(9);
+  assert.equal(result.piecePrototypes, original);
+  assert.ok(!('sourceScene' in result));
+});
+
+test('promotions keep the new model scale and knight profile after either opening', () => {
+  const instantiate = new Function('cloneWithShadows', 'PIECE_SCALE_FACTOR', 'PROFILE_VIEW_ROTATION_TYPES', 'PROFILE_VIEW_ROTATION_RADIANS',
+    arena.slice(arena.indexOf('    const instantiatePiece = '), arena.indexOf('    const paintPiecesFromPrototypes = ')) +
+    '\nreturn instantiatePiece;'
+  )((source) => source.clone(), 0.85, new Set(['K', 'N']), Math.PI / 2);
+  for (const [type, scale] of [['Q', 79.83], ['N', 94.7]]) {
+    const result = instantiate({ clone: () => ({
+      scale: { x: scale, multiplyScalar(n) { this.x *= n; } }, rotation: { y: 0.1 }
+    }) }, type);
+    assert.equal(result.scale.x, scale * 0.85);
+    assert.equal(result.rotation.y, type === 'N' ? 0.1 + Math.PI / 2 : 0.1);
+  }
+  assert.match(arena, /const replacement = instantiatePiece\(queenProto,/);
+});
