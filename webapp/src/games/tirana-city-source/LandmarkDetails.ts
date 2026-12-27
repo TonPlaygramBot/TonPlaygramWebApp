@@ -62,23 +62,56 @@ export function landmarkDetails(profile:ReferenceProfile,edges:FacadeEdge[],heig
   wall(e,white,e.length/2,height-.14,e.length,.28,.36,.09);
   if(e.length<1)continue;
   if(style==='stadium'){
-   // Eight-sided low shell and separate tower use the same red ceramic fins.
-   for(let y=2;y<height-1;y+=4.4){
-    wall(e,glass,e.length/2,y+1.7,e.length,3.9,.16,.11);
-    for(let i=0,u=.7;u<e.length;i++,u+=1.8){
-     const red=[0xbf2339,0xe74448,0x991e32][i%3];
-     wall(e,red,u,y+1.8,.37+(i%3)*.12,3.2+(i%2)*.6,.38,.3);
+   // Air Albania, 2024 exterior. Break the vertical runs at staggered
+   // joints. Fit each strip between the existing slab and the roof trim.
+   const low=height>50 ? .42 : 3.6, high=height-.32;
+   const bays=Math.max(1,Math.round(e.length/1.84)),pitch=e.length/bays;
+   wall(e,glass,e.length/2,(low+high)/2,e.length,high-low,.16,.11);
+   wall(e,0x223445,e.length/2,low-.12,e.length,.24,.36,.18);
+   const tones=[0x9d1632,0xde2f46,0x651c37];
+   for(let i=0;i<bays;i++){
+    const u=(i+.5)*pitch;
+    const phase=(i*7+Math.round(e.a[0]))%3;
+    const offset=(phase+3)%3;
+    wall(e,0x223445,u,(low+high)/2,.13,high-low,.05,.203);
+    for(let j=0,y=low-offset*1.45;y<high;j++,y+=4.4){
+     const bottom=Math.max(low,y)+.055,top=Math.min(high,y+4.4)-.055;
+     if(top-bottom<.25)continue;
+     const k=(j+offset)%3;
+     wall(e,tones[k],u,(top+bottom)/2,Math.min(.46*pitch,.33+k*.085),top-bottom,.35,.37+.045*k);
     }
    }
    continue;
   }
-  if(style==='ring'||style==='sheraton'){
-   const floor=3.2,start=style==='sheraton'?height*.3:.3;
-   if(style==='sheraton'&&e.length<9)continue;
-   wall(e,style==='ring'?0x3c737d:0x233c56,e.length/2,(height+start)/2,e.length,height-start-.4,.18,.17);
+  if(style==='sheraton'){
+   // Former Sheraton, MAK exterior of 2019. The curve is modeled as
+   // many short chords. Keep glazing continuous through their joints.
+   const start=height*.30,top=height-.25,span=top-start;
+   const bays=Math.max(1,Math.round(e.length/2.15));
+   const rows=Math.max(1,Math.round(span/3.2));
+   wall(e,0x233c56,e.length/2,(start+top)/2,e.length,span,.14,.14);
+   for(let j=0;j<rows;j++){
+    const y=start+j*span/rows;
+    wall(e,0x18293d,e.length/2,y+.23,e.length,.45,.04,.23);
+    wall(e,0x4c6071,e.length/2,y+.46,e.length,.045,.06,.25);
+   }
+   for(let i=0;i<bays;i++)wall(e,0x4c6071,(i+.5)*e.length/bays,(top+start)/2,.049,span,.06,.25);
+   wall(e,0x18293d,e.length/2,start-.13,e.length,.25,.3,.17);
+   wall(e,white,e.length/2,start-.36,e.length,.16,.38,.19);
+   if(e.length>=9){
+    const span=Math.min(13,e.length*.69);
+    wall(e,0x233c56,e.length/2,2.35,span,3.4,.16,.12);
+    for(let i=1;i<Math.ceil(span/2);i++)
+     wall(e,0x4c6071,(e.length-span)/2+span*i/Math.ceil(span/2),2.35,.07,3.4,.06,.22);
+   }
+   continue;
+  }
+  if(style==='ring'){
+   const floor=3.2,start=.3;
+   wall(e,0x3c737d,e.length/2,(height+start)/2,e.length,height-start-.4,.18,.17);
    for(let y=start;y<height;y+=floor)wall(e,0x273a43,e.length/2,y,e.length,.09,.16,.29);
    for(let u=.3;u<e.length;u+=2.15)wall(e,0x293f4b,u,(height+start)/2,.075,height-start,.13,.3);
-   if(style==='ring')wall(e,0x2e3e45,e.length/2,height*.52,e.length,.55,1.4,.8);
+   wall(e,0x2e3e45,e.length/2,height*.52,e.length,.55,1.4,.8);
    continue;
   }
   if(style==='qtu'){

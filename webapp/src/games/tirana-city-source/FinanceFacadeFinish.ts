@@ -2,7 +2,7 @@ import * as T from 'three';
 import { buildingSurfaceUV } from '../tirana-environment/buildingSurfaceUV.mjs';
 
 const classicalStyles=new Set(['interior','infrastructure','agriculture','education']);
-type Finish='plaster'|'trim'|'shutter';
+type Finish='plaster'|'trim'|'shutter'|'limestone';
 /** The same painted stucco and shutter kit is also used by four other ministries.
  * Neither their reference colours nor the glazing are re-authored. */
 export function financeFinishKind(style:string,color:number,wall:number,trim:number,civic=false):Finish|undefined{
@@ -88,6 +88,21 @@ export function financeFinishMaterial(color:number,kind:Finish,tile?:T.DataTextu
           float broad=texture2D(tiranaFinanceRender,m*vec2(.19,.36)+vec2(.32,.23)).g;
           float oldPaint=mix(grain.r-.5,grain.g-.5,.22)*(${trim?'.24':'.40'}*fade)+${trim?'.13':'.30'}*(broad-.5);
           diffuseColor.rgb*=1.+oldPaint;
+          ${kind==='limestone'?`
+          // Pale running bond on the Polytechnic. Keep mortar at a fixed
+          // world size, attenuating it before it becomes subpixel.
+          vec2 unit=vec2(.49,.23);
+          vec2 block=m/unit;
+          block.x+=.5*mod(floor(block.y),2.);
+          float variation=texture2D(tiranaFinanceRender,(floor(block)+.5)/31.).b;
+          vec2 edge=abs(fract(block+.5)-.5)*unit;
+          vec2 aa=max(vec2(.0006),footprint*.45);
+          vec2 face=smoothstep(vec2(.010)-aa,vec2(.010)+aa,edge);
+          float seam=1.-min(face.x,face.y);
+          float lip=1.-smoothstep(.002,.012,abs(edge.y-.021));
+          float resolve=1.-smoothstep(.045,.19,max(footprint.x,footprint.y));
+          diffuseColor.rgb*=vec3(.94,.99,1.035)*(1.+resolve*((variation-.5)*.52-.43*seam+.11*lip));
+          `:''}
         `);
     }
   };
