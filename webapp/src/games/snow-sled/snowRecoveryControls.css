@@ -1,0 +1,5 @@
+.snow-recovery-ui{position:absolute;z-index:8;inset:auto 14px max(18px,env(safe-area-inset-bottom));pointer-events:auto;background:rgba(10,25,43,.9);border:1px solid #98b6d0;border-radius:14px;padding:10px;text-align:center;color:#fff}
+.snow-recovery-ui p{margin:0 0 10px;font-size:.92rem}
+.snow-recovery-buttons{display:flex;gap:8px}
+.snow-recovery-button{touch-action:none;user-select:none;flex:1;min-height:50px;color:#f2f7ff;background:#214161;border:1px solid #779bbf;border-radius:8px;font-weight:700;font-size:.85rem}
+.snow-recovery-button:disabled{opacity:.4}

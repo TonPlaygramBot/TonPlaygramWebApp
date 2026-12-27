@@ -92,12 +92,14 @@ export async function loadGameFloor(
       rack(root, snooker);
       return { root, width: snooker ? 1.95 : 1.3, depth: snooker ? 3.74 : 2.29, dispose };
     }
-    if (slug === 'airhockey' || slug === 'kartroyale') {
+    if (slug === 'airhockey' || slug === 'kartroyale' || slug === 'snow-sled') {
       const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
       const path =
         slug === 'airhockey'
           ? '/assets/airhockey/air-hockey-table.glb'
-          : '/assets/kart-royale/karts/apex.glb';
+          : slug === 'snow-sled'
+            ? '/assets/snow-sled/sport-sled-original.glb'
+            : '/assets/kart-royale/karts/apex.glb';
       const response = await fetch(path, { signal });
       if (!response.ok) throw Error('Club asset unavailable');
       const { scene } = await (loader ?? new GLTFLoader()).parseAsync(await response.arrayBuffer(), '');
