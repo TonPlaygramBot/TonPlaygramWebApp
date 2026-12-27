@@ -1,3 +1,5 @@
+import {civicWindowMaterial,hasCivicWindows} from './CivicWindowFinish';
+import type {StreetGlassWeather} from '../tirana-neighbourhood/upperFacade';
 import {commercialGlassMaterial,etcDowntownPane} from './CommercialExteriorGlass';
 import {internationalHotelExterior} from './InternationalHotelExterior';
 import {INTERNATIONAL_HOTEL_WAY} from './internationalHotelVolumes.mjs';
@@ -50,7 +52,7 @@ export class ReferenceFacades {
   private mosque?:BlenderMosque;
   private parliament?:ParliamentEntrance;
   private podium?:TwinTowersFront;
-  constructor(world=WORLD, onlyIds?:ReadonlySet<string>, {financeFinish=false,etcCurtainFinish=false,etcDowntownGlassFinish=false,operaPorticoFinish=false,mondialLighting=false,internationalHotel=false,commercialGlassFinish=false}:{etcDowntownGlassFinish?:boolean;commercialGlassFinish?:boolean;internationalHotel?:boolean;mondialLighting?:boolean;financeFinish?:boolean;etcCurtainFinish?:boolean;operaPorticoFinish?:boolean}={}) {
+  constructor(world=WORLD, onlyIds?:ReadonlySet<string>, {civicWeather,financeFinish=false,etcCurtainFinish=false,etcDowntownGlassFinish=false,operaPorticoFinish=false,mondialLighting=false,internationalHotel=false,commercialGlassFinish=false}:{civicWeather?:StreetGlassWeather;etcDowntownGlassFinish?:boolean;commercialGlassFinish?:boolean;internationalHotel?:boolean;mondialLighting?:boolean;financeFinish?:boolean;etcCurtainFinish?:boolean;operaPorticoFinish?:boolean}={}) {
     this.group.name='Tirana:photo-referenced-institution-facades';
     if(!onlyIds || onlyIds.has(podiumId)){
       const edge=podiumFace(world.buildings.find(b=>b.id===podiumId));
@@ -279,9 +281,9 @@ export class ReferenceFacades {
       for(const [color,geometries] of parts){
         const geometry=mergeGeometries(geometries,false);geometries.forEach(g=>g.dispose());if(!geometry)continue;
         const glass=[MARKET_GLAZING,0x28434a,0x345663,0x354349,0x48605f,0x435c68,0x425864].includes(color);
-        const finish=financeFinish?financeFinishKind(profile.style,color,profile.color,profile.trim):undefined;
-        // Shared classical pane colour, but only the reviewed Finance
-        // buildings get this dedicated finish on the existing pane batch.
+        const finish=financeFinish?financeFinishKind(profile.style,color,profile.color,profile.trim,!!civicWeather):undefined;
+        const civicPane=civicWeather&&color===CLASSICAL_WINDOW_PANE&&hasCivicWindows(profile.style);
+        // Keep the former stock Finance glass for hosts without a city sky.
         const financePane=financeFinish&&profile.style==='finance'&&color===CLASSICAL_WINDOW_PANE;
         // ETC's existing commercial curtain wall is not apartment glazing.
         // An opt-in key avoids removing lights from shared colors elsewhere.
@@ -289,11 +291,11 @@ export class ReferenceFacades {
         const commercialGlass=commercialGlassFinish&&isCommercialGlass(profile.style,color);
         const etcDowntownGlass=etcDowntownGlassFinish&&etcDowntownPane(profile.style,color);
         const mondialWall=mondialLighting&&profile.style==='mondial'&&color===profile.color&&reviewedMondial(b,height);
-        const key=etcDowntownGlass?`commercial-pane:${profile.style}:${color}`:commercialGlass?COMMERCIAL_GLASS_KEY:mondialWall?MONDIAL_SOFFIT_KEY:financePane?'finance:exterior-glazing':finish?`finance:${color}`:etcGlazing?`etc-curtain:${color}`:color;
+        const key=civicPane?'civic:exterior-glazing':etcDowntownGlass?`commercial-pane:${profile.style}:${color}`:commercialGlass?COMMERCIAL_GLASS_KEY:mondialWall?MONDIAL_SOFFIT_KEY:financePane?'finance:exterior-glazing':finish?`finance:${color}`:etcGlazing?`etc-curtain:${color}`:color;
         if(finish)financeFinishUV(geometry);
         if(!this.materials.has(key)){
           if(finish&&finish!=='shutter')this.financeTile??=financeFinishTile();
-          this.materials.set(key,(commercialGlass||etcDowntownGlass)?commercialGlassMaterial(color,this.commercialGlassNight):mondialWall?mondialSoffitMaterial(color,this.mondialNight):financePane?new T.MeshStandardMaterial({
+          this.materials.set(key,civicPane?civicWindowMaterial(color,civicWeather!):(commercialGlass||etcDowntownGlass)?commercialGlassMaterial(color,this.commercialGlassNight):mondialWall?mondialSoffitMaterial(color,this.mondialNight):financePane?new T.MeshStandardMaterial({
             name:'Tirana:finance:exterior-glazing',color,roughness:.29,metalness:0
           }):finish?financeFinishMaterial(color,finish,this.financeTile)
             :new T.MeshStandardMaterial({color,roughness:glass?.33:.88,metalness:glass?.22:0}));

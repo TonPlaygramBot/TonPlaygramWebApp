@@ -48,7 +48,7 @@ test('Dritan Hoxha and Llazi Miho transfer only verified railing tags, preservin
 
 test('corner posts fill only exact two-way joins and fit inside the approved endpoint disk at either LOD',()=>{
   const layer=fixture();
-  const ends=new Map(),seen=new Set();
+  const ends=new Map(),seen=new Set(),shallow=new Set(),ways=new Set();
   for(const [cell,panels] of layer.cells)for(const p of panels)for(const pt of [p.a,p.b]){
     const k=key(...pt);
     if(!ends.has(k))ends.set(k,[]);
@@ -81,7 +81,20 @@ test('corner posts fill only exact two-way joins and fit inside the approved end
         seen.add(k);
         const pair=ends.get(k);
         assert.equal(pair.length,2);
-        if(pair.some(({p})=>yards.has([p.id,p.edgeIndex,...p.a,...p.b].join(',')))){
+        // Measure the exposed gap independently in world space. Only exact
+        // matching ends qualify, regardless of which end each way uses.
+        const tangents=pair.map(({p})=>{
+          const [a,b]=key(...p.a)===k?[p.a,p.b]:[p.b,p.a];
+          return new T.Vector2(b[0]-a[0],b[1]-a[1]).normalize();
+        });
+        const [first,second]=tangents;
+        if(first.dot(second)<-.9){
+          const p=pair[0].p;
+          const width=['metal-rail','wire-mesh','wood-rail'].includes(p.style)?Math.min(.2,p.depth):p.depth+.055;
+          assert.ok(first.add(second).length()*width/2>=.01);
+          shallow.add(k);
+          ways.add(p.id);
+        }else if(pair.some(({p})=>yards.has([p.id,p.edgeIndex,...p.a,...p.b].join(',')))){
           yardCorners.add(k);
         }else if(pitches.has(pair[0].p.id)){
           pitchCorners++;
@@ -93,7 +106,7 @@ test('corner posts fill only exact two-way joins and fit inside the approved end
         const [{p},{p:q}]=pair;
         assert.equal(p.id,q.id);
         assert.equal(p.style,q.style);
-        if(pair[0].cell!==pair[1].cell)crossCell++;
+        if(!shallow.has(k)&&pair[0].cell!==pair[1].cell)crossCell++;
         const radius=p.depth/2+(p.style==='wire-mesh'||p.style==='metal-rail'?0:.0275);
         for(let j=0;j<pos.count;j++){
           v.fromBufferAttribute(pos,j).applyMatrix4(matrix);
@@ -109,7 +122,11 @@ test('corner posts fill only exact two-way joins and fit inside the approved end
     assert.equal(seen.has(shared),false);
     assert.deepEqual([pitchCorners,pitchAcross],[3,1]);
     assert.deepEqual(yardCorners,new Set([key(457.3507,2515.4758),key(-2392.0086,-3490.895)]));
-    assert.deepEqual([seen.size-added-filled-pitchCorners-yardCorners.size,crossCell-filledAcross-pitchAcross,added,filled,filledAcross],[142,11,22,12,2]);
+    assert.equal(shallow.size,98);
+    assert.equal(ways.size,35);
+    assert.ok(shallow.has(key(152.2357,1568.0424)), 'preserve the 19° stone return at way 249187589');
+    assert.ok(shallow.has(key(3318.2879,1887.4529)), 'preserve the 24° concrete return at way 980528372');
+    assert.deepEqual([seen.size-shallow.size-added-filled-pitchCorners-yardCorners.size,crossCell-filledAcross-pitchAcross,added,filled,filledAcross],[142,11,22,12,2]);
     layer.update({x:50000,z:50000});
     assert.equal(layer.group.children.length,0);
     assert.equal(disposals,0);
