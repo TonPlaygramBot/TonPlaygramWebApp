@@ -17,13 +17,21 @@ try{
   export {CITY_COMPLETION} from './src/games/tirana-city-completion/data.mjs';
   export {NEIGHBOURHOOD} from './src/games/tirana-neighbourhood/data.mjs';
   export {MappedBuildingCells} from './src/games/tirana-neighbourhood/MappedBuildingCells';
-  export {sourceSurfaceClass,SOURCE_TONE} from './src/games/tirana-neighbourhood/facadePhotomaterials';
+  export {sourceSurfaceClass,SOURCE_TONE,SOURCE_REVIEWED_PAINT} from './src/games/tirana-neighbourhood/facadePhotomaterials';
   export {WORLD} from './src/games/tiranastreets/shared/world.mjs';
  `,resolveDir:new URL('../webapp/',import.meta.url).pathname,loader:'ts'},outfile:file,bundle:true,platform:'node',format:'esm'});
  api=await import(pathToFileURL(file).href);
 }finally{await rm(temp,{recursive:true,force:true});}
 const {T,CityCompletionLayer,FacadeCompletionLayer,CITY_COMPLETION:C}=api;
-globalThis.document={createElement:()=>({width:0,height:0,getContext:()=>new Proxy({},{get:(o,k)=>o[k]??(()=>{}),set:(o,k,v)=>(o[k]=v,true)})})};
+// Model the canvas and the pending image request used by Three's loader.
+// Disposing a district must also work before any scan finishes loading.
+globalThis.document={
+ createElementNS(namespace,tag){
+  assert.equal(namespace,'http://www.w3.org/1999/xhtml');
+  assert.equal(tag,'img');
+  return new EventTarget();
+ },
+ createElement:()=>({width:0,height:0,getContext:()=>new Proxy({},{get:(o,k)=>o[k]??(()=>{}),set:(o,k,v)=>(o[k]=v,true)})})};
 test('all photo-reviewed shells keep their own upper trim and never acquire a second generic facade',()=>{
  const ids=new Set(['1170406859','1170406860','1170406861','1170406862',
   '400651071','1010185352','1196135047','1196135182',
@@ -42,7 +50,11 @@ test('all photo-reviewed shells keep their own upper trim and never acquire a se
  try{
   assert.equal(extras.group.userData.eligibleBuildings,0);
   for(const b of active){
-   assert.equal(api.sourceSurfaceClass(b),api.SOURCE_TONE,b.id);
+   // Reviewed paint has a dedicated finish so the registered tint can use
+   // the relief map. A roof must never inherit either wall classification.
+   assert.ok(Number.isFinite(b.reviewedWall),b.id);
+   assert.equal(api.sourceSurfaceClass(b),api.SOURCE_REVIEWED_PAINT,b.id);
+   assert.notEqual(api.sourceSurfaceClass(b,true),api.SOURCE_REVIEWED_PAINT,b.id);
    assert.notEqual(api.sourceSurfaceClass(b,true),api.SOURCE_TONE,b.id);
    const close=cells.build([b],true);
    try{
