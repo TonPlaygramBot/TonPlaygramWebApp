@@ -21,11 +21,13 @@ it('retains explicit tagged material and excludes ordinary-shaped operator/name/
  }
  const g=render({building:'apartments','building:levels':'4'},0xaabbcc);expect([...g.attributes.cityFacadeClass.array].every(v=>v<128)).toBe(true);g.dispose();
 });
-it('selects existing scan for class4 or class6 only when ordinary weather bits and pair readiness are present',()=>{
+it('preserves the painted plaster scan exception but excludes it from ordinary ground trim',()=>{
  const mat=new T.MeshStandardMaterial(),ownership=installFacadePhotomaterials(mat,undefined,false,undefined,true);
  const shader={uniforms:{},vertexShader:'#include <common>\n#include <uv_vertex>',fragmentShader:'#include <common>\n#include <map_fragment>\n#include <roughnessmap_fragment>\n#include <metalnessmap_fragment>\n#include <normal_fragment_maps>'};
  mat.onBeforeCompile(shader as any,{} as any);
- expect(shader.fragmentShader).toContain('(abs(sourceFinish-6.)<.5 || abs(sourceFinish-4.)<.5) && vCityPlasterMode>1.5 && cityOrdinaryPlasterReady>.5');
+ expect(shader.fragmentShader).toContain('(abs(sourceFinish-6.)<.5 || abs(sourceFinish-4.)<.5 || paintedPlaster) && vCityPlasterMode>1.5 && cityOrdinaryPlasterReady>.5');
+ expect(shader.fragmentShader).toContain('bool paintedPlaster = sourceFinish==9. && vCityPlasterMode>1.5;');
+ expect(shader.fragmentShader).toContain('(lowTrim || streetBase) && useOrdinaryPlaster && !paintedPlaster && !entryFace');
  expect(shader.fragmentShader).toContain('useOrdinaryPlaster&&plasterPane<.5');
  ownership.dispose();mat.dispose();
 });

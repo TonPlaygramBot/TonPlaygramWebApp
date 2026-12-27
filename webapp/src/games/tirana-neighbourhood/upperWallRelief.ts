@@ -163,7 +163,7 @@ vec3 officeUpperRelief(vec3 substrate,vec2 bay,vec2 pane,vec2 aa,float seed) {
 // The central and streamed renderers share this projection. Recover the
 // sun's travel in bay units per metre of wall depth using both screen
 // gradients so opposite windings and different floor pitches agree.
-float projectedTrimShade(vec3 toward,vec3 q0,vec3 q1,vec2 bay,vec2 pane,vec2 dx,vec2 dy,bool panel) {
+float projectedTrimShade(vec3 toward,vec3 q0,vec3 q1,vec2 bay,vec2 pane,vec2 dx,vec2 dy,vec3 profile) {
   vec3 plane=cross(q0,q1);
   float area=length(plane);
   vec3 outward=plane/max(area,1e-10);
@@ -173,20 +173,25 @@ float projectedTrimShade(vec3 toward,vec3 q0,vec3 q1,vec2 bay,vec2 pane,vec2 dx,
   vec2 reach=(dx*projection.x+dy*projection.y)/max(area*max(.22,facing),1e-10);
   vec2 cell=fract(bay)-.5;
   vec2 blur=abs(dx)+abs(dy)+.004;
-  float below=-cell.y-pane.y-(panel ? .064 : .075);
+  float below=-cell.y-pane.y-profile.x;
   // Intersect the ray with the underside of the projecting stone
   // sill. Clip both ends of the ledge and soften its outer edge.
   float reachY=clamp(.17*reach.y,0.,.20);
   float side=cell.x+reach.x*max(0.,below)/max(reach.y,.01);
-  float endFade=1.-smoothstep(.047-blur.x,.067+blur.x,abs(side)-pane.x-(panel ? 0. : .022));
+  float endFade=1.-smoothstep(.047-blur.x,.067+blur.x,abs(side)-pane.x-profile.y);
   float sillShadow=endFade*smoothstep(-blur.y,blur.y,below)
     *(1.-smoothstep(reachY-blur.y,reachY+blur.y,below));
-  float courseGap=(panel ? .423 : .47)-cell.y;
+  float courseGap=profile.z-cell.y;
   float courseShadow=smoothstep(-blur.y,blur.y,courseGap)
     *(1.-smoothstep(.38*reachY-blur.y,.38*reachY+blur.y,courseGap));
   float strength=smoothstep(.04,.32,facing)*smoothstep(.004,.038,reachY)
     *(1.-smoothstep(.012,.034,max(blur.x,blur.y)))*(1.-smoothstep(32.,64.,length(vViewPosition)));
   return strength*max(.91*sillShadow,.73*courseShadow);
+}
+// The original centre and upper-panel callers keep their exact profiles.
+float projectedTrimShade(vec3 toward,vec3 q0,vec3 q1,vec2 bay,vec2 pane,vec2 dx,vec2 dy,bool panel) {
+  vec3 profile=panel ? vec3(.064,0.,.423) : vec3(.075,.022,.47);
+  return projectedTrimShade(toward,q0,q1,bay,pane,dx,dy,profile);
 }
 `;
 
@@ -211,5 +216,56 @@ float ordinaryUpperWallHeight(vec2 bay,float y,float floors,vec2 pane,vec2 aa) {
   // The slab and surround already exist in upperWallRelief's albedo.
   // Below one pixel their metric profile fades rather than broadens.
   return max(.020*moulding,max(.038*sill,max(.029*course,.034*cap)));
+}
+`;
+
+// Match the existing streetWallRelief / lowRiseRelief cuts. The surface
+// gradient is evaluated once with all other finishes in facadePhotomaterials.
+export const ordinaryStreetHeightGLSL = `
+// Three stone courses in staggered bond. Round the edge inside each
+// block, preserving the mortar and the height of the coping above it.
+float streetTrimHeight(vec2 bay,vec2 pane,vec2 aa,float seed) {
+  vec2 cell=fract(bay)-.5;
+  vec2 outer=abs(cell)-pane;
+  float pixel=max(aa.x,aa.y);
+  float jamb=ordinaryUpperProfile(max(outer.x,outer.y)-.038,.034,pixel);
+  float ledge=ordinaryUpperProfile(cell.y+pane.y+.05,.025,aa.y)
+    *(1.-smoothstep(.073,.090+aa.x,outer.x));
+  float course=ordinaryUpperProfile(bay.y-.946,.033,aa.y);
+  float trim=max(.018*jamb,max(.036*ledge,.024*course));
+  float skirt=.20+.024*mod(seed,4.);
+  if(bay.y<skirt+.04) {
+    trim=max(trim,.022*ordinaryUpperProfile(bay.y-skirt,.016,aa.y));
+    vec2 repeatCount=vec2(4.,3./skirt);
+    vec2 footprint=aa*repeatCount;
+    float resolved=1.-smoothstep(.05,.15,max(footprint.x,footprint.y));
+    if(resolved>0. && bay.y<skirt-.016){
+      vec2 block=bay*repeatCount;
+      block.x+=.5*mod(floor(block.y),2.);
+      vec2 seam=.5-abs(fract(block)-.5);
+      vec2 shoulder=smoothstep(vec2(.006,.022),vec2(.023,.094)+footprint,seam);
+      float face=shoulder.x*shoulder.y*(1.-smoothstep(skirt-.04,skirt-.016,bay.y));
+      float grain=mod(floor(block.x)*3.+floor(block.y)*7.+seed,11.);
+      trim=max(trim,(.008+.0005*grain)*face*resolved);
+    }
+  }
+  return trim;
+}
+
+// The two existing pairs of shutter styles use painted strips. Form a
+// raised frame around each leaf and a shallow, sloping louvre in every
+// slat. Fold away fine edges before they are smaller than one pixel.
+float streetShutterHeight(vec2 bay,vec2 pane,vec2 aa,float seed) {
+  if(mod(seed,4.)>=1.5) return 0.;
+  vec2 outside=abs(fract(bay)-.5)-pane;
+  float end=min(.17,.438-pane.x);
+  float border=min(min(outside.x-.051,end-outside.x),-outside.y);
+  float pixel=max(aa.x,aa.y);
+  if(border<0. || pixel>.024) return 0.;
+  float leaf=smoothstep(0.,.008+pixel,border);
+  float inset=smoothstep(.016,.027+pixel,border);
+  float phase=fract((fract(bay.y)-.5+pane.y)*56.);
+  float slat=(phase-.5)*(1.-smoothstep(.004,.009,aa.y));
+  return leaf*mix(.031,.021+.009*slat,inset)*(1.-smoothstep(.009,.024,pixel));
 }
 `;
