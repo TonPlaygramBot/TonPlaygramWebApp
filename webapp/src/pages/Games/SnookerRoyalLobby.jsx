@@ -463,6 +463,11 @@ export default function SnookerRoyalLobby() {
           </p>
         </div>
 
+        <button type="button" onClick={() => navigate('/games/snookerroyale?mode=ai&type=training')}
+          className="w-full rounded-2xl border border-emerald-300/40 bg-emerald-950 px-5 py-4 text-left text-white">
+          <span className="block text-xs uppercase tracking-widest text-emerald-200">Free training</span>
+          <span className="mt-1 block text-sm">Practise potting, cue control and breaks across 50 drills →</span>
+        </button>
         <button type="button" onClick={() => navigate('/games/snookerroyale/career')} className="w-full rounded-2xl border border-amber-300/40 bg-emerald-950 px-5 py-4 text-left text-white">
           <span className="block text-xs uppercase tracking-widest text-amber-200">Career · Road to the world title</span>
           <span className="mt-1 block text-sm">Build breaks, win tournaments and earn your tour card →</span>

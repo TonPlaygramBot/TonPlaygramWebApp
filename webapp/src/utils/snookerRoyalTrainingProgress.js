@@ -1,43 +1,32 @@
 const TRAINING_PROGRESS_KEY = 'snookerRoyalTrainingProgress';
 
-export const TRAINING_LEVELS = [
-  {
-    level: 1,
-    title: 'Opening break',
-    objective: 'Place the cue ball, hit the rack cleanly, and pocket any object ball.',
-    reward: 'Unlocks aim assist calibration.'
-  },
-  {
-    level: 2,
-    title: 'Position & safety',
-    objective: 'Avoid fouls while leaving the cue ball safe for your next shot.',
-    reward: 'Ball-in-hand respot practice.'
-  },
-  {
-    level: 3,
-    title: 'Run the table',
-    objective: 'Sink three balls in one visit without scratching.',
-    reward: 'Pro tip overlays for long pots.'
-  },
-  {
-    level: 4,
-    title: 'Finishing shot',
-    objective: 'Clear the final ball under pressure to close the frame.',
-    reward: 'Celebration banners and XP boost.'
-  }
-];
+// Ten sets of progressively longer single-visit and cumulative drills.
+// The existing 1–50 save format and level order remain intact.
+export const TRAINING_LEVELS = Array.from({ length: 50 }, (_, i) => {
+  const tier = Math.floor(i / 5);
+  const [title, metric, target, label] = [
+    ['Pot control', 'pots', 1 + tier, 'legal pots'],
+    ['Steady cue', 'clean', 2 + tier, 'consecutive legal contacts'],
+    ['Build a break', 'run', 3 + Math.floor(tier / 2), 'balls in one visit'],
+    ['Pot consistency', 'scoringShots', 3 + tier, 'scoring shots'],
+    ['Break challenge', 'run', 4 + Math.floor(tier / 2), 'balls in one visit']
+  ][i % 5];
+  return {
+    level: i + 1, title, metric, target,
+    objective: target === 1 ? 'Pot one ball without a foul.' : 'Make ' + target + ' ' + label + '.',
+    reward: i === 49 ? 'Training circuit complete' : 'Unlock level ' + (i + 2)
+  };
+});
 
 export function describeTrainingLevel(level) {
-  const numeric = Number(level);
-  const fallback = Number.isFinite(numeric) && numeric > 0 ? Math.floor(numeric) : 1;
-  const preset = TRAINING_LEVELS.find((entry) => entry.level === fallback);
-  if (preset) return preset;
-  return {
-    level: fallback,
-    title: `Level ${fallback}`,
-    objective: 'Complete drills to unlock new cues and tips.',
-    reward: 'Progress boost'
-  };
+  return TRAINING_LEVELS[Math.min(50, Math.max(1, Math.floor(Number(level) || 1))) - 1];
+}
+
+export function advanceDrill(progress, level, visit) {
+  const task = describeTrainingLevel(level);
+  if (visit[task.metric] < task.target || !Number.isFinite(visit[task.metric])) return null;
+  const completed = [...new Set([...progress.completed, task.level])].sort((a,b) => a-b);
+  return { completed, lastLevel: getNextIncompleteLevel(completed) ?? 50 };
 }
 
 export function loadTrainingProgress() {
@@ -49,11 +38,11 @@ export function loadTrainingProgress() {
     const completed = Array.isArray(parsed?.completed)
       ? parsed.completed
           .map((lvl) => Number(lvl))
-          .filter((lvl) => Number.isFinite(lvl) && lvl > 0)
+          .filter((lvl) => Number.isInteger(lvl) && lvl > 0 && lvl <= 50)
           .sort((a, b) => a - b)
       : [];
     const lastLevel = Number.isFinite(parsed?.lastLevel) ? Number(parsed.lastLevel) : 1;
-    return { completed, lastLevel };
+    return { completed: [...new Set(completed)], lastLevel };
   } catch (err) {
     console.warn('Failed to load Snooker Royal training progress', err);
     return { completed: [], lastLevel: 1 };

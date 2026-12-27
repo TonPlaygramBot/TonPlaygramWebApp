@@ -1,3 +1,4 @@
+import { CareerPractice } from '../../games/shared/CuePractice.jsx';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import useTelegramBackButton from '../../hooks/useTelegramBackButton.js';
@@ -79,6 +80,7 @@ export default function PoolRoyaleCareer() {
       {nextStage.type !== 'training' && <p className="pr-mini">Alternate break · Progress saves after settled shots</p>}
       {activeEvent?.draw && activeEvent.totalRounds > 1 && <details><summary>View your tournament draw</summary><PoolBracket event={activeEvent} /></details>}
     </section> : <section className="pr-feature"><h2>Legend circuit complete.</h2><p className="pr-muted">All 100 stages cleared. Return to the lobby to start another Royal tournament.</p><button className="pr-primary" onClick={() => navigate('/games/poolroyale/lobby?type=tournament')}>Enter a tournament →</button></section>}
+    <CareerPractice game="poolroyale" />
     <section aria-label="Career bonuses">
       <h2>Your rewards club</h2>
       <div className="pr-stat-grid"><div><strong>{rewards.xp.toLocaleString()}</strong><span>Career XP</span></div><div><strong>{rewards.rank}</strong><span>Club rank</span></div><div><strong>{rewards.gifts.filter(gift => gift.claimed).length}/20</strong><span>Gifts collected</span></div></div>
