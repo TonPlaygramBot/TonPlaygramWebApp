@@ -116,6 +116,46 @@ export function wallFinish(style:StoneStyle){
     map,bumpMap:map,bumpScale:stone?.014:.006});
 }
 
+// Preserve the authored mortar, stone courses, coping and damp marks in the
+// small relief atlas. Sample Poly Haven's CC0 rough_concrete only for mineral
+// colour and roughness. The original bump map still defines the joints.
+export function updateWallScan(material:T.MeshStandardMaterial,scan?:T.MeshStandardMaterial){
+  const ready=scan?.map&&scan.roughnessMap;
+  const colour=ready?scan.map:material.bumpMap;
+  if(material.map===colour)return;
+  material.map=colour;
+  material.roughnessMap=ready||null;
+  material.onBeforeCompile=ready?compileScannedWall:T.Material.prototype.onBeforeCompile;
+  material.needsUpdate=true;
+}
+
+const compileScannedWall:T.MeshStandardMaterial['onBeforeCompile']=shader=>{
+  // Bay widths vary from short gate returns to full spans. Project each box
+  // face in metres along its own axes, without restarting at the next pier.
+  shader.vertexShader=shader.vertexShader.replace('#include <uv_vertex>',`
+    #include <uv_vertex>
+    #ifdef USE_INSTANCING
+      mat4 wallFrame=modelMatrix*instanceMatrix;
+      vec3 wallPoint=(wallFrame*vec4(position,1.)).xyz;
+      vec3 wallMetres=vec3(dot(wallPoint,normalize(wallFrame[0].xyz)),
+                           dot(wallPoint,normalize(wallFrame[1].xyz)),
+                           dot(wallPoint,normalize(wallFrame[2].xyz)));
+      vec2 wallFace=abs(normal.y)>.5?wallMetres.xz:abs(normal.x)>.5?wallMetres.zy:wallMetres.xy;
+      vMapUv=wallFace/1.4;
+      vRoughnessMapUv=vMapUv;
+    #endif`);
+  shader.fragmentShader=shader.fragmentShader
+    .replace('#include <map_fragment>',`
+      // Return to the existing palette before the 62 m detail switch.
+      float wallDetail=1.-smoothstep(16.*16.,50.*50.,dot(vViewPosition,vViewPosition));
+      vec3 mineral=texture2D(map,vMapUv).rgb/vec3(.49,.47,.34);
+      float relief=texture2D(bumpMap,vBumpMapUv).r;
+      diffuseColor.rgb*=relief*mix(vec3(1.),clamp(mineral,vec3(.42),vec3(1.5)),.72*wallDetail);`)
+    .replace('#include <roughnessmap_fragment>',`
+      #include <roughnessmap_fragment>
+      roughnessFactor=mix(roughness,roughnessFactor,.36*wallDetail);`);
+};
+
 // All details are inside the source bay: X and Z in [-.5,.5], Y in [0,1].
 // Bake contact shading into the shared geometry rather than adding shadow
 // passes per cell. All parts have indexed vertices, normals, colours and UVs.

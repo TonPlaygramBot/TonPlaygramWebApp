@@ -11,6 +11,7 @@ import {LAMCE_ID} from '../tirana-tabakeve/lamceFrontage';
 import {ResidentialYards} from '../tirana-environment/ResidentialYards';
 import {YARD_INFILL_ROWS} from '../tirana-environment/yardInfillData.mjs';
 import {MappedPerimeterWalls} from '../tirana-environment/MappedPerimeterWalls';
+import {EnvironmentMaterials} from '../tirana-environment/EnvironmentMaterials';
 import {BoulevardLights} from '../tirana-environment/BoulevardLights';
 import {BoulevardPlanterLayer} from '../tirana-environment/BoulevardPlanterLayer';
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
@@ -130,6 +131,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.urbanLife=new UrbanLifeLayer(options);
     this.boulevardPlanters=new BoulevardPlanterLayer(groundWorld,options);
     this.perimeterWalls=new MappedPerimeterWalls(groundWorld,options);
+    this.perimeterWalls.enableStoneScan(new EnvironmentMaterials(true,true));
     this.dajti.retire();this.dajti.group.visible=false;
     this.dimensionalSigns=new DimensionalSigns(this.tabakeve.ownsBigLondon);
     this.group.add(this.dimensionalSigns.group,this.regionalArchitecture.group,this.housing.group,this.eastern.group);

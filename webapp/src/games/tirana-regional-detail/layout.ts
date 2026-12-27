@@ -38,6 +38,8 @@ export function buildingDetails(b: any, overlapsShop?: ShopOpening, partyWalls?:
     // The dedicated upper-floor layer includes its own corner trims and
     // downpipes. Keep the roof and neighbouring faces on the original kit.
     if (eastOwnsWall(b,e)) continue;
+    const covered=coveredTo(partyWalls?.get(e.a),base);
+    if(covered>=b.h-.02)continue;
     const place = (model:string,u:number,y:number,offset=.06,sx=1,sy=1) => add(model,e.a[0]+e.ux*u+e.nx*offset,y,e.a[1]+e.uz*u+e.nz*offset,e.yaw,sx,sy);
     // Keep the existing porch and pipe kit off the entrance node, even if
     // its wall is shorter than the four longest edges selected above.
@@ -46,9 +48,11 @@ export function buildingDetails(b: any, overlapsShop?: ShopOpening, partyWalls?:
       return door && Math.hypot(x-door.x,z-door.z)<1.375*door.scaleX+w/2+.1 ||
         overlapsShop?.(b.id,x,z,e.nx,e.nz,w);
     };
-    place('plinth',e.length/2,0,.1,e.length);
+    // Keep a higher roof's gutter, but never run a full-height pipe or
+    // a ground-level fitting through the neighbouring building.
+    if(covered<0)place('plinth',e.length/2,0,.1,e.length);
     place('gutter',e.length/2,b.h-.08,.17,e.length);
-    if(!reserved(.22,.13))place('downpipe',.22,0,.15,1,b.h);
+    if(covered<0&&!reserved(.22,.13))place('downpipe',.22,0,.15,1,b.h);
     // The apartment layer already matches the storey tags. A second grid
     // capped at eight floors clips its windows, AC boxes and balcony rails.
     if (apartments) continue;
@@ -58,12 +62,12 @@ export function buildingDetails(b: any, overlapsShop?: ShopOpening, partyWalls?:
     const floors = Math.max(1,Math.min(8,grid?.length ?? Math.round(b.levels||b.h/3.2))), step=b.h/floors;
     const columns=span?.columns ?? Math.floor(e.length/3.6);
     const bays = Math.min(6,columns);
-    const first=grid?firstExposedRow(grid,coveredTo(partyWalls?.get(e.a),base)):0;
+    const first=grid?firstExposedRow(grid,covered):0;
     for(let floor=first;floor<floors;floor++)for(let col=0;col<bays;col++){
       const slot=span?Math.floor((col+.5)*columns/bays):col;
       const u=(slot+.5)*e.length/(span?columns:bays);
       const y=grid?.[floor].y ?? step*floor+Math.min(1.65,step*.52);
-      if(y+.95>b.h)continue;
+      if(y+.95>b.h||y-.95<=covered+.02)continue;
       // Bespoke two-storey glazing also owns its upper sill, balcony
       // and AC space. Ordinary ground-floor tenants keep the upper grid.
       if(floor>0&&overlapsShop?.upper?.(b.id,e.a[0]+e.ux*u,e.a[1]+e.uz*u,e.nx,e.nz,2.1))continue;
@@ -78,7 +82,7 @@ export function buildingDetails(b: any, overlapsShop?: ShopOpening, partyWalls?:
       if(floor>0&&col%3===1&&!dressed)place('balcony',u,y-.93,.1);
       if(floor>0&&col%3===0)place('ac',u+(span?e.length/columns*.36:.95),y-.45,.08);
     }
-    if(!door&&index===0&&!dressed&&b.h<14&&!reserved(e.length/2,2.75))place('porch',e.length/2,0);
+    if(covered<0&&!door&&index===0&&!dressed&&b.h<14&&!reserved(e.length/2,2.75))place('porch',e.length/2,0);
   }
   const x=b.p.reduce((s:number,p:number[])=>s+p[0]/b.p.length,0),z=b.p.reduce((s:number,p:number[])=>s+p[1]/b.p.length,0);
   if(b.roofShape==='flat' && !b.holes?.length && containsPoint(x,z,b.p))add('tank',x,b.h+.04,z);

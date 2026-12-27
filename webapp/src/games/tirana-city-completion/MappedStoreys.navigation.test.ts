@@ -20,6 +20,42 @@ const glass=(b:any,options={})=>facadeModules(b,{allowEstimatedHeight:true,...op
 const sample={id:'fixture',h:30,levels:10,neighbourhood:true,tags:{building:'yes','building:levels':'10'},
   p:[[0,0],[31,0],[31,12],[0,12]]};
 
+it('removes opposed fallback doors and buried bays on confirmed shared walls only',()=>{
+ const find=(id:string)=>hosts.find(b=>b.id===id)!;
+ for(const [left,right,model] of [
+  ['318664711','318664721','entrance_bay'],
+  ['318664721','318664711','entrance_bay'],
+  ['206840680','405907476','window_bay']
+ ]){
+  const b=find(left),adjacent=find(right);
+  const partyWalls=indexPartyWalls([b,adjacent]);
+  const hidden=facadeEdges(b.p).filter(e=>partyWalls.get(e.a)===adjacent);
+  expect(hidden.length).toBeGreaterThan(0);
+  const before=facadeModules(b,{allowEstimatedHeight:true});
+  const onJoint=(p:typeof before[number])=>hidden.some(e=>{
+   const x=p.x-e.a[0],z=p.z-e.a[1],u=x*e.ux+z*e.uz;
+   return u>0&&u<e.length&&Math.abs(x*e.nx+z*e.nz)<.1&&Math.abs(p.yaw-e.yaw)<1e-6;
+  });
+  expect(before.some(p=>p.model===model&&onJoint(p))).toBe(true);
+  expect(facadeModules(b,{allowEstimatedHeight:true,partyWalls})).toEqual(before.filter(p=>!onJoint(p)));
+ }
+});
+
+it('preserves exposed upper floors and gutters above a lower neighbour without buried fittings',()=>{
+ const b={...sample,h:12.8,levels:4,tags:{building:'yes'},p:[[0,0],[15,0],[13,8],[1,8]]};
+ const neighbour={h:6.4,p:b.p};
+ const partyWalls=new WeakMap([[b.p[0],neighbour]]);
+ const front=(p:{yaw:number})=>Math.cos(p.yaw)<-.999;
+ const exposed=facadeModules(b,{allowEstimatedHeight:true,partyWalls}).filter(front);
+ expect(exposed).toEqual(glass(b).filter(p=>front(p)&&p.y>neighbour.h));
+ expect(exposed.length).toBeGreaterThan(0);
+ const fittings=buildingDetails(b,undefined,partyWalls).filter(front);
+ expect(fittings.some(p=>p.model==='gutter')).toBe(true);
+ expect(fittings.every(p=>p.y>neighbour.h)).toBe(true);
+ neighbour.h=b.h;
+ expect(buildingDetails(b,undefined,partyWalls).filter(front)).toEqual([]);
+});
+
 it('aligns existing frames and sills to the projected shell without assigning residential features',()=>{
  const partyWalls=indexPartyWalls(hosts);
  let fitted=0,hidden=0;

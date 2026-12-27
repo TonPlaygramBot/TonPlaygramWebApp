@@ -61,6 +61,11 @@ export function facadeModules(b,{allowEstimatedHeight=false,overlapsShop,partyWa
  const rows=apartmentRows?apartmentRows.filter(row=>row.ornament):storeys?.slice(1)??[];
  if(!aligned) for(const y of upperWindowCentres(b,Math.max((b.minHeight||0)+1.7,4.7),b.h-1,3.2))rows.push({y,height:1.51});
  for(const [i,e] of edges.entries()){
+  // A confirmed shared wall also hides the fallback kit on buildings with
+  // no mapped window grid. Keep the original front and any surveyed door.
+  const other=partyWalls?.get(e.a);
+  const covered=other?coveredTo(other,aligned?datum:buildingGround(b)):-Infinity;
+  if(covered>=b.h-.02)continue;
   const dedicated=eastOwnsWall(b,e);
   const fallback=(aligned?regionalWindowBayDimensions:windowBayDimensions)(e.length,style);
   const narrow=apartmentRows&&!fallback.columns&&e.length>=2.6;
@@ -73,7 +78,7 @@ export function facadeModules(b,{allowEstimatedHeight=false,overlapsShop,partyWa
   const offset=aligned ? .065 : 0;
   // The shell and merged glass omit covered apartment rows too. Keep the
   // original floor index so exposed panes retain their lighting and trim.
-  const first=aligned?firstExposedRow(rows,coveredTo(partyWalls?.get(e.a),datum)):0;
+  const first=firstExposedRow(rows,covered);
   for(let floor=first;floor<rows.length;floor++)for(let j=0;j<columns;j++){
    const row=rows[floor];
    const u=(j+.5)*e.length/columns,x=e.a[0]+e.ux*u+e.nx*offset,z=e.a[1]+e.uz*u+e.nz*offset;
@@ -109,7 +114,7 @@ export function facadeModules(b,{allowEstimatedHeight=false,overlapsShop,partyWa
   // The existing ground-height shells previously had no window tier at all.
   // Fit the existing modeled window module inside a single visible storey.
   // On the entrance wall keep the doorway and window surrounds disjoint.
-  if(lowHome&&e.length>=3.8){
+  if(lowHome&&e.length>=3.8&&1.53-1.51/2>covered+.02){
     const slots=Math.min(5,Math.max(1,Math.floor(e.length/3.1)));
     const bay=e.length/slots,scaleX=Math.min(1,bay/3.1);
     for(let slot=0;slot<slots;slot++){
@@ -123,7 +128,7 @@ export function facadeModules(b,{allowEstimatedHeight=false,overlapsShop,partyWa
   // The generic longest-edge door falls in the Vjosa restaurant frontage.
   // Its threshold, glass doors and signage are owned by TabakeveQuarterLayer.
   const vjosa=String(b.id)==='651919189'&&Math.hypot(e.x-937.11,e.z-215.525)<.001;
-  if(!entrance&&!vjosa&&(b.minHeight||0)<.2&&e===front&&e.length>5&&
+  if(!entrance&&!vjosa&&covered<0&&(b.minHeight||0)<.2&&e===front&&e.length>5&&
      !overlapsShop?.(b.id,e.x,e.z,e.nx,e.nz,2.75))modules.push({x:e.a[0]+e.ux*e.length/2,z:e.a[1]+e.uz*e.length/2,y:datum+1.25,yaw:Math.atan2(e.nx,e.nz),buildingId:b.id,model:'entrance_bay'});
  }
  // Only one ground-level doorway. If a storefront owns this position,
