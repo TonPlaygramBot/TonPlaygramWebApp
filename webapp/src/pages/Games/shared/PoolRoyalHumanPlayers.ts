@@ -380,6 +380,8 @@ export class PoolRoyalHumanPlayers {
     const tableW = this.options.tableW / this.referenceScale;
     const tableL = this.options.tableL / this.referenceScale;
     const clothY = (this.options.clothY - this.options.floorY) / this.referenceScale;
+    const railY = frame.bridgeRailY === undefined
+      ? clothY + CFG.scale * .09 : (frame.bridgeRailY - this.options.floorY) / this.referenceScale;
     const count = frame.bridgeBounds ? frame.bridgeObstacles?.length ?? 0 : 0;
     for (let i = 0; i < count; i++) {
       const source = frame.bridgeObstacles![i];
@@ -390,7 +392,7 @@ export class PoolRoyalHumanPlayers {
     this.obstacles.length = count;
     const contactScene: HandContactScene | null = (this.options.realisticMovement || this.options.liveEquipment) && frame.bridgeBounds ? {
       clothY,
-      railY: frame.bridgeRailY === undefined ? clothY + CFG.scale * 0.09 : (frame.bridgeRailY - this.options.floorY) / this.referenceScale,
+      railY,
       inner: { halfWidth: frame.bridgeBounds.halfWidth / this.referenceScale, halfLength: frame.bridgeBounds.halfLength / this.referenceScale },
       outer: { halfWidth: tableW / 2, halfLength: tableL / 2 },
       balls: this.obstacles
@@ -677,11 +679,11 @@ export class PoolRoyalHumanPlayers {
         // the host ball. The tip radius is smaller than the handle.
         if (player.carry) {
           player.carry.update(handRoot, handYaw, human.walkT, motion?.speed ?? 0,
-            carryLength, shaftRadius, player.grip, { hold, axis, back, extension, striking: state === 'striking' });
+            carryLength, shaftRadius, railY, player.grip, { hold, axis, back, extension, striking: state === 'striking' });
         } else player.grip?.(hold, axis, shaftRadius);
       } else if (player.carry) {
         player.carry.update(handRoot, handYaw, human.walkT, motion?.speed ?? 0,
-          carryLength, shaftRadius, player.grip);
+          carryLength, shaftRadius, railY, player.grip);
       } else if (motion && ((rearGrip && human.poseT > 0.9) || human.poseT < 0.05)) {
         const wristRotation = human.bones.rightHand!.getWorldQuaternion(new THREE.Quaternion()).normalize();
         const wrist = (rearGrip ?? idleRight).clone().sub(CFG.rightHandCueSocketLocal.clone().applyQuaternion(wristRotation));

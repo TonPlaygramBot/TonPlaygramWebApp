@@ -6,6 +6,7 @@ import type { PlayerSeat } from './PoolRoyalHumanPlayers.ts';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const unit = CFG.humanScale;
+const carryHeight = 1.26;
 
 /** Keep the old line in the detached rig space while lifting, even after
  * the host has already aimed its hidden cue at the new white. */
@@ -35,7 +36,7 @@ export class BilliardCarry {
   }
 
   update(root: THREE.Vector3, yaw: number, walkT: number, speed: number,
-    length: number, radius: number, fit: ReturnType<typeof fitBilliardGrip>,
+    length: number, radius: number, railY: number, fit: ReturnType<typeof fitBilliardGrip>,
     shot?: { hold: THREE.Vector3; axis: THREE.Vector3; back: THREE.Vector3; extension: number; striking: boolean }) {
     if (shot) {
       this.hold.copy(shot.hold);
@@ -46,7 +47,7 @@ export class BilliardCarry {
     }
     const w = this.weight;
     const swing = Math.sin(walkT * 6.2) * Math.min(1, speed / CFG.scale);
-    this.center.set(.29, 1.26 + .014 * Math.abs(swing), -.31 + .04 * swing)
+    this.center.set(.29, carryHeight + .014 * Math.abs(swing), -.31 + .04 * swing)
       .multiplyScalar(unit).applyAxisAngle(UP, yaw).add(root).lerp(this.hold, w);
     this.axis.set(.025, 1, -.13 + .038 * swing).normalize().applyAxisAngle(UP, yaw)
       .lerp(this.direction, 1 - (1 - w) ** 3).normalize();
@@ -60,7 +61,13 @@ export class BilliardCarry {
     // normal butt. The table's actual extension takes over at address.
     this.sleeve = this.extension * w;
     this.radius = radius;
-    const offset = THREE.MathUtils.lerp(length * .28, this.inset, w);
+    // On the inside of a turn the hand can pass over a cushion. Hold
+    // closer to the butt, allowing for its rounded cap (1.2 shaft radii)
+    // and a little clearance. Use the lowest carry height, so a swinging
+    // hand never slides along the wood. The shot still owns its exact grip.
+    const available = carryHeight * unit - railY - 2 * radius;
+    const carryInset = Math.min(length * .28, Math.max(.09 * unit, available));
+    const offset = THREE.MathUtils.lerp(carryInset, this.inset, w);
     this.back.copy(this.center).addScaledVector(this.axis, -offset);
     this.tip.copy(this.back).addScaledVector(this.axis, length);
   }

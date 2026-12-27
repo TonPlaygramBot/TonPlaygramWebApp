@@ -12,6 +12,13 @@ function createCue(snooker) {
 }
 
 for (const snooker of [false, true]) {
+  test(`${snooker ? 'Snooker' : 'Pool'} handle trim ends inside the rounded butt`, () => {
+    const cue = createCue(snooker);
+    const trim = cue.body.children.find(mesh => mesh.userData.isCueStripe);
+    const end = new THREE.Box3().setFromObject(trim, true).max.z;
+    assert.ok(Math.abs(end - cue.buttLocal.z) < 1e-6);
+  });
+
   test(`${snooker ? 'Snooker' : 'Pool'} leather crown touches the selected ball surface at impact`, () => {
     const cue = createCue(snooker);
     const leather = cue.body.getObjectByName('CueLeather');
