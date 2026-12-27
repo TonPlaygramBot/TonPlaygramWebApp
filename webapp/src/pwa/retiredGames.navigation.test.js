@@ -6,7 +6,7 @@ import gamesCatalog, { inviteGamesCatalog } from '../config/gamesCatalog.js';
 import { GAME_PACK_DEFINITIONS } from './gamePackDefinitions.js';
 import { generateGamePackManifests } from '../../scripts/generate-game-pack-manifests.mjs';
 
-const retiredSlugs = ['jetskiroyal', 'blackwater', 'bowling-royale'];
+const retiredSlugs = ['jetskiroyal', 'blackwater', 'bowling-royale', 'snow-sled'];
 const LOCAL_TIRANA_SLUG = 'tiranastreets';
 
 afterEach(() => {
@@ -60,7 +60,7 @@ describe('retired games and the retained Racing city', () => {
       'assets/tirana-detail-kit/shop.glb',
       'assets/tirana-landmarks/building.glb',
       'assets/blackwater/ground.glb',
-      'assets/tirana-streets/players/turi.glb',
+      'assets/tirana-streets/players/turi-b-hija-c99d2b79.glb',
       'models/murlan/avatar.glb'
     ];
     try {

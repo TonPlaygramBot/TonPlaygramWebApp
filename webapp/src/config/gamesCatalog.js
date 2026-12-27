@@ -35,21 +35,6 @@ const gamesCatalog = [
     description: 'Race friends or AI on city circuits.'
   },
   {
-    name: 'Tirana 27 – Snow Sled Racing',
-    route: '/games/snow-sled/lobby',
-    slug: 'snow-sled',
-    careerVenue: 'racing',
-    category: 'City',
-    keywords: 'snow sled racing winter borë slitë gara tirana',
-    image: '/assets/snow-sled/cover.png',
-    badge: 'Beta',
-    multiplayer: false,
-    offlinePack: false,
-    modes: ['VS AI', 'Time Trial'],
-    launchLabel: 'Race the snowy streets',
-    description: 'Free local 3D winter racing through Tirana. Three courses, elastic starts and manual recovery.'
-  },
-  {
     name: 'Tirana 27',
     route: '/games/tiranastreets/lobby',
     slug: 'tiranastreets',

@@ -40,6 +40,7 @@ import useNativePushNotifications from './hooks/useNativePushNotifications.js';
 import { BOT_USERNAME } from './utils/constants.js';
 import { isTelegramWebView } from './utils/telegram.js';
 import { applyAppTheme, getStoredTheme } from './utils/appTheme.js';
+import { canonicalAppRedirect } from './utils/canonicalAppRedirect.js';
 
 applyAppTheme(getStoredTheme());
 
@@ -129,7 +130,6 @@ const ShootingRangeLobby = React.lazy(
   () => import('./pages/Games/ShootingRangeLobby.jsx')
 );
 const TiranaStreets = React.lazy(() => import('./pages/Games/BlackwaterNovember.jsx'));
-const SnowSled = React.lazy(() => import('./pages/Games/SnowSled.jsx'));
 const TiranaStreetsLobby = React.lazy(() => import('./pages/Games/TiranaStreetsLobbyNovember.jsx'));
 const KartRoyale = React.lazy(() => import('./pages/Games/KartRoyale.jsx'));
 const StoreThumbnailStudioPoolRoyale = React.lazy(
@@ -137,27 +137,13 @@ const StoreThumbnailStudioPoolRoyale = React.lazy(
 );
 
 export default function App() {
-  // Enforce canonical origin for wallet connection flows.
-  // TonConnect can hang if the manifest URL/origin mismatch.
-  // Keep this as early as possible.
+  const canonicalOrigin =
+    import.meta.env.VITE_PUBLIC_APP_URL || 'https://tonplaygram-bot.onrender.com';
   if (typeof window !== 'undefined') {
-    const canonical =
-      import.meta.env.VITE_PUBLIC_APP_URL ||
-      'https://tonplaygram-bot.onrender.com';
-    try {
-      const canonicalUrl = new URL(canonical);
-      const isLocalhost =
-        window.location.hostname === 'localhost' ||
-        window.location.hostname === '127.0.0.1';
-      if (!isLocalhost && canonicalUrl.origin !== window.location.origin) {
-        const next = new URL(window.location.href);
-        next.protocol = canonicalUrl.protocol;
-        next.host = canonicalUrl.host;
-        window.location.replace(next.toString());
-        return null;
-      }
-    } catch {
-      // ignore bad canonical URL
+    const redirect = canonicalAppRedirect(window.location.href, canonicalOrigin);
+    if (redirect) {
+      window.location.replace(redirect);
+      return null;
     }
   }
 
@@ -166,13 +152,6 @@ export default function App() {
   useMobileFullscreen();
   useReferralClaim();
   useNativePushNotifications();
-
-  const canonicalOrigin = useMemo(
-    () =>
-      import.meta.env.VITE_PUBLIC_APP_URL ||
-      'https://tonplaygram-bot.onrender.com',
-    []
-  );
 
   // Always load the TonConnect manifest from the canonical origin.
   // This avoids wallet prompts like "connect to tonplaygram.com" when the app is opened
@@ -232,6 +211,8 @@ export default function App() {
               />
               <Route path="/games" element={<Games />} />
               {/* Explicit lobby routes outrank the generic /games/:game/lobby route. */}
+              <Route path="/games/snow-sled/lobby" element={<Navigate to="/games" replace />} />
+              <Route path="/games/snow-sled/*" element={<Navigate to="/games" replace />} />
               <Route path="/games/bowling-royale/lobby" element={<Navigate to="/games" replace />} />
               <Route path="/games/bowling-royale/*" element={<Navigate to="/games" replace />} />
               <Route path="/games/bowlingroyale/lobby" element={<Navigate to="/games" replace />} />
@@ -254,8 +235,6 @@ export default function App() {
               <Route path="/games/kartroyale/lobby" element={<KartRoyale />} />
               <Route path="/games/kartroyale" element={<KartRoyale />} />
               <Route path="/games/tiranastreets/lobby" element={<TiranaStreetsLobby />} />
-              <Route path="/games/snow-sled/lobby" element={<SnowSled />} />
-              <Route path="/games/snow-sled" element={<SnowSled />} />
               <Route path="/games/tiranastreets" element={<TiranaStreets />} />
               <Route path="/games/2048royale/*" element={<Navigate to="/games" replace />} />
               <Route path="/games/hextrisbattle/*" element={<Navigate to="/games" replace />} />

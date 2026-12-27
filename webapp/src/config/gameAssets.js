@@ -14,7 +14,6 @@ export const gameThumbnails = {
 
   tabletennisroyal: '/assets/icons/table-tennis-royal.svg',
   tiranastreets: '/assets/tirana-city-game/tirana-27-cover.svg',
-  'snow-sled': '/assets/snow-sled/cover.png',
   kartroyale: '/assets/kart-royale/cover.webp',
   tennisroyal: '/assets/icons/tennis-royal.svg',
   texasholdem: '/assets/icons/game-covers/texasholdem.webp',
