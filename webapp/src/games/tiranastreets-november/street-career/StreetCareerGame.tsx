@@ -4,7 +4,7 @@ import {CityAppBoundary, retryableApp} from './city/CityAppBoundary';
 import {MessagesSquare, RadioTower} from 'lucide-react';
 import type {CareerPeer} from './city/CareerConnections';
 import {MarchBanner, MarchControls, MarchGear, MarchPrimary} from './city/MarchHud';
-import {nearbyVenue,returningTable,type CityVenue} from './city/venues.mjs';
+import {nearbyVenue,entranceStation,returningTable,type CityVenue} from './city/venues.mjs';
 import {TerrainCredit} from '../../tirana-east/TerrainMap';
 import {DispatchBoard,DispatchStatus,DispatchResult} from './DispatchBoard';
 import {armorCapacity} from '../shared/equipment.mjs';
@@ -319,7 +319,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
     const g = runtime.current;
     if (!g?.canVisit || g.paused || !entrance || nearbyVenue(g.state.players.local) !== entrance) return;
     g.pause();
-    setClub({place:entrance,index:0,fromStreet:true});
+    setClub({place:entrance,index:entranceStation(entrance,g.state.players.local),fromStreet:true});
   };
   const leaveClub = () => {
     setClub(null);
@@ -656,7 +656,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                       <button onClick={() => setJournalPage('settings')}><SettingsIcon aria-hidden="true"/><span>SETTINGS</span></button>
                     </nav>}
                     {journalPage==='live' && runtime.current && <CityAppBoundary name="Tirana Live" inline onBack={resume}>
-                      <TiranaLive game={runtime.current} onResume={resume} march={view.march} onEnter={v=>{setPanel(null);setClub({place:v,index:0});}} onConnect={connect}/>
+                      <TiranaLive game={runtime.current} onResume={resume} march={view.march} onEnter={v=>{setPanel(null);setClub({place:v,index:entranceStation(v,view.state.players.local)});}} onConnect={connect}/>
                     </CityAppBoundary>}
                     {journalPage === 'settings' && <section aria-label="Graphics and performance">
                       <a href="/assets/tirana-streets/environment/tirana-clock-portal-credits.html" target="_blank" rel="noopener noreferrer">Tirana photo credits</a>

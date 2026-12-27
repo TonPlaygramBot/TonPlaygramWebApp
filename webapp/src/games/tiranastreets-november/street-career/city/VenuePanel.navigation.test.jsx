@@ -134,19 +134,19 @@ it('respects the Native Lite installation requirement and preserves the return t
   expect(location.pathname + location.search).toBe(city + '&returnVenue=lapraka&returnGame=poolroyale');
 });
 
-it('offers a return from the garage without overlaying the race', () => {
+it.each(['astir','mother','skenderbej'])('returns from the %s garage without overlaying the race', id => {
   vi.stubEnv('VITE_REQUIRE_GAME_PACKS', 'true');
   useAppDownload.mockReturnValue({ loading: false, status: 'installed' });
-  open('astir', city, 'kartroyale');
+  open(id, city, 'kartroyale');
   click('.tsc-venue-game');
   expect(host.querySelector('a')).toBeNull();
   expect(host.querySelector('button').textContent).toBe('Back to Tirana 27');
   click('button');
-  expect(location.pathname + location.search).toBe(city + '&returnVenue=astir&returnGame=kartroyale');
+  expect(location.pathname + location.search).toBe(city + '&returnVenue=' + id + '&returnGame=kartroyale');
 });
 
-it('keeps Career poker local with virtual points and leaves standard poker untouched', () => {
-  open('sauk', city, 'texasholdem');
+it.each(['sauk','lounge'])('keeps %s poker local with virtual points and leaves standard poker untouched', id => {
+  open(id, city, 'texasholdem');
   expect(host.textContent).toContain('virtual points only');
   click('.tsc-venue-game');
   expect(location.pathname).toBe('/games/texasholdem');
@@ -157,9 +157,24 @@ it('keeps Career poker local with virtual points and leaves standard poker untou
   expect(useOnlineRoomSync).toHaveBeenLastCalledWith(local, 'Poker Player');
   expect(host.querySelector('output').textContent).toBe(local);
   click('a');
-  expect(location.pathname + location.search).toBe(city + '&returnVenue=sauk&returnGame=texasholdem');
+  expect(location.pathname + location.search).toBe(city + '&returnVenue=' + id + '&returnGame=texasholdem');
   act(() => go('/games/texasholdem' + online));
   expect(host.querySelector('a')).toBeNull();
   expect(useOnlineRoomSync).toHaveBeenLastCalledWith(online, 'Poker Player');
   expect(host.querySelector('output').textContent).toBe(online);
+});
+
+it.each([
+  ['rinia', 'murlanroyale'], ['rinia', 'domino-royal'],
+  ['west', 'tennisroyal'], ['liqeni-clay', 'tennisroyal'],
+  ['piramida', 'poolroyale'], ['piramida', 'tabletennisroyal'],
+  ['piramida', 'snake'], ['piramida', 'ludobattleroyal'],
+  ['shkoze', 'snookerroyale']
+])('visits %s and returns from %s to the saved station', (id, slug) => {
+  open(id, city, slug);
+  click('.tsc-venue-game');
+  expect(save).toHaveBeenCalledWith(slug, id);
+  expect(location.pathname).toBe('/games/' + slug + '/lobby');
+  click('a');
+  expect(location.search).toBe('?mode=ai&activity=street-career&returnVenue=' + id + '&returnGame=' + slug);
 });

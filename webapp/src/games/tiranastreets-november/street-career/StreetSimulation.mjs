@@ -1,3 +1,4 @@
+import {venueObstacles} from './city/venueSites.mjs';
 import {planVault, vaultSample, occupiedLanding} from './wallTraversal.mjs';
 import {LanaJetSki,LANA_JET_SKI_DOCKS} from './lanaJetSki.mjs';
 import {LanaBridgeWalk} from './lanaBridgeWalk.mjs';
@@ -78,8 +79,14 @@ export const TUTORIAL = [
 /** Owns player intent, action timelines and adapters into the existing city loop.
  * All timers are simulation seconds; presentation never commits gameplay. */
 export class StreetSimulation {
-  constructor(state, world = new StreetWorld(undefined,true,state.mode), {civicWalk=true}={}) {
+  constructor(state, world, {civicWalk=true}={}) {
     this.state = state;
+    if (world === undefined) {
+      world = new StreetWorld(undefined,true,state.mode);
+      if (civicWalk && state.mode === 'solo' && state.missionId === FREE_ROAM.id) {
+        for (const fixture of venueObstacles(groundHeight)) world.indexSolid(fixture);
+      }
+    }
     this.world = world;
     this.body = createBody(state.players.local.heading);
     this.body.y=groundHeight(state.players.local.x,state.players.local.z)+.08;

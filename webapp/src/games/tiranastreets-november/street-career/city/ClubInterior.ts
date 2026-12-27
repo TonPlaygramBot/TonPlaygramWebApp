@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { createMallBrand } from '../../../tirana-mall/MallBrand';
 import type { CityVenue } from './venues.mjs';
+import { outdoorSetting } from './VenueFixtures';
 import { loadGameFloor, releaseTree } from './gameFloor';
 
 export function createClubInterior(
@@ -9,7 +10,7 @@ export function createClubInterior(
   initialStation = 0
 ) {
   const scene = new T.Scene(),
-    camera = new T.PerspectiveCamera(54, 1, 0.05, 35);
+    camera = new T.PerspectiveCamera(54, 1, 0.05, 180);
   scene.background = new T.Color(0x111822);
   const loader = new T.TextureLoader(),
     size = new T.Vector2();
@@ -31,40 +32,47 @@ export function createClubInterior(
     texture.anisotropy = 2;
     return texture;
   }
-  const wood = surface('/assets/arena/woodfloor070-color-1024-q92.jpg');
-  const plaster = surface('/assets/tirana-streets/materials/storefront-plastered-wall-nor_gl.webp', true);
-  const ground = new T.Mesh(
-    new T.PlaneGeometry(18, 16),
-    new T.MeshStandardMaterial({ map: wood, roughness: 0.58 })
-  );
-  ground.rotation.x = -Math.PI / 2;
-  scene.add(ground);
-  const wall = new T.Mesh(
-    new T.PlaneGeometry(18, 9),
-    new T.MeshStandardMaterial({ normalMap: plaster, color: 0x222635 })
-  );
-  wall.position.set(0, 4.5, -3.3);
-  scene.add(wall);
-  const frame = new T.MeshStandardMaterial({ color: 0x593e30, roughness: 0.58 });
-  const lamp = new T.MeshBasicMaterial({ color: 0xffd4a9, toneMapped: false });
-  for (const side of [-1, 1]) {
-    for (let i = 0; i < 8; i++) {
-      const slat = new T.Mesh(new T.BoxGeometry(0.062, 6, 0.12), frame);
-      slat.position.set(side * (1.78 + i * 0.105), 3, -3.23);
-      scene.add(slat);
+  const room = new T.Group();
+  scene.add(room);
+  let terrace: T.Group | undefined;
+  if (!place.outdoor) {
+    const wood = surface('/assets/arena/woodfloor070-color-1024-q92.jpg');
+    const plaster = surface('/assets/tirana-streets/materials/storefront-plastered-wall-nor_gl.webp', true);
+    const ground = new T.Mesh(
+      new T.PlaneGeometry(18, 16),
+      new T.MeshStandardMaterial({ map: wood, roughness: 0.58 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    room.add(ground);
+    const wall = new T.Mesh(
+      new T.PlaneGeometry(18, 9),
+      new T.MeshStandardMaterial({ normalMap: plaster, color: 0x222635 })
+    );
+    wall.position.set(0, 4.5, -3.3);
+    room.add(wall);
+    const frame = new T.MeshStandardMaterial({ color: 0x593e30, roughness: 0.58 });
+    const lamp = new T.MeshBasicMaterial({ color: 0xffd4a9, toneMapped: false });
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 8; i++) {
+        const slat = new T.Mesh(new T.BoxGeometry(0.062, 6, 0.12), frame);
+        slat.position.set(side * (1.78 + i * 0.105), 3, -3.23);
+        room.add(slat);
+      }
+      const strip = new T.Mesh(new T.BoxGeometry(0.03, 5, 0.04), lamp);
+      strip.position.set(side * 1.65, 2.52, -3.18);
+      room.add(strip);
     }
-    const strip = new T.Mesh(new T.BoxGeometry(0.03, 5, 0.04), lamp);
-    strip.position.set(side * 1.65, 2.52, -3.18);
-    scene.add(strip);
+    const logo = createMallBrand(1.82).children[0];
+    logo.position.set(-0.34, 1.71, -3.08);
+    room.add(logo);
   }
-  const logo = createMallBrand(1.82).children[0];
-  logo.position.set(-0.34, 1.71, -3.08);
-  scene.add(logo, new T.HemisphereLight(0xd5eaff, 0x915c50, 1.4));
+  scene.add(new T.HemisphereLight(0xd5eaff, 0x915c50, 1.4));
   const main = new T.DirectionalLight(0xffe9cd, 2.1);
   main.position.set(-3, 6, 3);
   const wash = new T.PointLight(0x67deff, 5, 4);
   wash.position.set(0, 2, -2);
-  scene.add(main, wash);
+  room.add(wash);
+  scene.add(main);
   const pixels = new Uint8Array(64 * 64 * 4);
   for (let i = 0; i < 4096; i++) {
     const u = ((i % 64) - 31.5) / 32,
@@ -101,9 +109,24 @@ export function createClubInterior(
     onStatus?.('loading');
     pending = new AbortController();
     const signal = pending.signal;
-    void loadGameFloor(place.games[index].slug, signal, () => {
+    const { slug } = place.games[index];
+    const tennis = slug === 'tennisroyal';
+    const outside = place.outdoor || tennis ||
+      (slug === 'kartroyale' && (place.id === 'skenderbej' || place.id === 'mother'));
+    if (outside && !terrace) {
+      terrace = outdoorSetting();
+      scene.add(terrace);
+    }
+    if (terrace) {
+      terrace.visible = outside;
+      terrace.scale.setScalar(tennis ? 7 : 1);
+      terrace.position.y = tennis ? -.085 : 0;
+    }
+    room.visible = !outside;
+    scene.background = new T.Color(outside ? 0xb0d5eb : 0x111822);
+    void loadGameFloor(slug, signal, () => {
       dirty = true;
-    })
+    }, undefined, place.id === 'liqeni-clay')
       .then((next) => {
         if (signal.aborted) {
           next.dispose();
@@ -113,7 +136,7 @@ export function createClubInterior(
         floor = next;
         scene.add(next.root);
         shadow.scale.set(next.width * 1.36, next.depth * 1.26, 1);
-        shadow.visible = true;
+        shadow.visible = !tennis;
         dirty = true;
       })
       .catch(() => {
@@ -138,8 +161,14 @@ export function createClubInterior(
         depth * 0.82 + 0.98,
         (span * 1.13 + depth * 0.14) / camera.aspect + depth * 0.41
       );
-      camera.position.set(0.1 * distance, 0.8 + distance * 0.56, distance * 0.81);
-      camera.lookAt(0, 0.61, 0);
+      if (place.games[selected].slug === 'tennisroyal') {
+        const range = Math.max(44, distance);
+        camera.position.set(range * .17, range * .8, range * .68);
+        camera.lookAt(0, 0, 4);
+      } else {
+        camera.position.set(0.1 * distance, 0.8 + distance * 0.56, distance * 0.81);
+        camera.lookAt(0, 0.61, 0);
+      }
       camera.updateProjectionMatrix();
       renderer.render(scene, camera);
     },

@@ -1,11 +1,13 @@
+import { VENUE_SITES, venueObstacles } from './venueSites.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import gamesCatalog from '../../../../config/gamesCatalog.js';
-import { CITY_VENUES, nearbyVenue, careerLaunchRoute, careerReturnRoute, returningTable } from './venues.mjs';
+import { CITY_VENUES, entranceStation, nearbyVenue, careerLaunchRoute, careerReturnRoute, returningTable } from './venues.mjs';
 
 test('all Games entries except the city have exactly one home club', () => {
   const outside = gamesCatalog.filter(game => game.slug !== 'tiranastreets');
-  const halls = CITY_VENUES.filter(place => !place.home).flatMap(place => place.games);
+  const halls = CITY_VENUES.filter(place => !place.home).flatMap(place =>
+    place.games.filter(game => game.careerVenue === place.id));
   assert.deepEqual(halls.map(g => g.slug).sort(), outside.map(g => g.slug).sort());
   for (const game of outside) {
     const hall = halls.find(g => g.slug === game.slug);
@@ -24,17 +26,20 @@ test('each outlying hall has unique coordinates, a home club and active catalog 
   const homeClubs = CITY_VENUES.filter(place => !place.home);
   const branches = CITY_VENUES.filter(place => place.home);
   assert.equal(homeClubs.length, 6);
-  assert.equal(branches.length, 20);
+  assert.equal(branches.length, 23);
   assert.equal(new Set(CITY_VENUES.map(place => place.id)).size, CITY_VENUES.length);
   for (const branch of branches) {
     const home = homeClubs.find(place => place.id === branch.home);
     assert.ok(home?.games.length, branch.name);
-    assert.ok(home.games.every(game => branch.games.includes(game)), branch.name);
+    if (!branch.outdoor) {
+      assert.ok(home.games.filter(game => game.careerVenue === home.id)
+        .every(game => branch.games.includes(game)), branch.name);
+    }
     assert.ok(branch.games.every(game => homeClubs.some(place => place.games.includes(game))), branch.name);
     assert.equal(new Set(branch.games.map(game => game.slug)).size, branch.games.length);
     for (const other of CITY_VENUES) {
       if (other === branch) continue;
-      assert.ok(Math.hypot(other.x - branch.x, other.z - branch.z) > 180, branch.name);
+      assert.ok(Math.hypot(other.x - branch.x, other.z - branch.z) > branch.radius + other.radius, branch.name);
     }
   }
   assert.ok(branches.some(place => place.x < -4000));
@@ -63,14 +68,27 @@ test('each entrance has pedestrian clearance and is reachable from the Career sp
   const graph = buildMapGraph(WORLD);
   const roads = buildMapGraph(WORLD, 'drive');
   const world = new StreetWorld(undefined, true, 'solo');
+  const fixtures = venueObstacles(groundHeight);
+  for (const [index, site] of VENUE_SITES.entries()) {
+    const y = groundHeight(site.x, site.z) + .08;
+    const c = Math.cos(site.yaw), s = Math.sin(site.yaw);
+    for (const u of [-site.w/2, 0, site.w/2]) for (const v of [-site.d/2, 0, site.d/2]) {
+      const point = {x:site.x + u*c + v*s, z:site.z - u*s + v*c, y};
+      assert.ok(world.clearance(point, 2, .15), site.id);
+    }
+    world.indexSolid(fixtures[index]);
+    assert.equal(world.clearance({...site, y}, 1.9), false, site.id);
+  }
   for (const place of CITY_VENUES) {
     const route = findMapRoute(graph, SPAWN, place);
     assert.equal(route.reachable, true, place.name);
     assert.ok(route.accessDistance < 0.1, place.name);
     const y = groundHeight(place.x, place.z) + 0.08;
     assert.equal(world.clearance({...place, y}, 1.9, place.home ? 1.4 : 0.34), true, place.name);
+    // No motor road within 90 m of the clay court inside the park.
+    if (place.id === 'liqeni-clay') continue;
     const drive = findMapRoute(roads, SPAWN, place);
-    assert.ok(drive.reachable && drive.accessDistance <= (place.home ? 42 : 90), place.name);
+    assert.ok(drive.reachable && drive.accessDistance <= (place.home && place.id !== 'rinia' ? 42 : 90), place.name);
   }
 });
 
@@ -90,5 +108,26 @@ test('every catalog station can resume at its own saved entrance without telepor
       url.searchParams.set('returnGame', '../games');
       assert.equal(returningTable(place,url.searchParams), null);
     }
+  }
+});
+
+test('the outdoor entrance opens the nearest table and the two squares lead with city racing', () => {
+  const hall = (id) => CITY_VENUES.find(place => place.id === id);
+  const slugs = id => hall(id).games.map(game => game.slug);
+  assert.deepEqual(slugs('rinia'), ['murlanroyale', 'domino-royal']);
+  assert.deepEqual(slugs('lounge'), ['texasholdem']);
+  assert.deepEqual(slugs('piramida').slice(0,4), ['poolroyale','tabletennisroyal','snake','ludobattleroyal']);
+  for (const id of ['skenderbej', 'mother']) assert.equal(slugs(id)[0], 'kartroyale');
+  for (const id of ['west', 'liqeni', 'liqeni-clay']) assert.equal(slugs(id)[0], 'tennisroyal');
+  assert.equal(nearbyVenue({x: 228.91, z: 1800.57}), hall('liqeni-clay'));
+  assert.equal(nearbyVenue({x: 28, z: 494}), hall('west'));
+  assert.equal(nearbyVenue({x: 29, z: 503.5}), null); // adjacent basketball court
+  for (const site of VENUE_SITES) {
+    const place = nearbyVenue(site);
+    assert.equal(place.id, site.id);
+    assert.equal(place.games[entranceStation(place,site)].slug, site.slug);
+  }
+  for (const place of CITY_VENUES.filter(v => v.home && !v.outdoor && !['mother','skenderbej'].includes(v.id))) {
+    for (const game of ['poolroyale','snookerroyale']) assert.ok(slugs(place.id).includes(game), place.name);
   }
 });

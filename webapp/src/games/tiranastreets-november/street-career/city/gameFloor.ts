@@ -54,7 +54,8 @@ export async function loadGameFloor(
   slug: string,
   signal: AbortSignal,
   dirty: () => void,
-  loader?: import('three/examples/jsm/loaders/GLTFLoader.js').GLTFLoader
+  loader?: import('three/examples/jsm/loaders/GLTFLoader.js').GLTFLoader,
+  clay = false
 ): Promise<Floor> {
   const root = new T.Group();
   root.name = 'Club · ' + slug;
@@ -64,6 +65,11 @@ export async function loadGameFloor(
     releaseTree(root);
   };
   try {
+    if (slug === 'tennisroyal') {
+      const { tennisCourt } = await import('./VenueFixtures');
+      root.add(tennisCourt(16, 32, clay));
+      return { root, width: 16, depth: 32, dispose };
+    }
     if (slug === 'poolroyale' || slug === 'snookerroyale') {
       const snooker = slug === 'snookerroyale';
       let table: T.Group;

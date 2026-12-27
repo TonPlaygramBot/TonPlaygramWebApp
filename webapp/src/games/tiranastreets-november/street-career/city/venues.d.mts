@@ -7,6 +7,7 @@ export type CityVenue = Readonly<{
   x: number;
   z: number;
   radius: number;
+  outdoor: boolean;
   games: readonly MallGame[];
 }>;
 export const CITY_VENUES: readonly CityVenue[];
@@ -22,3 +23,4 @@ export function returningTable(player: Parameters<typeof nearbyVenue>[0], params
   place: CityVenue;
   index: number;
 } | null;
+export function entranceStation(place: CityVenue, player: {x:number; z:number}): number;

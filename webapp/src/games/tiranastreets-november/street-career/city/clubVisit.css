@@ -86,3 +86,15 @@
     margin-bottom: 4px;
   }
 }
+.tsc .tl-club header select {
+  display: block;
+  max-width: 58vw;
+  margin: 6px 0 0 auto;
+  padding: 8px 10px;
+  min-height: 44px;
+  border-radius: 12px;
+  border: 1px solid #9cf5d76b;
+  background: #111d2e;
+  color: #9cf5d7;
+  font: inherit;
+}

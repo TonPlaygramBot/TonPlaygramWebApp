@@ -32,7 +32,8 @@ import { DEFAULT_SETTINGS, type StreetSettings } from './settings';
 import { direction3 } from './spatialCore.mjs';
 import { CityRenderer } from '../renderer';
 import { WalkingPavement } from '../WalkingPavement';
-import type { State } from '../shared/engine.mjs';
+import { FREE_ROAM, type State } from '../shared/engine.mjs';
+import { WEST_COURT } from './city/venueSites.mjs';
 import type { attachEnhancements } from '../../tirana-expansion/WorldEnhancements';
 import { SharedHumans } from './SharedHumans';
 import { forceCharacterFor } from '../shared/albanianForces.mjs';
@@ -215,6 +216,11 @@ export class StreetRenderer extends CityRenderer {
     this.setFirstPerson(true);
     this.scene.add(this.humans.group);
     this.details = this.cityDetails;
+    // The West court runs east-west. Reserve its surface for the free-roam net and paint.
+    this.details.ground.coverExclusion = (x, z, pad) =>
+      Math.abs(x - WEST_COURT.x) <= WEST_COURT.d / 2 + pad &&
+      Math.abs(z - WEST_COURT.z) <= WEST_COURT.w / 2 + pad &&
+      this.simulation?.state.mode === 'solo' && this.simulation.state.missionId === FREE_ROAM.id;
     this.details.bindBuildings(this.scene, [
       this.nativeLandmarks.group,
       this.referenceFacades.group,
