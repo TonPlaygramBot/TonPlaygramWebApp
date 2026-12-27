@@ -51,6 +51,7 @@ export type PlayerFrame = {
   support?: {
     restGrip: THREE.Vector3 | null;
     restDirection: THREE.Vector3 | null;
+    restRadius?: number;
     extensionRear: THREE.Vector3 | null;
   } | null;
 };
@@ -619,8 +620,12 @@ export class PoolRoyalHumanPlayers {
         if (reachPose && (!bridgeMotion || human.poseT > .1)) {
           // Fit the final closed grip before blending the wrist in world
           // space. The table removes its rest as soon as the shot ends.
+          // Use the displayed pole. Snooker supplies its own table-space
+          // handle, while Pool builds the rest in the detached rig space.
+          const radius = equipment?.restPole.scale.x ?? (support?.restRadius && support.restRadius > 0
+            ? support.restRadius / this.referenceScale : .011 * CFG.scale);
           const contact = player.restHand?.(reachPose.restGrip, reachPose.restDirection,
-            .011 * CFG.scale, bridgeMotion ? 1 : undefined);
+            radius, bridgeMotion ? 1 : undefined);
           if (bridgeMotion && contact) {
             bridgeMotion.restPole = contact.restPole;
             if (human.poseT < 1) bridgeMotion.capture();

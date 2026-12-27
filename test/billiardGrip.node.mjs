@@ -21,9 +21,10 @@ const point = bone => bone.getWorldPosition(new THREE.Vector3());
 
 // Check deformed fingertips against the rendered cylinder. Joint centres alone
 // can miss a floating thumb or a shaft that passes through the palm.
-function checkGripSkin(human, origin, axis, radius, unit) {
-  const hand = new Set([human.bones.rightHand, ...human.rightFingers]);
-  const gaps = new Map(human.rightFingers.filter(b => b.name.endsWith('3')).map(b => [b, Infinity]));
+function checkGripSkin(human, origin, axis, radius, unit, side = 'right') {
+  const digits = human[side + 'Fingers'];
+  const hand = new Set([human.bones[side + 'Hand'], ...digits]);
+  const gaps = new Map(digits.filter(b => b.name.endsWith('3')).map(b => [b, Infinity]));
   assert.equal(gaps.size, 5);
   const p = new THREE.Vector3();
   let closest = Infinity;
@@ -304,6 +305,7 @@ test('both seats reach for the mechanical rest and release it from the planted g
     // Centre-table left-side placement from resolveSnookerReachPlacement.
     // Pool instead fits its own rest from the ball position.
     const support = snooker ? {
+      restRadius: .0065 * m.playL / 3.569,
       restGrip: new THREE.Vector3(-7.856, 15.564, 87.441),
       restDirection: new THREE.Vector3(.10858, -.06501, -.99196),
       extensionRear: new THREE.Vector3(0, 13.83, 76.281)
@@ -347,6 +349,16 @@ test('both seats reach for the mechanical rest and release it from the planted g
         }
         if (state === 'striking') {
           assert.ok(actor.lastRest && players.atTable, label + ' on the rest');
+          if (!planted) {
+            // Check all five deformed pads on the rendered handle. The
+            // left and right hands have different authored skin geometry.
+            const pole = actor.reachEquipment?.restPole;
+            const origin = snooker ? support.restGrip : point(pole);
+            const direction = snooker ? support.restDirection.clone().normalize() :
+              new THREE.Vector3(0, 1, 0).applyQuaternion(pole.getWorldQuaternion(new THREE.Quaternion())).normalize();
+            const radius = snooker ? support.restRadius : pole.getWorldScale(new THREE.Vector3()).x;
+            checkGripSkin(actor.human, origin, direction, radius, unit, 'left');
+          }
           planted ??= pad;
           assert.ok(pad.distanceTo(planted) < .0001 * unit, label + ' steady grip');
         }

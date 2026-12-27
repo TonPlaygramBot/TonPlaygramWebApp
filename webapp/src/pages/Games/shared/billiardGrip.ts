@@ -48,6 +48,45 @@ const civilianFingers = {
   }
 };
 
+// The left hand stabilises a thinner mechanical rest. These fits were
+// sampled on the deformed skin at the Pool and Snooker handle radii,
+// normalised by the fitted actor's height. The Turi mesh is asymmetric.
+const REST_WIDE = .011 * CFG.scale;
+const REST_NARROW = .005865 * CFG.humanScale;
+const shortRest = {
+  pad: .02525,
+  wide: {
+    spread: [.6944, .3104, -.7264],
+    curl: [[1.2529, .9185, -.3691], [.4157, 1.3672, 2.0933], [.6399, 1.6243, 2.3505], [.6297, 1.3784, 2.1126], [.5433, 1.242, 1.9243]]
+  },
+  narrow: {
+    spread: [.727, .3948, -.675],
+    curl: [[1.3214, .9258, -.3222], [.5966, 1.6691, 2.1551], [.5201, 1.7871, 2.5108], [.5416, 1.6041, 2.2633], [.5988, 1.4412, 2.1583]]
+  }
+};
+const longRest = {
+  pad: .0259,
+  wide: {
+    spread: [.607, -.2698, -.5907],
+    curl: [[1.2376, .5771, -.3709], [.5085, 1.8879, 2.9928], [.5388, 1.9066, 3.3444], [.4203, 1.9719, 3.2837], [.621, 1.6305, 2.5012]]
+  },
+  narrow: {
+    spread: [.6436, -.2712, -.5244],
+    curl: [[1.1128, .4832, -.4061], [.3525, 1.9816, 3.0339], [.332, 2.0073, 3.3566], [.3031, 2.0599, 3.3163], [.5195, 1.8719, 2.5374]]
+  }
+};
+const civilianRest = {
+  pad: .027,
+  wide: {
+    spread: [.652, -.451, -.535],
+    curl: [[1.118, .27, -.68], [.103, 1.294, 2.519], [.469, 1.652, 3.11], [.484, 1.447, 2.937], [.566, 1.162, 2.205]]
+  },
+  narrow: {
+    spread: [.6358, -.466, -.5235],
+    curl: [[1.0866, .2423, -.679], [.0218, 1.4314, 2.6053], [.4435, 1.9132, 3.1465], [.3797, 1.6281, 3.07], [.4509, 1.3569, 2.4655]]
+  }
+};
+
 /** Calibrate from the actual metacarpals while the rig is in its bind pose.
  * The GLBs have different wrist axes. Turi also has the two radial chains
  * labelled in reverse. Store joint rotations once, in parent space. */
@@ -73,20 +112,24 @@ export function fitBilliardGrip(rig: HumanRig, hand: Hand) {
   const scale = wrist.getWorldScale(new THREE.Vector3()).x;
   const centre = middle.clone().applyQuaternion(unbind).multiplyScalar(scale);
   const length = chains[2][1].position.length();
-  const profile = hand !== 'right' ? null : compact ? civilianFingers : length > .03 ? longFingers : shortFingers;
-  // Grip the butt between the middle and ring knuckles.
-  if (profile) centre.x = (centre.x + chains[3][0].position.dot(across) * scale) * .5;
-  centre.y -= (profile ? .004 : .012) * CFG.humanScale;
-  centre.z += sign * (profile?.pad ?? .012) * CFG.humanScale;
-  if (profile === civilianFingers) {
+  const profile = hand === 'left'
+    ? compact ? civilianRest : length > .03 ? longRest : shortRest
+    : compact ? civilianFingers : length > .03 ? longFingers : shortFingers;
+  const wideRadius = hand === 'left' ? REST_WIDE : WIDE_RADIUS;
+  const narrowRadius = hand === 'left' ? REST_NARROW : NARROW_RADIUS;
+  // Centre the right hand on the butt. The left middle knuckle
+  // stays on the mechanical rest's measured grip station.
+  if (hand === 'right') centre.x = (centre.x + chains[3][0].position.dot(across) * scale) * .5;
+  centre.y -= .004 * CFG.humanScale;
+  centre.z += sign * profile.pad * CFG.humanScale;
+  if (compact) {
     const delta = length * scale - .037 * CFG.humanScale;
     centre.y += .3 * delta;
-    centre.z += .68 * delta;
+    centre.z += sign * .68 * delta;
   }
   const closed: { bone: THREE.Bone; wide: THREE.Quaternion; narrow: THREE.Quaternion }[] = [];
   for (const [index, chain] of chains.entries()) {
     const wide = new THREE.Quaternion(), narrow = new THREE.Quaternion();
-    const restCurl = chain[1].position.length() > .03 ? [.62, 1.91, 3.03] : [.91, 1.85, 2.7];
     const thumb = index === 0;
     for (let j = 0; j < 3; j++) {
       const bone = chain[j];
@@ -94,19 +137,16 @@ export function fitBilliardGrip(rig: HumanRig, hand: Hand) {
       // The 52-joint rigs end at the distal phalanx. Its authored +Y axis
       // points to the fingertip, with no extra end marker in the skin.
       const child = (chain[j + 1]?.position.clone() ?? UP.clone()).normalize().applyQuaternion(rest);
-      const joint = (parent: THREE.Quaternion, fit?: typeof shortFingers.wide) => {
-        // Keep the existing left hand on the much thinner mechanical rest.
-        const curl = fit?.curl[index][j] ?? restCurl[j];
-        const desired = thumb && !fit
-          ? new THREE.Vector3([.36, -.03, -.32][j], [.8, .92, .77][j], sign * [.78, .55, -.08][j])
-          : new THREE.Vector3(thumb && fit ? Math.tan(fit.spread[j]) : 0, Math.cos(curl), sign * Math.sin(curl));
+      const joint = (parent: THREE.Quaternion, fit: typeof shortFingers.wide) => {
+        const curl = fit.curl[index][j];
+        const desired = new THREE.Vector3(thumb ? Math.tan(fit.spread[j]) : 0, Math.cos(curl), sign * Math.sin(curl));
         desired.normalize().applyQuaternion(basis).applyQuaternion(parent.clone().invert());
         const q = new THREE.Quaternion().setFromUnitVectors(child, desired).multiply(rest).normalize();
         parent.multiply(q);
         return q;
       };
-      const base = joint(wide, profile?.wide);
-      closed.push({ bone, wide: base, narrow: profile ? joint(narrow, profile.narrow) : base });
+      const base = joint(wide, profile.wide);
+      closed.push({ bone, wide: base, narrow: joint(narrow, profile.narrow) });
     }
   }
   const joints = [upper, lower, wrist];
@@ -164,7 +204,7 @@ export function fitBilliardGrip(rig: HumanRig, hand: Hand) {
     // at the shoulder keeps the sleeve clear without moving the fingers.
     relaxArmRoll(rig, upper, lower, wrist, hand === 'left');
     if (weight < 1) joints.forEach((bone, i) => bone.quaternion.slerp(before[i], 1 - weight).normalize());
-    const narrow = THREE.MathUtils.clamp((WIDE_RADIUS - radius) / (WIDE_RADIUS - NARROW_RADIUS), 0, 1);
+    const narrow = THREE.MathUtils.clamp((wideRadius - radius) / (wideRadius - narrowRadius), 0, 1);
     for (const joint of closed) {
       rotation.slerpQuaternions(joint.wide, joint.narrow, narrow);
       joint.bone.quaternion.slerp(rotation, weight).normalize();

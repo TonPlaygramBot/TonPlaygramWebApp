@@ -107,6 +107,8 @@ check(source.includes('preferLeftGrip: humanPlayers.enabled.current'), 'live tab
 const supported = ctl.pose({ ...props, preferLeftGrip: true });
 check(supported.restGrip.x > 0 && pose.restGrip.x < 0, 're-plan for the left hand');
 check(supported.extensionRear.equals(pose.extensionRear), 'unchanged extension');
+const pole = table.getObjectByName('BlenderCueReach_handle');
+check(supported.restRadius === pole.scale.x && supported.restRadius > 0, 'left hand receives the actual pole radius');
 check(resolveSnookerReachPlacement({ ...props, preferLeftGrip: true, balls: crowded }) === null,
   'the preferred side still rejects an occupied head');
 const loader = new HumanModelLoader();
