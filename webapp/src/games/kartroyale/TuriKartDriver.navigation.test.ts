@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import * as T from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { prepareHumanMaterials } from '../tiranastreets-november/street-career/humanMaterials.mjs';
 import { selectedPlayerUrl } from '../tiranastreets-november/playerCatalog.mjs';
 import { prepareVehicleAsset } from './vehicleAssetAdapter';
 import { TuriKartDriver } from './TuriKartDriver';
@@ -159,11 +160,16 @@ it('mounts Revolución Turi on each fitted seat and keeps both grips fixed to th
     return (await loader.parseAsync(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), '')).scene;
   };
   const source = await load(selectedPlayerUrl());
+  const releaseSurface = prepareHumanMaterials(source);
   for (const kart of ['apex', 'oopi']) {
     const model = prepareVehicleAsset(await load('/assets/kart-royale/karts/'+kart+'.glb'), kart);
     const body = model.getObjectByName('body')!, wheel = model.getObjectByName('steering_wheel')!;
     const driver = new TuriKartDriver(source,'#fff',kart === 'oopi');
     driver.mount(body,wheel);
+    driver.root.traverse(o=>{
+      if(o instanceof T.Mesh && o.material.name==='Turi multi-view head')
+        expect(o.material.customProgramCacheKey()).toContain('turi-hija-head');
+    });
     const bone = (name:string) => body.worldToLocal(driver.bones.get(name)!.getWorldPosition(new T.Vector3()));
     const grip = (side:'left'|'right') => wheel.worldToLocal(humanoidPalmPoint(driver.bones,side));
     const hips = bone('hips'), left = grip('left'), right = grip('right');
@@ -231,4 +237,5 @@ it('mounts Revolución Turi on each fitted seat and keeps both grips fixed to th
     expect(bone('head').z-relaxed.z).toBeGreaterThan(.018);
     driver.dispose();
   }
+  releaseSurface();
 });

@@ -1,3 +1,4 @@
+import { prepareCareerTuri } from '../shared/careerTuri.mjs';
 import * as T from 'three';
 import {HumanModelLoader} from '../tiranastreets-november/HumanModelLoader';
 import {loadPlayerModelBytes} from '../tiranastreets-november/playerModelBytes.mjs';
@@ -37,6 +38,7 @@ async function importActor(url,renderer,signal){
   if(signal.aborted)throw new DOMException('Bowling cast closed','AbortError');
   hideAuthoredPlayerWeapon(parsed.scene);
   const model=normalizePlayableHuman(parsed.scene);
+  if(url===selectedPlayerUrl())prepareCareerTuri(model,renderer.capabilities.getMaxAnisotropy());
   const bones=humanoidBoneGroups(parsed.scene).find(group=>required.every(id=>group.has(id)));
   if(!bones)throw Error('This character has no compatible bowling rig.');
   const mixer=new T.AnimationMixer(parsed.scene);

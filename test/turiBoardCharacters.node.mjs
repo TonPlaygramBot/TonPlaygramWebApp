@@ -1,3 +1,4 @@
+import { configureTuriLoader } from '../webapp/src/games/shared/careerTuri.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -5,6 +6,7 @@ import { parse } from '@babel/parser';
 import * as THREE from '../webapp/node_modules/three/build/three.module.js';
 import { GLTFLoader } from '../webapp/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkeleton } from '../webapp/node_modules/three/examples/jsm/utils/SkeletonUtils.js';
+import { selectTuriOutfit } from '../webapp/src/games/tiranastreets-november/turiWardrobe.mjs';
 import { TURI_CHARACTER, TURI_MODEL_URL } from '../webapp/src/config/playerCharacter.js';
 import { CHESS_HUMAN_CHARACTER_OPTIONS, CHESS_DEFAULT_HUMAN_CHARACTER_INDEX, normalizeChessHumanCharacterSelection } from '../webapp/src/config/chessBattleInventoryConfig.js';
 import { HUMAN_CHARACTER_OPTIONS } from '../webapp/src/config/ludoBattleOptions.js';
@@ -17,8 +19,8 @@ import { createFirstPersonArms, createCheckersHumanActor, updateCheckersHumanMov
 import { applyLudoSeatedHumanPose } from '../webapp/src/utils/ludoSeatedPose.js';
 
 const bytes = readFileSync(new URL(`../webapp/public${TURI_MODEL_URL}`, import.meta.url));
-const loader = new GLTFLoader();
-loader.register(() => ({ name: 'HEADLESS_TEXTURES', loadTexture: async () => new THREE.Texture() }));
+const loader = configureTuriLoader(new GLTFLoader());
+loader.register(() => ({ name: 'EXT_texture_webp', loadTexture: async () => new THREE.Texture() }));
 const template = (await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '')).scene;
 template.userData.playerCharacterId = TURI_CHARACTER.id;
 const option = CHESS_HUMAN_CHARACTER_OPTIONS[CHESS_DEFAULT_HUMAN_CHARACTER_INDEX];
@@ -54,16 +56,36 @@ test('Chess and Ludo offer Turi free with original asset, preserving saved non-d
   assert.equal(HUMAN_CHARACTER_OPTIONS.at(-1).id,'turi');
 });
 
-test('both shared board loaders use original Turi maps and never generate/repaint fallback textures', async () => {
+test('shared board loaders keep the Career portrait and refresh the outfit on a cached template', async t => {
+  t.after(() => selectTuriOutfit('original'));
   for (const shared of [true,false]) {
     const source=cloneSkeleton(template), before=materialState(source), requested=[];
     const createLoader=()=>({setCrossOrigin(){},async loadAsync(url){requested.push(url);return {scene:source};}});
-    const loaded = shared
-      ? await loadSeatedHumanTemplate({option,createLoader,targetHeight:1.13})
-      : await createSeatedHumanModelLibrary({createLoader,targetHeight:1.13}).loadSeatedHumanTemplate(option);
+    const library=createSeatedHumanModelLibrary({createLoader,targetHeight:1.13});
+    const load = () => shared
+      ? loadSeatedHumanTemplate({option,createLoader,targetHeight:1.13})
+      : library.loadSeatedHumanTemplate(option);
+    selectTuriOutfit('navy');
+    const loaded = await load();
     assert.deepEqual(requested,[TURI_MODEL_URL]);
     assert.equal(loaded.userData.playerCharacterId,'turi');
-    assert.deepEqual(materialState(loaded),before);
+    const after=materialState(loaded);
+    assert.equal(after.length,before.length);
+    after.forEach(({mat,map,color}, index) => {
+      assert.equal(map?.source,before[index].map?.source);
+      assert.deepEqual(color,before[index].color);
+      assert.ok(mat.userData.humanSurfacePrepared);
+    });
+    assert.match(after.find(({mat})=>mat.name==='Turi multi-view head').mat.customProgramCacheKey(),/turi-hija-head/);
+    const cloth=after.find(({mat})=>mat.name==='model').mat;
+    const shader={...THREE.ShaderLib.standard, uniforms:{}};
+    cloth.onBeforeCompile(shader);
+    assert.match(shader.vertexShader,/transformed -= radial/);
+    assert.equal(shader.uniforms.uTuriWardrobeBlend.value,1);
+    selectTuriOutfit('original');
+    assert.equal(await load(),loaded);
+    assert.equal(shader.uniforms.uTuriWardrobeBlend.value,0);
+    assert.deepEqual(requested,[TURI_MODEL_URL]);
     assert.ok(Number.isFinite(loaded.userData.seatedHumanScale));
   }
 });
@@ -73,7 +95,7 @@ test('Chess character load failure is surfaced without substituting another avat
   const createLoader=()=>({setCrossOrigin(){},async loadAsync(url){requested.push(url);throw Error('missing Turi');}});
   const models=createSeatedHumanModelLibrary({createLoader,targetHeight:1.13});
   await assert.rejects(models.loadSeatedHumanTemplate(option),/missing Turi/);
-  assert.ok(requested.every(url=>url.includes('/players/turi.')));
+  assert.deepEqual(requested,[TURI_MODEL_URL]);
 });
 
 test('Snake and Chess/checkers/four-in-row pose the actual Turi skeleton with grounded legs under rotated seats', () => {

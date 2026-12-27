@@ -1,3 +1,4 @@
+import { prepareCareerTuri } from '../../games/shared/careerTuri.mjs';
 import {native4kFloorLoader} from '../../games/shared/arenaNative4kFloor.mjs';
 import React, {
   useCallback,
@@ -2050,6 +2051,10 @@ function normalizeOriginalCharacterTexture(texture, { isColor = false, maxAnisot
 
 function preserveOriginalCharacterMaterials(instance, characterTheme = null, renderer = null) {
   const maxAnisotropy = getMurlanCharacterAnisotropyCap(renderer);
+  if (characterTheme?.id === 'turi') {
+    prepareCareerTuri(instance, maxAnisotropy);
+    return;
+  }
   instance.traverse((obj) => {
     if (!obj?.isMesh) return;
     const sourceMaterials = Array.isArray(obj.material) ? obj.material : [obj.material];
@@ -2061,7 +2066,6 @@ function preserveOriginalCharacterMaterials(instance, characterTheme = null, ren
       [mat.normalMap, mat.roughnessMap, mat.metalnessMap, mat.aoMap, mat.alphaMap]
         .filter(Boolean)
         .forEach((texture) => normalizeOriginalCharacterTexture(texture, { maxAnisotropy }));
-      if (characterTheme?.id === 'turi') return mat;
       mat.envMapIntensity = Math.max(mat.envMapIntensity ?? 0.45, characterTheme?.sourceFormat === 'sketchfab-converted-gltf' ? 0.62 : 0.45);
       mat.roughness = Math.min(Math.max(mat.roughness ?? 0.68, 0.28), 0.92);
       if (mat.opacity <= 0.02 && !mat.alphaMap) {

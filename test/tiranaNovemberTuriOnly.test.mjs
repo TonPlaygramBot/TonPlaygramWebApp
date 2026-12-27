@@ -1,10 +1,11 @@
+import { CAREER_TURI } from '../webapp/src/config/playerCharacter.js';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {PLAYER_CATALOG,normalizePlayerSelection,playerAssetFor,
  selectPlayerAsset,selectedPlayerAsset,selectedPlayerUrl} from '../webapp/src/games/tiranastreets-november/playerCatalog.mjs';
-const manifest=JSON.parse(await readFile(new URL('../webapp/public/assets/tirana-streets/players/manifest.json',import.meta.url),'utf8'));
-const turi={id:'turi',url:'/assets/tirana-streets/players/turi.glb'};
+const manifest=JSON.parse(await readFile(new URL('../webapp/public/assets/tirana-streets/players/manifest-tirana27-c99d2b79.json',import.meta.url),'utf8'));
+const turi={id:'turi',url:CAREER_TURI.url};
 test('Turi is the only playable catalog and the runtime starts with Turi before a picker selection',()=>{
  assert.deepEqual(PLAYER_CATALOG.map(row=>row.id),['turi']);
  assert.deepEqual(selectedPlayerAsset(),turi);

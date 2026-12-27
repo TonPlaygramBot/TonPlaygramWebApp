@@ -1,3 +1,4 @@
+import { configureTuriLoader, prepareCareerTuri } from '../../../games/shared/careerTuri.mjs';
 import * as THREE from 'three';
 import { tableHandBones } from './tableHandPose.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -9,7 +10,7 @@ import { createRestoredSeatedHumanActor } from './seatedHumanActors.js';
 // Keep this local GLB independent of opponent themes and their recolouring.
 // The table owns this load, including its embedded textures and skeletons.
 async function loadTuri(option) {
-  const gltf = await new GLTFLoader().loadAsync(option.modelUrl);
+  const gltf = await configureTuriLoader(new GLTFLoader()).loadAsync(option.modelUrl);
   return gltf.scene;
 }
 
@@ -63,10 +64,10 @@ export function createTexasTuriSeat({
       if (!model?.rig.head) throw new Error('Missing Turi skeleton');
       model.actor.traverse(obj => {
         if (!obj.isMesh) return;
-        obj.material = Array.isArray(obj.material) ? obj.material.map(mat=>mat.clone()) : obj.material.clone();
         obj.frustumCulled = false;
         obj.raycast = () => {};
       });
+      prepareCareerTuri(model.actor);
       model.bones = tableHandBones(humanoidBones(model.actor));
       if (floor) model.shoes = texasStandingShoeProfile(template);
       // Turi's unweighted end markers stop short of the skinned pads.

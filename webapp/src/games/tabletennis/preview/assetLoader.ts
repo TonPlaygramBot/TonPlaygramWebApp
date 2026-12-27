@@ -1,3 +1,4 @@
+import { configureTuriLoader } from '../../shared/careerTuri.mjs';
 import {
   TURI_CHARACTER_ID,
   TURI_MODEL_URL
@@ -13,7 +14,7 @@ async function unpack(text: string) {
 }
 export async function loadCharacter(id: string) {
   if (id === TURI_CHARACTER_ID)
-    return (await new GLTFLoader().loadAsync(TURI_MODEL_URL)).scene;
+    return (await configureTuriLoader(new GLTFLoader()).loadAsync(TURI_MODEL_URL)).scene;
   const model = id.includes('female')
     ? 'athlete-female'
     : id === 'chess-human'

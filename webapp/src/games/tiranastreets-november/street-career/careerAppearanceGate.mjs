@@ -1,10 +1,6 @@
-// This descriptor pins the current approved Career identity, not a wardrobe variant.
-export const CAREER_TURI = Object.freeze({
-  id:'turi',
-  url:'/assets/tirana-streets/players/turi-b-hija-c99d2b79.glb',
-  size:11783172,
-  sha256:'c99d2b79bfce81d707e347d39ed71fb143d347acedb1bd714ca0f4a6128870fa'
-});
+import { CAREER_TURI } from '../../../config/playerCharacter.js';
+export { CAREER_TURI };
+
 export function isStrictCareerEntry(search, storyPreview = false) {
   const q = new URLSearchParams(search);
   return !storyPreview && q.get('mode') === 'ai' && q.get('activity') === 'street-career';

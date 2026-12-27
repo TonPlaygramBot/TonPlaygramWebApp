@@ -1,3 +1,4 @@
+import { configureTuriLoader } from '../webapp/src/games/shared/careerTuri.mjs';
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -41,8 +42,8 @@ test('Turi and both local rivals track the puck without losing their mallet grip
     const corrupt = bytes.slice(0);
     new Uint8Array(corrupt)[128] ^= 1;
     assert.equal(await verifyRinkAsset(corrupt,away,source.id),false);
-    const loader = new GLTFLoader();
-    loader.register(()=>({name:'HEADLESS_TEXTURES',loadTexture:async()=>new T.Texture()}));
+    const loader = configureTuriLoader(new GLTFLoader());
+    loader.register(()=>({name:'EXT_texture_webp',loadTexture:async()=>new T.Texture()}));
     const {scene:model} = await loader.parseAsync(bytes,'');
     assert.throws(()=>createRinkPlayer(model,dimensions,!away,2));
     assert.throws(()=>createRinkPlayer(model,dimensions,true,2,other.id));
@@ -140,7 +141,7 @@ test('a blocked storage API and a failed seat do not consume the local rival rot
   });
   const parse = GLTFLoader.prototype.parseAsync;
   t.mock.method(GLTFLoader.prototype,'parseAsync',function(bytes,path) {
-    this.register(()=>({name:'HEADLESS_TEXTURES',loadTexture:async()=>new T.Texture()}));
+    this.register(()=>({name:'EXT_texture_webp',loadTexture:async()=>new T.Texture()}));
     return parse.call(this,bytes,path);
   });
   const requests = [];

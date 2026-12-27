@@ -1,8 +1,10 @@
+import { configureTuriLoader } from '../webapp/src/games/shared/careerTuri.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parse } from '@babel/parser';
 import * as THREE from '../webapp/node_modules/three/build/three.module.js';
+import { MeshoptDecoder } from '../webapp/node_modules/three/examples/jsm/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from '../webapp/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkeleton } from '../webapp/node_modules/three/examples/jsm/utils/SkeletonUtils.js';
 import { TURI_CHARACTER, TURI_MODEL_URL } from '../webapp/src/config/playerCharacter.js';
@@ -34,8 +36,8 @@ function loadFunctions(path, names, context = {}) {
   return Function(...Object.keys(context), `${code}; return {${names.join(',')}};`)(...Object.values(context));
 }
 const bytes = readFileSync(new URL(`../webapp/public${TURI_MODEL_URL}`, import.meta.url));
-const loader = new GLTFLoader();
-loader.register(() => ({ name:'HEADLESS_TEXTURES', loadTexture:async () => new THREE.Texture() }));
+const loader = configureTuriLoader(new GLTFLoader());
+loader.register(() => ({ name:'EXT_texture_webp', loadTexture:async () => new THREE.Texture() }));
 const template = (await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '')).scene;
 const murlan = 'webapp/src/pages/Games/MurlanRoyaleArena.jsx';
 const domino = 'webapp/public/domino-royal-game.js';
@@ -126,7 +128,7 @@ test('Texas mounts the original Turi model for the human seat and preserves all 
   assert.equal(mountedMaterials.length,sourceMaterials.length);
   mountedMaterials.forEach((material,index)=>{
     assert.notEqual(material,sourceMaterials[index]);
-    assert.equal(material.map,sourceMaterials[index].map);
+    assert.equal(material.map?.source,sourceMaterials[index].map?.source);
     assert.equal(material.color.getHex(),sourceMaterials[index].color.getHex());
     assert.equal(material.color.getHex(),colours[index], 'original and mounted material keep their authored colour');
   });
@@ -210,6 +212,26 @@ test('Texas defers the model for Save Data and loads the local seat once on a re
   assert.equal(attempts,1);
   assert.ok(model.rig.head);
   manager.dispose();
+});
+
+test('Domino’s live table loader decodes the Career GLB with its embedded Meshopt rig', async () => {
+  let load;
+  class LocalLoader extends GLTFLoader {
+    async loadAsync(url) {
+      assert.equal(url,TURI_MODEL_URL);
+      this.register(() => ({name:'EXT_texture_webp',loadTexture:async () => new THREE.Texture()}));
+      return this.parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength),'');
+    }
+  }
+  const {rebuildDominoCharactersForChairs}=loadFunctions(domino,['rebuildDominoCharactersForChairs'],{
+    createTablePlayers:options=>{load=options.load;},
+    seatedPlayers:null,occupiedChairs:0,N:2,chairs:[{},{}],visualSeat:i=>i,
+    tableG:{},human:0,TABLE_HEIGHT:.71,DOMINO_ONLINE_MODE:false,dominoPassKnockPoint:()=>{},
+    GLTFLoader:LocalLoader,MeshoptDecoder
+  });
+  await rebuildDominoCharactersForChairs();
+  const scene=await load(TURI_MODEL_URL);
+  assert.equal(scene.getObjectByProperty('isSkinnedMesh',true).skeleton.bones.length,66);
 });
 
 test('Domino resolves the local Turi descriptor and never substitutes a placeholder on load failure', async () => {

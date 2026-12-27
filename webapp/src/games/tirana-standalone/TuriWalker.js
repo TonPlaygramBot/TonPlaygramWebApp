@@ -1,21 +1,21 @@
+import { configureTuriLoader, prepareCareerTuri } from '../shared/careerTuri.mjs';
+import { TURI_MODEL_URL } from '../../config/playerCharacter.js';
 import * as T from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {normalizePlayableHuman} from '../tiranastreets/street-career/humanoidRig.mjs';
 
-// Exact historic 332eda1d50 Turi; the separate attachment repair is not applied here.
-const TURI_URL='/assets/tirana-streets/players/turi.glb';
-
 export class TuriWalker {
   async load(signal,dispose){
-    const response=await fetch(TURI_URL,{signal});
+    const response=await fetch(TURI_MODEL_URL,{signal});
     if(!response.ok)throw Error('Turi nuk u ngarkua.');
     const bytes=await response.arrayBuffer();if(signal.aborted)return false;
     let model;
     try{
-      const gltf=await new GLTFLoader().parseAsync(bytes,new globalThis.URL('.',new globalThis.URL(TURI_URL,window.location.href)).href);
+      const gltf=await configureTuriLoader(new GLTFLoader()).parseAsync(bytes,new globalThis.URL('.',new globalThis.URL(TURI_MODEL_URL,window.location.href)).href);
       model=gltf.scene;if(signal.aborted){dispose(model);return false;}
       const actors=[];
       model.traverse(o=>{if(o.isSkinnedMesh){o.frustumCulled=false;o.castShadow=true;o.receiveShadow=true;actors.push(o);}});
+      prepareCareerTuri(model);
       const root=normalizePlayableHuman(model);
       const mixer=new T.AnimationMixer(model), actions={};
       for(const label of ['Idle','Walk','Run']){

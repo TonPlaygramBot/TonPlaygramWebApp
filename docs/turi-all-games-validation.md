@@ -1,13 +1,20 @@
 # Turi across the Games page
 
-The existing Tirana Streets player at `/assets/tirana-streets/players/turi.glb`
-is reused in character-enabled games. The binary is unchanged;
-the original photographic face, lean build, black clothing and UÇK atlas remain.
-No new model licence or replacement avatar is introduced.
+Tirana 27 Career and the shared character catalog use the same approved
+Hija model at `/assets/tirana-streets/players/turi-b-hija-c99d2b79.glb`.
+The `CAREER_TURI` descriptor in `webapp/src/config/playerCharacter.js` identifies
+the existing GLB by its URL, byte length and SHA-256 checksum. The original GLB
+remains available for existing recovery paths if a download fails.
+
+Hija requires Meshopt and WebP. Prepare the portrait, cuffs and selected outfit
+on the final materials before attaching the character. Skeleton clones may
+share those materials. Games that clone materials separately must restore the
+shader hooks, as Racing does for the driver and the player on foot.
 
 | Game | Integration |
 | --- | --- |
-| Tirana Streets | Existing Turi selection retained. |
+| Tirana 27 | Career, city walking, Revolución and range scenes share the same face and selected outfit. |
+| Oligarchs and Backgammon | Shared seated Turi model with the existing board poses. |
 | Pool Royale | Turi in the local A/B seat, existing cue/bridge solver and fitted eye sockets. |
 | Snooker Royal | Turi in the local A/B seat, existing shot and broadcast-camera flow. |
 | Chess Battle Royal | Free default/selection, seated rig, skin-weighted first-person arms. |
@@ -22,7 +29,6 @@ No new model licence or replacement avatar is introduced.
 | Tennis Royal | Local online/offline seat uses Turi with mapped Mixamo joints and existing racket IK. |
 | Table Tennis Royal | Free default/selection, paddle animation and server character allowlist. |
 | Racing Royal | Turi in the local kart and garage, seated steering/pedal IK and camera head masking. |
-| Jet Ski Royal | Human racers use Turi with handlebar contacts, crash and remount poses. |
 
 Saved non-default choices remain selectable. Numeric board/card roster indices
 are retained by appending Turi and migrating previous defaults explicitly. Player
@@ -32,7 +38,16 @@ The hidden `shared-player-character` download pack contains the same Turi URL.
 Air Hockey does not depend on this pack. Games that use it can fetch the player
 without downloading a city pack. The model remains included in native builds.
 
-## Validation
+## Checking the current model
+
+Run the `turiGamePacks`, `turiBoardCharacters`, `turiCardPlayers`, `turiSportsCharacters`
+and `turiBilliards` tests under `test/` with Node's test runner. The shared pack
+must match the Career checksum and size. The board tests load Hija, check
+the portrait and wrist shaders, then change the saved outfit and reuse the same
+template. These tests use texture stubs. Check skin and clothing under actual
+scene lighting on a phone as well.
+
+## Historical validation for the legacy model
 
 - 26 combined Turi asset/rig/selection/material/download tests and the Table
   Tennis Socket.IO test pass. Tests load the actual GLB with headless texture
@@ -46,7 +61,7 @@ without downloading a city pack. The model remains included in native builds.
 - Full Vite production bundling passes. This verifies application compilation;
   the complete prebuild asset-vendoring/deployment pipeline was not rerun.
 
-## Known verification limits
+### Known verification limits for that run
 
 - Chromium could not start: `process_singleton_posix.cc` reported
   `socket() failed: Operation not permitted`. Phone/portrait visual validation,

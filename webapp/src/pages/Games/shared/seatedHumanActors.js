@@ -1,3 +1,5 @@
+import { configureTuriLoader, prepareCareerTuri } from '../../../games/shared/careerTuri.mjs';
+import { TURI_CHARACTER_ID } from '../../../config/playerCharacter.js';
 import { applyTuriSeatedPose } from '../../../games/shared/turiSeatedPose.js';
 import * as THREE from 'three';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -678,13 +680,15 @@ export async function loadSeatedHumanTemplate({
   const selectedOption = option || fallbackOption;
   const cacheKey = `${selectedOption.id || fallbackOption.id || 'default'}:${targetHeight}:${visualScaleMultiplier}`;
   const cached = seatedHumanTemplatePromiseById.get(cacheKey);
-  if (cacheTemplate && cached) return cached;
+  const isTuri = selectedOption.id === TURI_CHARACTER_ID;
+  if (cacheTemplate && cached) return isTuri ? prepareCareerTuri(await cached, maxAnisotropy) : cached;
   const promise = (async () => {
     const loader = createLoader ? createLoader(renderer) : null;
     if (!loader?.loadAsync) throw new Error('Missing seated human GLTF loader');
+    if (isTuri) configureTuriLoader(loader);
     loader.setCrossOrigin?.('anonymous');
     const modelUrls = Array.isArray(selectedOption?.modelUrls) ? selectedOption.modelUrls.filter(Boolean) : [];
-    const candidateUrls = modelUrls.length ? normalizeHumanModelUrlCandidates(modelUrls) : [SEATED_HUMAN_DEFAULT_MODEL_URL].filter(Boolean);
+    const candidateUrls = isTuri ? modelUrls : modelUrls.length ? normalizeHumanModelUrlCandidates(modelUrls) : [SEATED_HUMAN_DEFAULT_MODEL_URL].filter(Boolean);
     let lastError = null;
     let root = null;
     for (const url of candidateUrls) {
@@ -743,7 +747,7 @@ export async function loadSeatedHumanTemplate({
       seatedYOffset: Number.isFinite(selectedAdapter?.seatedYOffset) ? selectedAdapter.seatedYOffset : 0,
       seatedZOffset: Number.isFinite(selectedAdapter?.seatedZOffset) ? selectedAdapter.seatedZOffset : 0
     };
-    return root;
+    return isTuri ? prepareCareerTuri(root, maxAnisotropy) : root;
   })();
   if (cacheTemplate) {
     seatedHumanTemplatePromiseById.set(cacheKey, promise);

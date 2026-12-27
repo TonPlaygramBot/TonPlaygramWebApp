@@ -1,3 +1,4 @@
+import { configureTuriLoader, prepareCareerTuri } from '../../../games/shared/careerTuri.mjs';
 import { loadLocalRivals, detachRival } from '../../../games/shared/localRivals.mjs';
 import * as T from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -662,8 +663,8 @@ function plantSeatedFeet(actor, frame, fit, scale, isLocal, opponentAnkleAdvance
       ? T.MathUtils.clamp(Math.abs(stance) * scale + .014, .11, .17)
       : .125;
     const ankle = Number.isFinite(lift) ? lift * scale : .10;
-    const bootSkinCorrection = isLocal ? .005 : 0;
-    point.set(sign * spacing, ankle - CUSHION_HEIGHT + bootSkinCorrection, ankleZ);
+    // The standing Hija mesh already includes the full boot sole in lift.
+    point.set(sign * spacing, ankle - CUSHION_HEIGHT, ankleZ);
     solveHumanoidLimb(actor.root, actor.bones, side, frame.localToWorld(point), true);
     const foot = actor.bones.get(side + 'foot');
     if (!foot || !rotation) continue;
@@ -685,7 +686,7 @@ export function createTablePlayers({
   opponentAnkleAdvance = 0,
   deferLocal = true,
   localRivals = false,
-  load = async (url) => (await new GLTFLoader().loadAsync(url)).scene,
+  load = async (url) => (await configureTuriLoader(new GLTFLoader()).loadAsync(url)).scene,
   motion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')
 }) {
   const tile = kind === 'domino',
@@ -707,6 +708,7 @@ export function createTablePlayers({
         releaseModel(source);
         return null;
       }
+      if (url === TURI_MODEL_URL) prepareCareerTuri(source);
       sources.add(source);
       standingFits.set(source, measureStandingActor(source));
       return source;

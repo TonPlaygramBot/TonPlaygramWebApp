@@ -1,3 +1,4 @@
+import { prepareCareerTuri } from '../shared/careerTuri.mjs';
 import { disposeOwnedDetailedActor } from '../shared/disposeOwnedDetailedActor.mjs';
 import { TURI_CHARACTER_ID } from '../../config/playerCharacter.js';
 import * as THREE from 'three';
@@ -331,6 +332,7 @@ export class TableTennisRenderer {
               }
             }
           });
+          if (id === TURI_CHARACTER_ID) prepareCareerTuri(model);
           a.root.add(model);
           a.root.updateWorldMatrix(true, true);
           a.rig = bindHuman(model);
