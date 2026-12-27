@@ -103,11 +103,11 @@ export function facadeModules(b,{allowEstimatedHeight=false,overlapsShop,partyWa
     // The Blender casing is .8 m wide, with its bracket .015 m in front
     // of the pivot. Mount it on the wall, independently of the glass offset.
     // Allow 6 cm past the scaled window stone and 4 cm to the bay boundary.
-    const side=flats?Math.max(1.22,.88*scaleX+.46):1.22;
-    if(flats&&side+.44>e.length/(2*columns))continue;
-    const back=flats?offset+.015:0;
+    const side=Math.max(1.22,.88*scaleX+.46);
+    if(side+.44>e.length/(2*columns))continue;
+    const back=offset+.015;
     const cx=x+e.ux*side-e.nx*back,cz=z+e.uz*side-e.nz*back;
-    if(flats&&overlapsShop?.upper?.(b.id,cx,cz,e.nx,e.nz,.8))continue;
+    if(overlapsShop?.upper?.(b.id,cx,cz,e.nx,e.nz,.8))continue;
     modules.push({...base,x:cx,z:cz,y:y-.25,model:'air_conditioner'});
    }
   }
