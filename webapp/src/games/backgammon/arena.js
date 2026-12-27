@@ -14,36 +14,21 @@ import {
 import { createSnakeHumanInteraction } from '../../utils/snakeHumanInteraction.ts';
 import { applyWoodTextures, WOOD_FINISH_PRESETS } from '../../utils/woodMaterials.js';
 import { buildArenaChair } from '../shared/arenaFurniture.js';
+import { boardOctagon, boardSeatDistance, SNAKE_SEATING } from '../shared/boardTableLayout.js';
 import { duelReadout } from '../shared/arenaReadout.js';
 import { installTonPlayGramArena } from '../shared/tonPlayGramArena.js';
 import { discardSnakeDetailedModel } from '../snake/detailedOpponent.mjs';
 
-const FLOOR = -0.76;
-const SEAT_HEIGHT = 0.46;
+const FLOOR = -SNAKE_SEATING.tableHeight;
+const SEAT_HEIGHT = SNAKE_SEATING.seatY;
 const TABLE_RADIUS = 1.01;
-const SEAT_DISTANCE = 1.23;
 const OPPONENT = {
   id: 'rpm-current',
   modelUrls: [READY_PLAYER_ME_MODEL_URL],
   preserveMaterials: true
 };
 
-// Keep the actual octagon and chair spacing. Widen just its fabric inset so
-// the case corners sit on felt even at the two narrow diagonal rails.
-const octagon = TABLE_SHAPE_OPTIONS.find((shape) => shape.id === 'classicOctagon');
-const backgammonTop = {
-  ...octagon,
-  createShapes(options) {
-    const { radius } = options;
-    const outline = (scale) => octagon.createShapes({ ...options, radius: radius * scale }).topShape;
-    return {
-      topShape: outline(1),
-      feltShape: outline(0.91),
-      rimInnerShape: outline(0.88),
-      feltRadius: radius * 0.91
-    };
-  }
-};
+const backgammonTop = boardOctagon(TABLE_SHAPE_OPTIONS, 0.91);
 
 function buildTable(arena, tableColor, low) {
   const table = createMurlanStyleTable({
@@ -99,6 +84,7 @@ function seatPlayer(template, seat) {
     throw Error('Missing seated hand rig');
   }
 
+  const distance = Math.abs(seat.position.z);
   const { forward } = hands;
   const palm = new THREE.Vector3();
   const right = new THREE.Vector3().crossVectors(forward, THREE.Object3D.DEFAULT_UP);
@@ -118,7 +104,7 @@ function seatPlayer(template, seat) {
       reach = THREE.MathUtils.damp(reach, action ? 1 : 0, 11, dt);
       roll = THREE.MathUtils.damp(roll, active && activity === 'roll' ? 1 : 0, 12, dt);
       focus = THREE.MathUtils.damp(focus, active ? 1 : 0, 4, dt);
-      const depth = SEAT_DISTANCE + target.z * forward.z;
+      const depth = distance + target.z * forward.z;
       const yaw = Math.atan2(target.x * forward.z, depth);
       const down = Math.atan2(0.42 - target.y, Math.hypot(depth, target.x));
       gaze = THREE.MathUtils.damp(gaze, THREE.MathUtils.clamp(yaw, -0.7, 0.7), 6, dt);
@@ -132,7 +118,7 @@ function seatPlayer(template, seat) {
       // this board, but a far-side move must never stretch the arm bones.
       for (const side of ['left', 'right']) {
         const weight = side === 'right' ? reach : 0;
-        palm.copy(forward).multiplyScalar(-0.825 + weight * 0.28);
+        palm.copy(forward).multiplyScalar(0.405 + weight * 0.28 - distance);
         palm.addScaledVector(right, side === 'right' ? 0.19 - weight * (0.065 + gaze * 0.27) : -0.205);
         palm.y =
           0.076 +
@@ -167,24 +153,25 @@ export function createArena(
   const focus = new THREE.Object3D();
   group.add(focus);
   scene.add(group);
+  const table = buildTable(group, tableColor, low);
+  const distance = [1, -1].map((z) => boardSeatDistance(table, new THREE.Vector3(0, 0, z), z > 0));
   const venue = installTonPlayGramArena(scene, renderer, {
     game: 'Backgammon',
     reflections: !low,
     floorY: FLOOR,
     unitsPerMetre: 1,
-    radius: (SEAT_DISTANCE + 0.27) * 1.7,
+    radius: (Math.max(...distance) + SNAKE_SEATING.depth / 2) * 1.7,
     tableSize: [2 * TABLE_RADIUS, 2 * TABLE_RADIUS],
     focusObject: () => focus,
     readout: (show) => duelReadout(show, 'You', opponentName, active)
   });
-  const table = buildTable(group, tableColor, low);
   const { chairTemplate } = buildArenaChair({
     style: 'club',
-    width: 0.56,
-    depth: 0.54,
+    width: SNAKE_SEATING.width,
+    depth: SNAKE_SEATING.depth,
     floorY: -SEAT_HEIGHT,
     seatY: 0,
-    backHeight: 0.48,
+    backHeight: SNAKE_SEATING.backHeight,
     seatColor: chairColor,
     legColor: '#1f1f1f'
   });
@@ -194,7 +181,7 @@ export function createArena(
   const seats = [TURI_CHARACTER, OPPONENT].map((option, index) => {
     const seat = new THREE.Group();
     seat.name = index ? 'Opponent' : 'Turi';
-    seat.position.set(0, FLOOR + SEAT_HEIGHT, index ? -SEAT_DISTANCE : SEAT_DISTANCE);
+    seat.position.set(0, FLOOR + SEAT_HEIGHT, (index ? -1 : 1) * distance[index]);
     seat.rotation.y = index ? 0 : Math.PI;
     seat.add(chairTemplate.clone());
     group.add(seat);
@@ -202,7 +189,7 @@ export function createArena(
     loadSeatedHumanTemplate({
       option,
       renderer,
-      targetHeight: 1.78,
+      targetHeight: SNAKE_SEATING.playerHeight,
       visualScaleMultiplier: 1,
       createLoader: () => new GLTFLoader(),
       maxAnisotropy: low ? 1 : 4,
