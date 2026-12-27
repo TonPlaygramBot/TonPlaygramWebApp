@@ -257,7 +257,7 @@ export function arenaFloorResolution(renderer,game,preset,device=globalThis.navi
     Number.isFinite(device?.deviceMemory) && device.deviceMemory>=8 &&
     device.connection?.saveData!==true ? 2048 : 1024;
 }
-const scannedBoardFloorGames=new Set(['Snake & Ladder','Four in Row Royal','Murlan Royale','Texas Hold’em','Checkers Battle Royal','Ludo Battle Royal']);
+const scannedBoardFloorGames=new Set(['Backgammon','Snake & Ladder','Four in Row Royal','Murlan Royale','Texas Hold’em','Checkers Battle Royal','Ludo Battle Royal']);
 // Keep board markings on the original 1K atlas. Qualify only explicit venue
 // presets; the board default never allocates an extra detail texture.
 export function arenaFloorRepeatResolution(renderer,game,preset,device=globalThis.navigator) {

@@ -6,7 +6,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
  * envelope: cylinder radius, middle rim radius and flattened face dome height.
  * The actual face groove, edge crown and chamfers are now one continuous mesh.
  */
-export function createMoldedTokenGeometry(slotRadius, thickness, boost = 1) {
+export function createMoldedTokenGeometry(slotRadius, thickness, boost = 1, segments = 48) {
   const r = Math.max(slotRadius * 0.94 * boost, slotRadius * 0.9 * boost + thickness * 0.1 * boost);
   const h = thickness;
   // Radial cap / shallow face crown / inset identification groove / rounded lip.
@@ -20,7 +20,7 @@ export function createMoldedTokenGeometry(slotRadius, thickness, boost = 1) {
     [.997, -.24], [1, -.08]
   ];
   const profile = [...bottom, [1, .08], ...bottom.slice(0, -1).reverse().map(([x, y]) => [x, -y])];
-  const geometry = new THREE.LatheGeometry(profile.map(([x,y]) => new THREE.Vector2(x*r,y*h)), 48);
+  const geometry = new THREE.LatheGeometry(profile.map(([x,y]) => new THREE.Vector2(x*r,y*h)), segments);
   // LatheGeometry includes degenerate triangles at zero-radius end rings.
   // Keep the topology indexed and drop those two redundant sets of triangles.
   const position = geometry.getAttribute('position');
