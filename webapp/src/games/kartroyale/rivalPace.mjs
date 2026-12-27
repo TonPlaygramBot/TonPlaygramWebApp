@@ -41,5 +41,8 @@ export function rivalPace(track,near,r,role){
   const i=Math.floor(at)%count;
   const limit=speeds[i]+(at-Math.floor(at))*(speeds[(i+1)%count]-speeds[i]);
   const speed=limit*(role==='late-braker'?1.02:role==='sprinter'?.98:1);
-  return {speed,lane:offsets[i],runway:speeds[(i+18)%count]};
+  // Look three metres down the braking profile. Ignore minor changes
+  // in the sampled bend so the pedals release at the apex.
+  const approaching=speeds[(i+3)%count]<limit-.5;
+  return {speed,lane:offsets[i],runway:speeds[(i+18)%count],approaching};
 }
