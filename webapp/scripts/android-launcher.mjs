@@ -1,4 +1,5 @@
 import { arenaAssetFilter } from './external-assets/retired-environments.mjs';
+import { CAREER_TURI } from '../src/config/playerCharacter.js';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
@@ -13,6 +14,9 @@ const readJson = async file => JSON.parse(await readFile(file, 'utf8'));
 const gameMedia = /^\/assets\/(?:tirana-streets|tirana-city-game|kart-royale|snooker-royal|pool-royale|chess-tokens|table-tennis)\//;
 const mediaExtension = /\.(?:jpe?g|png|webp|avif|glb|bin|ktx2|dds|basis)$/i;
 const gameMediaThreshold = 128 * 1024;
+// The playable rig and generated city geometry must match the client, even
+// while the host is serving a different release or a connection drops.
+const localModels = new Set([CAREER_TURI.url, '/assets/tirana-streets/street-furniture.glb']);
 
 // The app manifest remains complete. WebView can request these exact media
 // paths from its HTTPS origin. All entry points, scripts and maps stay local.
@@ -29,7 +33,7 @@ function launcherMedia(manifest) {
     // map data, decoders, scripts and every unrecognized directory in the APK.
     const largeGameAsset = gameMedia.test(url) && asset.size >= gameMediaThreshold &&
       (mediaExtension.test(url) || /\.gltf$/i.test(url));
-    if (!external && !largeGameAsset) continue;
+    if (localModels.has(url) || (!external && !largeGameAsset)) continue;
     if (/[\\\r\n?#]/.test(url) || url.includes('..') || path.posix.normalize(url) !== url ||
         url.split('/').map(encodeURIComponent).join('/') !== asset.url || media.has(url) ||
         asset.sourceUrl !== asset.url || !/^[a-f0-9]{64}$/.test(asset.sha256) ||
