@@ -7987,6 +7987,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       });
     }
     humanSelectionRef.current = null;
+    cameraTurnStateRef.current.framing?.setChoices([]);
   }, []);
 
   const beginHumanSelection = useCallback(
@@ -7997,12 +7998,9 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       clearHumanSelection();
       const normalized = options.map((option) => ({ token: option.token, entering: option.entering }));
       humanSelectionRef.current = { roll, options: normalized, skipCameraFollow };
-      normalized.forEach((option) => {
-        const token = state.tokens?.[0]?.[option.token];
-        if (token) {
-          setTokenHighlight(token, true);
-        }
-      });
+      const choices = normalized.map((option) => state.tokens?.[0]?.[option.token]).filter(Boolean);
+      choices.forEach((token) => setTokenHighlight(token, true));
+      cameraTurnStateRef.current.framing?.setChoices(choices);
       setUi((s) => ({
         ...s,
         status: `Tap a token to move (rolled ${roll})`

@@ -303,6 +303,7 @@ for (const [w,h] of [[320,900],[360,800],[390,844],[430,932],[667,375],[844,390]
   const start = src.lastIndexOf('const arenaState = arenaRef.current;', end);
   assert.ok(start > 0 && end > start);
   const { camera, home, seat, target } = setup(w,h);
+  seat.resize(w/h);
   const layer = new Group(),
     token = new Group(),
     dice = new Group(),
@@ -883,19 +884,14 @@ test('production Ludo gesture callback accepts horizontal yaw only and preserves
   assert.deepEqual(calls,[['seatZoom',.9],['overheadZoom',1.1]]);
 });
 
-test('the live Ludo resize keeps the playable rails visible from the Turi eye through turns and rotation', () => {
+test('resizing the live Ludo seat preserves Snake scale, local taps and the view of each active side', () => {
   // Sampled from a four-seat match with the real Turi GLB and board root.
   const { camera, target, seat } = setup();
-  const eye = new Vector3(-.01178,.53464,1.10059);
+  const eye = new Vector3(-.01106,.52474,.98743);
   const home = new Vector3(0,.07477,-.01734);
-  const {board, stops, pads} = bindTable(seat);
-  const points = [...stops, ...pads.flat()].map(p => board.localToWorld(p.clone()));
-  for (const point of points) point.y = .114;
-  // Include far ends of the board's + shaped track, not the empty cloth.
-  for (const x of [-.488,.488]) for (const z of [-.098,.098]) {
-    points.push(new Vector3(x,.13,z), new Vector3(z,.13,x));
-  }
-  const verify = () => {
+  const { board, stops, pads } = bindTable(seat);
+  const lane = index => [stops[index], ...pads[index]].map(p => board.localToWorld(p.clone()));
+  const verify = points => {
     for (const point of points) {
       const ndc = point.clone().project(camera);
       assert.ok(Math.abs(ndc.x)<.98 && Math.abs(ndc.y)<.83 && Math.abs(ndc.z)<1, ndc.toArray());
@@ -909,19 +905,72 @@ test('the live Ludo resize keeps the playable rails visible from the Turi eye th
     assert.ok(!seat.automaticYaw(new Vector3(1,0,0),1/60,false,Math.PI/2), 'invalidate saved turn on resize');
     assert.ok(seat.morning(eye,home,neutral));
     seat.rememberSeatedPose();
-    const lens=camera.fov;
-    assert.ok(w<h ? lens>78 && lens<=125 : lens===78);
-    verify();
+    assert.equal(camera.fov,SEATED_PLAYER_VIEW.fov);
+    assert.equal(camera.zoom,1);
+    // Compare perspective magnification at the felt, board and far player's head.
+    const reference = new PerspectiveCamera(SEATED_PLAYER_VIEW.fov, w/h, camera.near, camera.far);
+    reference.position.copy(eye).y += .18;
+    reference.lookAt(home);
+    reference.updateMatrixWorld();
+    for (const point of [new Vector3(.65,.075,0), new Vector3(.25,.1,.25), new Vector3(.1,.55,-1.03)]) {
+      assert.ok(point.clone().project(camera).distanceTo(point.clone().project(reference)) < 1e-9);
+    }
+    verify([...lane(0), ...lane(2)]);
     for (const x of [-1,1]) {
-      for(let f=0;f<100;f++) seat.automaticYaw(new Vector3(x,.1,0),1/60,false,26*Math.PI/180);
+      for(let f=0;f<100;f++) seat.automaticYaw(new Vector3(x,.1,0),1/60,false,SEATED_PLAYER_VIEW.yawLimit);
       assert.equal(Math.sign(target.x), Math.sign(x));
-      assert.equal(camera.fov,lens);
-      assert.ok(camera.position.distanceTo(eye.clone().add(new Vector3(0,.18,0)))<1e-10);
-      verify();
+      assert.equal(camera.fov,SEATED_PLAYER_VIEW.fov);
+      assert.ok(camera.position.equals(reference.position));
+      verify(lane(x > 0 ? 1 : 3));
     }
   }
   seat.interrupt();
   assert.equal(camera.fov,78, 'overhead uses the original projection');
+});
+
+test('only highlighted moves near an edge widen the seated view until a choice is made', () => {
+  const { camera, seat } = setup();
+  const eye = new Vector3(-.01106,.52474,.98743);
+  const home = new Vector3(0,.07477,-.01734);
+  const { board } = bindTable(seat);
+  const tokens = [-.455,.455,.08,-.08].map(x => {
+    const token = new Group();
+    token.position.copy(board.worldToLocal(new Vector3(x,.114,.065)));
+    board.add(token);
+    return token;
+  });
+  const src = readFileSync(new URL('../webapp/src/pages/Games/LudoBattleRoyal.jsx',import.meta.url),'utf8');
+  const selection = src.slice(src.indexOf('  const clearHumanSelection ='), src.indexOf('  const scheduleHumanAutoRoll ='));
+  const [begin, clear] = vm.runInNewContext(selection + '\n[beginHumanSelection, clearHumanSelection]', {
+    stateRef: { current: { turn: 0, tokens: [tokens] } }, humanSelectionRef: { current: null },
+    cameraTurnStateRef: { current: { framing: seat } }, useCallback: fn => fn,
+    clearTokenHighlight() {}, setTokenHighlight() {}, setUi() {}
+  });
+  seat.resize(390/844);
+  begin(4,[{token:2},{token:3}]);
+  seat.morning(eye,home,neutral);
+  assert.equal(camera.fov,78);
+  assert.ok(Math.abs(tokens[0].getWorldPosition(new Vector3()).project(camera).x)>1);
+  begin(3,[{token:0},{token:1},{token:3}]);
+  for (const [width,height] of [[390,844],[320,900],[844,390],[360,800]]) {
+    seat.resize(width/height);
+    seat.morning(eye,home,neutral);
+    const lens = camera.fov;
+    assert.ok(width < height ? lens > 78 && lens < 110 : lens === 78);
+    for (const token of tokens) {
+      const point = token.getWorldPosition(new Vector3()).project(camera);
+      assert.ok(Math.abs(point.x) < .9 && Math.abs(point.y) < .8);
+      const pointer = new Vector2(point.x,point.y);
+      assert.equal(nearestLudoTouch(tokens,camera,pointer,{width,height}),token);
+    }
+    seat.morning(eye.clone().setY(eye.y+.004),home,neutral);
+    assert.equal(camera.fov,lens,'idle animation leaves touch targets steady');
+  }
+  seat.rememberSeatedPose();
+  clear();
+  assert.equal(seat.automaticYaw(new Vector3(1,0,0),1/60,false,SEATED_PLAYER_VIEW.yawLimit),false);
+  seat.morning(eye,home,neutral);
+  assert.equal(camera.fov,78);
 });
 
 test('Ludo touch fallback selects only the nearest visible legal piece in CSS pixels', () => {
