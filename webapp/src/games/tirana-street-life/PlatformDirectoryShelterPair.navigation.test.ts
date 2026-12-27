@@ -27,6 +27,7 @@ function recordInk(){
     restore(){frame=frames.pop()!;},
     scale(x:number,y:number){frame.sx*=x;frame.sy*=y;},
     translate(x:number,y:number){frame.x+=frame.sx*x;frame.y+=frame.sy*y;},
+    measureText(word:string){return {width:word.length*14};},
     fillText(word:string,x:number,y:number){
       ink.push({word,x:frame.x+frame.sx*x,y:frame.y+frame.sy*y});
     },

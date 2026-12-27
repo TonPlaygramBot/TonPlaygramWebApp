@@ -17,7 +17,6 @@ import {linkStreetSky} from '../tirana-neighbourhood/streetSky';
 import {centralReliefPalette,markCentralRelief,indexCentralWalls} from './centralReliefGrid.mjs';
 import {installCentralRelief} from './centralReliefMaterial';
 import {DEDICATED_ACCESS_BUILDING_IDS} from '../tiranastreets/shared/rooftopSiteConfig.mjs';
-import {StreetBasketVisuals} from './streetBasketVisuals.mjs';
 import {aliDemiFurnitureVisible, buildAliDemiFurniture} from './aliDemiFurniture.mjs';
 import { addClockPortalPhoto } from './clockPortalPhoto';
 import { loadSoloFacadeTextures, refreshSoloFacadeNormals } from './soloFacadeTextures';
@@ -124,7 +123,6 @@ export class CityRenderer {
   protected get usesSoloSignalControls(): boolean { return false; }
   protected get usesAliDemiFurniture(): boolean { return false; }
   private aliDemiFurniture?: THREE.Group;
-  private streetBaskets?: StreetBasketVisuals;
   fps = 60;
   quality: GraphicsPreset = 'balanced';
   qualitySetting: GraphicsSetting = 'auto';
@@ -574,8 +572,7 @@ export class CityRenderer {
     prepareCityAssetTextures(gltf.scene,this.renderer.capabilities.getMaxAnisotropy());
     if (this.usesAliDemiFurniture) {
       this.aliDemiFurniture = buildAliDemiFurniture(gltf.scene);
-      this.streetBaskets = new StreetBasketVisuals(gltf.scene);
-      this.scene.add(this.aliDemiFurniture,this.streetBaskets.group);
+      this.scene.add(this.aliDemiFurniture);
     }
     const tree = template("tree");
     if (tree) {
@@ -1459,7 +1456,6 @@ export class CityRenderer {
     for (const cell of this.mappedTreeCells) cell.group.visible =
       Math.hypot(cell.x - this.camera.position.x, cell.z - this.camera.position.z) <
       (this.quality === "battery" ? 140 : 260);
-    this.streetBaskets?.update(this.camera.position.x,this.camera.position.z,this.quality === "battery");
     if (this.aliDemiFurniture) this.aliDemiFurniture.visible = aliDemiFurnitureVisible(
       this.camera.position.x, this.camera.position.z, this.quality === "battery",
     );
@@ -1581,7 +1577,6 @@ export class CityRenderer {
     this.aliDemiFurniture?.traverse(node => {
       if (node instanceof THREE.InstancedMesh) node.dispose();
     });
-    this.streetBaskets?.dispose();
     this.disposeObject(this.scene);
     this.models.forEach((m) => this.disposeObject(m));
     this.worldTextures.forEach((t) => t.dispose());

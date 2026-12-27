@@ -45,3 +45,21 @@ merged central boulevard cell at grid coordinate (0, 1). The street
 startup and hillside tests continue to check the original road and
 explicit path heights. The coverage and ray tests do not measure frame
 rate on a phone.
+
+## Kerb finish and sloping approaches
+
+The first component of `corridorMaterial` is still 31 on a curb face.
+The second carries the local rise above the asphalt in millimetres,
+from 25 at a dropped lip to 140 on a regular run. The height is taken
+before world elevation and interpolated when an overlapping edge is
+trimmed. Subtracting the existing vertical UV depth gives the distance
+to the foot of the curb. Contact shading and mineral deposits use this
+distance, so their lower edge follows the slope. No extra attribute,
+mesh, texture request or per-frame terrain query is needed.
+
+On the top, both long joints at 195 and 352 mm have normal relief.
+The slope is mirrored on the opposite sidewalk. Close paving blocks
+have rounded mortar corners and use the existing scan with the old
+underlying grid normal suppressed. The close scan still uses the existing
+quality tiers. These finishes are art direction for the mapped surfaces.
+They do not establish a new survey of individual pavement materials.

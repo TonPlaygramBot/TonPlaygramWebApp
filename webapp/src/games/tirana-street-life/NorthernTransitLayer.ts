@@ -1,3 +1,4 @@
+import {shelterGlazing} from './shelterGlazing';
 import { finish, transitFinish } from './TransitFinish';
 import { transitRodFinish } from './TransitRodFinish';
 import type {PublicSeat} from './SeatedResidents';
@@ -194,25 +195,7 @@ export class NorthernTransitLayer {
     rect.setUsage(T.DynamicDrawUsage);
     this.panels.geometry.setAttribute('panelRect',rect);
     this.clock.bind(this.print,(TRANSIT_INK['shelter-name'][1]-4)/atlasWidth);
-    // A pair of ceramic frit bands on each pane, tied to its own UVs. Their
-    // physical height matches across both the return glass and the back.
-    this.glazing.onBeforeCompile=shader=>{
-      shader.vertexShader='varying vec2 vGlazing;\n'+shader.vertexShader.replace('#include <uv_vertex>',
-        '#include <uv_vertex>\nvGlazing=uv;');
-      shader.fragmentShader='varying vec2 vGlazing;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
-        #include <color_fragment>
-        vec2 p=vGlazing*vec2(24.,43.);
-        float fade=1.-smoothstep(.36,1.,fwidth(p.x));
-        float band=min(abs(p.y-10.5),abs(p.y-22.5));
-        float dotInk=(1.-smoothstep(.22,.33,length(fract(p)-.5)))*(1.-step(1.,band));
-        float edge=min(vGlazing.x,1.-vGlazing.x);
-        float border=1.-smoothstep(.005,.011,edge);
-        float ink=max(dotInk,border)*fade;
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.765,.895,.844),ink);
-        diffuseColor.a+=.47*ink;
-      `);
-    };
-    this.glazing.customProgramCacheKey=()=> 'tirana-bus-shelter-glass';
+    shelterGlazing(this.glazing);
   }
 
   private clock=new ShelterClock();
@@ -313,7 +296,7 @@ export class NorthernTransitLayer {
       this.box(ink,0,2.46,0,1.24,.56,.1);
       this.label(slot,'post-name',0,2.46,.053,1.2,.51);
       this.label(slot,'post-name',0,2.46,-.053,1.2,.51,true);
-      this.box(trim,0,.58,0,.15,.036,.15);
+      this.box(trim,0,.58,0,.156,.036,.156); // Stand 3 mm proud of the boot to avoid coplanar faces.
       this.box(ink,0,2.13,0,.112,.1,.112);
       // Rain cap and folded edges sit behind both printed faces. The route
       // colour starts at the foot of the post for easier street-level spotting.
@@ -322,19 +305,39 @@ export class NorthernTransitLayer {
       if(refs.length){
         const h=.36/refs.length;
         for(const [i,ref] of refs.entries()){
-          this.box(POST_COLOURS[ref]??0x68bcb8,0,.824+i*h,0,.106,h*.84,.106);
+          this.box(POST_COLOURS[ref]??0x68bcb8,0,.713+(i+.5)*h,0,.106,h*.84,.106);
         }
       }
       if(detail){
+        // Crimped stainless sleeves and dark isolation rings retain the
+        // colour bands below even the lowest double-sided route case.
+        for(const y of [.692,1.094]){
+          this.rod(ink,.065,0,y-.018,0,0,y+.018,0);
+          this.rod(stainless,.068,0,y-.008,0,0,y+.008,0);
+        }
         this.box(0x384f59,0,2.189,0,1.253,.022,.141);
-        for(const side of [-1,1])this.box(stainless,side*.61,2.46,0,.016,.527,.134);
+        // Return the fascia accent around each end. The aluminium rail
+        // needs to clear the 620 mm half-width of the backing on approach.
+        for(const side of [-1,1]){
+          this.box(stainless,side*.622,2.46,0,.016,.527,.134);
+          this.box(0x227c81,side*.63,2.46,0,.008,.359,.092);
+        }
+        for(const y of [2.238,2.68])this.rod(ink,.011,-.635,y,0,.635,y,0);
       }
       if (card) {
         this.box(ink,0,1.48,0,.974,.682,.125);
         this.box(stainless,0,1.48,0,.938,.64,.132);
-        if(detail)for(const edge of [-1,1]){
-          this.box(0x546877,0,1.48+edge*.337,0,.982,.027,.155);
-          this.box(trim,edge*.478,1.48,0,.026,.65,.152);
+        if(detail){
+          // Folded rain hood and drip edges project past both printed
+          // faces. Through bolts sit in the side rails, outside the ink.
+          this.box(stainless,0,1.833,0,1.016,.019,.212);
+          for(const side of [-1,1]){
+            this.box(0x546877,0,1.48+side*.337,0,.982,.027,.155);
+            this.box(trim,side*.478,1.48,0,.026,.65,.152);
+            this.box(ink,0,1.816,side*.099,1.016,.021,.014);
+            for(const y of [1.209,1.751])
+              this.rod(stainless,.009,side*.478,y,-.082,side*.478,y,.082);
+          }
         }
         this.label(slot,'post-card',0,1.48,.069,.908,.612);
         this.label(slot,'post-card',0,1.48,-.069,.908,.612,true);

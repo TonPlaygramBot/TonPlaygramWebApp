@@ -4,6 +4,7 @@ import {keepInferredTree,keepLampCollider} from '../tirana-environment/fixturePl
 import {keepStaticFixture} from '../tirana-environment/urbanLampRegistry.mjs';
 import {dressFixture,signalOptics,SIGNAL_MOUNT,SIGN_MOUNT} from './StreetOptics';
 import {LitterBinDetail,DUMPSTER_DETAIL} from './LitterBinDetail';
+import {LitterBins} from './LitterBins';
 import {RECYCLING_DETAIL,updateWasteDetails} from './recyclingDetail';
 import {todiWasteRestorations} from './todiWasteRestorations.mjs';
 import {pointInUrbanBounds} from '../tiranastreets/shared/urbanBounds.mjs';
@@ -49,7 +50,7 @@ function prepareShrub(geometry:T.BufferGeometry){
 export class CityCompletionLayer {
  readonly group=new T.Group();
  readonly trees:MatureTreeLayer;
- private readonly litterDetail=new LitterBinDetail();
+ private readonly litterDetail:LitterBins;
  private readonly dumpsterDetail=new LitterBinDetail(DUMPSTER_DETAIL);
  private readonly recyclingDetail=new LitterBinDetail(RECYCLING_DETAIL);
  private readonly recyclingEnabled:boolean;
@@ -67,6 +68,7 @@ export class CityCompletionLayer {
    private readonly hedges?:HedgeOwner){
   this.paving=options.paving;
   this.recyclingEnabled=data===CITY_COMPLETION;
+  this.litterDetail=new LitterBins(data===CITY_COMPLETION);
   this.group.name='Tirana:mapped-city-completion';
   this.group.add(this.litterDetail.group,this.dumpsterDetail.group,this.recyclingDetail.group);
   const trackExclusion=options.track?ribbonExclusion(options.track):()=>false;

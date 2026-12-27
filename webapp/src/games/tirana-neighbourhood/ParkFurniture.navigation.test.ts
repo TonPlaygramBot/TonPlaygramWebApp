@@ -115,3 +115,53 @@ it('respects exact radius crossings, battery switches, teleports and queued upda
     }
   }finally{layer.dispose();}
 });
+
+it.each([0,4])('fastens both arm sockets entirely on solid slats (finish %i)',style=>{
+  const g=benchKit(style),material=new T.MeshBasicMaterial();
+  const p=g.getAttribute('position'),finish=g.getAttribute('benchFinish');
+  const mesh=new T.Mesh(g,material);
+  try{
+    // Gather the outer flange vertices at the mounting plane. Each point
+    // must contact a slat face, including across the narrower metal strips.
+    const tilt=.152;
+    const front=new T.Vector3(0,Math.sin(tilt),-Math.cos(tilt));
+    const up=new T.Vector3(0,1,0);
+    const rear=new T.Vector3(0,.73,.263+(.73-.652)*Math.tan(tilt)-.051/Math.cos(tilt))
+      .addScaledVector(front,.021);
+    for(const x of [-.615,.615]){
+      const foot=new T.Vector3(x,.478,style===0?-.22:-.171875);
+      rear.x=x;
+      for(const [centre,axis] of [[rear,front],[foot,up]]){
+        const ring=new Set<string>();
+        for(let i=0;i<p.count;i++){
+          if(finish.getX(i)!==0)continue;
+          const point=new T.Vector3().fromBufferAttribute(p,i);
+          const delta=point.clone().sub(centre);
+          if(Math.abs(delta.dot(axis))>1e-5||Math.abs(delta.length()-(style===0?.033:.024))>1e-5)continue;
+          ring.add(point.toArray().join('/'));
+          const ray=new T.Raycaster(point.addScaledVector(axis,.001),axis.clone().negate(),0,.002);
+          expect(ray.intersectObject(mesh).some(hit=>finish.getX(hit.face!.a)===(style===0?1:3))).toBe(true);
+        }
+        expect(ring.size).toBe(6);
+      }
+    }
+  }finally{g.dispose();material.dispose();}
+});
+
+it.each([0,1,4,5])('keeps all eight anchors on the rigid part of the four moving plates (finish %i)',style=>{
+  const g=benchKit(style),p=g.getAttribute('position');
+  try{
+    const depth=style===1?.12:.185;
+    for(const x of [-.615,.615])for(const z of [-depth,depth])for(const side of [-1,1]){
+      let head=0;
+      for(let i=0;i<p.count;i++){
+        const dx=(p.getX(i)-x)*side,dz=Math.abs(p.getZ(i)-z);
+        if(dx<.03||dx>.063||dz>.015)continue;
+        expect(p.getY(i)).toBeLessThan(.044);
+        expect(Math.abs(p.getZ(i))).toBeGreaterThan(.04);
+        head=Math.max(head,p.getY(i));
+      }
+      expect(head).toBeCloseTo(.03,5);
+    }
+  }finally{g.dispose();}
+});

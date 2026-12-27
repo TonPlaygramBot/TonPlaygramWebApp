@@ -470,7 +470,7 @@ test('only mapped illuminated shelters use the two existing diffusers in the str
     expect(boxes.material.emissiveIntensity).toBe(0);
     transit.setNightRetail();
     expect(boxes.material.emissiveIntensity).toBeGreaterThan(0);
-    const shader={vertexShader:T.ShaderLib.standard.vertexShader,fragmentShader:T.ShaderLib.standard.fragmentShader};
+    const shader={uniforms:{},vertexShader:T.ShaderLib.standard.vertexShader,fragmentShader:T.ShaderLib.standard.fragmentShader};
     boxes.material.onBeforeCompile(shader as T.WebGLProgramParametersWithUniforms,{} as T.WebGLRenderer);
     expect(shader.fragmentShader).toContain('totalEmissiveRadiance *= step(5.5,vFinish)');
     expect(transit.group.children.some(part=>part instanceof T.Light)).toBe(false);

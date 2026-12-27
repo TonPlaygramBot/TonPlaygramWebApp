@@ -1,3 +1,4 @@
+import {shelterGlazing} from './shelterGlazing';
 import {paintGenericFasciaText} from './genericFasciaText';
 import {stopMount} from './stopMount';
 import type {PavingSource} from '../tirana-neighbourhood/raisedPaving';
@@ -81,6 +82,7 @@ export class StreetLifeLayer {
  private near:(p:Point,r:number,n:number)=>Model[];
  private nearTodi?:(p:Point,r:number,n:number)=>Model[];
  private nearArterial?:(p:Point,r:number,n:number)=>Model[];
+ private shelterGlass?:T.InstancedBufferAttribute;
  private surfaces?:ReturnType<typeof transitFinish>;
  private meshes=new Map<string,T.InstancedMesh>();
  private labels:T.InstancedMesh;private atlas:T.CanvasTexture;
@@ -367,6 +369,7 @@ export class StreetLifeLayer {
    const geo=shape==='cylinder'?new T.CylinderGeometry(1,1,1,8):shape==='cone'?new T.ConeGeometry(1,1,8):new T.BoxGeometry(1,1,1);
    const limit=this.labelsOnly?(authoredEntrances||regionalMarketCount?48*24:48):6720+(shape==='box'?boxExtra:0);
    const mesh=new T.InstancedMesh(geo,shape==='glass'?this.glassMaterial:this.material,capacity(shape,limit));
+   if(shape==='glass'&&data.stops.length)this.shelterGlass=shelterGlazing(this.glassMaterial,mesh);
    if(shape==='box'&&data.stops.length&&!labelsOnly)this.surfaces=transitFinish(mesh,this.material);
    mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.castShadow=true;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.meshes.set(shape,mesh);this.group.add(mesh);
   }
@@ -546,6 +549,7 @@ export class StreetLifeLayer {
       distance<(battery?34:58);
     const mesh=closeAwning?this.awning!:this.meshes.get(p.shape)!;if(mesh.count>=mesh.instanceMatrix.count)continue;
     this.dummy.position.fromArray(p.p);this.dummy.scale.fromArray(p.s);this.dummy.rotation.set(p.pitch||0,0,0);this.dummy.updateMatrix();
+    if(p.shape==='glass')this.shelterGlass?.setX(mesh.count,model.type==='stop'?1:0);
     if(p.shape==='box'&&!closeAwning&&this.surfaces)
       this.surfaces.tags.setX(mesh.count,finish[p.transitFinish??'plain']);
     mesh.setMatrixAt(mesh.count,this.dummy.matrix.premultiply(this.parent.matrix));mesh.setColorAt(mesh.count++,this.color.setHex(p.color));
@@ -610,6 +614,7 @@ export class StreetLifeLayer {
   if(this.surface)uploadRetailBatch(this.surface,this.surface.geometry.getAttribute('instanceSurface') as T.InstancedBufferAttribute);
   this.meshes.forEach((mesh,shape)=>{
     if(shape==='box'&&this.surfaces)uploadRetailBatch(mesh,this.surfaces.tags);
+    else if(shape==='glass'&&this.shelterGlass)uploadRetailBatch(mesh,this.shelterGlass);
     else uploadRetailBatch(mesh);
   });
   uploadRetailBatch(this.labels,uv,power);

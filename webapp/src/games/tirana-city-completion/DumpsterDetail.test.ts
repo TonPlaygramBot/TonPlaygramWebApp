@@ -18,6 +18,7 @@ test('actual licensed bin loads without extra decoders, fits legacy clearance, a
   await spy.mock.results[0].value;
   const chosen=layer.update(points,viewer,false);
   expect(chosen.size).toBe(16);expect(chosen.has(points[20])).toBe(false);
+  expect(layer.group.children).toHaveLength(1); // all three primitives share the same material
   const box=new Box3(), m=new Matrix4();
   for(const o of layer.group.children as InstancedMesh[]){
    o.getMatrixAt(0,m);o.geometry.computeBoundingBox();

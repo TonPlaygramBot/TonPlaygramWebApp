@@ -5,7 +5,7 @@ import {SIDEWALK_HEIGHT} from '../tiranastreets/shared/streetLayout.mjs';
 import {pavementFrame} from '../tirana-environment/pavementFinish.mjs';
 import {generatedPavingRing,roadBendCaps,roadSurfaceIndex} from '../tirana-environment/roadSurfaceCore.mjs';
 import {surfaceGeometry} from '../tirana-environment/riverGeometry';
-import {attachedSide,CrossingSlopes,CurbBatch,CURB_STYLE,LIP_LEVEL} from './sidewalkLevels';
+import {attachedSide,CrossingSlopes,CurbBatch,CURB_STYLE,LIP_LEVEL,ROAD_LEVEL} from './sidewalkLevels';
 import {UrbanRoadCells} from './UrbanRoadCells';
 import {samplePaving} from './streetSampling';
 
@@ -111,6 +111,30 @@ test('walk crossings and signal beds drop to a smooth lip, retaining draped grou
     expect(top.getAttribute('normal').count).toBe(top.getAttribute('position').count);
     top.dispose();
   }
+});
+
+test('contact on the face follows the dropped lip independently of world elevation',()=>{
+  const crossing=new CrossingSlopes([{a:[0,1],b:[0,5],walk:true,w:2.4,tags:{footway:'crossing'}}],[]);
+  const top=apron(),p=top.getAttribute('position');
+  for(let i=0;i<p.count;i++)p.setY(i,p.getY(i)+28+.052*p.getX(i));
+  const batch=new CurbBatch(bounds,3,crossing);
+  batch.add(top,6,projection);
+  const side=finish(batch),pos=side.getAttribute('position'),uv=side.getAttribute('uv');
+  const material=side.getAttribute('corridorMaterial'),heights=new Set<number>();
+  expect(material.array).toBeInstanceOf(Uint8Array);
+  expect(material.itemSize).toBe(2);
+  let error=0;
+  for(let i=0;i<pos.count;i++){
+    const ground=28+.052*pos.getX(i);
+    const height=pos.getY(i)-ground+uv.getY(i)*3-ROAD_LEVEL;
+    error=Math.max(error,Math.abs(height-material.getY(i)/1000));
+    heights.add(material.getY(i));
+  }
+  expect(error).toBeLessThan(.00051);
+  expect(Math.min(...heights)).toBe(25);
+  expect(Math.max(...heights)).toBe(140);
+  expect(heights.size).toBeGreaterThan(2);
+  side.dispose();top.dispose();
 });
 
 test('source eligibility is counted per side before terrain and junction cuts',()=>{
