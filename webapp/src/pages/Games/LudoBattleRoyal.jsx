@@ -5,7 +5,7 @@ import { ludoChairBearing, ludoLocalChairInset } from '../../utils/ludoSeatLayou
 import { createLudoPremiumTileGeometry, applyLudoPremiumTileMaterial, applyLudoCenterUV, createLudoPremiumBoardCarrier, acquireLudoGlaze, releaseLudoGlaze, createLudoGoldCellInlay, paintLudoHomeEmblem, paintLudoSafeSeal, paintLudoGoBacking } from '../../utils/ludoPremiumBoardSurface.ts';
 import { chooseDistinctLudoAiFlags } from '../../utils/ludoAiPresentation.js';
 import { acquireBoardSurfaceFinish, releaseBoardSurfaceFinish } from '../../utils/boardSurfaceFinish.js';
-import { createLudoSeatCamera } from '../../utils/ludoSeatCamera';
+import { createLudoSeatCamera, nearestLudoTouch } from '../../utils/ludoSeatCamera';
 import { bindDiceBoardGestures, zoomDiceBoard, recenterDiceBoardYaw } from '../../utils/diceBoardGestures.mjs';
 import { ludoParkedWeaponLength } from '../../utils/ludoParkedWeaponScale.js';
 import { resolveLudoVolleyCameraPose, LUDO_IMPACT_PROGRESS, applyLudoCinematicPose, resolveLudoDiceCameraTarget, LUDO_CAMERA_PRESENTATION, resolveLudoBroadcastDuration } from '../../utils/ludoCameraPresentation';
@@ -9029,8 +9029,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       const h = host.clientHeight;
       if (w <= 0 || h <= 0) return;
       const oldAspect = camera.aspect;
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
+      framing.resize(w / h);
       if (saved3dCameraStateRef.current && oldAspect !== camera.aspect) {
         applyCameraViewMode(true, true);
       } else if (overheadRef.current) {
@@ -9242,7 +9241,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
 
     if (overheadRef.current) applyCameraViewMode(true);
     void rebuildParkedCaptureVehicles();
-    const attemptDiceRoll = (clientX, clientY) => {
+    const attemptDiceRoll = (clientX, clientY, touch) => {
       const dice = diceRef.current;
       const rollFn = rollDiceRef.current;
       const state = stateRef.current;
@@ -9264,14 +9263,14 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
       pointer.set(x, y);
       raycaster.setFromCamera(pointer, camera);
       const hit = raycaster.intersectObject(dice, true);
-      if (hit.length) {
+      if (hit.length || (touch && nearestLudoTouch([dice], camera, pointer, rect))) {
         rollFn();
         return true;
       }
       return false;
     };
 
-    const attemptHumanSelection = (clientX, clientY) => {
+    const attemptHumanSelection = (clientX, clientY, touch) => {
       const state = stateRef.current;
       const selection = humanSelectionRef.current;
       if (
@@ -9293,7 +9292,6 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         .filter(Boolean);
       if (!tokens.length) return false;
       const hits = raycaster.intersectObjects(tokens, true);
-      if (!hits.length) return false;
       let targetToken = null;
       for (const hit of hits) {
         const group = hit.object?.userData?.tokenGroup;
@@ -9302,6 +9300,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
           break;
         }
       }
+      if (!targetToken && touch) targetToken = nearestLudoTouch(tokens, camera, pointer, rect);
       if (!targetToken) return false;
       const option = selection.options.find(
         (opt) => state.tokens?.[0]?.[opt.token] === targetToken
@@ -9337,10 +9336,10 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         if (!state || state.turn !== 0 || state.winner != null || state.animation) return null;
         return humanSelectionRef.current ?? uiRef.current?.turnCycle ?? 0;
       },
-      tap({ clientX, clientY }) {
+      tap({ clientX, clientY, pointerType }) {
         if (attemptWeaponQuickSwap(clientX, clientY)) return;
-        if (attemptHumanSelection(clientX, clientY)) return;
-        attemptDiceRoll(clientX, clientY);
+        if (attemptHumanSelection(clientX, clientY, pointerType === 'touch')) return;
+        attemptDiceRoll(clientX, clientY, pointerType === 'touch');
       },
       look(dx) {
         if (!LUDO_CAMERA_CUSTOM_LOOK_ENABLED) return;

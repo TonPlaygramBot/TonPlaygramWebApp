@@ -1,4 +1,4 @@
-import { MathUtils, PerspectiveCamera, Vector3, type Object3D } from 'three';
+import { MathUtils, PerspectiveCamera, Vector3, type Object3D, type Vector2 } from 'three';
 
 type Look = { yaw: number; pitch: number; active: boolean };
 const finite = (p?: Vector3 | null): p is Vector3 =>
@@ -6,6 +6,38 @@ const finite = (p?: Vector3 | null): p is Vector3 =>
 const clamp = MathUtils.clamp;
 // Match the current Snake & Ladder fixed-lens seated view.
 const SNAKE_STYLE_SEAT_LIFT = 0.18;
+// The outside pieces on the production rails span about 54° from the
+// raised seat. Allow room for their crowns and a small turn towards the die.
+const RAIL_HALF_ANGLE = MathUtils.degToRad(30);
+const SEAT_HALF_ANGLE = RAIL_HALF_ANGLE + MathUtils.degToRad(4);
+
+/** After a direct mesh miss, allow a 44 CSS-pixel touch target for the
+ * nearest legal piece or die. The pointer is the raycaster's canvas NDC. */
+export function nearestLudoTouch<T extends Object3D>(
+  pieces: T[], camera: PerspectiveCamera, pointer: Vector2,
+  viewport: { width: number; height: number }
+): T | null {
+  const { width, height } = viewport;
+  if (!(width > 0 && height > 0)) return null;
+  let nearest: T | null = null;
+  let best = 22 * 22;
+  const point = new Vector3();
+  for (const piece of pieces) {
+    let ancestor: Object3D | null = piece;
+    while (ancestor && ancestor.visible) ancestor = ancestor.parent;
+    if (ancestor) continue;
+    piece.getWorldPosition(point).project(camera);
+    if (Math.abs(point.x) > 1 || Math.abs(point.y) > 1 || Math.abs(point.z) > 1) continue;
+    const dx = (point.x - pointer.x) * width / 2;
+    const dy = (point.y - pointer.y) * height / 2;
+    const distance = dx * dx + dy * dy;
+    if (distance < best) {
+      nearest = piece;
+      best = distance;
+    }
+  }
+  return nearest;
+}
 
 /**
  * Keep the bottom seat at +Z. For a point relative to the target, its
@@ -83,12 +115,13 @@ export function createLudoSeatCamera(
   let yawFov = homeFov, yawNear = homeNear, yawZoom = camera.zoom;
   let yawSeatValid = false, yawLocked = false, yawPlayerEye = false;
   let autoYaw = 0;
+  let seatFov = homeFov, automaticLimit = Infinity;
   const autoDirection = new Vector3(), baseDirection = new Vector3();
   let eyesActive = false;
-  const setEyeView = (enable: boolean) => {
+  const setEyeView = (enable: boolean, seated = false) => {
     eyesActive = enable;
     const compact = 1 - MathUtils.smoothstep(camera.aspect, 0.5, 1.14);
-    const fov = enable ? MathUtils.lerp(homeFov, 116, compact) : homeFov;
+    const fov = seated ? seatFov : enable ? Math.max(seatFov, MathUtils.lerp(homeFov, 116, compact)) : homeFov;
     const near = homeNear;
     if (fov !== camera.fov || near !== camera.near) {
       camera.fov = fov;
@@ -142,6 +175,22 @@ export function createLudoSeatCamera(
   }
   return {
     setRails,
+    /** Change the seated lens only when the canvas changes shape. A token,
+     * a rolling die or a moving head must never cause a zoom. */
+    resize(aspect: number) {
+      if (!(aspect > 0) || !Number.isFinite(aspect)) return;
+      const required = 2 * MathUtils.radToDeg(Math.atan(Math.tan(SEAT_HALF_ANGLE) / aspect));
+      const nextFov = clamp(required, homeFov, 125);
+      if (camera.aspect === aspect && nextFov === seatFov) return;
+      camera.aspect = aspect;
+      seatFov = nextFov;
+      automaticLimit = Math.max(0, Math.atan(Math.tan(MathUtils.degToRad(seatFov / 2)) * aspect) - RAIL_HALF_ANGLE);
+      // Rebuild the fixed yaw anchor on the new viewport. A saved portrait
+      // projection must not leak into landscape during a side player's roll.
+      yawSeatValid = yawLocked = false;
+      autoYaw = 0;
+      camera.updateProjectionMatrix();
+    },
     /** Called only after the normal seated camera has rendered its pose. */
     rememberSeatedPose() {
       if (yawLocked || autoYaw !== 0 || inShot || returning < 1 ||
@@ -160,6 +209,7 @@ export function createLudoSeatCamera(
     automaticYaw(point: Vector3 | null, seconds: number, reduced: boolean, limit: number) {
       if (!yawSeatValid || inShot || returning < 1 || yawLocked ||
           !Number.isFinite(limit) || limit < 0) return false;
+      limit = Math.min(limit, automaticLimit);
       let desiredYaw = 0;
       if (finite(point) && !reduced) {
         baseDirection.subVectors(yawTarget, yawPosition);
@@ -193,7 +243,7 @@ export function createLudoSeatCamera(
       return true;
     },
     isPlayerEye: () => eyesActive && returning >= 1,
-    /** The original fixed lens, with the raised seated angle used by Snake.
+    /** The viewport's fixed lens, with the raised seated angle used by Snake.
      * Keep the modern fit for explicit pinch, unavailable eye and shot return. */
     morning(eye: Vector3 | null, turnTarget: Vector3, look: Look) {
       if (!finite(eye) || !finite(turnTarget) || inShot || returning < 1 ||
@@ -201,7 +251,7 @@ export function createLudoSeatCamera(
       const reach = desired.subVectors(turnTarget, eye);
       reach.y -= SNAKE_STYLE_SEAT_LIFT;
       if (reach.lengthSq() < 1e-6) return false;
-      setEyeView(false);
+      setEyeView(false, true);
       aim.copy(turnTarget);
       aim.x -= reach.z * Math.tan(look.yaw);
       aim.z += reach.x * Math.tan(look.yaw);
@@ -210,7 +260,7 @@ export function createLudoSeatCamera(
       camera.position.y += SNAKE_STYLE_SEAT_LIFT;
       camera.lookAt(aim);
       camera.updateMatrixWorld();
-      // Match Snake's fixed seated lens. A rolling or remote die may leave the
+      // Keep the seated lens fixed. A rolling or remote die may leave the
       // current sightline; it must not force the whole table to zoom out.
       // Explicit pinch and overhead still use the rail-fit solver.
       target.copy(aim);

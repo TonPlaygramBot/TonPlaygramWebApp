@@ -12,7 +12,7 @@ import {
   Raycaster,
   Plane
 } from '../webapp/node_modules/three/build/three.module.js';
-import { createLudoSeatCamera } from '../webapp/src/utils/ludoSeatCamera.ts';
+import { createLudoSeatCamera, nearestLudoTouch } from '../webapp/src/utils/ludoSeatCamera.ts';
 import { LUDO_WEAPON_DIRECTOR_BRIDGE } from '../webapp/src/config/ludoWeaponDirectorBridge.js';
 import {
   applyLudoCinematicPose,
@@ -881,4 +881,68 @@ test('production Ludo gesture callback accepts horizontal yaw only and preserves
   api.zoom(.9); assert.equal(flags.yaw,0); assert.deepEqual(calls,[['seatZoom',.9]]);
   overheadRef.current=true; api.zoom(1.1);
   assert.deepEqual(calls,[['seatZoom',.9],['overheadZoom',1.1]]);
+});
+
+test('the live Ludo resize keeps the playable rails visible from the Turi eye through turns and rotation', () => {
+  // Sampled from a four-seat match with the real Turi GLB and board root.
+  const { camera, target, seat } = setup();
+  const eye = new Vector3(-.01178,.53464,1.10059);
+  const home = new Vector3(0,.07477,-.01734);
+  const {board, stops, pads} = bindTable(seat);
+  const points = [...stops, ...pads.flat()].map(p => board.localToWorld(p.clone()));
+  for (const point of points) point.y = .114;
+  // Include far ends of the board's + shaped track, not the empty cloth.
+  for (const x of [-.488,.488]) for (const z of [-.098,.098]) {
+    points.push(new Vector3(x,.13,z), new Vector3(z,.13,x));
+  }
+  const verify = () => {
+    for (const point of points) {
+      const ndc = point.clone().project(camera);
+      assert.ok(Math.abs(ndc.x)<.98 && Math.abs(ndc.y)<.83 && Math.abs(ndc.z)<1, ndc.toArray());
+      const ray=new Raycaster();
+      ray.setFromCamera(new Vector2(ndc.x,ndc.y),camera);
+      assert.ok(ray.ray.distanceToPoint(point)<1e-9);
+    }
+  };
+  for (const [w,h] of [[360,800],[390,844],[430,932],[320,900],[720,390],[390,844]]) {
+    seat.resize(w/h);
+    assert.ok(!seat.automaticYaw(new Vector3(1,0,0),1/60,false,Math.PI/2), 'invalidate saved turn on resize');
+    assert.ok(seat.morning(eye,home,neutral));
+    seat.rememberSeatedPose();
+    const lens=camera.fov;
+    assert.ok(w<h ? lens>78 && lens<=125 : lens===78);
+    verify();
+    for (const x of [-1,1]) {
+      for(let f=0;f<100;f++) seat.automaticYaw(new Vector3(x,.1,0),1/60,false,26*Math.PI/180);
+      assert.equal(Math.sign(target.x), Math.sign(x));
+      assert.equal(camera.fov,lens);
+      assert.ok(camera.position.distanceTo(eye.clone().add(new Vector3(0,.18,0)))<1e-10);
+      verify();
+    }
+  }
+  seat.interrupt();
+  assert.equal(camera.fov,78, 'overhead uses the original projection');
+});
+
+test('Ludo touch fallback selects only the nearest visible legal piece in CSS pixels', () => {
+  const {camera,seat,eye,home} = setup();
+  const viewport={width:390,height:844};
+  seat.resize(viewport.width/viewport.height);
+  seat.morning(eye,home,neutral);
+  const parent = new Group();
+  const piece = (x,z) => {
+    const p = new Group();
+    p.position.copy(new Vector3(x/(viewport.width/2),0,z).unproject(camera));
+    parent.add(p);
+    return p;
+  };
+  const center = new Vector2();
+  const die=piece(18,.8), token=piece(-9,.8), far=piece(23,.8), behind=piece(0,1.1);
+  assert.equal(nearestLudoTouch([die],camera,center,viewport),die);
+  assert.equal(nearestLudoTouch([die,token],camera,center,viewport),token);
+  assert.equal(nearestLudoTouch([far,behind],camera,center,viewport),null);
+  token.visible=false;
+  assert.equal(nearestLudoTouch([token,die],camera,center,viewport),die);
+  parent.visible=false;
+  assert.equal(nearestLudoTouch([die],camera,center,viewport),null);
 });
