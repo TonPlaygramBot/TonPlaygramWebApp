@@ -102,7 +102,12 @@ export function paintYard(row:readonly number[], near:boolean, box:Box):void {
       const tip = top+.059+(crest ? .039 : 0);
       put(x,(base+tip)/2,0,.038,tip-base,.035,iron);
       if (collar && i===center) put(x,base+.22*(top-base),0,.09,.09,.066,brass,Math.PI/4);
-      if (crest) put(x,tip,0,.055,.055,.058,hash&1 ? brass : enamel,Math.PI/4);
+      if (crest) {
+        // Raised sleeve on the entrance bay. Long return runs use
+        // the lighter stamped rings on each picket instead.
+        if (gate) put(x,top-.058,0,.061,.044,.056,enamel);
+        put(x,tip,0,.055,.055,.058,hash&1 ? brass : enamel,Math.PI/4);
+      }
     }
   }
   function diamonds(start:number,end:number) {
@@ -269,7 +274,10 @@ export function paintYard(row:readonly number[], near:boolean, box:Box):void {
     put(x,cy,-.034,.064,.064,.021,brass,Math.PI/4);
     const lock=x-side*(w/2-.064), grip=high*.68;
     put(lock,grip,-.04,.099,.19,.049,shade);
-    put(lock+side*.047,grip+.022,-.083,.137,.032,.051,brass);
+    // The old lever sat flush against the case. Seat the spindle into
+    // both castings and leave a finger gap without widening the wall.
+    put(lock,grip+.022,-.091,.033,.037,.072,brass);
+    put(lock+side*.047,grip+.022,-.13,.137,.032,.028,brass);
     for(const y of [floor+.11,high-.104])put(x+side*w/2,y,-.038,.053,.106,.071,iron);
   }
 
@@ -293,13 +301,15 @@ export function paintYard(row:readonly number[], near:boolean, box:Box):void {
   put(length/2,.058,-.061,grille,.012,.122,shade);
   for (const edge of [-1,1])
     put(length/2,.064,-.061+edge*.051,grille,.012,.018,iron);
-  for (let i=1;i<8;i++)
-    put(length/2+grille*(i/8-.5),.064,-.061,.035,.011,.101,iron);
+  // Four pressed grates. Reserve three physical seams in the same
+  // footprint and spend the remaining instances on the gate hardware.
+  for (let i=1;i<4;i++)
+    put(length/2+grille*(i/4-.5),.064,-.061,.035,.011,.101,iron);
 
   const postA = a-.151, postB = b+.151;
   const boxX = hash&1 ? postA : postB;
   const bellX = hash&1 ? postB : postA;
-  const entry = Math.min(1.064,height*.613);
+  const entry = Math.min(1.064,height*.613,height-.374);
   put(boxX,entry,-.142,.208,.226,.052,mail);
   put(boxX,entry+.064,-.17,.158,.027,.016,shade);
   put(boxX,entry-.035,-.169,.092,.043,.016,0xece2ce);
@@ -309,5 +319,6 @@ export function paintYard(row:readonly number[], near:boolean, box:Box):void {
   for (const x of [postA,postB]) {
     put(x,height-.161,-.142,.106,.142,.06,0xffe5a2);
     put(x,height-.094,-.142,.159,.044,.071,iron);
+    put(x,height-.237,-.142,.136,.022,.068,iron);
   }
 }

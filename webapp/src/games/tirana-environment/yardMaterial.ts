@@ -67,11 +67,21 @@ const face = /* glsl */ `
   // housing catches the same warm light without an extra PointLight.
   float glass = 1.-step(.001,distance(yardSize,vec3(.106,.142,.06)));
   float pillar = (1.-step(.001,distance(yardSize.xz,vec2(.249,.244)))) * step(.9,-normal.z);
-  // Reuse the pier channel. Only the broad faces of the two lock cases
-  // have a negative tag. Neither the glass nor the night light is modified.
+  // Negative pier tags reuse the varying for close metalwork. Only
+  // the positive pier value can receive the light from the glass.
   float lockSize = min(distance(yardSize,vec3(.079,.156,.095)),
                        distance(yardSize,vec3(.099,.190,.049)));
   float lockFace = (1.-step(.001,lockSize))*step(.9,abs(normal.z));
+  float trim = lockFace;
+  if(abs(normal.z)>.9){
+    // The two pressed sheets are 57 / 58 mm deep. Exclude narrow bars
+    // and blade ends that happen to share the same gauge.
+    if(abs(yardSize.z-.0575)<.00075 && yardSize.x>.5 && yardSize.y>.12) trim=2.;
+    if(distance(yardSize,vec3(.054,.111,.103))<.001) trim=4.;
+  }
+  if(abs(normal.y)<.1 && distance(yardSize.xz,vec2(.038,.035))<.001 && yardSize.y>.38) trim=5.;
+  // Slots belong on the flat upper face only. Span may vary by plot.
+  if(normal.y>.9 && distance(yardSize.yz,vec2(.012,.122))<.001) trim=3.;
   // Only the broad faces of a distant gate or railing have openings.
   // Retain solid end faces to close the three-dimensional frames.
   float profile = 0.;
@@ -80,7 +90,7 @@ const face = /* glsl */ `
     vec4 depths = vec4(${DISTANT_IRON.bars},${DISTANT_IRON.lattice},${DISTANT_IRON.pickets},${DISTANT_IRON.cross});
     profile = dot(1.-step(vec4(.0001),abs(depths-yardSize.z)),vec4(1.,2.,3.,4.));
   }
-  vYardFinish = vec4(yardLevel,mineral-profile,glass,pillar-lockFace);
+  vYardFinish = vec4(yardLevel,mineral-profile,glass,pillar-trim);
 `;
 
 const surface = /* glsl */ `
@@ -138,7 +148,8 @@ const surface = /* glsl */ `
 const hardware = /* glsl */ `
   // Flush hardware uses the existing plate UVs. Fade the millimetre
   // details before they become subpixel as the camera moves away.
-  if(vYardFinish.w<-.5 && pixel<.009){
+  float fitting = -vYardFinish.w;
+  if(fitting>.5 && fitting<1.5 && pixel<.009){
     float aa = max(.0004,pixel*.55);
     vec2 pin = (vMapUv-vec2(.5,.316))*vYardFace.zw;
     float radius = length(pin);
@@ -152,6 +163,43 @@ const hardware = /* glsl */ `
     vec3 plate = mix(diffuseColor.rgb,metal,trim);
     plate = mix(plate,brass,head);
     diffuseColor.rgb = mix(diffuseColor.rgb,plate,1.-smoothstep(.003,.009,pixel));
+  } else if(fitting>1.5 && pixel<.016){
+    float aa = max(.0004,pixel*.55);
+    vec3 coat=diffuseColor.rgb;
+    if(fitting<2.5){
+      // Pressed perimeter bead and four flush fasteners on both faces.
+      // Size the press from the short edge, including narrow custom gates.
+      float rim=min(.041,vYardFace.w*.18);
+      float bead=boundary-rim;
+      float ridge=1.-smoothstep(.002,.006+aa,abs(bead));
+      float valley=1.-smoothstep(.002,.005+aa,abs(bead-.007));
+      float stud=length(edge-vec2(.016));
+      float seat=1.-smoothstep(.006-aa,.006+aa,stud);
+      float head=1.-smoothstep(.004-aa,.004+aa,stud);
+      coat*=1.+1.25*ridge-.68*valley-.58*seat;
+      coat+=vec3(.19,.16,.12)*head;
+    } else if(fitting<3.5){
+      // Each of the four drain sections ends at a support bar. Keep
+      // every slot inside the rails, with rounded ends in metre space.
+      float bay=vYardFace.z*.25;
+      float pitch=bay/max(1.,floor(bay/.046));
+      float u=fract(vMapUv.x*4.)*bay;
+      float dx=abs(mod(u,pitch)-pitch*.5);
+      float slot=length(vec2(dx,max(0.,.038-edge.y)));
+      float cut=1.-smoothstep(.009-aa,.009+aa,slot);
+      float lip=1.-smoothstep(.001,.003+aa,abs(slot-.011));
+      coat=coat*vec3(1.8,1.9,2.)*(1.-.92*cut)+vec3(.044)*lip;
+    } else if(fitting<4.5){
+      // Two pin shoulders on each of the exposed hinge knuckles.
+      float ring=abs(edge.y-.023);
+      coat*=1.+1.6*(1.-smoothstep(.002,.004+aa,ring));
+    } else {
+      // Rolled rings run around all four faces of a vertical picket.
+      float groove=abs(abs(edge.y-.161)-.015);
+      float line=1.-smoothstep(.002,.004+aa,groove);
+      coat=mix(coat,vec3(.23,.155,.062),.74*line);
+    }
+    diffuseColor.rgb=mix(diffuseColor.rgb,coat,1.-smoothstep(.005,.016,pixel));
   }
 `;
 
@@ -170,7 +218,7 @@ export function yardMaterial(): T.MeshStandardMaterial {
   material.userData.environmentSurface=true;
   material.userData.environmentLight='street';
   material.userData.nightIntensity=1.5;
-  material.customProgramCacheKey=()=>'tirana-yard-weathering-v3';
+  material.customProgramCacheKey=()=>'tirana-yard-weathering-v4';
   material.onBeforeCompile = shader=>{
     shader.vertexShader=shader.vertexShader
       .replace('#include <common>','#include <common>\n'+varyings)
