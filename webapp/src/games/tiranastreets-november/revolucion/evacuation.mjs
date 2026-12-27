@@ -148,7 +148,11 @@ function advance(p,agents,s,dt,rankZ) {
   // In each street's own frame the police rear is -Z. A march can pass
   // the parked van. In that case retreat for care behind the moving line
   // instead of carrying a patient back through the gathering to the door.
-  const fieldCare=stopZ>rankZ || stopZ>p.z+.25;
+  // A moving rank can catch up during the final sideways walk to the
+  // kerb. Finish that crossing only while the door is still abreast or
+  // behind. Never turn the patient back toward the crowd to reach it.
+  const crossing=p.routeAge>0 && Math.abs(p.z-stopZ)<=1.1;
+  const fieldCare=stopZ>p.z+.25 || stopZ>rankZ && !crossing;
   const rear=Math.max(-69,Math.min(p.rescueZ,rankZ-1));
   const resting=fieldCare && p.z<=rear+.2;
   const pulling=fieldCare || !p.limping && p.routeAge<1.7 && p.z>Math.max(stopZ,p.rescueZ)+.2;
@@ -247,13 +251,16 @@ export function stepRescue(crowd,frame,dt,nearby,clear) {
 }
 
 export function rescueVelocity(a,frame,dt) {
+  if (!(dt>0)) return;
   const p=a.evac && (frame.blockers ?? frame.recovery)?.session.crowd.agents[a.evac.patient];
   const x=a.lineGoal.x-a.x,z=a.lineGoal.z-a.z;
   const speed=Math.min(5,(p?3.65:a.limping?1.08:1.38)/Math.max(.01,Math.hypot(x,z)));
   const mix=1-Math.exp(-12*dt);
   a.vx+=(x*speed-a.vx)*mix;
   a.vz+=(z*speed-a.vz)*mix;
-  if (!p) a.vz=Math.min(0,a.vz);
+  // Once abreast of the door, brace against residual crowd velocity.
+  // Overshooting it would require the team to reverse the retreat.
+  if (!p) a.vz=Math.min(0,Math.max(z/dt,a.vz));
   if (!p && !x && !z) a.vx=a.vz=0;
   if (p) turnTo(a,p.limping ? p.yaw : Math.atan2(a.x-p.x,a.z-p.z),dt,6.4);
 }

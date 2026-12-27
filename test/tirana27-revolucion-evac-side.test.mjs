@@ -56,6 +56,18 @@ for (const limp of [false,true]) test((limp?'Walking':'Carried')+' officer recov
   assert.ok(!p.extraction && !p.crew.length && !crowd.agents.some(a=>a.evac));
 });
 
+test('a crew crossing to the kerb braces at the doorway without sliding past it or advancing on pause',()=>{
+  const {crowd,frame}=scene(-21.39);
+  const p=crowd.agents[0];
+  Object.assign(p,{knockedOut:2.3,extraction:2.3,supportGrip:1,vz:-1.5});
+  Object.assign(p.lineGoal,{x:-8.29,z:p.z});
+  rescueVelocity(p,frame,0);
+  assert.equal(p.vz,-1.5);
+  rescueVelocity(p,frame,tick);
+  assert.equal(p.vz,0);
+  assert.ok(p.vx<0);
+});
+
 test('a wounded shoulder releases the carry before movement, then a replacement can take the patient',()=>{
   const {s,crowd,advance}=scene();
   const [p,left,right,spare]=crowd.agents;
