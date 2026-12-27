@@ -107,7 +107,8 @@ export function installTonPlayGramArena(scene,renderer,options={}) {
   const bg=new T.Color(0x091523);
   const canvas=renderer?.isWebGLRenderer?renderer.domElement:null;
   let lost=!!renderer?.getContext?.()?.isContextLost?.();
-  let target=lost?null:houseLights(T,renderer);
+  const bakeLights=()=>options.reflections===false?null:houseLights(T,renderer);
+  let target=lost?null:bakeLights();
   if(target)scene.environment=target.texture;
   scene.background=bg;
   scene.add(group);
@@ -147,7 +148,7 @@ export function installTonPlayGramArena(scene,renderer,options={}) {
     if(disposed||!lost)return;
     lost=false;
     if(scene.environment!==oldMap)return;
-    target=houseLights(T,renderer);
+    target=bakeLights();
     scene.environment=target?.texture??oldMap;
   }
   canvas?.addEventListener?.('webglcontextlost',contextLost);

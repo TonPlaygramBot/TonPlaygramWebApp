@@ -161,6 +161,19 @@ const gamesCatalog = [
     keywords: 'ludo zare mos u nxeh',
     image: '/assets/icons/Ludo%20battle%20Royal%20game%20logo.png',
     description: 'Classic ludo chaos in a battle royale lobby.'
+  },
+  {
+    name: 'Backgammon Royal',
+    slug: 'backgammon',
+    route: '/games/backgammon/lobby',
+    careerVenue: 'pazari',
+    category: 'Board',
+    inviteFlow: 'room-code',
+    badge: 'Beta',
+    keywords: 'tavëll tavlla tavell trik trak back gammon',
+    image: '/assets/icons/game-covers/backgammon.jpg',
+    modes: ['Vs AI', 'Online', 'Private room'],
+    description: 'Roll the dice, hit blots and bring all 15 checkers home.'
   }
 ]
 

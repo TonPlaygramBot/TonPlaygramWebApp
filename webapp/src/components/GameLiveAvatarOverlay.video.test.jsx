@@ -674,6 +674,43 @@ describe.each(['checkersbattleroyal', 'poolroyale'])('%s shared live video', (de
   }
 
   if (defaultGame === 'checkersbattleroyal') {
+    it('uses only an active Backgammon seat and its verified account, then stops media on pause', async () => {
+      gameSlug = 'backgammon';
+      await mount('?mode=online&tableId=forged&accountId=other');
+      const renderTable = async (tableId) => {
+        await act(async () => root.render(<BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <GameLiveAvatarOverlay gameSlug={gameSlug} onlineOnly tableId={tableId} matchAccountId="one">
+            <div data-self-player="true"><span className="seat-badge-core">A</span></div>
+            <div data-self-player="false"><span className="seat-badge-core">B</span></div>
+          </GameLiveAvatarOverlay>
+        </BrowserRouter>));
+        await frame();
+      };
+      await renderTable('');
+      expect(button('Turn on live avatar video')).toBeNull();
+      await renderTable('ABCD23');
+      await act(async () => window.dispatchEvent(new CustomEvent('tonplaygram:live-avatar:start')));
+      await frame();
+      expect(getUserMedia).not.toHaveBeenCalled();
+      let verify;
+      socket.emit.mockImplementation((event, payload, ack) => {
+        if (event === 'social:authenticate') verify = ack;
+      });
+      await act(async () => button('Turn on live avatar video').click());
+      await frame();
+      expect(getUserMedia).not.toHaveBeenCalled();
+      await act(async () => verify({ success: true, accountId: 'one' }));
+      await frame();
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+      const roomId = 'live-backgammon-ABCD23';
+      expect(socket.emit).toHaveBeenCalledWith('liveChat:join', expect.objectContaining({ roomId }));
+      await receive('liveChat:participants', { roomId, participants: [] });
+      await renderTable('');
+      expect(stream.getTracks().every(track => track.stop.mock.calls.length === 1)).toBe(true);
+      expect(button('Turn on live avatar video')).toBeNull();
+      expect(socket.emit).toHaveBeenCalledWith('liveChat:leave', { roomId });
+    });
+
     it('tracks visible Snooker photos exactly, without covering controls or leaving a stale frame', async () => {
       gameSlug = 'snookerroyale';
       const snookerRoom = 'live-snookerroyale-match-42';

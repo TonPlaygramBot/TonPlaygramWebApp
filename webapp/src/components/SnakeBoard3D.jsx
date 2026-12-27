@@ -1827,7 +1827,8 @@ function setDiceOrientation(dice, val, quaternion) {
   return q;
 }
 
-function makeDice(theme = {}) {
+// Smaller dice on multi-piece boards can use a lighter mesh with the same pip layout.
+function makeDice(theme = {}, { compact = false } = {}) {
   const dice = new THREE.Group();
 
   const bodyMaterial = new THREE.MeshPhysicalMaterial({
@@ -1866,7 +1867,7 @@ function makeDice(theme = {}) {
   });
 
   const body = new THREE.Mesh(
-    new RoundedBoxGeometry(DICE_SIZE, DICE_SIZE, DICE_SIZE, 6, DICE_CORNER_RADIUS),
+    new RoundedBoxGeometry(DICE_SIZE, DICE_SIZE, DICE_SIZE, compact ? 3 : 6, DICE_CORNER_RADIUS),
     bodyMaterial
   );
   body.castShadow = true;
@@ -1875,8 +1876,8 @@ function makeDice(theme = {}) {
 
   const pipGeo = new THREE.SphereGeometry(
     DICE_PIP_RADIUS,
-    36,
-    24,
+    compact ? 12 : 36,
+    compact ? 8 : 24,
     0,
     Math.PI * 2,
     0,
@@ -1884,7 +1885,7 @@ function makeDice(theme = {}) {
   );
   pipGeo.rotateX(Math.PI);
   pipGeo.computeVertexNormals();
-  const pipRimGeo = new THREE.RingGeometry(DICE_PIP_RIM_INNER, DICE_PIP_RIM_OUTER, 64);
+  const pipRimGeo = new THREE.RingGeometry(DICE_PIP_RIM_INNER, DICE_PIP_RIM_OUTER, compact ? 16 : 64);
   const half = DICE_SIZE / 2;
   const faceDepth = half - DICE_FACE_INSET * 0.6;
   const spread = DICE_PIP_SPREAD;
