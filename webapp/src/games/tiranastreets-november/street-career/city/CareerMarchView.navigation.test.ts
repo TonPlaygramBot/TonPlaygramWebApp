@@ -8,6 +8,7 @@ import { preset } from '../../revolucion/session.mjs';
 import { districts, toWorld } from '../../revolucion/cityWalk.mjs';
 import { toptaniIndex } from '../../revolucion/toptani.mjs';
 import { cityAssetBytes } from '../../cityAssetBytes.mjs';
+import { humanoidBones } from '../humanoidRig.mjs';
 import { CareerMarchView } from './CareerMarchView';
 
 afterEach(() => {
@@ -19,7 +20,8 @@ afterEach(() => {
 // Read the production crowd and police GLBs with real bones and clips.
 // Stand in only for browser image, GPU texture and canvas APIs.
 function browser() {
-  vi.stubGlobal('window', {location: {href:'https://career.test/'}, matchMedia: () => ({matches:true})});
+  const media = {matches:true};
+  vi.stubGlobal('window', {location: {href:'https://career.test/'}, matchMedia: () => media});
   vi.stubGlobal('Image', class { async decode() {} });
   vi.stubGlobal('Path2D', class {});
   const context = new Proxy({}, {get: () => () => ({addColorStop(){},width:140})});
@@ -33,10 +35,11 @@ function browser() {
     this.register(() => ({name:'NO_TEXTURES', loadTexture: async () => new T.Texture()}));
     return parse.call(this, bytes, path);
   });
+  return media;
 }
 
 it('projects live rigs, trucks and a joined objective through all seven Career frames without taking the camera', async () => {
-  browser();
+  const media = browser();
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(65, .55, .035, 1300);
   const player = new T.Group();
   scene.add(player);
@@ -93,6 +96,44 @@ it('projects live rigs, trucks and a joined objective through all seven Career f
       if (tank && white.visible) {
         const site = toWorld(index, tank);
         expect(white.getWorldPosition(position).distanceTo(new T.Vector3(site.x, site.y, site.z))).toBeLessThan(.00001);
+      }
+      if (index === 0) {
+        const reporter = root.getObjectByName('Career · press 17')!;
+        const cam = reporter.getObjectByName('Reporter camera')!;
+        const bones = humanoidBones(reporter);
+        const person = field.press.crew[0];
+        Object.assign(person,{filming:true, slipAge:-1, stagger:0, injury:0, yaw:0, vx:0, vz:-1.5});
+        view.update(march, .033, true);
+        expect(cam.position.y).toBeCloseTo(1.54);
+        media.matches = false;
+        person.filming = false;
+        const leg = bones.get('leftupleg')!;
+        const start = leg.quaternion.clone();
+        view.update(march, .033, true);
+        expect(cam.position.y).toBeCloseTo(1.54);
+        expect(leg.quaternion.angleTo(start)).toBeLessThan(.001);
+        person.z -= .15;
+        march.elapsed += .1;
+        view.update(march, .1, true);
+        expect(cam.position.y).toBeLessThan(1.4);
+        expect(cam.position.y).toBeGreaterThan(1.13);
+        expect(leg.quaternion.angleTo(start)).toBeGreaterThan(.01);
+        for (const [side,x,z] of [['left',-.1,-.062],['right',.085,.051]] as const) {
+          const target = cam.localToWorld(new T.Vector3(x,-.082,z));
+          expect(bones.get(side+'hand')!.getWorldPosition(position).distanceTo(target),side).toBeLessThan(.08);
+        }
+        person.vz = 1.5;
+        person.z += .15;
+        march.elapsed += .1;
+        view.update(march, .1, true);
+        expect(leg.quaternion.angleTo(start)).toBeLessThan(.005);
+        person.slipAge = .6;
+        march.elapsed += .6;
+        view.update(march, .1, true);
+        expect(cam.position.y).toBeLessThan(.85);
+        media.matches = true;
+        view.update(march, .1, true);
+        expect(cam.position.y).toBeCloseTo(1.13);
       }
       expect(camera.position).toEqual(oldPosition);
       expect(camera.quaternion.equals(oldRotation)).toBe(true);

@@ -1,7 +1,7 @@
 import {CareerDistricts,type MarchStatus} from './city/CareerDistricts';
 import {ECONOMY_PROPERTIES} from './cityEconomyCatalog.mjs';
 import {CityMarkers} from './city/CityMarkers';
-import {cityEvents, applyCityTraffic, updateHosts, meters} from './city/events.mjs';
+import {openCityEvents, applyCityTraffic, updateHosts, meters} from './city/events.mjs';
 import {actInCity, hosts, resolveEvent} from './city/careerCity.mjs';
 import {CITY_VENUES, nearbyVenue} from './city/venues.mjs';
 import {applyRoyaleStarter,RoyaleGrenades} from '../battle-royale/royaleStarter.mjs';
@@ -796,7 +796,7 @@ export class StreetCareerRuntime {
     if (this.cityState === this.state && this.state.elapsed < this.cityAt) return;
     this.cityAt = this.state.elapsed + .75;
     this.cityState = this.state;
-    const now = Date.now(), events = cityEvents(now, this.profile.city.last);
+    const now = Date.now(), events = openCityEvents(now, this.profile.city);
     this.marches ??= new CareerDistricts(this.renderer);
     this.marches.sync(events,this.state.players.local);
     if (this.destination?.id?.startsWith('march-')) {
@@ -852,7 +852,7 @@ export class StreetCareerRuntime {
     const p=this.state.players.local;
     if (!this.canMarch ||
         !this.marches || this.marches.joined ||
-        !cityEvents(Date.now(),this.profile.city.last).some(e=>e.serial===serial && e.phase==='riot') ||
+        !openCityEvents(Date.now(),this.profile.city).some(e=>e.serial===serial && e.phase==='riot') ||
         !this.marches.join(serial,p,this.paused,this.settings.volume)) return false;
     this.input.releaseButton('fire');
     this.simulation.intent.fire=false;
@@ -865,7 +865,7 @@ export class StreetCareerRuntime {
   }
   leaveDistrict() {
     if (!this.marches?.joined) return;
-    this.marches.leave();
+    this.marches.leave(true);
     this.afterDistrict();
   }
   private afterDistrict() {
@@ -889,6 +889,8 @@ export class StreetCareerRuntime {
     this.simulation.step(dt);
     if (marches?.active) {
       const height=Math.abs(this.simulation.body.y-groundHeight(p.x,p.z));
+      const entering=marches.walkIn(this.simulation,height);
+      if (entering!==undefined) this.joinDistrict(entering);
       const result=marches.step(this.simulation,dt,height);
       if (result && this.owner===selectedCareerAccount(this.storage) &&
           resolveEvent(this.profile.city,result)) {
