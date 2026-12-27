@@ -125,7 +125,7 @@ function appendModularWall(
 }
 
 /** Direct footprint walls/roofs: no extrusion objects, window planes or trim boxes. */
-export function appendBuildingShell(b:any,positions:number[],colors:number[],facades?:number[],windows?:number[],partyWalls?:PartyWalls,batch?:ShellBatch,base=buildingGround(b),reviewedStreetPanels=false,panelBudget?:OrdinaryShellBudget){
+export function appendBuildingShell(b:any,positions:number[],colors:number[],facades?:number[],windows?:number[],partyWalls?:PartyWalls,batch?:ShellBatch,base=buildingGround(b.foundation??b),reviewedStreetPanels=false,panelBudget?:OrdinaryShellBudget){
  const tiers=splitRestaurant(b);
  if(tiers){
   for(const tier of tiers)appendBuildingShell(tier,positions,colors,facades,windows,partyWalls,batch,base,reviewedStreetPanels);

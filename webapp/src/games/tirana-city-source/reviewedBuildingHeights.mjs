@@ -115,7 +115,35 @@ export const REVIEWED_BUILDING_HEIGHTS=Object.freeze({
   cm:[338512,-222988,337915,-224798,340157,-225539,340754,-223729]}
 });
 
-export function reviewedBuildingHeight(b){
+// © OpenStreetMap contributors, ODbL 1.0. These two nested ways in
+// tirana-neighbourhood/data.mjs have consecutive, non-numeric range tags.
+// Approximate the shared boundary at floor six, not six additional floors.
+// The 3.2 m pitch is the city's visual estimate, not a surveyed height.
+const podium='1162062322',tower='746306364';
+function retainedRange(b,range,cm){
+ const t=b?.tags;
+ return b?.h===3.2&&b.heightSource==='unknown'&&b.originalHeight==null&&b.levels==null&&
+  !b.part&&!b.minHeight&&!b.roofHeight&&!b.holes?.length&&!b.polygons?.length&&
+  t?.building==='yes'&&t['building:levels']===range&&t.height==null&&t.min_height==null&&
+  t['building:part']==null&&t['building:min_level']==null&&t['roof:height']==null&&
+  b.p?.length===4&&b.p.every(([x,z],i)=>Math.round(x*100)===cm[i*2]&&Math.round(z*100)===cm[i*2+1]);
+}
+function stackedHeight(b,buildings){
+ const upper=b.id===tower;
+ const base=upper?buildings.find(row=>row.id===podium):b;
+ const top=upper?b:buildings.find(row=>row.id===tower);
+ if(!retainedRange(base,'1-6',[-334604,-80971,-336618,-82636,-337399,-81771,-335346,-80116])||
+    !retainedRange(top,'6-9',[-336073,-80754,-335403,-81599,-334646,-80967,-335346,-80160])||
+    top.tags['building:parts']!=='vertical')return b;
+ const count=upper?3:6;
+ return {...b,originalHeight:b.h,h:upper?28.8:19.2,visualLevels:count,reviewedRangeRows:count,
+  ...(upper?{minHeight:19.2,foundation:base,part:true}:{}),
+  heightBasis:'Nested OSM ways '+podium+' (1-6) and '+tower+' (6-9), 3.2 m per level visual estimate',
+  visualHeightSource:b.source};
+}
+
+export function reviewedBuildingHeight(b,buildings){
+ if(buildings&&(b.id===podium||b.id===tower))return stackedHeight(b,buildings);
  const row=REVIEWED_BUILDING_HEIGHTS[b.id];
  if(!row||b.h!==row.previous||b.originalHeight!=null||b.part||b.minHeight>0||
   b.p?.length!==row.vertices||b.p[0][0]!==row.anchor[0]||b.p[0][1]!==row.anchor[1])return b;
