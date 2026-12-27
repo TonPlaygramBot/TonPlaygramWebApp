@@ -21,7 +21,7 @@ import {
 } from './humanPresentation.ts';
 
 const radius = 3.4 * 0.75 * 0.49 * 0.25 * 0.74 * 1.5 * 1.6 * 1.2 * 1.3;
-const tableY = 1.2 * 0.25 * 0.88 * 0.74 * 1.5 * 1.6 * 1.3;
+const tableY = radius * 2.4 / 1.78 * 0.76;
 const scale = 0.7 * 0.25 * 0.35 * 1.5 * 1.3;
 const thickness = 0.15 * scale * 0.9;
 const opponents = listArenaCharacters('fourinrowroyale', 'board-local-opponent');

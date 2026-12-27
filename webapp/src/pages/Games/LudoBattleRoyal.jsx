@@ -3695,7 +3695,6 @@ const ANIMATION_BASE_FPS = 60;
 const MIN_ANIMATION_SPEED_MULTIPLIER = 0.62;
 const MAX_ANIMATION_SPEED_MULTIPLIER = 1.2;
 const AVATAR_ANCHOR_HEIGHT = SEAT_THICKNESS / 2 + BACK_HEIGHT * 0.85;
-const CHAIR_SIZE_SCALE = CHAIR_GLOBAL_SCALE;
 const CHAIR_MODEL_URLS = [
   'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/SheenChair/glTF-Binary/SheenChair.glb',
 ];
@@ -3786,13 +3785,10 @@ const SEATED_CONTACT_DICE_Y_OFFSET = 0.005;
 const SEATED_CONTACT_TOKEN_Y_OFFSET = 0.007;
 const SEATED_CONTACT_TOKEN_RADIUS = 0.028;
 const seatedHumanTemplatePromiseById = new Map();
-const TARGET_CHAIR_SIZE = new THREE.Vector3(1.3162499970197679, 1.9173749900311232, 1.7001562547683715).multiplyScalar(
-  CHAIR_SIZE_SCALE
-);
-const CHAIR_BOTTOM_TRIM_SCALE = 0.74;
-TARGET_CHAIR_SIZE.y *= 0.84;
+// Match Snake & Ladder's physical seat dimensions without changing die,
+// camera or board coordinates. The same envelope applies to imports.
+const TARGET_CHAIR_SIZE = new THREE.Vector3(0.56, 0.94, 0.54).multiplyScalar(LUDO_FURNITURE_UNIT);
 const TARGET_CHAIR_MIN_Y = LUDO_TABLE_FLOOR_Y - CHAIR_BASE_HEIGHT;
-const TARGET_CHAIR_CENTER_Z = -0.1553906416893005 * CHAIR_SIZE_SCALE;
 
 const stabilizeChairModelRenderState = (root) => {
   if (!root?.isObject3D) return;
@@ -4638,7 +4634,7 @@ function buildLudoArenaTable(arena, renderer, tableTheme, tableFinish, tableClot
     : TABLE_RADIUS * TABLE_VISUAL_SCALE;
   const table = createMurlanStyleTable({
     arena, renderer, tableRadius, tableHeight: TABLE_HEIGHT, floorY: LUDO_TABLE_FLOOR_Y,
-    flushPlayingSurface: true, woodOption: tableFinish?.woodOption ?? DEFAULT_WOOD_OPTION,
+    flushPlayingSurface: true, topThicknessScale: 0.58, woodOption: tableFinish?.woodOption ?? DEFAULT_WOOD_OPTION,
     clothOption: tableCloth, baseOption: DEFAULT_BASE_OPTION, includeBase: true,
     rotationY: legacyGeometry ? tableTheme.rotationY ?? 0 : 0
   });
@@ -4709,20 +4705,14 @@ async function createPolyhavenInstance(
 function fitChairModelToFootprint(model) {
   const box = new THREE.Box3().setFromObject(model);
   const size = box.getSize(new THREE.Vector3());
-  const targetMax = Math.max(TARGET_CHAIR_SIZE.x, TARGET_CHAIR_SIZE.y, TARGET_CHAIR_SIZE.z);
-  const currentMax = Math.max(size.x, size.y, size.z);
-  if (currentMax > 0) {
-    const scale = targetMax / currentMax;
-    model.scale.multiplyScalar(scale);
-  }
-  model.scale.y *= CHAIR_BOTTOM_TRIM_SCALE;
-
+  if (!(Math.min(size.x, size.y, size.z) > 0)) throw new Error('Empty Ludo chair');
+  model.scale.multiply(TARGET_CHAIR_SIZE.clone().divide(size));
   const scaledBox = new THREE.Box3().setFromObject(model);
   const scaledCenter = scaledBox.getCenter(new THREE.Vector3());
   const offset = new THREE.Vector3(
     -scaledCenter.x,
     TARGET_CHAIR_MIN_Y - scaledBox.min.y,
-    TARGET_CHAIR_CENTER_Z - scaledCenter.z
+    -scaledCenter.z
   );
   model.position.add(offset);
 }
@@ -4823,16 +4813,31 @@ async function loadGltfChair() {
   };
 }
 
+// The arena may already have been grounded when a rival arrives. Resolve
+// the floor in the current chair's world frame and measure the loaded soles
+// once, before any action helpers are attached to the skeleton.
+function fitLudoSeatActor(actor, rig) {
+  const chair = actor.parent;
+  if (!chair || !rig.hips) return;
+  const floorY = chair.localToWorld(new THREE.Vector3(0, TARGET_CHAIR_MIN_Y, 0)).y;
+  alignSeatedHumanFeetToGroundPlane(actor, rig, floorY);
+  const soles = new THREE.Box3().setFromObject(actor, true).min.y;
+  const hips = chair.worldToLocal(rig.hips.getWorldPosition(new THREE.Vector3()));
+  if (Number.isFinite(soles)) actor.position.y += floorY - soles;
+  actor.position.z += -0.065 * LUDO_FURNITURE_UNIT - hips.z;
+  actor.updateMatrixWorld(true);
+}
+
 function createProceduralChair(theme) {
   const unit = LUDO_FURNITURE_UNIT;
   const floorY = TARGET_CHAIR_MIN_Y;
   return buildArenaChair({
     style: arenaChairStyle(theme?.id ?? theme?.chairId),
-    width: 0.62 * unit,
-    depth: 0.58 * unit,
+    width: TARGET_CHAIR_SIZE.x,
+    depth: TARGET_CHAIR_SIZE.z,
     floorY,
     seatY: floorY + 0.46 * unit,
-    backHeight: 0.55 * unit,
+    backHeight: TARGET_CHAIR_SIZE.y - 0.46 * unit,
     seatColor: theme?.seatColor,
     legColor: theme?.legColor
   });
@@ -9116,8 +9121,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         const diceHand = createLudoDiceHand(rig);
         const weaponHands = createLudoWeaponHands(rig);
         applySeatedHumanPose(rig, 'idle', 1, 0, {}, {}, chair.supportsArmrest !== false);
-        const shoeClearance = (rig.characterId === 'turi' ? 0.21 : 0.13) * LUDO_FURNITURE_UNIT;
-        alignSeatedHumanFeetToGroundPlane(actor, rig, LUDO_TABLE_FLOOR_Y + shoeClearance);
+        fitLudoSeatActor(actor, rig);
         const restHands = restLudoHands(weaponHands);
         const actionHelpers = createSeatedHumanActionHelpers(actor, rig);
         seatedHumanActorsRef.current.push({
@@ -9217,7 +9221,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
         native4kFloor: entryFloorPreset==='uhd120'?native4kFloorLoader(renderer):undefined,
         radius: TABLE_RADIUS * 2.25,
         unitsPerMetre: LUDO_FURNITURE_UNIT,
-        tableSize: [TABLE_RADIUS * 2, TABLE_RADIUS * 2],
+        tableSize: [tableInfo.radius * 2, tableInfo.radius * 2],
         floorY: tableFloorY(tableInfo, chairs)
       }),
       renderer,
@@ -9507,7 +9511,7 @@ function Ludo3D({ avatar, username, aiFlagOverrides, playerCount, aiCount, onlin
                 const diceHand = createLudoDiceHand(rig);
                 const weaponHands = createLudoWeaponHands(rig);
                 applySeatedHumanPose(rig, 'idle', 1, 0, {}, {}, entry.chairSupportsArmrest);
-                alignSeatedHumanFeetToGroundPlane(actor, rig, LUDO_TABLE_FLOOR_Y + .13 * LUDO_FURNITURE_UNIT);
+                fitLudoSeatActor(actor, rig);
                 const restHands = restLudoHands(weaponHands);
                 const actionHelpers = createSeatedHumanActionHelpers(actor, rig);
                 detachRival(entry.actor);

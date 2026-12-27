@@ -6,7 +6,7 @@ import { createFourInRowHuman, disposeFourInRowHuman, idleFourInRowHuman, reserv
 
 const template = await loadCheckersHumanTemplate();
 const tableRadius = 3.4 * 0.75 * 0.49 * 0.25 * 0.74 * 1.5 * 1.6 * 1.2 * 1.3;
-const tableY = 1.2 * 0.25 * 0.88 * 0.74 * 1.5 * 1.6 * 1.3;
+const tableY = tableRadius * 2.4 / 1.78 * 0.76;
 const boardScale = 0.7 * 0.25 * 0.35 * 1.5 * 1.3;
 const thickness = 0.15 * boardScale * 0.9;
 function dimensions(rows, cols) {
