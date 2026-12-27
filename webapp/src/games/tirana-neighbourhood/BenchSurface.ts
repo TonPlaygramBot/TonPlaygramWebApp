@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {BENCH_WIDTH} from './BenchKits';
 
 // This extension is shared by the colour and shadow passes. The welded
 // stretcher, top rail and seat stay fixed. Each foot plate moves as a whole.
@@ -37,6 +38,7 @@ export function benchSurface(scan?:T.Texture){
       float pixel=max(span.x,max(span.y,span.z));
       float nearBench=1.-smoothstep(.002,.022,pixel);
       float broad=1.-smoothstep(.016,.06,pixel);
+      bool endCut=abs(p.x)>${BENCH_WIDTH/2-.00001};
       float grain=.0;
       float coat=.46,metal=.38;
       if(vSeat.w>1.5 && vSeat.w<2.5){
@@ -72,10 +74,15 @@ export function benchSurface(scan?:T.Texture){
           float t=p.y+p.z+.4*vSeatSeed;
           float ribbon=sin(51.*t+3.*u+.42*sin(7.*u));
           if(nearBench>0.){
-            float thread=399.*t+4.*ribbon+.7*sin(21.*u+7.*t);
+            // The saw cut crosses the growth rings. Projecting the long
+            // grain onto this face used to stretch a single texel column.
+            float thread=endCut ? 490.*length(p.yz-vec2(.27+vSeatSeed*.3,-.4))
+                                : 399.*t+4.*ribbon+.7*sin(21.*u+7.*t);
             grain=.091*sin(thread)+.064*sin(1.93*thread)+.052*sin(3.7*thread);
           }
-          diffuseColor.rgb*=1.+nearBench*grain+.064*ribbon*broad;
+          float bleach=smoothstep(.3,.95,vSeatSeed)*broad;
+          diffuseColor.rgb*=vec3(1.)+nearBench*grain+.064*ribbon*broad+bleach*vec3(-.04,.12,.36);
+          coat+=.1*bleach;
         }
       }else if(vSeat.w>2.5){
         coat=.33;metal=.58;
@@ -88,7 +95,7 @@ export function benchSurface(scan?:T.Texture){
       // underneath, including the same vertex tone, screws and shadows.
       if(nearBench>.001 && (vSeat.w<1.5 || vSeat.w>2.5)){
         bool timber=abs(vSeat.w-1.)<.5;
-        vec2 boardUV=vec2((p.y+p.z)/.6+vSeatSeed,p.x/.6+.37*vSeatSeed);
+        vec2 boardUV=endCut ? p.yz/.6+vSeatSeed : vec2((p.y+p.z)/.6+vSeatSeed,p.x/.6+.37*vSeatSeed);
         vec2 metalUV=vec2(p.x+.31*p.z,p.y+.43*p.z)*1.5+vSeatSeed;
         vec4 measured=texture2D(uBenchScan,timber?boardUV:metalUV);
         float tone=timber?measured.r:measured.b;
