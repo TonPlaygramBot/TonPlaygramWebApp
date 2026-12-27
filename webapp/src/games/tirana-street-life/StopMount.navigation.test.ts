@@ -43,7 +43,7 @@ it('moves the shelter deck, route signs and passengers together when paving stre
  const g=walk(site.x,site.z,ground+.15);
  const upper=walk(site.x,site.z,ground+2);
  let pavement:T.BufferGeometry|undefined;
- const ctx=new Proxy({},{get:()=>()=>{}});
+ const ctx=new Proxy({},{get:(_,key)=>key==='measureText'?()=>({width:90}):()=>{}});
  vi.stubGlobal('document',{createElement:()=>({getContext:()=>ctx})});
  const layer=new StreetLifeLayer({stops:[site],storefronts:[],fuel:[],advertising:[]},
   {paving:{raisedPavingAt:()=>pavement}});

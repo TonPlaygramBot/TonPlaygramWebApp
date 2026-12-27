@@ -146,3 +146,18 @@ individually. The rear rows belong to the articulated section. Meshes and
 materials are shared across vehicles and the distant passenger rows are
 hidden at 90 m, or 50 m in battery mode. The source and rebuild instructions
 are in [the population credits](../webapp/public/assets/tirana-streets/population/ATTRIBUTION.md).
+
+## Side views and pole hardware
+
+The 29 central and 58 outer shelters share a two-sided bus pictogram on
+the side panes. The safety dots use a 50 mm pitch on the side and rear
+glass. A per-instance flag keeps the central shelter panes dark when
+the shop windows in their shared draw light up. The pane artwork uses
+the existing glass geometry and requires no texture or extra draw.
+
+The 309 outer posts have metal end rails that wrap around the sign.
+At close range, the route bands sit between two collars, below the
+direction case even on busy routes. The 272 posts with direction cards
+have a folded rain hood and fasteners clear of both printed faces.
+All these finishes are game artwork. The stop coordinates, line evidence
+and placement limits remain unchanged.
