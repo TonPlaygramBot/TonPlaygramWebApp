@@ -1,3 +1,4 @@
+import {PYRAMID,pyramidWalk} from './pyramidWalk.mjs';
 import {planVault} from './wallTraversal.mjs';
 import {mappedPerimeterSolids} from '../../tirana-environment/mappedPerimeterPlan.mjs';
 import {royaleFixtureSolids} from './royaleFixtureSolids.mjs';
@@ -90,7 +91,14 @@ export class StreetWorld {
     this.fractures = [];
     this.legacyBounds = legacyBounds;
     this.solids = [];
-    for (const b of solids) this.indexSolid(b);
+    // Cars, other modes and custom test worlds keep the original footprint.
+    this.pyramid=usingStandardWorld&&mode==='solo'&&solids.some(b=>String(b.id)===PYRAMID.way)
+      ? pyramidWalk(WORLD) : undefined;
+    for (const b of solids) {
+      if(this.pyramid&&String(b.id)===PYRAMID.way)continue;
+      this.indexSolid(b);
+    }
+    if(this.pyramid)for(const b of this.pyramid.solids)this.indexSolid(b);
     // The solo street renderer shows these same clipped spans and stems.
     // Resolve stairs afterwards so their landings also see those obstructions.
     if (usingStandardWorld && (mode==='solo' || mode==='royale-local-3d')) {
@@ -154,11 +162,13 @@ export class StreetWorld {
   }
   surface(x, z, below = Infinity) {
     let y = groundHeight(x,z)+0.08;
+    const stair=this.pyramid?.floor(x,z);
+    if(stair!==undefined&&stair<=below)y=Math.max(y,stair);
     const landing=petroRaisedLandingHeight(x,z,y);
     if(landing!==undefined&&landing<=below)y=Math.max(y,landing);
     const bridge=tabakeveBridgeHeight(x,z);if(bridge!==undefined&&bridge<=below)y=Math.max(y,bridge);
     for (const b of this.nearby(x, z)) {
-      if (b.fixture || b.h > below) continue;
+      if (b.fixture || b.pyramidStep || b.h > below) continue;
       let support = solidAt(b, x, z);
       if (!support)
         for (const ring of [b.p, ...(b.holes || [])])
@@ -171,8 +181,9 @@ export class StreetWorld {
     return y;
   }
   clearance(p, height, radius = 0.34) {
+    if(this.pyramid&&p.y<this.pyramid.floor(p.x,p.z)-.001)return false;
     for (const b of this.nearby(p.x, p.z)) {
-      if (p.y + height <= b.minY + 0.001 || p.y >= b.h - 0.001) continue;
+      if (b.pyramidStep || p.y + height <= b.minY + 0.001 || p.y >= b.h - 0.001) continue;
       if(this.broken(b,p.x,p.y+radius,p.z,radius)&&this.broken(b,p.x,p.y+height-radius,p.z,radius))continue;
       if (solidAt(b, p.x, p.z)) return false;
       for (const ring of [b.p, ...(b.holes || [])])
@@ -196,7 +207,9 @@ export class StreetWorld {
         const bridge=tabakeveBridgeHeight(q.x,q.z);
         const ground=groundHeight(q.x,q.z)+.08;
         const landing=step>0?petroRaisedLandingHeight(q.x,q.z,ground):undefined;
-        const floor=Math.max(ground,landing??-Infinity,bridge!==undefined&&bridge<=p.y+Math.max(step,.14)?bridge:-Infinity);
+        const stair=step>0&&this.pyramid?this.pyramid.floor(q.x,q.z):-Infinity;
+        if(stair>p.y+.001&&!this.pyramid.onFlight(q.x,q.z)){hit=true;continue;}
+        const floor=Math.max(ground,stair,landing??-Infinity,bridge!==undefined&&bridge<=p.y+Math.max(step,.14)?bridge:-Infinity);
         if(floor>p.y){if(floor-p.y>Math.max(step,.14)){hit=true;continue;}q.y=floor;}
         else if(step>0&&p.y-floor<.3)q.y=floor;
         if(tabakeveCurbBlocks(p,q,height)){hit=true;continue;}
@@ -223,7 +236,7 @@ export class StreetWorld {
       const q = { x: p.x, z: p.z };
       const bridge=tabakeveBridgeHeight(p.x,p.z),onBridge=bridge!==undefined&&p.y>=bridge-.16;
       if (
-        !airborne && !onBridge && collide(q, 0.34) &&
+        !airborne && !onBridge && collide(q, 0.34, true, this.pyramid ? PYRAMID.way : undefined) &&
         !this.nearby(p.x, p.z).some((b) => solidAt(b, p.x, p.z))
       ) {
         p.x = q.x;

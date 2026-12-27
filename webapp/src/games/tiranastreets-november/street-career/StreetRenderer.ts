@@ -1,3 +1,4 @@
+import {PyramidCrown} from './PyramidCrown';
 import {PeerStream} from './city/PeerStream';
 import {royaleWeatherForRound,withRoyaleWeather,type RoyaleWeatherCondition} from '../battle-royale/royaleWeather.mjs';
 import {isRoyaleCanopy,royaleParachuteCameraRadius} from '../battle-royale/royaleParachutePose.mjs';
@@ -44,6 +45,8 @@ import {pilotView,angleDifference} from './flightView.mjs';
 /** Unified street campaign presentation: full-body combat, driving and the
  * streamed city share one camera, effects budget and rendering lifecycle. */
 export class StreetRenderer extends CityRenderer {
+  private pyramidCrown?:PyramidCrown;
+  private readonly reduceMotion=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   marchPose?:MarchPose;
   private vehicleTransfer?:ReturnType<typeof sampleVehicleTransfer>;
   private royaleWeather?:RoyaleWeatherCondition;
@@ -454,6 +457,16 @@ export class StreetRenderer extends CityRenderer {
     }
     this.dispatchMarker?.update(marker,this.camera);
     if(sim){
+      if(sim.state.mode==='solo'){
+        if(!this.pyramidCrown){
+          const pyramid=this.nativeLandmarks.locations.find(l=>l.id==='pyramid');
+          if(pyramid){
+            this.pyramidCrown=new PyramidCrown(pyramid,this.nativeLandmarks.pyramidConcreteMap);
+            this.scene.add(this.pyramidCrown.group);
+          }
+        }
+        this.pyramidCrown?.update(sim.player,sim.state.elapsed,this.atmosphere.current.night,!!this.reduceMotion?.matches);
+      }else if(this.pyramidCrown)this.pyramidCrown.group.visible=false;
       this.buildingAccess.update(sim.state.elapsed,sim,this.quality==='battery'?120:320);
       if(this.effectState!==sim.state){this.combatEffects.reset();this.impactMarks.reset();this.clearWrecks();this.effectState=sim.state;this.cutCount=0;}
       this.combatEffects.setBloodEnabled(this.settings.bloodEffects);
@@ -558,6 +571,8 @@ export class StreetRenderer extends CityRenderer {
   }
   override destroy() {
     if (this.disposed) return;
+    this.pyramidCrown?.dispose();
+    this.pyramidCrown=undefined;
     this.dispatchMarker?.dispose();
     this.dispatchMarker=undefined;
     this.aliDemiPitches.dispose();

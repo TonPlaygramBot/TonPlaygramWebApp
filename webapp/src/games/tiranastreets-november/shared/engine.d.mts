@@ -230,7 +230,7 @@ export function nearestNode(x: number, z: number): number;
 export function roadPoint(x: number, z: number): Point;
 export function route(a: number, b: number): Point[];
 export function insidePolygon(x: number, z: number, poly: number[][]): boolean;
-export function collide(entity: Point, radius: number): boolean;
+export function collide(entity: Point, radius: number, buildings?:boolean, replacedFootprint?:string): boolean;
 export function cameraDistance(
   x: number,
   z: number,
