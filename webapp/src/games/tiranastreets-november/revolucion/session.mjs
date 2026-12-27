@@ -18,7 +18,7 @@ import { stepStarMist } from './starMist.mjs';
 import { contactResponse } from './playerResponse.mjs';
 import { toptaniIndex, toptaniFocus } from './toptani.mjs';
 
-/** @typedef {{mode:'free'|'sandbox', count:number, seed:number, tension:number, hour:'day'|'dusk'|'night', weather:'clear'|'rain'|'fog', district?:number, practice?:'contact'|'guard'|'panel'}} SessionConfig */
+/** @typedef {{mode:'free'|'sandbox', count:number, seed:number, tension:number, hour:'day'|'dusk'|'night', weather:'clear'|'rain'|'fog', district?:number, career?:boolean, practice?:'contact'|'guard'|'panel'}} SessionConfig */
 
 export const modes = {
   free: 'Free Protest'
@@ -51,6 +51,7 @@ export function normalizeConfig(config = {}) {
   if (config.hour === 'day' || config.hour === 'dusk' || config.hour === 'night') result.hour = config.hour;
   if (config.weather === 'rain' || config.weather === 'fog') result.weather = config.weather;
   if (Number.isInteger(config.district) && districts[config.district]) result.district = config.district;
+  if (result.mode === 'free' && config.career === true) result.career = true;
   const practice = config.practice;
   if (result.mode === 'sandbox' && (practice === 'contact' || practice === 'guard' || practice === 'panel')) {
     result.practice = practice;
@@ -62,7 +63,7 @@ export function normalizeConfig(config = {}) {
 export function startSession(config) {
   config = normalizeConfig(config);
   const { mode, seed, count, weather, hour, tension } = config;
-  const crowd = createCrowd(count, seed, tension, config.district ?? 0, mode === 'free');
+  const crowd = createCrowd(count, seed, tension, config.district ?? 0, mode === 'free', config.career);
   return {
     mode, config, hour, weather, tension,
     camera: startCamera(), director: startDirector(seed), crowd,

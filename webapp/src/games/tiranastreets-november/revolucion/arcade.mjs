@@ -82,6 +82,7 @@ export function startArcade(session, contact) {
     player: pose(0), chorus:newChorus(), light:startLight(), drone:createDroneState(session?.mode==='free'), actors, engaged: false, partner, walls, practice,
     serial: 0, score: 0, message: '', messageTime: 0, held: false, defending: false,
     chain: 0, bestChain: 0, chainTime: 0,
+    mappedBins: /** @type {Array<{fixture:string,x:number,z:number}>} */ ([]),
     obstacles: /** @type {import('./streetObstacles.mjs').StreetObstacle[]} */ ([]),
     obstacleClock: 0, obstacleWave: 0,
     yaw: 0, pitch: -.045, commands: /** @type {Command[]} */ ([]),

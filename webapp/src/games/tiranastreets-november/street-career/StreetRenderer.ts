@@ -168,8 +168,10 @@ export class StreetRenderer extends CityRenderer {
     if(sim.state.elapsed>=this.wreckAt && sim.state.elapsed-this.wreckAt<.1)return;
     this.wreckAt=sim.state.elapsed;
     const active=new Set<T.Mesh>();
-    for(const car of sim.cars())if(car.destroyed||(car.health??140)<110){
-      const damage=vehicleDamageAppearance(car);
+    for(const car of sim.cars()){
+      const streetFire=car.burning && sim.combat.fires.get(car.id)?.street;
+      if(!car.destroyed && (car.health??140)>=110 && !streetFire)continue;
+      const damage=vehicleDamageAppearance(car,streetFire ? streetFire.fire?.age : 0);
       this.vehicleVisual(car.id)?.traverse(o=>{
         if(!(o instanceof T.Mesh))return;active.add(o);const existing=this.wreckMaterials.get(o);if(existing){
           const originals=Array.isArray(existing.original)?existing.original:[existing.original];

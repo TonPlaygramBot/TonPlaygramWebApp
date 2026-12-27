@@ -1,3 +1,4 @@
+import { scorch } from './vehicleFire.mjs';
 import * as THREE from 'three';
 import { districts } from './cityWalk.mjs';
 import { createKalajaPaving, createTruckLayBys, kuvendiDistrict, truckOnStreet } from './truckStreet.mjs';
@@ -69,14 +70,15 @@ export function createDistrictFleet(
   const lamps = batch('Roof lights', types.white.source.lamps[0], capacity * 4, lampFinish);
   const shadows = batch('Contact shadows', shade, capacity * 2);
 
-  function place(t: Vehicle, street: Frame, c: number, s: number, offline: boolean, pulse: number|null, lift = 0) {
+  function place(t: Vehicle, street: Frame, c: number, s: number, offline: boolean, pulse: number|null, lift = 0, burn = 0) {
     const x = street.x + c*t.x + s*t.z, z = street.z - s*t.x + c*t.z;
     const {body, decals, wheels, source} = types[t.model];
     pose.makeRotationY(street.yaw + t.yaw).setPosition(x,street.y+lift,z);
     const sink = offline ? .145 : 0;
     part.makeTranslation(0,-sink,source.body.position.z).premultiply(pose);
+    body.setColorAt(body.count,colour.setScalar(1-.97*burn));
     body.setMatrixAt(body.count++,part);
-    decals.setMatrixAt(decals.count++,part);
+    if (burn<1) decals.setMatrixAt(decals.count++,part);
     for (const wheel of source.wheels) {
       // Only the Z locations are immutable on the live suspension.
       part.makeScale(1,1-sink/.465,1).setPosition(0,.465-sink,wheel.position.z).premultiply(pose);
@@ -147,7 +149,7 @@ export function createDistrictFleet(
       for (const t of street.trucks) {
         if (!truckOnStreet(t)) continue;
         const pulse = calm ? 0 : .25 * Math.sin(elapsed * 5 + (t.model === 'black' ? 1.3 : 0));
-        place(t,street,c,s,t.state === 'offline',pulse);
+        place(t,street,c,s,t.state === 'offline',pulse,0,scorch(t));
       }
       if (streetExtras && street.index !== undefined && (travelling || street.index !== activeDistrict)) {
         park(street.index,street,c,s);

@@ -3,7 +3,7 @@ import { hasRails, localRails, railHit } from './railCollision.mjs';
 // Ambient bins share the fixed campaign clock, never the rendering clock.
 // One off-centre row leaves an uninterrupted central path and a second
 // passage beside it even at the narrowest vehicle bay (x = ±6.05).
-/** @typedef {{id:number,x:number,z:number,age:number,life:number,warn:number,active:boolean}} StreetObstacle */
+/** @typedef {{id:number,x:number,z:number,age:number,life:number,warn:number,active:boolean,fixture?:string}} StreetObstacle */
 const first = 3, warn = 2, life = 12, cooldown = 9;
 const halfWidth = 1.45 / 2, halfDepth = 1.12 / 2, body = .39;
 const width = halfWidth + body, depth = halfDepth + body;
@@ -59,6 +59,13 @@ function available(s,b) {
 }
 
 function site(s,id) {
+  if (s.session.config.career) {
+    // Only warn about an existing bin on the player's block. A missing or
+    // obstructed site skips this wave, including during a crowd surge.
+    const bin = s.duel.mappedBins.find(p=>close(p,s.player,16) &&
+      close(p,s.session.director.focus,22) && available(s,p));
+    return bin ? [{...bin,id,age:0,life,warn,active:false}] : [];
+  }
   // Independent of the director's random stream and camera direction.
   const seed = Math.imul(s.session.config.seed ^ Math.imul(id,0x9e3779b1),0x85ebca6b) >>> 0;
   const lateral = 3.35 + (seed & 255) / 640;

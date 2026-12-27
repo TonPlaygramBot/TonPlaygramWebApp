@@ -6,7 +6,7 @@ import { vanBayFor, vanLit, vanDoorway } from './parkedVan.mjs';
 
 const seats=2;
 export function rallyVan(line,van) {
-  if (van.withdrawal) return;
+  if (van.withdrawal || van.charred || van.fire) return;
   // Stop at the end of the verified verge when the destination belongs
   // to another street. A van never cuts across the city or the gathering.
   const limit=van.district===3 ? -50 : -68;
@@ -66,6 +66,12 @@ function walkToDoor(crowd,s,v,w,dt) {
 export function stepWithdrawal(crowd,frame,dt) {
   const s=frame.blockers ?? frame.recovery,v=s?.duel?.van,w=v?.withdrawal;
   if (!w || !(dt>0) || s.paused) return;
+  if (v.charred) {
+    for (const walker of w.waiting) crowd.agents[walker.id].shuttlePath=false;
+    delete v.withdrawal;
+    return;
+  }
+  if (v.fire) return;
   if (w.phase==='collect') return walkToDoor(crowd,s,v,w,dt);
   if (vanLit(v,s.elapsed)) return;
   const bay=vanBayFor(v.district), pose=v.transit;

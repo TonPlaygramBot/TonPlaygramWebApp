@@ -7,7 +7,7 @@ import { hasRails, localRails, railHit } from './railCollision.mjs';
 // tick. Times are fractions of the segment, including contacts at both ends.
 /** @typedef {'body'|'shield'|'asphalt'|'metal'|'glass'|'wall'} Material */
 /** @typedef {{side:number,height:number,angle:number}} LegHit */
-/** @typedef {{t:number,x:number,y:number,z:number,dx:number,dz:number,nx:number,nz:number,material:Material,head?:boolean,leg?:boolean,legHit?:LegHit,target:number|null,vehicle?:number,van?:boolean,custody?:boolean,obstacle?:number,drone?:boolean}} Contact */
+/** @typedef {{t:number,x:number,y:number,z:number,dx:number,dz:number,nx:number,nz:number,material:Material,head?:boolean,leg?:boolean,legHit?:LegHit,target:number|null,vehicle?:number,streetCar?:number,van?:boolean,custody?:boolean,obstacle?:number,drone?:boolean}} Contact */
 
 const miss = Infinity;
 const epsilon = 1e-9;
@@ -220,6 +220,22 @@ function trace(s, from, to, r, authorId, camera = false, stone = false) {
       ? 'glass' : 'metal';
   }
 
+  let streetCar;
+  const cars=s.session?.field?.streetCars;
+  if (cars && (camera || authorId===-1)) for (let i=0;i<cars.length;i++) {
+    const q=cars[i], c=Math.cos(q.yaw),sn=Math.sin(q.yaw);
+    const u=(x-q.x)*c-(z-q.z)*sn, v=(x-q.x)*sn+(z-q.z)*c;
+    const du=dx*c-dz*sn,dv=dx*sn+dz*c;
+    const hit=box(u,y,v,du,dy,dv,-q.halfWidth,q.halfWidth,0,q.height,-q.halfDepth,q.halfDepth,r);
+    if (hit>=t) continue;
+    t=hit;
+    streetCar=i;
+    material='metal';
+    const flank=Math.abs(u+t*du)>=q.halfWidth+r-epsilon;
+    nx=flank ? c*Math.sign(du) : sn*Math.sign(dv);
+    nz=flank ? -sn*Math.sign(du) : c*Math.sign(dv);
+  }
+
   let van = false, custody = false;
   if (left && Math.min(x,x+dx)-r < -8.7 || right && Math.max(x,x+dx)+r > 8.7) for (let i=0;i<2;i++) {
     if (!(i ? second : first)) continue;
@@ -313,7 +329,7 @@ function trace(s, from, to, r, authorId, camera = false, stone = false) {
   const length = Math.hypot(dx, dz);
   return { t, x: x + t*dx, y: y + t*dy, z: z + t*dz, material, target, nx, nz,
     ...(head ? {head:true} : legHit ? {leg:true,legHit} : {}),
-    ...(target!==null ? {} : drone ? {drone} : custody ? {van,custody} : van ? {van} : vehicle!==undefined ? {vehicle} : obstacle!==undefined ? {obstacle} : {}),
+    ...(target!==null ? {} : drone ? {drone} : custody ? {van,custody} : van ? {van} : streetCar!==undefined ? {streetCar} : vehicle!==undefined ? {vehicle} : obstacle!==undefined ? {obstacle} : {}),
     dx: length ? dx / length : 0, dz: length ? dz / length : 0 };
 }
 
@@ -338,4 +354,13 @@ export function cameraBlocked(s,from,to,radius) {
 export function clearOutlet(s,person,truck) {
   const hit=trace(s,{x:person.x,y:1.25,z:person.z},{x:truck.x,y:2.8,z:truck.z},0,null,true);
   return hit?.vehicle!=null && s.trucks[hit.vehicle]===truck;
+}
+
+// A hose can cross the painted verge. The first solid it reaches must
+// still be the intended vehicle. Elevated streams clear their own cab.
+export function clearHose(s,from,fire,y=1.22) {
+  const hit=trace(s,{x:from.x,y,z:from.z},{x:fire.x,y:1.42,z:fire.z},0,null,true);
+  if (hit?.streetCar!=null) return s.session.field.streetCars[hit.streetCar].fire===fire;
+  if (hit?.vehicle!=null) return s.trucks[hit.vehicle].fire===fire;
+  return !!hit?.van && (hit.custody ? s.duel.van.custody : s.duel.van).fire===fire;
 }

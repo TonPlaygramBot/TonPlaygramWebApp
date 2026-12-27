@@ -17,6 +17,9 @@ export const serviceRestSeconds = 4;
 export const serviceSeconds = serviceRestSeconds + 2 * travelSeconds + 12;
 
 export function truckStatus(t) {
+  if (t.charred) return 'I shkrumbuar';
+  if (t.career && !t.energy) return 'Jashtë funksionit';
+  if (t.fire) return 'Në flakë';
   if (t.painted) return 'Me bojë';
   if (t.recovery > 0) return 'Rikthim ' + Math.ceil(t.recovery) + 's';
   if (t.flareContacts?.length && t.energy) {
@@ -58,7 +61,7 @@ const gatheringBays = [
 ];
 
 /** @param {number} stage @param {number} [district] */
-export function createTrucks(stage, district = -1, free = true) {
+export function createTrucks(stage, district = -1, free = true, career = false) {
   const extra = stage === 0 ? reserveBays.get(district) : undefined;
   const bays = parkingFor(stage);
   const pair = stage === 0 ? gatheringBays[district] : undefined;
@@ -88,8 +91,16 @@ export function createTrucks(stage, district = -1, free = true) {
     slots.length=toptaniPosts.length;
     slots.forEach((slot,i)=>Object.assign(slot,toptaniPosts[i],{travelLimit:0}));
   }
+  // Career stages both cabs immediately behind the Bush rail. Keep
+  // its central opening, the trees to the west and the third post clear.
+  if (fixedPost && career) for (let i=0;i<2;i++) {
+    Object.assign(slots[i],{x:i ? 6.8 : -6.8, z:-48.68, yaw:Math.PI});
+  }
   return slots.map(bay => ({
-    ...bay, fixedPost, id: bay.model + (bay.reserveUnit ? '-2' : '-1'),
+    ...bay, fixedPost, career, id: bay.model + (bay.reserveUnit ? '-2' : '-1'),
+    fire: /** @type {ReturnType<typeof import('./vehicleFire.mjs').ignition>|null} */ (null),
+    charred:false,
+    rescueJet: /** @type {{type:string,target:ReturnType<typeof import('./vehicleFire.mjs').ignition>,x:number,z:number,y:number,age:number}|null} */ (null),
     homeZ: bay.z, colour: 0, painted: false, energy: truckCapacity,
     formation: /** @type {{front:number,rear:number,goal:number,speed:number,holding:boolean}|null} */ (null),
     guardRun: /** @type {{span:number,start:number,progress:number,back:boolean}|null} */ (null),
@@ -140,7 +151,7 @@ function drain(truck, age) {
 // Keep the opening order tied to the original bays. If a truck is still
 // catching up with its rank it cannot start another warning.
 export function readyTruck(t) {
-  return !t.reserveUnit && !t.offStreet && t.visible!==false && !t.painted && !t.recovery &&
+  return !t.fire && !t.rescueJet && !t.reserveUnit && !t.offStreet && t.visible!==false && !t.painted && !t.recovery &&
     (!t.formation || t.z<=t.formation.goal+2.4) &&
     !t.guardRun && t.state === 'parked' && t.water > 0 && t.energy>0;
 }
@@ -168,7 +179,7 @@ export function waterDye(truck, pending = false) {
 // One clock drives the ground cue, the visible water and the gauge. A lost
 // source cancels even a pending warning, with no invisible area left behind.
 export function supplyWave(truck, age, dt) {
-  if (!truck || truck.reserveUnit || truck.guardRun || truck.offStreet || truck.visible===false ||
+  if (!truck || truck.energy===0 || truck.fire || truck.rescueJet || truck.reserveUnit || truck.guardRun || truck.offStreet || truck.visible===false ||
       (truck.state !== 'parked' && truck.state !== 'flow')) return false;
   if (truck.water <= 0) { leave(truck); return false; }
   if (age < 0) return truck.state === 'parked';
@@ -189,16 +200,30 @@ export function refillSpan(truck) {
   return Math.max(0,Math.min(truck.travelLimit ?? 23,truck.homeZ-end));
 }
 
+// Stop at the actual contact pose, even during a refill trip. Never
+// jump back to an earlier home bay after the crew puts the fire out.
+export function stopTruck(truck,hazards) {
+  truck.guardRun=null;
+  truck.rescueJet=null;
+  truck.homeZ=truck.z;
+  truck.flowAge=truck.travelAge=0;
+  if (truck.formation) truck.formation.speed=0;
+  if (!truck.reserveUnit) clearWaves(truck,hazards);
+  truck.state='parked';
+}
+
 // Only the active source can cancel its own scheduled wave. The parked
 // extras may share a model with it but never supply water.
 export function suspendTruck(truck, hazards) {
   truck.guardRun=null;
+  truck.rescueJet=null;
   // A short, purely visual splash only uses water still on board.
-  truck.reserve = truck.painted || truck.reserveUnit ? 0 : truck.water;
+  const disabled = truck.painted || (truck.career && !truck.energy);
+  truck.reserve = disabled || truck.reserveUnit ? 0 : truck.water;
   truck.state = 'offline';
   truck.flowAge = truck.travelAge = truck.water = 0;
   truck.exitZ = truck.z;
-  truck.recovery = truck.painted ? 0 : serviceSeconds;
+  truck.recovery = disabled ? 0 : serviceSeconds;
   if (truck.reserveUnit) return;
   clearWaves(truck, hazards);
 }
@@ -206,6 +231,7 @@ export function suspendTruck(truck, hazards) {
 // Evaluate all phases from one remaining time. A district switch freezes
 // that clock. Resume at the same pose, even midway down a refill lane.
 export function serviceTruck(t, remaining) {
+  if (t.career && !t.energy) return;
   t.recovery = remaining < 1e-8 ? 0 : remaining;
   if (!t.recovery) {
     t.state = 'parked';
@@ -247,6 +273,7 @@ export function moveTrucks(trucks, dt) {
   for (const truck of trucks) {
     if (truck.glassHits?.length) truck.glassTime+=dt;
     if (truck.flash > 0) truck.flash = Math.max(0, truck.flash - dt);
+    if (truck.fire || truck.rescueJet || truck.charred) continue;
     if (truck.recovery > 0) {
       serviceTruck(truck, truck.recovery - dt);
       continue;

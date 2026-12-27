@@ -12,15 +12,26 @@ import { resetLiveContact } from '../../revolucion/contact.mjs';
 import { resetObstacles } from '../../revolucion/streetObstacles.mjs';
 import { ringRadius } from '../../revolucion/rallyGuide.mjs';
 import { groundHeight } from '../../../tirana-east/terrainCore.mjs';
+import { CITY_COMPLETION } from '../../../tirana-city-completion/data.mjs';
 import { meters } from './events.mjs';
+import { vehicleSize } from '../../shared/trafficSimulation.mjs';
+import { burnSeconds } from '../../revolucion/vehicleFire.mjs';
+
+const containers=CITY_COMPLETION.fixtures.filter(p=>p.kind==='waste_container');
 
 // This adapter owns only a district encounter. The same Career player,
 // inventory, vehicle, camera, clock and collision world survive every visit.
 export class CareerMarch {
   constructor(event, count = 60) {
     this.event = event;
-    const s = this.state = begin(0, false, { ...preset('free'), count,
+    const s = this.state = begin(0, false, { ...preset('free'), count, career:true,
       district:event.district, seed:event.serial });
+    // Reuse the actual municipal container positions already drawn by
+    // CityCompletionLayer. Small fixed litter baskets aren't rollable bins.
+    s.duel.mappedBins = containers.flatMap(fixture=>{
+      const {x,z}=toLocal(event.district,fixture);
+      return Math.abs(x)<=8 && z>=-69 && z<=2 ? [{fixture:fixture.id,x,z}] : [];
+    });
     this.joined = false;
     this.kit = 'chalk';
     this.pending = 0;
@@ -173,15 +184,48 @@ export class CareerMarch {
     return strideScale(s) * (s.stagger ? .28 : this.guard ? .47 : p.action ? .52 : this.action ? .72 : 1);
   }
 
+  // The district borrows only stationary, unoccupied Career cars. Keep
+  // these contacts in metres in the same frame as vans and truck bays.
+  // Never replace the host vehicle, eject a driver or touch a moving car.
+  parkedCars(sim) {
+    const s=this.state, field=s.session.field, district=this.event.district;
+    if (!sim?.combat) return;
+    const cars=field.streetCars ??= [];
+    for (let i=cars.length-1;i>=0;i--) if (!cars[i].fire) cars.splice(i,1);
+    // Kit changes are queued until step(), but aiming starts this tick.
+    if (this.kit!=='flare' && !s.duel.shots.some(q=>q.kind==='flare')) return;
+    for (const car of sim.state.cars) {
+      if (car.driver || car.npcDriver || car.burning || car.destroyed || Math.abs(car.speed)>.1 ||
+          car.bikeType || car.model==='tirana-bus' || car.id===sim.player.carId ||
+          (car.x-sim.player.x)**2+(car.z-sim.player.z)**2>34**2) continue;
+      const {x,z}=toLocal(district,car);
+      if (Math.abs(x)>13 || z>2 || z< -70 || cars.some(q=>q.id===car.id)) continue;
+      const size=vehicleSize(car);
+      cars.push({id:car.id,x,z,yaw:car.heading-districts[district].yaw,halfWidth:size.width/2,
+        halfDepth:size.length/2,height:1.5,fire:null});
+    }
+    return cars;
+  }
+
   // Original 60 Hz gameplay, already inside the host fixed step.
-  play(dt, position, motion, firstPerson) {
+  play(dt, position, motion, firstPerson, sim) {
     const s = this.state, u = s.session, local = toLocal(this.event.district,position);
     this.face(motion.yaw,motion.pitch);
     u.camera.kind = firstPerson ? 'first' : 'follow';
     Object.assign(s.player,{x:local.x,z:local.z,vx:0,vz:0});
+    const cars=this.parkedCars(sim);
     u.holdOpening = !u.rounds;
     step(s,{x:motion.x,y:motion.y,sprint:motion.fast,action:this.action || this.tap,
       actionTap:this.tap,guard:this.guard,resistHeld:this.guard},dt,true);
+    // The host keeps its own smoke and wreck when the street streams out.
+    if (cars) for (const unit of cars) {
+      if (!unit.fire || sim.combat.fires.has(unit.id)) continue;
+      const car=sim.state.cars.find(c=>c.id===unit.id);
+      if (!car || car.driver || car.destroyed) continue;
+      car.burning=true;
+      car.speed=car.vx=car.vz=0;
+      sim.combat.fires.set(unit.id,{car,street:unit,started:sim.state.elapsed,until:sim.state.elapsed+burnSeconds});
+    }
     this.tap = false;
     // Equipping normally levels the standalone camera. Keep the Career view.
     this.face(motion.yaw,motion.pitch);

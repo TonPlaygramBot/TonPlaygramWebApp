@@ -17,7 +17,7 @@ export type Career = {
 };
 export type Member = { id: string; name: string };
 export type Car = Point & {
-  health?:number; destroyed?:boolean; burning?:boolean; exploded?:boolean; crashUntil?:number;
+  health?:number; destroyed?:boolean; burning?:boolean; charred?:boolean; exploded?:boolean; crashUntil?:number;
   damageCause?:'collision'|'bullet'|'explosive'|'heat';
   id: string;
   heading: number;

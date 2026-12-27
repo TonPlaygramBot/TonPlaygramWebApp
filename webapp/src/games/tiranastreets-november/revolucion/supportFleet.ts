@@ -1,3 +1,5 @@
+import { scorch } from './vehicleFire.mjs';
+import { scorchedBody } from './scorchedBody';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
@@ -30,6 +32,7 @@ type Display = {
 // smoke, and the clock and condition always come from the current street.
 function vanDisplay(root: THREE.Group, model: THREE.Group) {
   const door = model.getObjectByName('Sprinter_coachwork') ? createVanDoor(root,model) : undefined;
+  const soot=scorchedBody(root);
   const wheels: THREE.Object3D[] = [];
   model.traverse(o=>{ if (o.name.startsWith('Wheel_')) wheels.push(o); });
   const radius=Number(FORCE_ASSET_BY_ID.get(vanBay.id)!.wheelRadius);
@@ -38,6 +41,7 @@ function vanDisplay(root: THREE.Group, model: THREE.Group) {
   const wisps: ReturnType<typeof plume>[] = [];
   return {
     update(state: VanState | undefined, time: number, calm: boolean) {
+      soot.update(scorch(state));
       const roll=state?.transit ? (state.transit.z-vanBayFor(state.district).z)*Math.cos(state.transit.yaw)/radius : 0;
       for (const wheel of wheels) wheel.rotation.z=roll;
       if (state?.cracked && !glass) {
@@ -63,16 +67,16 @@ function vanDisplay(root: THREE.Group, model: THREE.Group) {
           wisps.push(w);
         }
       }
-      const age = time-state.litAt;
+      const age = state.fire?.age ?? time-state.litAt;
       const fade = THREE.MathUtils.smoothstep(vanLightSeconds-age,0,1.8);
       for (const w of wisps) {
         w.mesh.visible = true;
-        w.strength.value = fade*(calm ? .72 : 1);
+        w.strength.value = (1-(state.fire?.suppression ?? 0))*fade*(calm ? .72 : 1);
         w.time.value = calm ? .6 : age;
         w.heat.value = THREE.MathUtils.smoothstep(vanLightSeconds-age,.9,3.4);
       }
     },
-    dispose() { glass?.dispose(); grain?.dispose(); }
+    dispose() { soot.dispose(); glass?.dispose(); grain?.dispose(); }
   };
 }
 
