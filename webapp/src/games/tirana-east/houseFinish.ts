@@ -85,7 +85,7 @@ const finishGLSL=`
         vec3 room=diffuseColor.rgb;
         #ifdef TIRANA_REFLECT_SKY
           float halfWidth=vTiranaPane.z<64.?.032:.018;
-          room*=frameSunlight(ray,vTiranaPane.xy,vec2(.064,.056),0.,vec2(.5,-1.),vec2(halfWidth,0.),aa);
+          room*=frameSunlight(ray,vTiranaPane.xy,vec2(.064,.056),0.,vec2(.5,-1.),vec2(halfWidth,0.),aa,1.);
         #endif
         room=tiranaWindowReflection(ray,normalize(vRoomEye).z,room,.85*seal);
         diffuseColor.rgb=mix(diffuseColor.rgb,room*(.61+.39*seal),nearHouse);
