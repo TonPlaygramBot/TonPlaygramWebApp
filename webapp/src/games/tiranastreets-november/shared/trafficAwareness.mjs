@@ -1,5 +1,23 @@
 const finite = value => Number.isFinite(value) ? value : 0;
 
+// Drivers and crossing civilians see the same rider and both wheels. Project
+// the bicycle onto the vehicle's axes, keeping the rider's 40 cm radius and
+// the existing 20 cm side / 40 cm front margin beyond that footprint.
+const walker = {side:.6, front:.8};
+export function crossingPadding(carHeading, riderHeading, bike) {
+  if (!bike) return walker;
+  const angle = finite(carHeading) - finite(riderHeading);
+  const along = Math.abs(Math.cos(angle)), across = Math.abs(Math.sin(angle));
+  return {
+    side: .2 + Math.max(.4, (across * bike.length + along * bike.width) / 2),
+    front: .4 + Math.max(.4, (along * bike.length + across * bike.width) / 2),
+  };
+}
+
+// The driver waits another 10 cm either side of the lane. A person already
+// inside that strip must also be able to finish passing a stopped bumper.
+export const DRIVER_SIDE_MARGIN = .1;
+
 /** Heading uses the same -Z nose convention as vehicles and walking actors. */
 export function actorVelocity(actor) {
   const speed = finite(actor.speed), heading = finite(actor.heading);
@@ -21,11 +39,9 @@ export function vehicleEntryTime(car, actor, velocity, halfWidth, halfLength, ho
   const vx = velocity.x - c.x, vz = velocity.z - c.z;
   const front = dx * fx + dz * fz, side = dx * fz - dz * fx;
   const along = vx * fx + vz * fz, across = vx * fz - vz * fx;
-  // A driver waiting for a walker and a walker already clearing the driver
-  // can otherwise wait for each other forever. Release only the soft buffer
-  // around a stopped vehicle. Keep .40 m for the walker on the separating
-  // axis. Never waive a contact with the body, or a moving vehicle.
-  if (crossing && c.x*c.x+c.z*c.z < 1e-6 && Math.abs(front)<=halfLength && Math.abs(side)<=halfWidth) {
+  // Only waive the soft margin when the entire body clears a stopped
+  // vehicle and the chosen direction preserves that separation.
+  if (crossing && c.x*c.x+c.z*c.z < 1e-6 && Math.abs(front)<=halfLength && Math.abs(side)<=halfWidth+DRIVER_SIDE_MARGIN) {
     const clearFront = Math.abs(front)>=halfLength-.4 && front*along>=-1e-7;
     const clearSide = Math.abs(side)>=halfWidth-.2 && side*across>=-1e-7;
     if ((clearFront || clearSide) && vx*vx+vz*vz>.0001)

@@ -1,5 +1,6 @@
 import {chooseCrowdExit,crowdNeighbors,crowdSteering} from './crowdBehavior.mjs';
-import {vehicleEntryTime,parkedVehicleObstacle} from './trafficAwareness.mjs';
+import {crossingPadding,vehicleEntryTime,parkedVehicleObstacle} from './trafficAwareness.mjs';
+import {bikeFor,BIKE_TYPES} from './bikeCatalog.mjs';
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const identities=new WeakMap();
 const hash=n=>{let value=identities.get(n);if(value===undefined){value=0;for(const c of String(n.id))value=(Math.imul(value,31)+c.charCodeAt(0))>>>0;identities.set(n,value);}return value;};
@@ -176,7 +177,11 @@ export function pedestrianIntent(n,state,nearVehicles,nearPeople,world,neighbors
   const dx=goal.x-n.x,dz=goal.z-n.z,len=Math.hypot(dx,dz)||1;
   const velocity={x:dx/len*speed,z:dz/len*speed},horizon=Math.min(1.8,len/Math.max(.01,speed));
   let glance;
-  const crossing = state.mode==='solo' && !panic && n.kind==='civilian' && n.motion==='walk';
+  const crossing = state.mode==='solo' && n.kind==='civilian' && !n.cityHost;
+  const bike = crossing && n.motion==='cycle' && (n.id ? bikeFor(n) : BIKE_TYPES[0]);
+  // A cyclist may be turning or fleeing. Sweep the next stride in its
+  // intended direction, not the heading from the previous street.
+  const riderHeading=bike?Math.atan2(-dx,-dz):0;
   let first=Infinity, hazard;
   for(const c of nearVehicles){
     if(parkedVehicleObstacle(c))continue;
@@ -185,13 +190,14 @@ export function pedestrianIntent(n,state,nearVehicles,nearPeople,world,neighbors
     const size=crossing ? measureVehicle?.(c) : undefined;
     const width=size?.width ?? (c.w||1.9);
     const length=size?.length ?? (c.d||(c.model==='tirana-bus'?18:4.5));
-    const entry=vehicleEntryTime(c,n,velocity,width/2+.6,length/2+.8,horizon,crossing);
+    const padding=crossingPadding(c.heading,riderHeading,bike);
+    const entry=vehicleEntryTime(c,n,velocity,width/2+padding.side,length/2+padding.front,horizon,crossing);
     if(entry===Infinity)continue;
     if(entry<first || (entry===first && distance(n,c)<distance(n,hazard))){
       first=entry;
       hazard=c;
     }
-    if(!crossing)break;
+    if(!crossing||panic||bike)break;
   }
   if(hazard){
     speed=0;n.behavior='yield';
