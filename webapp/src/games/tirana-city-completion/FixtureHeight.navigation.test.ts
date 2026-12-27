@@ -62,3 +62,24 @@ it('keeps labels, lenses and the bottoms of baked fixtures on the same streamed 
   }
  }finally{layer.dispose();g.dispose();vi.unstubAllGlobals();}
 });
+
+it('samples both direction posts across a ramp and keeps the printed face on their frame',()=>{
+ const g=paving(),ctx=new Proxy({},{get:()=>()=>{}});
+ vi.stubGlobal('document',{createElement:()=>({getContext:()=>ctx})});
+ const f=Object.freeze({id:'onslope',x:0,z:-2,point:[0,-2],y:.065,yaw:Math.PI/4,kind:'direction',placement:'test',text:'Tiranë'});
+ const layer=new CityCompletionLayer({paving:{raisedPavingAt:()=>g}},
+   {fixtures:[f],trees:[],shrubs:[],parking:[],arrows:[],greenAreas:[],source:{}});
+ try{
+  layer.update(1,f);
+  const mesh=layer['batches'].get('direction_pole')!.meshes[0];
+  const m=new T.Matrix4();
+  mesh.getMatrixAt(0,m);
+  const x=.46/Math.SQRT2;
+  const expected=.115+.115*(5-x)/10;
+  expect(m.elements[13]).toBeCloseTo(expected,5);
+  const p=mesh.geometry.getAttribute('position');
+  for(let i=0;i<p.count;i++)if(p.getY(i)===0)expect(Math.abs(Math.abs(p.getX(i))-.46)).toBeLessThan(.072);
+  layer['signs'].getMatrixAt(0,m);
+  expect(m.elements[13]).toBeCloseTo(expected+3.23,5);
+ }finally{layer.dispose();g.dispose();vi.unstubAllGlobals();}
+});

@@ -1,16 +1,29 @@
 import * as T from 'three';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import {POST_OFFSET,POST_RADIUS} from './signMount.mjs';
+import {signalHousing} from './SignalHousing';
+import {fixtureBase,type PavingSource} from '../tirana-neighbourhood/raisedPaving';
+
+export {SIGNAL_MOUNT} from './SignalHousing';
 
 // Dimensions in the local frame of the existing Blender fixtures. The
 // larger pole has two 48 mm radius posts, formerly piercing the printed face.
-export const SIGNAL_MOUNT = {height:3.8, step:.35, depth:.307};
 export const SIGN_MOUNT = {
  small:{height:2.43,depth:.057,width:.78,heightSpan:.78},
  direction:{height:3.23,depth:.081,width:3.22,heightSpan:1.12}
 };
 
-// Merge the hardware into the existing material batch. Its rear edge meets
-// the housing at z=.288 and its top clears the underside of the visors.
+// Inferred roadside mounts are only .65 m outside the carriageway.
+// Set the support spacing independently of the authored plate width.
+export function directionBase(source:PavingSource|undefined,x:number,z:number,yaw:number,fallback:number){
+ if(!source)return fallback;
+ const dx=POST_OFFSET*Math.cos(yaw),dz=-POST_OFFSET*Math.sin(yaw);
+ // Set the frame on the lower support. The uphill pole embeds in the
+ // walk instead of suspending the lower one above a ramp.
+ return Math.min(fixtureBase(source,x-dx,z-dz,fallback),fixtureBase(source,x+dx,z+dz,fallback));
+}
+
+// Merge the hardware into the existing material batch.
 export function dressFixture(name:string,material:string,body:T.BufferGeometry) {
  const parts=[body];
  function add(piece:T.BufferGeometry) {
@@ -19,13 +32,8 @@ export function dressFixture(name:string,material:string,body:T.BufferGeometry) 
   piece.dispose();
   parts.push(plain);
  }
- if(name==='traffic_signals'&&material==='dark'){
-  for(let i=0;i<3;i++){
-   const y=SIGNAL_MOUNT.height-i*SIGNAL_MOUNT.step;
-   const profile=[new T.Vector2(.139,-.02),new T.Vector2(.135,.002),new T.Vector2(.117,.002)];
-   add(new T.LatheGeometry(profile,16).rotateX(Math.PI/2).translate(0,y,SIGNAL_MOUNT.depth));
-  }
- }else if((name==='direction_pole'||name==='sign_pole')&&material==='steel'){
+ if(name==='traffic_signals'&&material==='dark')return signalHousing(body);
+ if((name==='direction_pole'||name==='sign_pole')&&material==='steel'){
   const wide=name==='direction_pole';
   const mount=wide?SIGN_MOUNT.direction:SIGN_MOUNT.small;
   const r=wide ? .054 : .042;
@@ -36,15 +44,20 @@ export function dressFixture(name:string,material:string,body:T.BufferGeometry) 
   if(wide){
    const position=body.getAttribute('position');
    for(let i=0;i<position.count;i++){
-    if(Math.abs(position.getX(i))>1.6)position.setZ(i,position.getZ(i)>0?front:front-backing);
+    const x=position.getX(i);
+    if(Math.abs(x)>1.6)position.setZ(i,position.getZ(i)>0?front:front-backing);
+    else position.setX(i,x+Math.sign(x)*(POST_OFFSET-.72));
    }
   }
-  for(const x of wide?[-.72,.72]:[0]){
+  for(const x of wide?[-POST_OFFSET,POST_OFFSET]:[0]){
+   const edge=wide ? POST_RADIUS : .054, base=wide?0:.09;
+   add(new T.CylinderGeometry(r,edge,.052,10,1,true).translate(x,base+.048,0));
+   add(new T.CylinderGeometry(edge,edge,.022,10,1,true).translate(x,base+.011,0));
    for(const offset of [-1,1]){
     const y=mount.height+offset*(wide ? .32:.135);
     add(new T.CylinderGeometry(r,r,.046,8,1,true).translate(x,y,0));
     // The channel grips the collar. The bottom of a yield sign narrows.
-    add(new T.BoxGeometry(wide?1.36:offset>0 ? .32 : .12,.046,.022).translate(x,y,front-backing-.011));
+    add(new T.BoxGeometry(wide ? .91 : offset>0 ? .32 : .12,.046,.022).translate(x,y,front-backing-.011));
    }
   }
  }
@@ -68,8 +81,13 @@ export function signalOptics(capacity:number) {
   const x=(col+.5)*2/size-1,y=(row+.5)*2/size-1;
   const r2=x*x+y*y;
   const core=1-T.MathUtils.smoothstep(r2,.72,1);
-  const diode=Math.cos(Math.PI*col/3)*Math.cos(Math.PI*row/3);
-  const shade=.23+core*(.67-.15*r2+.14*diode-.05*y);
+  // A staggered LED lattice under a curved diffuser. Average into
+  // the existing mip chain rather than drawing a sprite per diode.
+  const v=(row+.5)/5, u=(col+.5)/6+.5*(Math.round(v)&1);
+  const diode=1-T.MathUtils.smoothstep(Math.hypot(u-Math.round(u),v-Math.round(v)),.12,.41);
+  const edge=1-T.MathUtils.smoothstep(Math.abs(r2-.88),.01,.048);
+  const shine=Math.max(0,1-Math.abs(y-.59+.3*x*x)*6)*Math.max(0,1-1.6*x*x);
+  const shade=.09+core*(.63-.2*r2+.61*diode-.08*y)+.38*edge+.21*shine;
   const offset=(row*size+col)*4;
   pixels[offset]=pixels[offset+1]=pixels[offset+2]=Math.round(255*Math.min(1,shade));
   pixels[offset+3]=255;
