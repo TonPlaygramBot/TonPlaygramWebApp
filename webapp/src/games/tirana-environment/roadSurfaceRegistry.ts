@@ -44,7 +44,7 @@ export function* pavingDonors(cell:Cell,bends:BendCaps):Generator<Surface|undefi
 
 const buildings=new PavingMasks();
 let nextBuilding=0;
-export function* pavingCell(cell:Cell,bends:BendCaps){
+export function* groundFootprints(){
   // Share the static broad phase across both renderers, populate only on
   // demand and leave cancellation-safe checkpoints for the city work queue.
   while(nextBuilding<WORLD.buildings.length){
@@ -52,7 +52,11 @@ export function* pavingCell(cell:Cell,bends:BendCaps){
     while(nextBuilding<end)buildings.addBuilding(WORLD.buildings[nextBuilding++]);
     yield;
   }
-  const partition=new PavingPartition(buildings);
+  return buildings;
+}
+
+export function* pavingCell(cell:Cell,bends:BendCaps,footings?:PavingMasks){
+  const partition=new PavingPartition(yield* groundFootprints(),footings);
   for(const item of pavingDonors(cell,bends)){
     if(item)for(const polygon of partition.claim(item.polygon,!!item.r.walk))yield {...item,polygon};
     yield;

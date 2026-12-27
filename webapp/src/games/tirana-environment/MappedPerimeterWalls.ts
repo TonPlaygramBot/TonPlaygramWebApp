@@ -115,6 +115,9 @@ export class MappedPerimeterWalls {
     this.group.name='Tirana:mapped-residential-perimeter-walls';
   }
 
+  // Read-only view of the actual spans, after exclusions for this circuit.
+  get pavingPanels():ReadonlyMap<string,readonly WallPanel[]>{return this.cells;}
+
   // The older Blender shrubs sample whole OSM ways, including stretches
   // clipped out of this plan. Only claim a sample on a *visible* matching
   // span. A 15 mm tolerance covers rounding of both centimetre datasets.

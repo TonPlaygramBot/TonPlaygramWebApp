@@ -22,7 +22,8 @@ import {staticRoadBends,roadRing,splitRoadCells,junctionCutSteps,cutJunctionStri
 import {asphaltFinish,ASPHALT_WEAR_GLSL,streetWearBands,warpAsphaltUV} from '../tirana-environment/asphaltWear.mjs';
 import {alignPavement,grassMedian,pavementFinish,pathAggregate,PAVEMENT_FINISH_GLSL} from '../tirana-environment/pavementFinish.mjs';
 import {URBAN_ASPHALT} from '../tirana-environment/urbanDaylight.mjs';
-import {pavingCell,prepareRoadSurfaceIndex} from '../tirana-environment/roadSurfaceRegistry';
+import {carriagewayEdgeCuts,footingsForCell,type PanelGrid} from '../tirana-environment/streetEdgeFit';
+import {groundFootprints,pavingCell,prepareRoadSurfaceIndex} from '../tirana-environment/roadSurfaceRegistry';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 type Cell={key:string;x:number;z:number;roads:Road[];bounds:number[];root?:T.Group;paving?:T.Mesh;used?:number};
 type District={key:string;roads:Road[];bounds:number[];root?:T.Group;used:number};
@@ -573,6 +574,7 @@ export class UrbanRoadCells {
  private reviewedBridgePaving:ReturnType<typeof reviewedBridgePavingFor>;
  private jobs=new CellWorkQueue();
  private treeSoil?:SidewalkTreeSoil;
+ pavingPanels?:PanelGrid;
  enableTreeSoil(layer:SidewalkTreeSoil){
   this.treeSoil=layer;
   layer.setRimMaterial(()=>{
@@ -726,6 +728,7 @@ export class UrbanRoadCells {
     roads=near.concat(next,rest);
     priority=Math.min(16,near.length);
    }
+   const ground=yield* groundFootprints();
    const cuts=yield* junctionCutSteps(d.roads,this.bends,([x,z])=>urbanDistance(x,z)===0);
    for(let start=0;start<roads.length;start+=256){
     const drive:number[]=[],walk:number[]=[],driveStyles:number[]=[],walkStyles:number[]=[];
@@ -765,7 +768,9 @@ export class UrbanRoadCells {
        const batch=r.walk?path:road;
        const firstIndex=batch.indices.length;
        appendStreetStrip(batch,ring,record.w,y,packedStyle,lateral,r.walk&&y===.071?30:undefined);
-       const masks=record.bridge&&record.walk?this.reviewedBridgePaving(record):cuts.get(record);
+       const junction=record.bridge&&record.walk?this.reviewedBridgePaving(record):cuts.get(record);
+       const edges=carriagewayEdgeCuts(record,ring,ground);
+       const masks=edges&&junction?junction.concat(edges):edges??junction;
        if(masks){
         cutJunctionStrip(batch,firstIndex,masks,y,packedStyle,lateral);
         compactStreetIndices(batch,firstIndex);
@@ -839,7 +844,8 @@ export class UrbanRoadCells {
    prepareRoadSurfaceIndex();
    const sides=new CurbBatch(cell.bounds,PAVEMENT_REPEAT_METRES,
     this.slopes??=new CrossingSlopes(WORLD.roads,STREET_DETAILS.decals));
-   for(const item of pavingCell(cell,this.bends)){
+   const footings=footingsForCell(this.pavingPanels,cell.bounds);
+   for(const item of pavingCell(cell,this.bends,footings)){
     if(!item){yield;continue;}
     const {r,polygon:cleared,frame,base,projection,right,raised}=item;
     const whollyInside=!raised&&cleared.every(ring=>this.plazaContact?.(r,ring));
@@ -935,5 +941,5 @@ export class UrbanRoadCells {
    ready:loadedDistricts===this.selectedDistricts.size,radius:SURFACE_RADIUS};
  }
  private release(c:Cell){this.treeSoil?.evict(c.key);c.root?.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});c.root?.removeFromParent();c.root=undefined;c.paving=undefined;this.cache.delete(c);}
- dispose(){if(this.dead)return;this.dead=true;this.closeRange.value=0;this.pathAsphaltScan.ready.value=0;this.pathAsphaltScan.map.value=this.pathAsphaltScan.normalMap.value=this.pathAsphaltScan.roughnessMap.value=null;this.treeSoil?.dispose();this.treeSoil=undefined;this.releaseOpening();this.districtJobs.dispose();this.jobs.dispose();this.slopes=undefined;this.materials.dispose();for(const d of this.districtCache)this.releaseDistrict(d);this.districts=[];this.selectedDistricts.clear();for(const c of this.cache)this.release(c);this.textures.forEach(t=>t.dispose());this.asphalt.dispose();this.pavement.dispose();this.group.clear();this.group.removeFromParent();}
+ dispose(){if(this.dead)return;this.dead=true;this.closeRange.value=0;this.pathAsphaltScan.ready.value=0;this.pathAsphaltScan.map.value=this.pathAsphaltScan.normalMap.value=this.pathAsphaltScan.roughnessMap.value=null;this.treeSoil?.dispose();this.treeSoil=undefined;this.pavingPanels=undefined;this.releaseOpening();this.districtJobs.dispose();this.jobs.dispose();this.slopes=undefined;this.materials.dispose();for(const d of this.districtCache)this.releaseDistrict(d);this.districts=[];this.selectedDistricts.clear();for(const c of this.cache)this.release(c);this.textures.forEach(t=>t.dispose());this.asphalt.dispose();this.pavement.dispose();this.group.clear();this.group.removeFromParent();}
 }
