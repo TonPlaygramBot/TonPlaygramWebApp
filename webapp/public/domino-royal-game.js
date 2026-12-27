@@ -9,7 +9,7 @@ import { clone as cloneSkeleton } from '/vendor/three/examples/jsm/utils/Skeleto
 import './flag-emojis.js';
 
 // Keep one game instance per mount even when the browser caches this module.
-export function startDominoRoyal(installTonPlayGramArena, createTablePlayers, fitSeatModel, buildArenaChair, arenaChairStyle, createTurnSeatFocus, showGifts) {
+export function startDominoRoyal(installTonPlayGramArena, createTablePlayers, fitSeatModel, buildArenaChair, arenaChairStyle, createTurnSeatFocus, showGifts, mountArenaPedestal, playerHeight = 2.48) {
 const instanceListeners = new AbortController();
 const listenerSignal = instanceListeners.signal;
 const urlParams = new URLSearchParams(window.location.search);
@@ -2452,11 +2452,12 @@ const chairTemplateCache = new Map();
 function buildProceduralChairTemplate(theme) {
   if (buildArenaChair) {
     const unit = TABLE_HEIGHT / 0.76;
+    const chairMetre = unit * playerHeight / 1.78;
     const original = buildArenaChair({
-      width: 0.74 * unit,
-      depth: 0.65 * unit,
+      width: 0.56 * chairMetre,
+      depth: 0.54 * chairMetre,
       seatY: 0.46 * unit,
-      backHeight: 0.78 * unit,
+      backHeight: 0.48 * chairMetre,
       style: arenaChairStyle?.(theme?.id) || 'club',
       seatColor: theme?.seatColor ?? DEFAULT_CHAIR_THEME.seatColor,
       legColor: theme?.legColor ?? DEFAULT_CHAIR_THEME.legColor
@@ -6114,21 +6115,21 @@ const CLOTH_RADIUS = TABLE_OUTER_RADIUS * 0.72;
 const TABLE_TOP_DEPTH = 0.06 * MODEL_SCALE * TABLE_HEIGHT_SCALE;
 const RIM_THICK = 0.08 * MODEL_SCALE;
 const TABLE_BASE_Y = TABLE_HEIGHT - TABLE_TOP_DEPTH;
-const RIM_BASE_Y = TABLE_BASE_Y + TABLE_TOP_DEPTH * 0.55;
-const RIM_BEVEL = RIM_THICK * 0.45;
-const RIM_TOP = RIM_BASE_Y + RIM_THICK + RIM_BEVEL;
+const RIM_BEVEL = RIM_THICK * 0.24;
+const RIM_TOP = TABLE_HEIGHT;
+const RIM_BASE_Y = RIM_TOP - RIM_THICK - RIM_BEVEL;
 const CLOTH_TOP = TABLE_HEIGHT;
 const RAIL_TOP = CLOTH_TOP + 0.04 * MODEL_SCALE;
 
 (function buildTable() {
   const sides = 8;
   const topShape = createRegularPolygonShape(sides, TABLE_OUTER_RADIUS);
-  const feltShape = createRegularPolygonShape(sides, CLOTH_RADIUS);
+  // The playable radius still drives hand layout, guides and chain turns.
+  // Extend cloth beneath the outer tile corners on the compressed X axis.
+  const feltShape = createRegularPolygonShape(sides, TABLE_INNER_RADIUS - RIM_THICK * 0.52);
   const rimInnerShape = createRegularPolygonShape(sides, TABLE_INNER_RADIUS);
 
-  const topShapeWithHole = topShape.clone();
-  topShapeWithHole.holes.push(feltShape);
-  const topGeo = new THREE.ExtrudeGeometry(topShapeWithHole, {
+  const topGeo = new THREE.ExtrudeGeometry(topShape, {
     depth: TABLE_TOP_DEPTH,
     bevelEnabled: true,
     bevelThickness: TABLE_TOP_DEPTH * 0.55,
@@ -6137,20 +6138,19 @@ const RAIL_TOP = CLOTH_TOP + 0.04 * MODEL_SCALE;
   });
   topGeo.rotateX(-Math.PI / 2);
   const topMesh = new THREE.Mesh(topGeo, tableMaterials.top);
-  topMesh.position.y = TABLE_BASE_Y;
+  // The wooden substrate must stay below the tile contact plane, including
+  // its bevel. The old felt extrusion also buried most of the tile sides.
+  topMesh.position.y = TABLE_BASE_Y - TABLE_TOP_DEPTH * 0.55 - 0.002;
   topMesh.castShadow = true;
   topMesh.receiveShadow = true;
   proceduralTableG.add(topMesh);
   tableParts.top = topMesh;
   proceduralTableParts.push(topMesh);
 
-  const feltGeo = new THREE.ExtrudeGeometry(feltShape, {
-    depth: 0.01,
-    bevelEnabled: false
-  });
+  const feltGeo = new THREE.ShapeGeometry(feltShape);
   feltGeo.rotateX(-Math.PI / 2);
   const feltMesh = new THREE.Mesh(feltGeo, tableMaterials.felt);
-  feltMesh.position.y = CLOTH_TOP + 0.0025;
+  feltMesh.position.y = CLOTH_TOP;
   feltMesh.receiveShadow = true;
   proceduralTableG.add(feltMesh);
   tableParts.felt = feltMesh;
@@ -6176,35 +6176,36 @@ const RAIL_TOP = CLOTH_TOP + 0.04 * MODEL_SCALE;
 
   const accentShape = rimInnerShape.clone();
   accentShape.holes.push(feltShape);
-  const accentGeo = new THREE.ExtrudeGeometry(accentShape, {
-    depth: 0.012,
-    bevelEnabled: false
-  });
+  const accentGeo = new THREE.ShapeGeometry(accentShape);
   accentGeo.rotateX(-Math.PI / 2);
   const accentMesh = new THREE.Mesh(accentGeo, tableMaterials.accent);
-  accentMesh.position.y = CLOTH_TOP - 0.003;
+  accentMesh.position.y = CLOTH_TOP;
   proceduralTableG.add(accentMesh);
   tableParts.accent = accentMesh;
   proceduralTableParts.push(accentMesh);
 
-  const columnHeight = TABLE_HEIGHT * 0.58;
-  const column = new THREE.Mesh(
-    new THREE.CylinderGeometry(
-      TABLE_OUTER_RADIUS * 0.34,
-      TABLE_OUTER_RADIUS * 0.48,
-      columnHeight,
-      48
-    ),
-    tableMaterials.column
-  );
-  column.position.y = TABLE_BASE_Y - columnHeight / 2;
-  column.castShadow = true;
-  column.receiveShadow = true;
-  proceduralTableG.add(column);
-  tableParts.column = column;
-  proceduralTableParts.push(column);
-
-  // Base and trim intentionally omitted to remove the oversized pedestal.
+  const underside = topMesh.position.y - TABLE_TOP_DEPTH * 0.55;
+  if (mountArenaPedestal) {
+    const base = new THREE.Group();
+    mountArenaPedestal(THREE, {
+      group: base, shape: topShape, shapeId: 'classicOctagon',
+      radius: TABLE_OUTER_RADIUS, floorY: 0, underside, pedestalHeightScale: 0.76,
+      baseMat: tableMaterials.column, trimMat: tableMaterials.trim
+    });
+    proceduralTableG.add(base);
+    tableParts.column = base;
+    proceduralTableParts.push(base);
+  } else {
+    const column = new THREE.Mesh(
+      new THREE.CylinderGeometry(TABLE_OUTER_RADIUS * 0.34, TABLE_OUTER_RADIUS * 0.48, underside, 48),
+      tableMaterials.column
+    );
+    column.position.y = underside / 2;
+    column.castShadow = column.receiveShadow = true;
+    proceduralTableG.add(column);
+    tableParts.column = column;
+    proceduralTableParts.push(column);
+  }
 })();
 
 const SCALE = MODEL_SCALE * 0.92;
@@ -8362,9 +8363,14 @@ function placeChairsWithOption(option, chairData, token) {
 
   const seatAvatarSources = buildSeatAvatarSources(N);
 
+  // Measure the compressed, rotated octagon including its bevel once per
+  // chair refresh. Its corner radius is not the distance to the flat rail.
+  tableParts.rim.updateWorldMatrix(true, false);
+  const rail = new THREE.Box3().setFromObject(tableParts.rim, true).getSize(new THREE.Vector3());
+  const chairMetre = TABLE_HEIGHT / .76 * playerHeight / 1.78;
   CHAIR_SEAT_ANGLES.forEach((angle, index) => {
     const radius = createTablePlayers
-      ? TABLE_OUTER_RADIUS * (index % 2 ? TABLE_LEFT_RIGHT_SHRINK_FACTOR : 1) + .365 * TABLE_HEIGHT / .76
+      ? (index % 2 ? rail.x : rail.z) / 2 + (.54 / 2 + (index === 0 ? .045 : .055)) * chairMetre
       : CHAIR_SEAT_RADII[index] ?? CHAIR_RADIUS;
     const basis = seatBasisForAngle(angle, radius);
     const wrapper = new THREE.Group();

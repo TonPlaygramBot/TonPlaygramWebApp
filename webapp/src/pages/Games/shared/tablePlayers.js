@@ -717,16 +717,21 @@ export function createTablePlayers({
     templates.set(url, pending);
     return pending;
   }
-  const seats = chairs.map((chair, index) => {
-    const isLocal = index === human;
-    const theme = isLocal ? local : opponents[opponent++ % opponents.length];
-    const frame = new T.Group();
-    frame.name = 'Table player · ' + index;
+  // The table outline can change without recreating the human roster. Keep
+  // both transforms in sync so the next pickup uses the new chair location.
+  function alignFrame(frame, chair) {
     frame.position.copy(chair.position);
     frame.position.y = unit * CUSHION_HEIGHT;
     frame.quaternion.copy(chair.quaternion);
     frame.scale.setScalar(unit);
     frame.updateMatrix();
+  }
+  const seats = chairs.map((chair, index) => {
+    const isLocal = index === human;
+    const theme = isLocal ? local : opponents[opponent++ % opponents.length];
+    const frame = new T.Group();
+    frame.name = 'Table player · ' + index;
+    alignFrame(frame, chair);
     parent.add(frame);
     const entry = {
       index,
@@ -1005,6 +1010,13 @@ export function createTablePlayers({
     seats.length = 0;
   }
   return {
+    refit() {
+      for (const seat of seats) {
+        alignFrame(seat.frame, chairs[seat.index]);
+        seat.inverse.copy(seat.frame.matrix).invert();
+        seat.last = -1;
+      }
+    },
     update,
     brace,
     renderHands,

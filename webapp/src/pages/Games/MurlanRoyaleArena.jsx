@@ -2810,11 +2810,11 @@ function createProceduralChair(theme) {
   const heightScale = CHAIR_VISUAL_SCALE * 1.08;
   const chair = buildArenaChair({
     style: arenaChairStyle(theme?.id ?? theme?.chairId),
-    width: 0.74 * unit / widthScale,
-    depth: 0.65 * unit / widthScale,
+    width: 0.56 * MURLAN_CHAIR_METRE / widthScale,
+    depth: 0.54 * MURLAN_CHAIR_METRE / widthScale,
     floorY,
     seatY: floorY + 0.46 * unit / heightScale,
-    backHeight: 0.78 * unit / heightScale,
+    backHeight: 0.48 * MURLAN_CHAIR_METRE / heightScale,
     seatColor: theme?.seatColor,
     legColor: theme?.legColor
   });
@@ -2935,6 +2935,13 @@ const STOOL_HEIGHT = CHAIR_BASE_HEIGHT + SEAT_THICKNESS;
 const HUMAN_CHAIR_EXTRA_OUTWARD_OFFSET = 0.52 * MODEL_SCALE; // pull the human seat a bit closer to the table on portrait framing.
 const TABLE_HEIGHT_LIFT = 0.05 * MODEL_SCALE;
 const TABLE_HEIGHT = STOOL_HEIGHT + TABLE_HEIGHT_LIFT;
+// Match Snake's shell-to-stature ratio. Preserve the existing .46 cushion
+// anchor, shoe IK and hand targets in table units.
+const MURLAN_CHAIR_METRE = TABLE_HEIGHT / 0.76 * MURLAN_OPPONENT_HEIGHT / 1.78;
+function murlanChairRadius(info, forward, self) {
+  const edge = info?.getOuterRadius?.(forward) ?? TABLE_RADIUS;
+  return edge + (0.54 / 2 + (self ? 0.045 : 0.055)) * MURLAN_CHAIR_METRE;
+}
 const TABLE_SIDE_TRIM_SCALE = 1;
 const TABLE_MODEL_TARGET_DIAMETER = TABLE_RADIUS * 2.04;
 const TABLE_MODEL_TARGET_HEIGHT = TABLE_HEIGHT;
@@ -4521,6 +4528,15 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
       }
 
       three.tableInfo = tableInfo;
+      for (const seat of three.seatConfigs) {
+        const radius = murlanChairRadius(tableInfo, seat.forward, seat.isHumanSeat);
+        seat.chair.position.x = seat.forward.x * radius;
+        seat.chair.position.z = seat.forward.z * radius;
+        const focusRadius = radius - (seat.isHumanSeat ? 1.05 : 0.65) * MODEL_SCALE;
+        seat.focus.x = seat.forward.x * focusRadius;
+        seat.focus.z = seat.forward.z * focusRadius;
+      }
+      three.people?.refit();
       three.tableThemeId = theme?.id || 'murlan-default';
       three.tableShapeId = shapeOption?.id ?? TABLE_SHAPE_OPTIONS[DEFAULT_TABLE_SHAPE_INDEX]?.id ?? null;
       three.tableClothId = cloth?.id ?? null;
@@ -5344,9 +5360,10 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
             ? AI_CHAIR_RADIUS + HUMAN_CHAIR_EXTRA_OUTWARD_OFFSET
             : AI_CHAIR_RADIUS) * CHAIR_SEAT_INWARD_FACTOR;
         const isSideSeatOnScreen = !isHumanSeat && Math.abs(Math.cos(angle)) > 0.45;
-        // Leave the touch hand and camera anchored at their original radius.
-        // The other seats follow the footprint of the actual cushion.
-        const seatRadius = isHumanSeat ? baseSeatRadius : activeTableRadius + 0.37 * TABLE_HEIGHT / 0.76;
+        const seatRadius = murlanChairRadius(
+          threeStateRef.current.tableInfo,
+          new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle)), isHumanSeat
+        );
         const x = Math.cos(angle) * seatRadius * TABLE_HORIZONTAL_SHRINK;
         const z = Math.sin(angle) * seatRadius;
         const chairBaseHeight = CHAIR_BASE_HEIGHT - 0.04 * MODEL_SCALE;
@@ -5372,11 +5389,13 @@ export default function MurlanRoyaleArena({ search, onSceneError }) {
           .clone()
           .multiplyScalar(seatRadius - (isHumanSeat ? 1.05 * MODEL_SCALE : 0.65 * MODEL_SCALE));
         focus.y = TABLE_HEIGHT + CARD_H * (isHumanSeat ? 0.72 : 0.55);
-        const stoolPosition = forward.clone().multiplyScalar(seatRadius);
+        // Preserve the portrait camera and touch fan independently of the shell.
+        const stoolPosition = forward.clone().multiplyScalar(isHumanSeat ? baseSeatRadius : seatRadius);
         stoolPosition.y = chair.position.y + SEAT_THICKNESS / 2;
         const stoolHeight = ARENA_GROUND_Y + TABLE_HEIGHT * 0.46 / 0.76;
         seatConfigs.push({
           seatIndex: i,
+          isHumanSeat,
           chair,
           forward,
           right,
