@@ -122,7 +122,8 @@ export function rememberPedestrianThreat(n,source,time,duration=10){
 }
 /** Stay on connected walking paths; crossing vehicles get right of way before
  * stepping off a kerb. A threat changes the route goal, not world position. */
-export function pedestrianIntent(n,state,nearVehicles,nearPeople,world,neighbors=crowdNeighbors(n,nearPeople),players=Object.values(state.players),canSee=()=>true,measureVehicle,canRest){
+export function pedestrianIntent(n,state,nearVehicles,nearPeople,world,neighbors=crowdNeighbors(n,nearPeople),
+  players=Object.values(state.players),canSee=()=>true,measureVehicle,canRest,steer){
   const time=state.elapsed;
   if(!n.path?.length)return {goal:n,speed:0,anim:'idle'};
   if (n.cityHost && time >= n.panicUntil) {
@@ -222,6 +223,9 @@ export function pedestrianIntent(n,state,nearVehicles,nearPeople,world,neighbors
   }
   let speed=panic?3.8:n.motion==='cycle'?4.2:n.role==='child'?1.9:1.05+(hash(n)%5)*.12;
   ({goal,speed}=crowdSteering(n,goal,speed,neighbors));
+  // A parked vehicle or wall can turn an otherwise parallel walk across
+  // moving traffic. Sweep the local detour while retaining the route in n.path.
+  if(steer)goal=steer(goal);
   const dx=goal.x-n.x,dz=goal.z-n.z,len=Math.hypot(dx,dz)||1;
   const velocity={x:dx/len*speed,z:dz/len*speed},horizon=Math.min(1.8,len/Math.max(.01,speed));
   let glance;
