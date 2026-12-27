@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {readFile} from "node:fs/promises";
 import assert from 'node:assert/strict';
 import {LOCAL_ACTIVITIES,localActivityURL} from '../webapp/src/games/tirana-street-detail/lobbyModes.mjs';
 import {buildRoadDetails,cyclingSide,segmentDistance,createPostCollider,ribbonExclusion,POST_RADIUS,POST_HEIGHT} from '../webapp/src/games/tirana-street-detail/roadDetailCore.mjs';
@@ -114,4 +115,21 @@ test('clearance crosses grid boundaries, keeps small gaps and retains posts on u
   const unpainted=buildRoadDetails({roads:[{...lane,tags:{lane_markings:'no'}}]});
   assert.ok(unpainted.posts.length>0);
   assert.equal(unpainted.decals.length,0);
+});
+
+test('the street kit ships all baked PNGs with the requested dimensions and a small download budget', async () => {
+  async function inspect(name, width, height) {
+    const path = new URL('../webapp/src/games/tirana-street-detail/finish/'+name+'.png',import.meta.url);
+    const png = await readFile(path);
+    assert.equal(png.toString('hex',0,8),'89504e470d0a1a0a',name);
+    assert.equal(png.readUInt32BE(16),width,name);
+    assert.equal(png.readUInt32BE(20),height,name);
+    assert.equal(png.toString('ascii',png.length-8,png.length-4),'IEND',name);
+    return png.length;
+  }
+  const glyph = await inspect('bicycle',256,512);
+  for (const size of [1024,2048]) {
+    const maps = await Promise.all(['color','normal','orm'].map(key=>inspect(key+'-'+size,size,size)));
+    assert.ok(maps.reduce((n,bytes)=>n+bytes,glyph) < (size===1024 ? 80 : 180)*1024);
+  }
 });

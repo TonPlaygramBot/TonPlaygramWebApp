@@ -11,12 +11,14 @@ export class TiranaScenery {
   readonly group: T.Group;
   get localLights(){return this.shared.city.landscape.lighting.localLights;}
   private viewer = new T.Vector3();
-  private guide: T.Group;
+  private guide?: TurnGuideLayer;
   constructor(private track: Track,private freeRoam=false,nightBoulevard=false) {
     this.shared = new TiranaCityScene(true, freeRoam?undefined:track, true,nightBoulevard);
     this.group = this.shared.group;
-    this.guide = freeRoam?new T.Group():new TurnGuideLayer(track).group;
-    this.group.add(this.guide);
+    if(!freeRoam){
+      this.guide = new TurnGuideLayer(track);
+      this.group.add(this.guide.group);
+    }
   }
   update(x: number, z: number, battery: boolean, camera?: T.PerspectiveCamera) {
     this.viewer.set(x, 0, z);
@@ -24,7 +26,7 @@ export class TiranaScenery {
     publishAtlas(x, z, this.freeRoam?{name:'Tirana · Free roam',points:[]}:this.track);
   }
   dispose() {
-    this.guide.traverse(o => { if (o instanceof T.Mesh) { o.geometry.dispose(); (o.material as T.Material).dispose(); } });
+    this.guide?.dispose();
     this.shared.dispose();
     clearAtlas();
   }

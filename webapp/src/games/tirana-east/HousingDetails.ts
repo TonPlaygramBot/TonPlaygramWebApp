@@ -118,7 +118,9 @@ export class HousingDetails {
   for(const b of buildings){
     const profile=housingProfile(b);
     if(!profile)continue;
-    if(houseGrid(b,profile))this.fittedHouses.add(String(b.id));
+    // Campus wings own their glass and entry too, including the surveyed
+    // entrances at split vertices. Suppress the duplicate generic door.
+    if(profile.kind==='campus'||houseGrid(b,profile))this.fittedHouses.add(String(b.id));
     const x=b.p.reduce((s:number,p:number[])=>s+p[0]/b.p.length,0),z=b.p.reduce((s:number,p:number[])=>s+p[1]/b.p.length,0),key=`${Math.floor(x/240)}:${Math.floor(z/240)}`;if(!this.cells.has(key))this.cells.set(key,{x,z,buildings:[]});this.cells.get(key)!.buildings.push(b);}
  }
  private *build(cell:{buildings:any[];mesh?:T.Mesh}){

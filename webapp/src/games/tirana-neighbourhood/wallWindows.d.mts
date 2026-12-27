@@ -10,3 +10,5 @@ export function regionalWindowHeight(height:number,character?:DistrictFacadeChar
 
 export function civilianBuildingType(tags?:Record<string,string|undefined>):string;
 export function hasCivilianWindowBays(tags?:Record<string,string|undefined>):boolean;
+export function allRoof(building:any):boolean;
+export function allowsGenericOpenings(building:any):boolean;

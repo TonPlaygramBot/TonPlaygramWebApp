@@ -10,7 +10,7 @@ import { isStrictCareerEntry } from '../../games/tiranastreets-november/street-c
 import { selectedPlayerAsset } from '../../games/tiranastreets-november/playerCatalog.mjs';
 import { loadStreetCareer } from '../../games/blackwater-november/streetCareerEntry';
 import { useEffect, useState } from 'react';
-import { warmSoloCity } from '../../games/tiranastreets-november/soloCityWarmup.mjs';
+import { warmCareerPlayer, warmSoloCity } from '../../games/tiranastreets-november/soloCityWarmup.mjs';
 
 import {ROYALE_VS_AI_MODE,royaleVsAiEnabled} from '../../games/tiranastreets-november/battle-royale/royaleBetaEntry.mjs';
 
@@ -26,6 +26,7 @@ export default function BlackwaterNovember() {
   const { operation, difficulty } = unifiedEntry(search);
   const storyPreview = storyReturnEnabled(search);
   const mode=new URLSearchParams(search).get('mode');
+  const careerAppearance = isStrictCareerEntry(search, storyPreview);
   const online=mode==='online';
   const revolucion = mode === 'revolucion';
   const wantsRoyale=mode===ROYALE_VS_AI_MODE;
@@ -33,9 +34,11 @@ export default function BlackwaterNovember() {
   useEffect(() => {
     if (!playerReady || online || storyPreview || wantsRoyale || revolucion) return;
     const controller = new AbortController();
-    void warmSoloCity({signal: controller.signal, connection: navigator.connection});
+    const options = {signal: controller.signal, connection: navigator.connection};
+    void warmSoloCity(options);
+    if (careerAppearance) void warmCareerPlayer(options);
     return () => controller.abort();
-  }, [playerReady, online, storyPreview, wantsRoyale, revolucion]);
+  }, [playerReady, online, storyPreview, wantsRoyale, revolucion, careerAppearance]);
   if (revolucion) return <GameModeBoundary onBack={onExit}>
     <Suspense fallback={<TiranaLoading onBack={onExit} />}><Revolucion onExit={onExit} /></Suspense>
   </GameModeBoundary>;
@@ -54,7 +57,7 @@ export default function BlackwaterNovember() {
     <Suspense fallback={<TiranaLoading onBack={onExit}/>}><RoyaleCity onExit={onExit}/></Suspense>
   </GameModeBoundary>;
   const game = <GameModeBoundary onBack={onExit}><Suspense fallback={<TiranaLoading onBack={onExit} />}>
-    <StreetCareer key={storyPreview?'ch01-return-preview':operation ?? 'city'} onExit={onExit} initialOperation={operation} initialDifficulty={difficulty} storyPreview={storyPreview} careerAppearance={isStrictCareerEntry(search,storyPreview)} />
+    <StreetCareer key={storyPreview?'ch01-return-preview':operation ?? 'city'} onExit={onExit} initialOperation={operation} initialDifficulty={difficulty} storyPreview={storyPreview} careerAppearance={careerAppearance} />
   </Suspense></GameModeBoundary>;
   return storyPreview ? <StoryCareerGate onExit={onExit}>{game}</StoryCareerGate> : game;
 }

@@ -101,3 +101,20 @@ it('keeps just the fitted house kit at Rruga e Kavajës when the city streams bo
   }finally{city.dispose();fallback.dispose();housing.dispose();}
   expect(housing.fittedHouses.size).toBe(0);
 });
+
+it('gives the dormitory kit sole ownership of the surveyed and centred campus entrances',()=>{
+  const ids=['174188540','344111059','1217286573'];
+  const blocks=NEIGHBOURHOOD.buildings.filter(h=>ids.includes(h.id));
+  const housing=new HousingDetails(blocks);
+  const city=new FacadeCompletionLayer(blocks,undefined,undefined,undefined,undefined,housing.fittedHouses);
+  try{
+    expect(blocks).toHaveLength(ids.length);
+    for(const [i,b] of blocks.entries()){
+      expect(housing.fittedHouses.has(b.id)).toBe(true);
+      const [x,z]=b.p[0];
+      city.update(i+1,{x,z},i===1);
+      expect(city.group.userData.visibleBuildings).toBe(0);
+    }
+  }finally{city.dispose();housing.dispose();}
+  expect(housing.fittedHouses.size).toBe(0);
+});

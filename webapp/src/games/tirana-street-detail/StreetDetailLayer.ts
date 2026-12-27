@@ -7,7 +7,7 @@ import {UrbanSigns} from './UrbanSigns';
 import {JunctionNames} from './JunctionNames';
 import * as T from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
-import {streetTexturePng} from './streetTexturePng';
+import {streetMapPng,streetTexturePng} from './streetTexturePng';
 import {buildFinishGltf,finishSVG,bicycleSVG,surfaceUV} from './finishAssets.mjs';
 import {cycleClearMount,ribbonExclusion,streetDetailProfile,type RoadDetails,type Decal,type Post} from './roadDetailCore.mjs';
 export type StreetDetailOptions={profile?:'fps'|'street'|'racing';textureSize?:1024|2048; stableParkSurfaces?:boolean; tabakeveArchFinish?:boolean; myslymCycleFinish?:boolean; useBasePaving?:boolean;track?:{points:readonly any[];width:number}};
@@ -173,7 +173,7 @@ function rasterize(svg:string):Promise<string>{
         const canvas=document.createElement('canvas');
         canvas.width=image.naturalWidth;
         canvas.height=image.naturalHeight;
-        const ctx=canvas.getContext('2d');
+        const ctx=canvas.getContext('2d',{willReadFrequently:true});
         if(!ctx)throw Error('2D texture canvas unavailable');
         ctx.drawImage(image,0,0);
         // The canvas owns the pixels now. Release the SVG and its decode
@@ -199,6 +199,7 @@ export class StreetDetailLayer {
   private readonly signals:ReturnType<typeof nearbySignals>;
   private readonly cycling:CentralCycleways;
   private glyph?:T.Texture;
+  private readonly finishAbort=new AbortController();
   constructor(world:any,details:RoadDetails,private errors:string[]=[],options:StreetDetailOptions={}){
     this.profile=options.profile||'street';this.group.name='Tirana:shared-road-markings-concrete-and-PBR';
     this.group.userData={accuracy:details.accuracy,cycleSections:details.cycles.length,textureSize:options.textureSize||2048};
@@ -252,7 +253,12 @@ export class StreetDetailLayer {
     this.postMesh=new T.InstancedMesh(new T.CylinderGeometry(.135,.17,.78,16).translate(0,.39,0),new T.MeshStandardMaterial({color:0x9e9d92,roughness:.94}),Math.max(1,Math.min(256,this.posts.length)));
     this.postMesh.name='Concrete pedestrian posts';this.postMesh.count=0;this.postMesh.frustumCulled=false;this.postMesh.receiveShadow=true;this.group.add(this.postMesh);
     const size=options.textureSize||2048;
-    this.ready=Promise.all(['color','normal','orm'].map(async key=>[key,await rasterize(finishSVG(key as 'color'|'normal'|'orm',size))] as const))
+    const {signal}=this.finishAbort;
+    const channels=['color','normal','orm'] as const;
+    this.ready=Promise.all(channels.map(async key=>{
+      const png=await streetMapPng(`${key}-${size}`,signal,()=>rasterize(finishSVG(key,size)));
+      return [key,png] as const;
+    }))
       .then(async maps=>{
         if(this.dead)return;
         const gltf=await new GLTFLoader().parseAsync(JSON.stringify(buildFinishGltf(Object.fromEntries(maps))), '');
@@ -267,10 +273,15 @@ export class StreetDetailLayer {
         if(model?.isMesh){this.postMesh.geometry.dispose();(this.postMesh.material as T.Material).dispose();this.postMesh.geometry=model.geometry;this.postMesh.material=model.material;}
         for(const target of this.targets)this.apply(target.root,target.excluded);
       }).catch(e=>{if(!this.dead)this.errors.push(`Street PBR finish: ${String(e)}`);});
-    void rasterize(bicycleSVG()).then(png=>new T.TextureLoader().load(png,t=>{
-      if(this.dead){t.dispose();return;}t.colorSpace=T.SRGBColorSpace;this.glyph=t;
-      const batch=this.batches.find(b=>b.kind==='bicycle');if(batch){const m=batch.mesh.material as T.MeshStandardMaterial;m.map=t;m.needsUpdate=true;}
-    },undefined,e=>{if(!this.dead)this.errors.push(`Cycle symbol: ${String(e)}`);})).catch(e=>{if(!this.dead)this.errors.push(String(e));});
+    if(this.batches.some(b=>b.kind==='bicycle')){
+      void streetMapPng('bicycle',signal,()=>rasterize(bicycleSVG())).then(png=>{
+        if(this.dead)return;
+        new T.TextureLoader().load(png,t=>{
+          if(this.dead){t.dispose();return;}t.colorSpace=T.SRGBColorSpace;this.glyph=t;
+          const batch=this.batches.find(b=>b.kind==='bicycle');if(batch){const m=batch.mesh.material as T.MeshStandardMaterial;m.map=t;m.needsUpdate=true;}
+        },undefined,e=>{if(!this.dead)this.errors.push(`Cycle symbol: ${String(e)}`);});
+      }).catch(e=>{if(!this.dead)this.errors.push(String(e));});
+    }
   }
   bindBuildings(root:T.Object3D,excluded:readonly T.Object3D[]=[]){this.targets.push({root,excluded});if(this.material)this.apply(root,excluded);}
   private apply(root:T.Object3D,excluded:readonly T.Object3D[]){
@@ -324,7 +335,7 @@ export class StreetDetailLayer {
     this.cycling.dispose();
     for(const signs of this.signs)signs.dispose();
     this.signs.length=0;
-    this.dead=true;this.targets=[];
+    this.dead=true;this.targets=[];this.finishAbort.abort();
   }
   dispose(){if(this.disposed)return;this.disposed=true;this.retire();release(this.group);this.group.removeFromParent();for(const root of this.sources)release(root);this.material?.dispose();this.glyph?.dispose();for(const material of this.replacements.values())material.dispose();this.replacements.clear();}
 }

@@ -3,6 +3,20 @@
 // the number of real windows is known when the map only gives a footprint.
 import {cityFacadeCharacter,districtFacadeCharacter} from './districtFacadeCharacter.mjs';
 
+// A shell without conventional openings should not grow residential trim
+// as the camera moves from the projected wall to either physical kit.
+const noGenericWindows=new Set(['roof','ruins','bridge','shed','greenhouse','garage','construction']);
+export function allRoof(b){
+ const rise=Number(b.tags?.['roof:height']??b.roofHeight);
+ return rise>0&&rise>=b.h-(b.minHeight||0);
+}
+export function allowsGenericOpenings(b){
+ const t=b.tags;
+ return !noGenericWindows.has(t?.building)&&!t?.construction&&!allRoof(b)&&
+  t?.['building:levels']!=='0'&&t?.['building:material']!=='glass'&&
+  t?.['building:material']!=='plastic_sheeting';
+}
+
 // Building parts without a parent type are common on stepped apartment blocks.
 const residential = new Set(['residential','apartments','house','detached','terrace','semidetached_house','villa','dormitory']);
 const commercial = new Set(['retail','commercial','office','hotel']);

@@ -3,7 +3,7 @@ import {plainCivilianWall} from '../tirana-neighbourhood/plainCivilianWall.mjs';
 import {coveredTo,firstExposedRow} from '../tirana-neighbourhood/partyWalls.mjs';
 import {upperWindowCentres} from '../tirana-city-source/centralStoreys.mjs';
 import {cityFacadeCharacter} from '../tirana-neighbourhood/districtFacadeCharacter.mjs';
-import {regionalWindowBayDimensions,regionalWindowHeight,windowBayDimensions,windowGlassWidth} from '../tirana-neighbourhood/wallWindows.mjs';
+import {allowsGenericOpenings,regionalWindowBayDimensions,regionalWindowHeight,windowBayDimensions,windowGlassWidth} from '../tirana-neighbourhood/wallWindows.mjs';
 import {mappedApartmentWindowRows} from '../tirana-neighbourhood/mappedApartmentWindowRows.mjs';
 import {buildingGround} from '../tirana-east/terrainCore.mjs';
 import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
@@ -43,7 +43,7 @@ export function mappedFacadeStoreys(b){
 /** Match the streamed shell's window rhythm; never add floors or replace a
  * photo-specific landmark. Bay detail is architectural interpretation. */
 export function facadeModules(b,{allowEstimatedHeight=false,overlapsShop,partyWalls,publicShell=false,onWall}={}){
- if(!b.p?.length||!Number.isFinite(b.h)||b.h<3||b.heightSource==='unknown'&&!b.levels&&!allowEstimatedHeight||b.tags?.building==='construction'||b.tags?.construction)return [];
+ if(!b.p?.length||!Number.isFinite(b.h)||b.h<3||b.heightSource==='unknown'&&!b.levels&&!allowEstimatedHeight||!allowsGenericOpenings(b))return [];
  const modules=[],seed=hash(b.id),residential=['apartments','residential'].includes(b.tags?.building);
  const style=cityFacadeCharacter(b);
  const edges=facadeEdges(b.p);if(!edges.length)return [];

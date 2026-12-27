@@ -281,7 +281,7 @@ export function createSnookerReachPresentation({table,cueStick,cueTipLocal,cueBu
    segment(equipment.restPole,plan.handle,plan.socket,plan.poleR);
    segment(equipment.restSocket,plan.collarBack,plan.socket,plan.socketR);
   }
-  return {restGrip:restVisible?plan.restGrip.clone():null,restDirection:restVisible?plan.restDirection.clone():null,
+  return {restRadius:plan.poleR,restGrip:restVisible?plan.restGrip.clone():null,restDirection:restVisible?plan.restDirection.clone():null,
     extensionRear:extensionVisible?far:null};
  };
  return {pose,suspend:hide,hide:hideAndReset,dispose(){
