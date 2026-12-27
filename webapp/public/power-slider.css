@@ -200,3 +200,42 @@
     transition: none !important;
   }
 }
+
+/* The cue sports HUD shares the right edge with the pull handle. Reserve
+   the full coarse-pointer hit area, including the invisible drag margin.
+   Scope to the practice readout beside a live power slider. */
+.absolute:has(> .pointer-events-none > [role="status"]):has(~ [data-player-turn]),
+.absolute:has(> button[aria-label="Toggle training menu"]):has(~ [data-player-turn]) {
+  margin-right: 64px;
+  pointer-events: none;
+}
+
+.absolute:has(~ [data-player-turn]) > .pointer-events-none:has(> [role="status"]) {
+  flex-direction: row-reverse;
+  align-items: center;
+  max-width: calc(100vw - 104px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+}
+
+.absolute:has(~ [data-player-turn]) > .pointer-events-none:has(> [role="status"]) > button {
+  flex-shrink: 0;
+  min-height: 44px;
+}
+
+/* Snooker also shows shot advice just left of the power handle. */
+.absolute:has(> button[aria-label="Toggle training menu"]):has(~ [data-player-turn]) {
+  margin-top: 38px;
+  max-width: calc(100vw - 92px);
+}
+.absolute:has(> button[aria-label="Toggle training menu"]) > div {
+  max-width: 100%;
+}
+
+/* In Snooker the camera stack stays on the right during ball placement,
+   when the slider itself is absent. Wrap the instruction before that stack. */
+@media (orientation: portrait) {
+  .absolute:has(> button[aria-label="Toggle training menu"])
+    ~ .absolute.pointer-events-none:has(> div > span.text-left.leading-tight) {
+    max-width: calc(100vw - 100px - env(safe-area-inset-right, 0px));
+    margin-left: -28px;
+  }
+}
