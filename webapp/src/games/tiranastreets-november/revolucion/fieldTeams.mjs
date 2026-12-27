@@ -2,7 +2,7 @@ import { rescueLabel, rescueService, resetRescues } from './fieldRescue.mjs';
 import { assist, createCondition, tickCondition } from './recovery.mjs';
 import { dressFront } from './crowdRhythm.mjs';
 import { clearPath } from './arcadePhysics.mjs';
-import { hasBonus } from './gear.mjs';
+import { blurFactor, hasBonus, mistFactor } from './gear.mjs';
 import { mistRadius } from './mistLight.mjs';
 import { createPress, stepPress } from './newsroom.mjs';
 
@@ -15,7 +15,7 @@ export function careState() {
     rescue:'', incident:'', rescueAge:0};
 }
 export function volunteerState() {
-  return {...careState(), condition:createCondition(), helper:false, aiding:0, patient:noPatient, slipAge:-1,
+  return {...careState(), supplies:{mask:false,goggles:false}, condition:createCondition(), helper:false, aiding:0, patient:noPatient, slipAge:-1,
     divert:0, helpingGoal:{x:0,z:0}, assistYaw:0, seenFall:false, receiving:false, careRest:0};
 }
 export function createField(crowd) {
@@ -96,7 +96,7 @@ function sampleEyes(p,cloud,s,dt,rate) {
   p.exposure=Math.max(0,p.exposure+(near ? rate : -1)*dt);
   if (p.exposure>.35) {
     p.eyesExposed=true;
-    p.eyeSting=5.4;
+    p.eyeSting=5.4*(p.supplies?.goggles ? blurFactor : 1);
     p.exposure=0;
   }
 }
@@ -268,7 +268,7 @@ export function stepField(s,dt,effects) {
     a.careRest=Math.max(0,a.careRest-dt);
     recover(a,dt);
     if (!a.helper) {
-      sampleEyes(a,s.duel.light,s,dt,1);
+      sampleEyes(a,s.duel.light,s,dt,a.supplies?.mask ? mistFactor : 1);
       const fallen=a.duel?.fall>0;
       if (fallen && !a.seenFall && !a.immune) a.injury=7;
       a.seenFall=fallen;

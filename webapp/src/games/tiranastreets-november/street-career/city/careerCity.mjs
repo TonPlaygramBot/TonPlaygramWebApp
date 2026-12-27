@@ -1,3 +1,4 @@
+import { normalizeParcel, loadParcel, handOverParcel, parcelStop } from './rallyDelivery.mjs';
 import { openCityEvents, eventSites, localEvent, meters, validResult } from './events.mjs';
 
 export const hosts = [
@@ -37,8 +38,9 @@ export function normalizeCity(raw) {
     return validResult(entry) && entry.district===district
       ? {serial:entry.serial,district,owner:entry.owner} : null;
   });
+  const active=job && hostFor(job.from) && hostFor(job.to) && job.from!==job.to ? {from:job.from,to:job.to} : null;
   return {version:1, results, contacts, xp:count(v.xp), jobs:count(v.jobs),
-    job:job && hostFor(job.from) && hostFor(job.to) && job.from !== job.to ? { from:job.from, to:job.to } : null,
+    job:active, parcel:active ? null : normalizeParcel(v.parcel,hosts),
     leagues, trophies:count(v.trophies),
     last:validResult(last) ? results[last.district] : null,
     news:(Array.isArray(v.news) ? v.news : []).filter(n=>typeof n==='string').slice(0,12).map(n=>n.slice(0,140)) };
@@ -86,6 +88,38 @@ function sell(city, id, owned) {
   record(city, hostFor(id).business+' · '+customers+' guests · +'+income+' XP');
 }
 
+function creditDelivery(city,pay,now) {
+  city.jobs++;
+  city.xp += pay;
+  for (const [key, period] of Object.entries(periods(now))) {
+    const current = city.leagues[key];
+    const table = current?.period === period ? current : { period, jobs:0, xp:0 };
+    table.jobs++;
+    table.xp += pay;
+    if (key === 'weekly' && table.jobs === 5) city.trophies++;
+    city.leagues[key] = table;
+  }
+}
+
+export function finishRallyDelivery(city,player,march,action,now) {
+  const stop=parcelStop(city.parcel);
+  if (!stop) return false;
+  if (action==='cancel') {
+    city.parcel=null;
+    return true;
+  }
+  const source=city.contacts[city.parcel.from];
+  if (!source || action!=='deliver') return false;
+  const given=handOverParcel(city,player,march);
+  if (!given) return false;
+  city.parcel=null;
+  source.deliveries++;
+  source.trust=Math.min(100,source.trust+2);
+  creditDelivery(city,stop.xp,now);
+  record(city,stop.site.name+' · '+stop.name+' delivered to '+given+' marchers · +'+stop.xp+' XP');
+  return true;
+}
+
 // Local actions earn XP only. Paid benefits depend on the signed inventory.
 export function actInCity(city, player, venue, venues, action, now, owned) {
   if (!venue || !hostFor(venue.id) || !venues.includes(venue) || !(meters(player, venue) <= venue.radius) ||
@@ -94,7 +128,10 @@ export function actInCity(city, player, venue, venues, action, now, owned) {
   if (action === 'meet' && !memory.met) {
     memory.met = true;
     record(city, host.name+' · Meet me at '+venue.name+' for your first delivery.');
-  } else if (action === 'accept' && host.met && !city.job) {
+  } else if (typeof action==='string' && action.startsWith('parcel:')) {
+    if (!loadParcel(city,venue.id,action,now)) return false;
+    memory.met=true;
+  } else if (action === 'accept' && host.met && !city.job && !city.parcel) {
     city.job = {from:host.id, to:host.next.id};
   } else if (action === 'deliver' && city.job?.to === host.id) {
     const source = venues.find(v=>v.id===city.job.from), from = city.contacts[source.id];
@@ -104,16 +141,7 @@ export function actInCity(city, player, venue, venues, action, now, owned) {
     memory.met = true;
     memory.trust = Math.min(100, memory.trust + 1);
     from.trust = Math.min(100, from.trust + 2);
-    city.jobs++;
-    city.xp += pay;
-    for (const [key, period] of Object.entries(periods(now))) {
-      const current = city.leagues[key];
-      const table = current?.period === period ? current : { period, jobs:0, xp:0 };
-      table.jobs++;
-      table.xp += pay;
-      if (key === 'weekly' && table.jobs === 5) city.trophies++;
-      city.leagues[key] = table;
-    }
+    creditDelivery(city,pay,now);
     sell(city,source.id,owned);
     sell(city,host.id,owned);
     record(city, host.name+' received '+item.toLowerCase()+' · +'+pay+' XP');
