@@ -10,6 +10,7 @@ import { ludoChairBearing } from '../../utils/ludoSeatLayout.js';
 import { applyLudoSeatedHumanPose } from '../../utils/ludoSeatedPose.js';
 import { createMurlanStyleTable, makeRoughClothTexture, TABLE_SHAPE_OPTIONS } from '../../utils/murlanTable.js';
 import { createRoyalDiceMotion } from '../../utils/royalDiceMotion.ts';
+import { resolveSeatedPlayerEyePosition } from '../../utils/seatedPlayerView.ts';
 import { createSnakeHumanInteraction } from '../../utils/snakeHumanInteraction.ts';
 import { applyWoodTextures, WOOD_FINISH_PRESETS } from '../../utils/woodMaterials.js';
 import { buildArenaChair } from '../shared/arenaFurniture.js';
@@ -94,6 +95,8 @@ function sit(template, chair) {
     yaw = 0;
   return {
     actor,
+    head: rig.head,
+    headScale: rig.head.scale.clone(),
     dispose: hands.dispose,
     pose(dt, time, active, target, sample, die) {
       focus = T.MathUtils.damp(focus, active ? 1 : 0, 5, dt);
@@ -212,6 +215,10 @@ export function createArena(scene, { renderer, camera, low = false, seat = 0, di
     return { index, slot, chair, distance, last: -1 };
   });
   const templates = [];
+  // Slot zero belongs to this client for every network seat. Start at the
+  // chair while the model loads, then sample its neutral eyes exactly once.
+  const localEye = entries[0].chair.position.clone().setY(0.53);
+  localEye.z -= 0.12;
   const load = async (option) => {
     const model = await loadSeatedHumanTemplate({
       option,
@@ -235,6 +242,7 @@ export function createArena(scene, { renderer, camera, low = false, seat = 0, di
   const attach = (entry, model) => {
     if (!model || closed) return;
     entry.body = sit(model, entry.chair);
+    if (entry.slot === 0) resolveSeatedPlayerEyePosition(entry.body.head, LANDING, localEye);
     entry.body.pose(1, clock, entry.index === active, focus.position);
   };
   function seatRivals() {
@@ -284,10 +292,11 @@ export function createArena(scene, { renderer, camera, low = false, seat = 0, di
   );
   return {
     ready,
+    localEye,
     get rolling() {
       return !!action;
     },
-    update(now, dt, game, target, names, reduced = false) {
+    update(now, dt, game, target, names, reduced = false, seated = false) {
       if (closed) return;
       const roll = game.lastRoll;
       if (!current || current.lastRoll?.id !== roll?.id) {
@@ -313,8 +322,11 @@ export function createArena(scene, { renderer, camera, low = false, seat = 0, di
         if (!body) continue;
         const depth =
           (camera.position.x * chair.position.x + camera.position.z * chair.position.z) / entry.distance;
-        // Hide the near avatar only if its head would obscure the near properties.
-        body.actor.visible = depth < 1 || camera.position.y - 0.085 > (depth - 0.64) * 1.42;
+        // Match the seated games' first person rig. Keep hands and sleeves
+        // visible through the throw and restore the head in the other views.
+        const self = seated && entry.slot === 0;
+        if (entry.slot === 0) body.head.scale.copy(body.headScale).multiplyScalar(self ? 0.001 : 1);
+        body.actor.visible = self || depth < 1 || camera.position.y - 0.085 > (depth - 0.64) * 1.42;
         if (reduced || !body.actor.visible) continue;
         const tossing = action && index === active;
         if (!tossing && clock - last < 1 / (low ? 9 : 16)) continue;

@@ -1,3 +1,4 @@
+import { configureTuriLoader } from '../shared/careerTuri.mjs';
 import { readFile } from 'node:fs/promises';
 import { webcrypto } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -255,8 +256,8 @@ it('retains both pending seat installs through withdrawal in either download ord
 });
 
 it('keeps Turi gripping his chip across a resize and reuses the finger fit on the next turn', async () => {
-  const parser = new GLTFLoader();
-  parser.register(() => ({ name: 'TEXTURES', loadTexture: async () => new Texture({ width: 512, height: 512 }) }));
+  const parser = configureTuriLoader(new GLTFLoader());
+  parser.register(() => ({ name: 'EXT_texture_webp', loadTexture: async () => new Texture({ width: 512, height: 512 }) }));
   const library = createSeatedHumanModelLibrary({
     targetHeight: radius * 2.4,
     visualScaleMultiplier: 1,

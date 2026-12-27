@@ -1,3 +1,4 @@
+import { CAREER_TURI } from '../webapp/src/config/playerCharacter.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync,readdirSync,statSync} from 'node:fs';
@@ -88,10 +89,10 @@ test('all camera sequences retained; exact Turi attachment loaded only for playe
   const code=js('src/games/tirana-standalone/CityRoamView.js');
   assert.match(code,/if\(this.walkView!=='eyes'\)void this.loadAvatar\(\)/);
   const {createHash}=await import('node:crypto');
-  const turi=path=>new URL('../webapp/public/assets/tirana-streets/players/'+path,import.meta.url);
-  const model=readFileSync(turi('turi.glb'));
-  assert.equal(createHash('sha256').update(model).digest('hex'),'15aa91bb5206589087df60e47911f3b64ec1d95b4e380a685b3b025f21446f02');
-  assert.deepEqual(gltf('turi.glb',turi).animations.map(a=>a.name),['Idle','Walk','Run']);
+  const turi=path=>new URL('../webapp/public'+path,import.meta.url);
+  const model=readFileSync(turi(CAREER_TURI.url));
+  assert.equal(createHash('sha256').update(model).digest('hex'),CAREER_TURI.sha256);
+  assert.deepEqual(gltf(CAREER_TURI.url,turi).animations.map(a=>a.name),['Idle','Walk','Run']);
 });
 
 test('Lana extension does not need a startup request; late union opens its seam without opening blank corners',async()=>{

@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import gamesCatalog from '../webapp/src/config/gamesCatalog.js';
 import { GAME_PACK_DEFINITIONS, generateGamePackManifests } from '../webapp/scripts/generate-game-pack-manifests.mjs';
 import { TURI_MODEL_URL } from '../webapp/src/config/playerCharacter.js';
+import { CAREER_TURI } from '../webapp/src/games/tiranastreets-november/street-career/careerAppearanceGate.mjs';
+import { selectedPlayerUrl } from '../webapp/src/games/tiranastreets-november/playerCatalog.mjs';
 
 test('only character games download Turi and only Racing depends on the shared Tirana city', () => {
   const withoutPlayer = new Set([
@@ -42,8 +44,10 @@ test('shared character manifest contains the real model and retains it in native
   const manifest = JSON.parse(await readFile(join(outputDir, `${definition.id}.json`), 'utf8'));
   const model = manifest.assets.find(asset => asset.url === TURI_MODEL_URL);
   assert.ok(model, 'actual model was packaged');
-  assert.ok(model.size > 1_000_000);
-  assert.equal(model.sha256.length, 64);
+  assert.equal(model.url, CAREER_TURI.url);
+  assert.equal(selectedPlayerUrl(), CAREER_TURI.url);
+  assert.equal(model.size, CAREER_TURI.size);
+  assert.equal(model.sha256, CAREER_TURI.sha256);
   assert.equal(model.sourceUrl, TURI_MODEL_URL);
   assert.equal(model.nativeRemovable, false);
 });

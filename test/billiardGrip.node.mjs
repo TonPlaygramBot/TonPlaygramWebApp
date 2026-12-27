@@ -100,8 +100,15 @@ test('both live skeletons carry Pool and Snooker cues with closed fingers and a 
     const actual = local.human.bones.leftLowerLeg.quaternion;
     const expected = new THREE.Quaternion().fromArray(sample.evaluate(local.walk.time)).normalize();
     assert.ok(actual.angleTo(expected) < .07, 'knee follows the authored clip');
-    assert.ok(local.movement.velocity.length() > 1.1 * CFG.scale,
-      'faster than the previous live approach cap');
+    assert.ok(local.movement.velocity.length() > 1.45 * CFG.scale,
+      'brisk approach on both tables after a third of a second');
+    let hands;
+    local.human.model.traverse(object => {
+      if (object.material?.name === 'Turi original hands') hands = object.material;
+    });
+    assert.ok(hands.map && hands.normalMap, 'uses Turi’s authored skin and normal maps');
+    assert.ok(Math.abs(hands.normalScale.x) >= .85 && Math.abs(hands.normalScale.y) >= .85);
+    assert.ok(hands.roughness >= .55 && hands.roughness < .75);
     const units = CFG.humanScale * BILLIARDS_REFERENCE_HEIGHT / MOTOR.standing;
     const initialTime = local.walk.time;
     players.update(1 / 60, { ...frame, nowMs: 350 });

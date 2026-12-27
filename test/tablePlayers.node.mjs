@@ -1,3 +1,4 @@
+import { configureTuriLoader } from '../webapp/src/games/shared/careerTuri.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -11,8 +12,8 @@ import { murlanFanShape, createMurlanHand, fanMetrics } from '../webapp/src/page
 import { murlanSeatGrip } from '../webapp/src/pages/Games/shared/murlanSeatGrip.js';
 
 const vector = () => new T.Vector3();
-const loader = new GLTFLoader();
-loader.register(() => ({ name: 'TEST_TEXTURES', loadTexture: async () => new T.Texture() }));
+const loader = configureTuriLoader(new GLTFLoader());
+loader.register(() => ({ name: 'EXT_texture_webp', loadTexture: async () => new T.Texture() }));
 async function glb(url) {
   const data = readFileSync(new URL('../webapp/public' + url, import.meta.url));
   return (

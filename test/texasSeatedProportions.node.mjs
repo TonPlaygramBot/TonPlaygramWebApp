@@ -1,3 +1,5 @@
+import { TURI_MODEL_URL } from '../webapp/src/config/playerCharacter.js';
+import { configureTuriLoader } from '../webapp/src/games/shared/careerTuri.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -33,15 +35,15 @@ const { layout, dimensions, baseline, local, themes } = Function('THREE', 'TABLE
 `)(THREE, TABLE_RADIUS, CARD_D);
 
 async function parseGLB(path) {
-  const loader = new GLTFLoader();
-  loader.register(() => ({ name: 'HEADLESS_TEXTURES', loadTexture: async () => new THREE.Texture() }));
+  const loader = configureTuriLoader(new GLTFLoader());
+  loader.register(() => ({ name: 'EXT_texture_webp', loadTexture: async () => new THREE.Texture() }));
   const data = readFileSync(new URL('../webapp/public' + path, import.meta.url));
   return (await loader.parseAsync(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), '')).scene;
 }
 
 test('Poker fits the actual Turi and Chess-reference bodies on the same adults’ scale, with shoes on the floor', async () => {
   const board = await parseGLB('/assets/table-tennis/chess-human.glb');
-  const turi = await parseGLB('/assets/tirana-streets/players/turi.glb');
+  const turi = await parseGLB(TURI_MODEL_URL);
   const boardHeight = new THREE.Box3().setFromObject(board, true).getSize(new THREE.Vector3()).y;
   const turiHeight = new THREE.Box3().setFromObject(turi, true).getSize(new THREE.Vector3()).y;
   const original = createTexasOpponents({ themes, layout, load: async () => board });

@@ -1,3 +1,4 @@
+import { prepareCareerTuri } from '../../../games/shared/careerTuri.mjs';
 import * as THREE from 'three';
 import { HumanModelLoader } from '../../../games/tiranastreets/HumanModelLoader.ts';
 import { ORIGINAL_TURI_URL, selectedPlayerUrl } from '../../../games/tiranastreets-november/playerCatalog.mjs';
@@ -13,7 +14,7 @@ import { BilliardCarry, createBilliardHolders } from './billiardCarry.ts';
 import { createBilliardOpponent } from './billiardOpponent.mjs';
 import { posePoolRoyalCue } from './createPoolRoyalCue.ts';
 import { clearRaisedHandle, fitBilliardGrip } from './billiardGrip.ts';
-import { addPoolRoyalHandDetails } from './poolRoyalHandDetails.ts';
+import { addPoolRoyalHandDetails, prepareTuriCueHands } from './poolRoyalHandDetails.ts';
 import { PoolRoyalFirstPerson } from './poolRoyalFirstPerson.ts';
 import { protectPoolRoyalBridge, type HandContactScene } from './poolRoyalHandContact.ts';
 import {
@@ -274,6 +275,8 @@ export class PoolRoyalHumanPlayers {
         const human = createReferenceHuman(cloneSkeleton(isLocal ? localModel : model), isTuri || detailed
           ? { referenceHeight: BILLIARDS_REFERENCE_HEIGHT, preserveMaterials: true } : {});
         if (isTuri) {
+          prepareCareerTuri(human.model!, options.renderer?.capabilities.getMaxAnisotropy());
+          if (options.liveEquipment) prepareTuriCueHands(human);
           human.model!.userData.playerCharacterId = 'turi';
           addTuriBilliardsEyeSockets(human);
         }
@@ -476,8 +479,10 @@ export class PoolRoyalHumanPlayers {
         player.movement.root.distanceTo(rootTarget) < .07 * CFG.humanScale &&
         Math.abs(shortestPoolRoyalTurn(player.movement.yaw, yaw)) < .12;
       const pickingUp = !!player.carry && human.poseT > .12 && !adjusting;
+      // Both live seats walk at a brisk pace. The gait follows distance so
+      // accelerating between shots doesn't speed up the stroke or pickup.
       const motion = player.movement ? advancePoolRoyalMovement(player.movement, rootTarget, yaw,
-        tableW, tableL, dt, human.poseT, state === 'striking' || pickingUp, player.walk ? 1.2 : 1) : undefined;
+        tableW, tableL, dt, human.poseT, state === 'striking' || pickingUp, this.options.liveEquipment ? 1.6 : 1) : undefined;
       if (player.movement && state === 'dragging' && !player.movement.settled && !adjusting) state = 'idle';
       // The 52-joint rigs need the usual knee bend on both tables to keep
       // their soles planted. Preserve Snooker's original player and camera.

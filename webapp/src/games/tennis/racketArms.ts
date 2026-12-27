@@ -85,7 +85,9 @@ export function firstPersonArmIndices(mesh: THREE.SkinnedMesh, detailed = false,
 // camera, touch rays, or any full-body or opponent view.
 function sleeveMaterial(source: THREE.Material) {
   const material = source.clone();
-  material.onBeforeCompile = shader => {
+  material.customProgramCacheKey = () => source.customProgramCacheKey() + ':racket-sleeve';
+  material.onBeforeCompile = (shader, renderer) => {
+    source.onBeforeCompile.call(material, shader, renderer);
     shader.vertexShader = 'attribute float sleeveEnd;\n' + shader.vertexShader.replace(
       '#include <project_vertex>',
       `#include <project_vertex>

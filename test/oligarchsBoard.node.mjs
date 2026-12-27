@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as T from '../webapp/node_modules/three/build/three.module.js';
-import { createLudoSeatCamera, ludoSeatDistance } from '../webapp/src/utils/ludoSeatCamera.ts';
+import { ludoSeatDistance } from '../webapp/src/utils/ludoSeatCamera.ts';
+import { framePlayerView } from '../webapp/src/games/oligarchs/camera.js';
 import { buildBoard, STEP_MS, tilePosition } from '../webapp/src/games/oligarchs/board.js';
 import { FIELDS, SEATS } from '../webapp/src/games/oligarchs/fields.mjs';
 import { createGame, applyAction } from '../webapp/src/games/oligarchs/rules.mjs';
@@ -65,11 +66,11 @@ function fixture(t, low = false) {
   };
 }
 
-test('Every field can be selected with a real projected Ludo ray, including corners in portrait and landscape', (t) => {
+test('Every field can be selected from the player seat, overhead and arena in portrait and landscape', (t) => {
   const { board, labels, ring, game } = fixture(t, true);
   const camera = new T.PerspectiveCamera(41, 1, 0.025, 50);
-  const center = new T.Vector3(0, 0.055, 0),
-    lens = createLudoSeatCamera(camera, new T.Vector3(), 0.69, 0.042);
+  const center = new T.Vector3(0, 0.055, 0);
+  const eye = new T.Vector3(0, 0.53, 1.27);
   const ray = new T.Raycaster();
   const pickAt = (point) => {
     const screen = point.clone().project(camera);
@@ -83,19 +84,23 @@ test('Every field can be selected with a real projected Ludo ray, including corn
     [430, 760],
     [844, 230]
   ]) {
-    lens.resize(width / height);
+    camera.aspect = width / height;
     for (const view of [0, 1, 2]) {
-      if (!view)
-        lens.update(
-          new T.Vector3(0, 1.65, 1.22),
-          center,
-          null,
-          0,
-          { yaw: 0, pitch: 0, active: false },
-          0.016,
-          false
-        );
-      else {
+      if (!view) {
+        framePlayerView(camera, eye, { yaw: 0, pitch: 0 }, 1);
+        const anchor = camera.position.clone();
+        const fov = camera.fov;
+        framePlayerView(camera, eye, { yaw: 0.2, pitch: 0.1 }, 0.8);
+        assert.deepEqual(camera.position, anchor);
+        assert.ok(camera.fov < fov);
+        framePlayerView(camera, eye, { yaw: 0, pitch: 0 }, 1);
+        for (const x of [-0.69, 0.69]) for (const z of [-0.69, 0.69]) {
+          const corner = new T.Vector3(x, 0.055, z).project(camera);
+          assert.ok(Math.abs(corner.x) < 1 && Math.abs(corner.y) < 1);
+        }
+      } else {
+        camera.fov = 41;
+        camera.updateProjectionMatrix();
         const tilt = view === 1 ? Math.PI * 0.495 : 0.76;
         const distance = ludoSeatDistance(camera, view === 1 ? 0.7 : 1.02, 0.14, tilt, 0, 0, center.y);
         const yaw = view === 1 ? 0 : Math.PI / 4;

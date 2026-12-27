@@ -1,3 +1,4 @@
+import { CareerPractice } from '../../games/shared/CuePractice.jsx';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { FrameState } from '../../../../src/types';
@@ -297,6 +298,7 @@ function CareerDashboard({ tournament = false }: { tournament?: boolean }) {
         )}
         {error && <p role="alert">{error}</p>}
       </section>
+      {!tournament && <CareerPractice game="snookerroyale" />}
       {career.lastResult && (
         <section className="sc-result">
           <strong>{career.lastResult.finish}</strong>

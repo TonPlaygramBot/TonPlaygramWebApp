@@ -1,7 +1,7 @@
-// Capacitor serves installed applications from a local, non-HTTP origin. The
-// origin is still trustworthy: it can only be produced by the installed app,
-// while browser pages cannot claim a capacitor:// or ionic:// origin.
+// Match the configured iOS shell and legacy local origins exactly. CORS
+// permission does not authenticate a device or an account.
 export const nativeAppOrigins = new Set([
+  'capacitor://tonplaygram-bot.onrender.com',
   'capacitor://localhost',
   'ionic://localhost',
   'http://localhost'

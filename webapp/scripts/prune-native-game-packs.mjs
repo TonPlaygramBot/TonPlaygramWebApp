@@ -1,4 +1,4 @@
-import { mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -22,9 +22,12 @@ const localPathForUrl = (distDir, url) => {
 async function removeEmptyParents(startDirectory, stopDirectory) {
   let current = startDirectory;
   while (within(stopDirectory, current)) {
-    const entries = await readdir(current).catch(() => null);
-    if (!entries || entries.length) return;
-    await rm(current, { recursive: false, force: true });
+    try {
+      await rmdir(current);
+    } catch (error) {
+      if (['ENOTEMPTY', 'EEXIST', 'ENOENT'].includes(error.code)) return;
+      throw error;
+    }
     current = path.dirname(current);
   }
 }

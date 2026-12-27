@@ -1,3 +1,4 @@
+import { configureTuriLoader } from '../webapp/src/games/shared/careerTuri.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -13,8 +14,8 @@ import { TURI_MODEL_URL } from '../webapp/src/config/playerCharacter.js';
 
 const v = () => new T.Vector3();
 async function load(path) {
-  const loader = new GLTFLoader();
-  loader.register(() => ({ name: 'TEST_TEXTURES', loadTexture: async () => new T.Texture() }));
+  const loader = configureTuriLoader(new GLTFLoader());
+  loader.register(() => ({ name: 'EXT_texture_webp', loadTexture: async () => new T.Texture() }));
   const data = readFileSync(new URL('../webapp/public' + path, import.meta.url));
   return (await loader.parseAsync(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), '')).scene;
 }

@@ -1,3 +1,4 @@
+import { configureTuriLoader } from '../webapp/src/games/shared/careerTuri.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -11,8 +12,8 @@ import { ARENA_BOARD_HUMAN_HEIGHT, ARENA_BOARD_HUMAN_URL } from '../webapp/src/p
 
 async function actor(url) {
   const data = readFileSync(new URL('../webapp/public' + url, import.meta.url));
-  const loader = new GLTFLoader();
-  loader.register(() => ({name: 'TEST_TEXTURES', loadTexture: async () => new T.Texture()}));
+  const loader = configureTuriLoader(new GLTFLoader());
+  loader.register(() => ({name: 'EXT_texture_webp', loadTexture: async () => new T.Texture()}));
   return (await loader.parseAsync(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), '')).scene;
 }
 

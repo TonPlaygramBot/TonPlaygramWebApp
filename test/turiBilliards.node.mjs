@@ -1,3 +1,4 @@
+import { configureTuriLoader } from '../webapp/src/games/shared/careerTuri.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
@@ -8,10 +9,10 @@ import { TURI_MODEL_URL } from '../webapp/src/config/playerCharacter.js';
 import { loadPoseModel } from './fixtures/poolRoyalPoseTrace.mjs';
 
 async function loadTuri() {
-  const loader = new GLTFLoader();
+  const loader = configureTuriLoader(new GLTFLoader());
   // Decode the actual mesh/skeleton; image decoding is browser-only.
-  loader.register(() => ({ name: 'TestTextures', loadTexture: () => Promise.resolve(null) }));
-  const bytes = await readFile(new URL('../webapp/public/assets/tirana-streets/players/turi.glb', import.meta.url));
+  loader.register(() => ({ name: 'EXT_texture_webp', loadTexture: () => Promise.resolve(null) }));
+  const bytes = await readFile(new URL('../webapp/public' + TURI_MODEL_URL, import.meta.url));
   return (await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), '')).scene;
 }
 

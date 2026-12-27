@@ -342,9 +342,35 @@ test('live Pool and Snooker keep the gameplay cue and consume only their own rea
 });
 
 
+function checkTuriBridgePads(human, surfaceY, unit) {
+  // Turi's authored Thumb chain is his supporting index finger. His actual
+  // thumb (Index chain) must remain raised to cradle the shaft.
+  const pads = new Map(human.leftFingers.filter(bone => /(?:Thumb|Middle|Ring|Pinky)3$/.test(bone.name))
+    .map(bone => [bone, Infinity]));
+  assert.equal(pads.size, 4);
+  const vertex = new THREE.Vector3();
+  human.model.traverse(mesh => {
+    if (!mesh.isSkinnedMesh || mesh.material.name !== 'Turi original hands') return;
+    const { skinIndex, skinWeight } = mesh.geometry.attributes;
+    for (let i = 0; i < skinIndex.count; i++) {
+      let slot = 0;
+      for (let j = 1; j < 4; j++) {
+        if (skinWeight.getComponent(i, j) > skinWeight.getComponent(i, slot)) slot = j;
+      }
+      const bone = mesh.skeleton.bones[skinIndex.getComponent(i, slot)];
+      if (!pads.has(bone)) continue;
+      mesh.getVertexPosition(i, vertex).applyMatrix4(mesh.matrixWorld);
+      pads.set(bone, Math.min(pads.get(bone), (vertex.y - surfaceY) / unit));
+    }
+  });
+  for (const [bone, gap] of pads) {
+    assert.ok(gap >= 0 && gap < .0025, bone.name + ' pad gap ' + gap * 1000 + ' mm');
+  }
+}
+
 test('Turi supports the actual Snooker shaft on the cloth at different elevations', async () => {
   const loader = new HumanModelLoader();
-  loader.register(() => ({ name: 'PoseTestTextures', loadTexture: () => Promise.resolve(null) }));
+  loader.register(() => ({ name: 'EXT_texture_webp', loadTexture: () => Promise.resolve(null) }));
   const data = await readFile(new URL('../webapp/public' + TURI_MODEL_URL, import.meta.url));
   const turi = await loader.parseAsync(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), '');
   const m = await readSnookerViewMetrics();
@@ -359,14 +385,20 @@ test('Turi supports the actual Snooker shaft on the cloth at different elevation
   const cueBall = new THREE.Vector3(0, m.ballY, m.playL * .295);
   const cueRadius = m.ballR * .2;
   try {
-    for (const pitch of [0, .025, .05]) {
+    for (const [pitch, crowded] of [[0, false], [.025, false], [.05, false], [0, true]]) {
       const cueTip = cueBall.clone().addScaledVector(frame.aimForward, -m.ballR);
       const cueBack = cueTip.clone().addScaledVector(frame.aimForward, -m.cueLength);
       cueBack.y += m.cueLength * pitch;
+      const bridgeObstacles = [{ position: cueBall, radius: m.ballR }];
+      if (crowded) {
+        // A nearby ball on the thumb side calls for a compact, fanned bridge.
+        const unit = players.referenceScale * CFG.humanScale;
+        bridgeObstacles.push({ position: cueBall.clone().add(new THREE.Vector3(.10 * unit, 0, .27 * unit)), radius: m.ballR });
+      }
       players.update(1/60, {
         ...frame, cueBall, cueTip, cueBack, cueRadius, power: .1,
         bridgeBounds: { halfWidth: m.playW / 2, halfLength: m.playL / 2 },
-        bridgeObstacles: [{ position: cueBall, radius: m.ballR }]
+        bridgeObstacles
       });
       scene.updateMatrixWorld(true);
       const skin = bridgeSkinBounds(human);
@@ -374,6 +406,7 @@ test('Turi supports the actual Snooker shaft on the cloth at different elevation
       assert.ok(skin.min.z - cueBall.z > 2 * m.ballR, 'fingers stay behind the cue ball');
       const gap = bridgeCueClearance(human, { back: cueBack, tip: cueTip, radius: cueRadius });
       assert.ok(lift >= 0 && lift < .15 * m.ballR, 'finger pads touch the cloth');
+      checkTuriBridgePads(human, m.clothY, players.referenceScale * CFG.humanScale);
       assert.ok(gap >= 0 && gap < .06 * m.ballR, 'the shaft is supported without crossing the hand');
       assert.ok(Math.abs(human.bones.leftHand.quaternion.length() - 1) < 1e-6);
     }
@@ -410,7 +443,7 @@ test('live shooters track a rolling white with their heads without chasing it ac
 
 test('Turi holds the raised Pool break cue through the stroke with his left hand on the rail', async () => {
   const loader = new HumanModelLoader();
-  loader.register(() => ({ name: 'PoseTestTextures', loadTexture: () => Promise.resolve(null) }));
+  loader.register(() => ({ name: 'EXT_texture_webp', loadTexture: () => Promise.resolve(null) }));
   const data = await readFile(new URL('../webapp/public' + TURI_MODEL_URL, import.meta.url));
   const turi = await loader.parseAsync(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), '');
   loader.dispose();
@@ -450,6 +483,7 @@ test('Turi holds the raised Pool break cue through the stroke with his left hand
       assert.ok(players.readyToShoot);
       const padHeight = bridgeSkinBounds(player.human).min.y - (m.clothY + 2.27866);
       assert.ok(padHeight >= 0 && padHeight < .1 * m.ballR, 'bridge rests on the cushion');
+      checkTuriBridgePads(player.human, m.clothY + 2.27866, players.referenceScale * CFG.humanScale);
       const gap = bridgeCueClearance(player.human, { back: cueBack, tip: cueTip, radius: m.cueRadius });
       assert.ok(gap >= 0 && gap < .06 * m.ballR, 'cue slides against the hand without piercing it');
       const middle = finger(rightFingers, 1);
@@ -479,7 +513,7 @@ test('Turi holds the raised Pool break cue through the stroke with his left hand
 
 test('Turi opens on the short Snooker cue without folding his shooting arm or twisting the bridge wrist', async t => {
   const loader = new HumanModelLoader();
-  loader.register(() => ({ name: 'PoseTestTextures', loadTexture: () => Promise.resolve(null) }));
+  loader.register(() => ({ name: 'EXT_texture_webp', loadTexture: () => Promise.resolve(null) }));
   t.after(() => loader.dispose());
   const data = await readFile(new URL('../webapp/public' + TURI_MODEL_URL, import.meta.url));
   const turi = await loader.parseAsync(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), '');

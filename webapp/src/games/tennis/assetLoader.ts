@@ -1,3 +1,4 @@
+import { configureTuriLoader, prepareCareerTuri } from '../shared/careerTuri.mjs';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { TURI_MODEL_URL } from '../../config/playerCharacter.js';
 import type { Seat } from './engine';
@@ -9,6 +10,9 @@ export const athleteUrl = (seat: Seat, localSeat: Seat = 0) =>
     ? TURI_MODEL_URL
     : `/assets/table-tennis/athlete-${seat === 0 ? 'male' : 'female'}.glb`;
 export async function loadAthlete(url: string) {
-  const { scene } = await new GLTFLoader().loadAsync(url);
-  return { model: scene, authored: url === TURI_MODEL_URL };
+  const authored = url === TURI_MODEL_URL;
+  const loader = new GLTFLoader();
+  if (authored) configureTuriLoader(loader);
+  const { scene } = await loader.loadAsync(url);
+  return { model: authored ? prepareCareerTuri(scene) : scene, authored };
 }

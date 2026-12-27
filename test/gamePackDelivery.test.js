@@ -73,9 +73,10 @@ describe('versioned game-pack delivery', () => {
     const manifestDir = path.join(distDir, 'pwa', 'game-packs');
     const assetDir = path.join(distDir, 'assets', 'demo');
     fs.mkdirSync(manifestDir, { recursive: true });
-    fs.mkdirSync(assetDir, { recursive: true });
+    const modelDir = path.join(assetDir, 'levels', 'one');
+    fs.mkdirSync(modelDir, { recursive: true });
     fs.writeFileSync(path.join(assetDir, 'cover.webp'), Buffer.from('cover'));
-    fs.writeFileSync(path.join(assetDir, 'world.glb'), Buffer.from('world'));
+    fs.writeFileSync(path.join(modelDir, 'world.glb'), Buffer.from('world'));
     fs.writeFileSync(
       path.join(manifestDir, 'index.json'),
       JSON.stringify({
@@ -98,8 +99,8 @@ describe('versioned game-pack delivery', () => {
             sourceUrl: 'https://cdn.example.com/assets/demo/cover.webp'
           },
           {
-            url: '/assets/demo/world.glb',
-            sourceUrl: 'https://cdn.example.com/assets/demo/world.glb'
+            url: '/assets/demo/levels/one/world.glb',
+            sourceUrl: 'https://cdn.example.com/assets/demo/levels/one/world.glb'
           }
         ]
       })
@@ -112,7 +113,7 @@ describe('versioned game-pack delivery', () => {
       const report = await pruneNativeGamePacks({ distDir });
       expect(report.removedFiles).toBe(1);
       expect(fs.existsSync(path.join(assetDir, 'cover.webp'))).toBe(true);
-      expect(fs.existsSync(path.join(assetDir, 'world.glb'))).toBe(false);
+      expect(fs.existsSync(path.join(assetDir, 'levels'))).toBe(false);
       expect(fs.existsSync(path.join(manifestDir, 'native-prune-report.json'))).toBe(true);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });

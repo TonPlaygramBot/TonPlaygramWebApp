@@ -1,3 +1,4 @@
+import { prepareCareerTuri } from '../../games/shared/careerTuri.mjs';
 import { loadLocalRivals, detachRival } from '../../games/shared/localRivals.mjs';
 import { createLudoMuzzleFx } from '../../utils/ludoMuzzleFx.ts';
 import { native4kFloorLoader } from '../../games/shared/arenaNative4kFloor.mjs';
@@ -6712,7 +6713,8 @@ async function loadSeatedHumanTemplate(renderer = null, humanOption = HUMAN_CHAR
   }
   const pending = seatedHumanTemplatePromiseById.get(optionId);
   try {
-    return await pending;
+    const template = await pending;
+    return optionId === TURI_CHARACTER.id ? prepareCareerTuri(template) : template;
   } catch (error) {
     // A transient load failure must not poison the next match.
     if (seatedHumanTemplatePromiseById.get(optionId) === pending) {

@@ -1,9 +1,10 @@
 import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FIELDS, GROUPS, SEATS } from './fields.mjs';
 
 const STEP = 0.15,
-  TOP = 0.045;
+  TOP = 0.055;
 export const STEP_MS = 180;
 function grid(i) {
   const t = i % 8;
@@ -51,8 +52,9 @@ function printBoard(low) {
   const c = canvas.getContext('2d');
   c.scale(canvas.width / 1800, canvas.height / 1800);
   const base = c.createRadialGradient(870, 720, 40, 900, 900, 1000);
-  base.addColorStop(0, '#1c3041');
-  base.addColorStop(1, '#060e18');
+  base.addColorStop(0, '#196359');
+  base.addColorStop(0.72, '#063934');
+  base.addColorStop(1, '#041b21');
   c.fillStyle = base;
   c.fillRect(0, 0, 1800, 1800);
   const line = (style, d, width = 3) => {
@@ -70,13 +72,13 @@ function printBoard(low) {
   c.save();
   c.translate(900, 900);
   for (let n = 0; n < 144; n++) {
-    line('#ffffff0c', 'M0 250L0 665', 2);
+    line('#ffffff10', 'M0 250L0 665', 3);
     c.rotate(Math.PI / 72);
   }
   const ink = c.createLinearGradient(0, -150, 0, 57);
-  ink.addColorStop(0, '#bb7935');
-  ink.addColorStop(0.58, '#fff2b3');
-  ink.addColorStop(1, '#d6974c');
+  ink.addColorStop(0, '#ffe9aa');
+  ink.addColorStop(0.58, '#fff9db');
+  ink.addColorStop(1, '#e7a749');
   // Original city skyline, rising sun, mountain ridges and guilloche borders.
   c.fillStyle = '#dba250';
   c.beginPath();
@@ -105,57 +107,105 @@ function printBoard(low) {
     c.fillStyle = gold;
     for (let y = 11; y < h - 6; y += 15) for (const n of [7, 21]) c.fillRect(x + n, -190 - y, 7, 6);
   }
-  label('OLIGARCHS', 0, -78, 'bold 177px Georgia,serif', ink, 1120);
-  label('S H Q I P Ë R I', 0, 56, 'bold 59px Georgia,serif', gold);
+  label('OLIGARCHS', 0, -63, 'bold 188px Georgia,serif', '#061e20', 976);
+  label('OLIGARCHS', 0, -74, 'bold 188px Georgia,serif', ink, 976);
+  label('S H Q I P Ë R I', 0, 56, 'bold 65px Georgia,serif', gold);
   line(gold, 'M-512 56H-251M251 56H512 M-520 56l12 -11l12 11l-12 11ZM520 56l-12 -11l-12 11l12 11Z', 4);
-  label('B U I L D   Y O U R   E M P I R E', 0, 400, 'bold 38px Arial', gold, 865);
+  // A gilt dice well and paired contract / news seals on the baize.
+  for (const [x, icon, tint] of [[-345, 'paper', '#154468'], [345, 'hammer', '#942d3c']]) {
+    c.save();
+    c.translate(x, 270);
+    c.rotate(x < 0 ? -0.1 : 0.1);
+    c.fillStyle = '#031816';
+    c.fillRect(-90, -115, 196, 261);
+    c.fillStyle = '#f3dfaf';
+    c.fillRect(-98, -125, 196, 258);
+    c.fillStyle = tint;
+    c.fillRect(-92, -119, 184, 232);
+    c.strokeStyle = gold;
+    c.lineWidth = 4;
+    c.strokeRect(-81, -108, 162, 210);
+    c.rotate(Math.PI / 4);
+    c.strokeRect(-52, -52, 104, 104);
+    c.rotate(-Math.PI / 4);
+    c.scale(1.35, 1.35);
+    emblem(c, icon);
+    c.restore();
+  }
+  for (const r of [109, 122]) {
+    c.beginPath();
+    c.arc(0, 214, r, 0, 2 * Math.PI);
+    c.lineWidth = 4;
+    c.strokeStyle = '#efc57799';
+    c.stroke();
+  }
   for (let i = 0; i < 4; i++) {
     line('#c99954', 'M-680 -680H680M-658 -530V-658H-530M-635 -544L-544 -635', 5);
     line('#87643c', 'M-609 -600H-589V-580H-609Z', 6);
     // Link rolls from Astiri, Kontrolli, Qendra or Hetimi across two intermediate lots.
-    line(gold, 'M400 700V601L345 546H-145L-200 601V688M-218 657L-200 688L-182 657', 7);
-    label('− 40', 100, 602, 'bold 40px Arial', gold);
+    line(gold, 'M400 700V601L345 546H188 M12 546H-145L-200 601V688M-224 651L-200 688L-176 651', 9);
+    label('−40', 100, 550, 'bold 65px Arial', gold);
     c.rotate(Math.PI / 2);
   }
   c.restore();
   for (const f of FIELDS) {
-    const [x, z] = grid(f.index),
-      color = f.group ? GROUPS[f.group][1] : gold;
+    const [x, z] = grid(f.index);
+    const civic = {
+      start: ['#09604c', '+120'], event: ['#1d5079', 'KARTË'], audit: ['#942d3c', 'AUDIT'],
+      tender: ['#643452', 'TENDER'], bank: ['#785020', 'BONUS']
+    }[f.type];
+    const color = f.group ? GROUPS[f.group][1] : gold;
     c.save();
     c.translate(x * 200 + 100, z * 200 + 100);
-    c.fillStyle = f.group ? '#14202c' : f.type === 'audit' ? '#53262b' : '#412f20';
-    c.fillRect(-97, -97, 194, 194);
-    c.strokeStyle = '#ae8752';
-    c.lineWidth = 3;
-    c.strokeRect(-95, -95, 190, 190);
-    c.fillStyle = color;
-    c.fillRect(-90, -90, 180, 13);
+    const enamel = c.createLinearGradient(0, -98, 0, 98);
+    enamel.addColorStop(0, civic ? civic[0] : '#fffdf2');
+    enamel.addColorStop(0.85, civic ? civic[0] : '#f8e9c9');
+    enamel.addColorStop(1, civic ? '#261e22' : '#ba9867');
+    c.fillStyle = enamel;
+    c.fillRect(-99, -99, 198, 198);
+    c.strokeStyle = civic ? gold : '#97763f';
+    c.lineWidth = 4;
+    c.strokeRect(-91, -91, 182, 182);
+    if (!civic) {
+      c.fillStyle = color;
+      c.fillRect(-89, -89, 178, 59);
+    }
     c.save();
-    c.translate(0, -38);
-    c.strokeStyle = color;
+    c.translate(0, -58);
+    c.scale(0.83, 0.83);
+    c.strokeStyle = civic ? gold : '#112634';
     emblem(c, f.icon);
     c.restore();
-    label(f.name, 0, 20, 'bold 38px Arial', '#fff4dc', 179);
-    label(
-      f.price ||
-        { tender: 'TENDER', event: 'KARTË', audit: 'AUDIT', bank: 'BONUS', start: '+120' }[f.type],
-      0,
-      66,
-      'bold 35px Arial',
-      color,
-      174
-    );
+    label(f.name, 0, 3, 'bold 50px Arial', civic ? '#fff9e7' : '#101f27', 169);
+    label(f.price || civic[1], 0, 60, 'bold 52px Arial', civic ? gold : '#304451', 163);
     c.restore();
   }
   const texture = new T.CanvasTexture(canvas);
   texture.colorSpace = T.SRGBColorSpace;
-  texture.anisotropy = low ? 2 : 4;
+  texture.anisotropy = low ? 4 : 8;
   return texture;
 }
 function tokenAt(index, s) {
   const p = tilePosition(index);
   return p.add(new T.Vector3(s % 2 ? 0.034 : -0.034, 0.001, s > 1 ? 0.034 : -0.034));
 }
+// Map each bevelled tile to its own square of the common print. Batch the
+// geometry once so 32 tiles and the central felt cost a single draw call.
+function inlay() {
+  const square = new RoundedBoxGeometry(0.146, 0.015, 0.146, 1, 0.004);
+  const parts = FIELDS.map(({ index }) => {
+    const p = tilePosition(index);
+    return square.clone().translate(p.x, p.y - 0.0075, p.z);
+  });
+  parts.push(new T.PlaneGeometry(1.05, 1.05).toNonIndexed().rotateX(-Math.PI / 2).translate(0, 0.045, 0));
+  const geometry = mergeGeometries(parts);
+  const { position, uv } = geometry.attributes;
+  for (let i = 0; i < position.count; i++) {
+    uv.setXY(i, 0.5 + position.getX(i) / 1.35, 0.5 - position.getZ(i) / 1.35);
+  }
+  return geometry;
+}
+
 export function buildBoard(scene, { low }) {
   const root = new T.Group();
   root.name = 'OLIGARCHS • Shqipëri';
@@ -168,13 +218,14 @@ export function buildBoard(scene, { low }) {
     root.add(object);
     return object;
   }
-  put(new RoundedBoxGeometry(1.38, 0.044, 1.38, 2, 0.009), brass, 0.022);
-  const face = put(
-    new T.PlaneGeometry(1.35, 1.35),
-    new T.MeshStandardMaterial({ map: print, roughness: 0.77 }),
-    TOP
-  );
-  face.rotation.x = -Math.PI / 2;
+  const walnut = new T.MeshStandardMaterial({ color: 0x512818, roughness: 0.41 });
+  put(new RoundedBoxGeometry(1.376, 0.011, 1.376, 1, 0.004), brass, 0.006);
+  put(new RoundedBoxGeometry(1.38, 0.029, 1.38, 2, 0.008), walnut, 0.022);
+  put(new RoundedBoxGeometry(1.378, 0.011, 1.378, 1, 0.004), brass, 0.037);
+  put(inlay(), new T.MeshStandardMaterial({ map: print, roughness: 0.72 }), 0);
+  // Bridge the narrow seams for touch without treating a side wall as a tap.
+  const touchPlane = new T.Plane(new T.Vector3(0, 1, 0), -TOP);
+  const touch = new T.Vector3();
   const geo = new T.LatheGeometry(
     [
       [0, 0],
@@ -210,12 +261,13 @@ export function buildBoard(scene, { low }) {
   );
   flags.frustumCulled = false;
   root.add(flags);
-  const selection = put(
-    new T.RingGeometry(0.055, 0.064, 40),
-    new T.MeshBasicMaterial({ color: 0xffdf81 }),
-    0
-  );
+  const outline = new T.RingGeometry(0.092, 0.106, 4, 1, Math.PI / 4);
+  const selection = put(outline, new T.MeshBasicMaterial({ color: 0xffda55 }), 0);
   selection.rotation.x = -Math.PI / 2;
+  const active = put(outline, new T.MeshBasicMaterial(), 0);
+  active.rotation.x = -Math.PI / 2;
+  const halo = put(new T.RingGeometry(0.028, 0.036, 24), active.material, 0);
+  halo.rotation.x = -Math.PI / 2;
   let prev, choice, motion;
   function refresh(game, now) {
     const rolled = prev && prev.lastRoll?.id !== game.lastRoll?.id;
@@ -234,6 +286,9 @@ export function buildBoard(scene, { low }) {
       };
     }
     prev = game;
+    active.position.copy(tilePosition(game.players[game.turn].pos));
+    active.position.y += 0.001;
+    active.material.color.set(SEATS[game.turn]);
     flags.count = 0;
     const stamp = (p, w, h, d, color) => {
       flags.setMatrixAt(flags.count, new T.Matrix4().makeScale(w, h, d).setPosition(p));
@@ -242,9 +297,9 @@ export function buildBoard(scene, { low }) {
     for (const [i, lot] of game.lots.entries())
       if (lot.owner != null) {
         const p = tilePosition(i);
-        p.z -= 0.064;
+        p.z -= 0.061;
         p.y += 0.003;
-        stamp(p, 0.127, 0.006, 0.016, SEATS[lot.owner]);
+        stamp(p, 0.127, 0.006, 0.013, SEATS[lot.owner]);
         p.x -= 0.046;
         p.y += 0.013;
         for (let n = 0; n < lot.level; n++) {
@@ -285,12 +340,14 @@ export function buildBoard(scene, { low }) {
           }
         }
       }
+      active.visible = !motion && game.phase !== 'finished' && selected !== game.players[game.turn].pos;
+      halo.position.copy(tokens[game.turn].position);
+      halo.visible = !motion && game.phase !== 'finished';
     },
     pick(raycaster) {
-      const hit = raycaster.intersectObject(face, false)[0];
-      if (!hit) return null;
-      const x = Math.round(hit.point.x / STEP) + 4,
-        z = Math.round(hit.point.z / STEP) + 4;
+      if (!raycaster.ray.intersectPlane(touchPlane, touch)) return null;
+      const x = Math.round(touch.x / STEP) + 4,
+        z = Math.round(touch.z / STEP) + 4;
       const found = FIELDS.find((f) => {
         const [a, b] = grid(f.index);
         return a === x && b === z;

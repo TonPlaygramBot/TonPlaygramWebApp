@@ -7,6 +7,7 @@ import {
   solveHumanoidLimb
 } from '../tiranastreets-november/street-career/humanoidRig.mjs';
 import { solveHumanoidGrip, mapTuriHandAnatomy, calibrateHumanoidFist } from '../tiranastreets-november/street-career/humanoidHands.mjs';
+import { applyTuriPortraitShaders } from '../tiranastreets-november/turiPortrait.mjs';
 import { prepareTuriWardrobe, selectedTuriOutfit } from '../tiranastreets-november/turiWardrobe.mjs';
 import { DriverDynamics } from './driverPose.mjs';
 import type { Racer } from './simulation.mjs';
@@ -116,9 +117,10 @@ export class TuriKartDriver {
       o.frustumCulled = false;
       this.masks.push({mesh: o, full: o.geometry});
     });
-    // Material.clone does not copy shader hooks. Install the selected outfit
-    // on this instance after cloning so the garage and race match Revolución.
-    if (!rival) prepareTuriWardrobe(this.body, selectedTuriOutfit());
+    if (!rival) {
+      applyTuriPortraitShaders(this.body);
+      prepareTuriWardrobe(this.body, selectedTuriOutfit());
+    }
     // Cache each authored parent frame once. Mixamo rolls differ across
     // vertebrae, so a local Euler angle cannot represent a common kart lean.
     for(const [key,weight,neck] of [

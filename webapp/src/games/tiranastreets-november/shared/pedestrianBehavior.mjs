@@ -13,6 +13,7 @@ const CLEAR_INTERVAL=.24;
 // Remember the original spot separately from the public two-point route.
 // Check both directions once, while the authored strip is still available.
 const cafePlaces=new WeakMap();
+export const cafeHome = guest => cafePlaces.get(guest)?.home;
 export function rememberCafePlace(n,path,clear){
   const home={x:n.x,z:n.z}, exits=[];
   const dx=path.b[0]-path.a[0],dz=path.b[1]-path.a[1],length=Math.hypot(dx,dz);
@@ -98,6 +99,16 @@ export function rememberPedestrianThreat(n,source,time,duration=10){
 export function pedestrianIntent(n,state,nearVehicles,nearPeople,world,neighbors=crowdNeighbors(n,nearPeople),players=Object.values(state.players),canSee=()=>true,measureVehicle){
   const time=state.elapsed;
   if(!n.path?.length)return {goal:n,speed:0,anim:'idle'};
+  if (n.cityHost && time >= n.panicUntil) {
+    // Let the regular locomotion solver turn the torso smoothly. Do not snap
+    // to a passer-by through a wall or keep staring after they leave.
+    const visitor = state.players.local;
+    const gap = visitor && visitor.health > 0 ? distance(n, visitor) : Infinity;
+    const glance = gap > .35 && gap < 8 && canSee(n, visitor)
+      ? Math.atan2(n.x-visitor.x,n.z-visitor.z)
+      : gap <= .35 ? n.heading : n.homeHeading;
+    return { goal:n, speed:0, anim:'idle', glance };
+  }
   const cafe=n.role==='cafe-guest'&&cafePlaces.get(n);
   if(!cafe&&n.role==='cafe-guest'&&time>=n.panicUntil)return {goal:n,speed:0,anim:'idle'};
   let danger,nearest=42;
@@ -117,15 +128,33 @@ export function pedestrianIntent(n,state,nearVehicles,nearPeople,world,neighbors
   }else if(panic){
     // Finish the current walking segment before considering the next one.
     // Selecting a neighbor of its endpoint early cuts diagonally across corners.
-    goal=n.path.reduce((best,p)=>distance(p,danger)>distance(best,danger)?p:best,goal);
+    // The farther end of a long block can be on the other side of the
+    // disturbance. In solo play only consider departures that move away,
+    // including at the next junction. Never cut across the road to escape.
+    const retreats = p => state.mode !== 'solo' ||
+      (p.x-n.x)*(n.x-danger.x)+(p.z-n.z)*(n.z-danger.z)>=0;
+    let away=retreats(goal)?goal:undefined;
+    for (const p of n.path) if (retreats(p) && (!away || distance(p,danger)>distance(away,danger))) away=p;
+    if (!away) { n.behavior='wait'; return {goal:n,speed:0,anim:'idle'}; }
+    goal=away;
     n.pathIndex=n.path.indexOf(goal);
     n.behavior='flee';n.restUntil=0;
     // Reaching a safe waypoint continues along its connected escape route.
     // Without this, fleeing citizens can remain pinned at one path endpoint.
     const exits=reachedJunction(n,goal,world);
     if(exits){
-      const safer=exits.filter(p=>distance(p,danger)>distance(n,danger)+.5);
-      if(safer.length){const next=safer.reduce((a,b)=>distance(a,danger)>distance(b,danger)?a:b);n.path=[{...goal},{...next}];n.pathIndex=1;goal=next;}
+      const safer=exits.filter(p=>retreats(p)&&distance(p,danger)>distance(n,danger)+.5);
+      if(safer.length){
+        // Prefer an open stretch of pavement over funnelling everyone onto
+        // the longest street. Use only the local crowd grid and mapped exits.
+        const next=state.mode==='solo'&&safer.length>1
+          ? chooseCrowdExit(n,safer,nearPeople,hash(n))
+          : safer.reduce((a,b)=>distance(a,danger)>distance(b,danger)?a:b);
+        n.path=[{...goal},{...next}];n.pathIndex=1;goal=next;
+      }else if(state.mode==='solo'&&distance(n,goal)<.02){
+        n.behavior='wait';
+        return {goal:n,speed:0,anim:'idle'};
+      }
     }
   }else{
     const junction=time<(n.restUntil||0)?null:reachedJunction(n,goal,world);

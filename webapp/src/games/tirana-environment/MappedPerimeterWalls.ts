@@ -4,7 +4,8 @@ import type {WORLD} from '../tiranastreets/shared/world.mjs';
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
 import type {StreetDetailOptions} from '../tirana-street-detail/StreetDetailLayer';
 import {fenceUnitGeometry,fenceVisualBays,isFenceStyle,type FenceStyle} from './fenceVisualArt';
-import {boundaryTint,fenceCloseUp,hedgeFinish,hedgeUnit,stoneTones,wallFinish,wallUnit,type StoneStyle} from './perimeterFinishes';
+import {boundaryTint,fenceCloseUp,hedgeFinish,hedgeUnit,stoneTones,wallFinish,wallUnit,updateWallScan,type StoneStyle} from './perimeterFinishes';
+import type {EnvironmentMaterials} from './EnvironmentMaterials';
 import {yardGateGeometry} from './yardGateArt';
 import {mappedGateLeaves,mappedHedgeCells,mappedPerimeterCells,type GateLeaf,type HedgePanel} from './mappedPerimeterPlan.mjs';
 import {wallVisibleKeys,WALL_CELL,type WallPanel} from './perimeterWallCore.mjs';
@@ -76,6 +77,8 @@ export class MappedPerimeterWalls {
   private readonly shell = new T.BoxGeometry();
   private readonly material = new T.MeshStandardMaterial({roughness:.89});
   private readonly finishes = new Map<StoneStyle,{geometry:T.BufferGeometry;material:T.MeshStandardMaterial}>();
+  private surfaces?:EnvironmentMaterials;
+  private stoneScan?:T.MeshStandardMaterial;
   private readonly loaded = new Map<string,Cell>();
   private readonly fenceMaterials={
     'metal-rail':new T.MeshStandardMaterial({vertexColors:true,roughness:.56,metalness:.38}),
@@ -124,6 +127,11 @@ export class MappedPerimeterWalls {
       if((u-t*dx)**2+(v-t*dz)**2<=.015**2&&this.loaded.get(key)?.root.visible)return true;
     }
     return false;
+  }
+
+  // Own one view of the same scan used by roofs, bridges and flower troughs.
+  enableStoneScan(surfaces:EnvironmentMaterials){
+    this.surfaces=surfaces;
   }
 
   private masonry(cell:Cell,style:StoneStyle,panels:WallPanel[]){
@@ -358,6 +366,10 @@ export class MappedPerimeterWalls {
         if(++added>=FRAME_STREAM_LIMIT)break;
       }
     }
+    if(this.surfaces&&this.finishes.size){
+      if(!battery)this.stoneScan??=this.surfaces.create('rough_concrete');
+      for(const {material} of this.finishes.values())updateWallScan(material,battery?undefined:this.stoneScan);
+    }
   }
 
   retire(){
@@ -385,10 +397,14 @@ export class MappedPerimeterWalls {
     this.material.dispose();
     for(const {geometry,material} of this.finishes.values()){
       geometry.dispose();
-      material.map?.dispose();
+      // The relief belongs to this bay style. Photographs belong to surfaces.
+      material.bumpMap?.dispose();
       material.dispose();
     }
     this.finishes.clear();
+    this.surfaces?.dispose();
+    this.surfaces=undefined;
+    this.stoneScan=undefined;
     for(const mat of Object.values(this.fenceMaterials))mat.dispose();
     for(const g of this.fenceGeometry.values())g.dispose();
     this.fenceGeometry.clear();

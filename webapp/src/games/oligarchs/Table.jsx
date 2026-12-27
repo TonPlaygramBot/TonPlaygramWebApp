@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as T from 'three';
 import { createSnakeDie } from '../../components/SnakeBoard3D.jsx';
 import { bindDiceBoardGestures, recenterDiceBoardYaw } from '../../utils/diceBoardGestures.mjs';
-import { createLudoSeatCamera, ludoSeatDistance } from '../../utils/ludoSeatCamera.ts';
+import { ludoSeatDistance } from '../../utils/ludoSeatCamera.ts';
+import { framePlayerView } from './camera.js';
 import { discardSnakeDetailedModel } from '../snake/detailedOpponent.mjs';
 import { buildBoard, tilePosition } from './board.js';
 import { createArena, DIE_HALF } from './arena.js';
@@ -51,18 +52,16 @@ function mount(host, props, cleanup) {
   cleanup.push(() => arena.dispose());
 
   const center = new T.Vector3(0, 0.055, 0);
-  const raisedEye = new T.Vector3(0, 1.65, 1.22);
-  const lens = createLudoSeatCamera(camera, new T.Vector3(), 0.69, DIE_HALF);
   const look = { yaw: 0, pitch: 0, active: false };
   let scale = 1,
     view;
   function frameCamera(dt) {
     if (!look.active) {
-      look.yaw = recenterDiceBoardYaw(look.yaw, dt);
-      look.pitch = recenterDiceBoardYaw(look.pitch, dt);
+      look.yaw = reduced.matches ? 0 : recenterDiceBoardYaw(look.yaw, dt);
+      look.pitch = reduced.matches ? 0 : recenterDiceBoardYaw(look.pitch, dt);
     }
     if (view === 0) {
-      lens.update(raisedEye, center, null, 0, look, dt, reduced.matches);
+      framePlayerView(camera, arena.localEye, look, scale);
       return;
     }
     const overhead = view === 1;
@@ -104,8 +103,7 @@ function mount(host, props, cleanup) {
       look.active = false;
     },
     zoom(factor) {
-      if (view === 0) lens.zoom(factor);
-      else scale = T.MathUtils.clamp(scale * factor, 0.68, 1.38);
+      scale = T.MathUtils.clamp(scale * factor, 0.5, 1.38);
     }
   });
   cleanup.push(() => input.dispose());
@@ -114,7 +112,8 @@ function mount(host, props, cleanup) {
     if (!w || !h) return;
     input.cancel();
     renderer.setSize(w, h, false);
-    lens.resize(w / h);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
   }
   const observer = new ResizeObserver(resize);
   observer.observe(host);
@@ -134,7 +133,8 @@ function mount(host, props, cleanup) {
     if (view !== props.current.view) {
       input.cancel();
       view = props.current.view;
-      lens.center();
+      camera.fov = 41;
+      camera.updateProjectionMatrix();
       look.yaw = look.pitch = 0;
       scale = 1;
     } else if (
@@ -153,7 +153,7 @@ function mount(host, props, cleanup) {
     }
     frameCamera(dt);
     board.update(game, selected, now);
-    arena.update(now, dt, game, target, names, reduced.matches);
+    arena.update(now, dt, game, target, names, reduced.matches, view === 0);
     renderer.render(scene, camera);
     last = now;
   }

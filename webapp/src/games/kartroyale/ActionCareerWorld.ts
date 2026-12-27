@@ -1,3 +1,5 @@
+import { applyTuriPortraitShaders } from '../tiranastreets-november/turiPortrait.mjs';
+import { prepareTuriWardrobe, selectedTuriOutfit } from '../tiranastreets-november/turiWardrobe.mjs';
 import * as T from 'three';
 import {clone} from 'three/examples/jsm/utils/SkeletonUtils.js';
 import {normalizePlayableHuman} from '../tiranastreets/street-career/humanoidRig.mjs';
@@ -42,6 +44,10 @@ export class ActionCareerWorld {
   const root=new T.Group(),model=normalizePlayableHuman(clone(this.source),1.76) as T.Group,materials:T.Material[]=[];
   root.name=name;root.userData.rigPoseOwner='racing-action';root.add(model);
   model.traverse(o=>{if(o instanceof T.Mesh){o.castShadow=o.receiveShadow=true;o.frustumCulled=false;const copies=(Array.isArray(o.material)?o.material:[o.material]).map(m=>{const copy=m.clone();materials.push(copy);return copy;});o.material=Array.isArray(o.material)?copies:copies[0];}});
+  if(!enemy){
+   applyTuriPortraitShaders(model);
+   prepareTuriWardrobe(model,selectedTuriOutfit());
+  }
   let badge:T.Mesh|undefined;
   if(enemy){badge=new T.Mesh(new T.OctahedronGeometry(.18),new T.MeshBasicMaterial({color:'#ff5158'}));badge.position.y=2.05;root.add(badge);}
   return {root,model,animation:new HumanoidAnimation(root,model),badge,materials};

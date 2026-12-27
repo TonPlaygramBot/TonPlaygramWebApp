@@ -23,17 +23,49 @@ function compileAssetMap(map) {
   const replacements = new Map();
   for (const [source, target] of entries) {
     replacements.set(source, target);
-    replacements.set(source.replaceAll('/', '\\/'), target.replaceAll('/', '\\/'));
+    if (source.includes('/')) replacements.set(source.replaceAll('/', '\\/'), target.replaceAll('/', '\\/'));
   }
-  const literals = [...replacements.keys()].sort((a, b) => b.length - a.length);
-  const matcher = literals.length ? new RegExp(literals.map(escapeRegExp).join('|'), 'g') : null;
-  // Asset maps normally replace remote URLs with final local paths. Retain the
-  // original ordered behavior for unusual maps that chain one target to another.
-  const chained = matcher && [...replacements.values()].some(target => {
+  // A single expression with thousands of full URLs is expensive to compile
+  // and runs even on modules that contain no assets. Scan for short prefixes
+  // and walk a literal trie only at candidate offsets. Remember the deepest
+  // terminal for URLs that share a prefix (e.g. a model and its sidecar).
+  const root = new Map();
+  const prefixes = new Set();
+  for (const literal of replacements.keys()) {
+    if (!literal) continue;
+    prefixes.add(literal.slice(0, 8));
+    let node = root;
+    for (let i = 0; i < literal.length; i++) {
+      const ch = literal[i];
+      if (!node.has(ch)) node.set(ch, new Map());
+      node = node.get(ch);
+    }
+    node.set(null, literal);
+  }
+  const matcher = prefixes.size ? new RegExp([...prefixes].map(escapeRegExp).join('|'), 'g') : null;
+  function scan(code, detectOnly = false) {
+    if (!matcher) return detectOnly ? false : code;
+    let output = '', start = 0;
     matcher.lastIndex = 0;
-    return matcher.test(target);
-  });
-  return { entries, replacements, matcher, chained };
+    for (let match; (match = matcher.exec(code));) {
+      let node = root, literal;
+      for (let i = match.index; i < code.length; i++) {
+        node = node.get(code[i]);
+        if (!node) break;
+        if (node.has(null)) literal = node.get(null);
+      }
+      if (!literal) {
+        matcher.lastIndex = match.index + 1;
+        continue;
+      }
+      if (detectOnly) return true;
+      output += code.slice(start, match.index) + replacements.get(literal);
+      start = matcher.lastIndex = match.index + literal.length;
+    }
+    return detectOnly ? false : start ? output + code.slice(start) : code;
+  }
+  const chained = [...replacements.values()].some(target => scan(target, true));
+  return { entries, scan, chained };
 }
 
 export function replaceExternalAssetUrls(code, map) {
@@ -42,8 +74,7 @@ export function replaceExternalAssetUrls(code, map) {
     compiled = compileAssetMap(map);
     compiledAssetMaps.set(map, compiled);
   }
-  const { entries, replacements, matcher, chained } = compiled;
-  if (!matcher) return code;
+  const { entries, scan, chained } = compiled;
   if (chained) {
     let output = code;
     for (const [source, target] of entries) {
@@ -52,11 +83,7 @@ export function replaceExternalAssetUrls(code, map) {
     }
     return output;
   }
-  // One scan per module instead of two scans for each of thousands of URLs.
-  // Longest alternatives win at the same position, and callback replacements
-  // keep literal dollar signs and other replacement metacharacters intact.
-  matcher.lastIndex = 0;
-  return code.replace(matcher, match => replacements.get(match));
+  return scan(code);
 }
 
 export function localizeExternalAssetPlugin() {

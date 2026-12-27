@@ -36,7 +36,8 @@ for (const low of [true, false])
       const parse = GLTFLoader.prototype.parseAsync;
       t.mock.method(GLTFLoader.prototype, 'parseAsync', function (bytes, path) {
         this.register(() => ({
-          name: 'TEST_TEXTURES',
+          // Replace the built-in WebP probe before it creates a DOM Image.
+          name: 'EXT_texture_webp',
           loadTexture: async () => new T.Texture({ width: 256, height: 256 })
         }));
         return parse.call(this, bytes, path);
@@ -71,6 +72,9 @@ for (const low of [true, false])
       assert.ok(scene.getObjectByName('TonPlayGram Arena').userData.spectators > 0);
       assert.equal(scene.getObjectsByProperty('name', 'Arena chair · club').length, 4);
       const seats = [0, 1, 2, 3].map((i) => scene.getObjectByName('Oligarchs seat ' + i));
+      const firstPerson = arena.localEye.clone();
+      assert.ok(firstPerson.z > 1 && firstPerson.z < seats[2].position.z);
+      assert.ok(Math.abs(firstPerson.x) < 0.1 && firstPerson.y > 0.3 && firstPerson.y < 0.8);
       const bodies = seats.map((s) => s.children.find((o) => o.userData.playerCharacterId));
       const ids = bodies.map((b) => b.userData.playerCharacterId);
       assert.equal(ids[2], 'turi');
@@ -94,7 +98,9 @@ for (const low of [true, false])
         arena.update(start, 0.01, game, target);
         assert.ok(arena.rolling);
         assert.ok(s.position.dot(die.position) > 0.95);
-        arena.update(start + 250, 0.1, game, target);
+        arena.update(start + 250, 0.1, game, target, [], false, true);
+        assert.deepEqual(arena.localEye, firstPerson);
+        assert.equal(bodies[2].visible, true);
         assert.ok(die.position.y > 0.17);
         const palm = pos(s.getObjectByName('snake-right-palm'));
         assert.ok(palm.distanceTo(die.position) < 0.08);

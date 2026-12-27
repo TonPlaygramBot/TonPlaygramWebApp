@@ -110,7 +110,7 @@ check(supported.extensionRear.equals(pose.extensionRear), 'unchanged extension')
 check(resolveSnookerReachPlacement({ ...props, preferLeftGrip: true, balls: crowded }) === null,
   'the preferred side still rejects an occupied head');
 const loader = new HumanModelLoader();
-loader.register(() => ({ name: 'SnookerGripTest', loadTexture: () => Promise.resolve(null) }));
+loader.register(() => ({ name: 'EXT_texture_webp', loadTexture: () => Promise.resolve(null) }));
 const avatar = fs.readFileSync(path('public' + TURI_MODEL_URL));
 const turi = await loader.parseAsync(avatar.buffer.slice(avatar.byteOffset, avatar.byteOffset + avatar.byteLength), '');
 loader.dispose();

@@ -4,7 +4,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { ORIGINAL_TURI_URL, selectedPlayerUrl } from '../../games/tiranastreets-november/playerCatalog.mjs';
 import { discardPlayerModelBytes, loadPlayerModelBytes } from '../../games/tiranastreets-november/playerModelBytes.mjs';
 import { normalizePlayableHuman } from '../../games/tiranastreets-november/street-career/humanoidRig.mjs';
-import { prepareHumanMaterials } from '../../games/tiranastreets-november/street-career/humanMaterials.mjs';
+import { prepareTuriPortrait } from '../../games/tiranastreets-november/turiPortrait.mjs';
 import { prepareTuriWardrobe, selectedTuriOutfit } from '../../games/tiranastreets-november/turiWardrobe.mjs';
 import { disposeWeaponResources as disposeModel } from '../../games/tiranastreets-november/weaponModelResources';
 
@@ -24,7 +24,7 @@ export async function loadRangeTuri(signal: AbortSignal) {
       model.rotation.y = Math.PI;
       const idle = THREE.AnimationClip.findByName(gltf.animations, 'Idle');
       if (!idle) throw new Error('Missing Turi idle animation');
-      releaseSurface = prepareHumanMaterials(model);
+      releaseSurface = prepareTuriPortrait(model);
       prepareTuriWardrobe(model, selectedTuriOutfit());
       model.traverse((part: THREE.Object3D) => {
         if (part instanceof THREE.Mesh) part.castShadow = part.receiveShadow = true;

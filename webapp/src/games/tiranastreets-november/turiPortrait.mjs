@@ -82,9 +82,16 @@ function tuckUnderCuffs(material, sleeve) {
   };
 }
 
-/** Local Tirana 27 hero only. Keep the source GLB and the fallback intact. */
+/** Career Turi only. Keep the source GLB and the fallback intact. */
 export function prepareTuriPortrait(root, options) {
   const release = prepareHumanMaterials(root, options);
+  applyTuriPortraitShaders(root);
+  return release;
+}
+
+// Racing prepares the surface once on the source, then clones its materials.
+// Restore shader hooks on those clones without duplicating geometry or atlases.
+export function applyTuriPortraitShaders(root) {
   let skeleton, hands, sleeve;
   root.traverse(mesh => {
     if (mesh.isSkinnedMesh && mesh.material?.name === 'model' &&
@@ -98,9 +105,14 @@ export function prepareTuriPortrait(root, options) {
       balanceHead(mesh.material);
     }
   });
-  if (skeleton && hands?.skeleton === skeleton && sleeve?.skeleton === skeleton) {
+  // SkeletonUtils.clone creates one Skeleton per mesh. The meshes still
+  // share the same ordered bones, which distinguishes a clone from another actor.
+  const sharesRig = mesh => mesh?.skeleton === skeleton || (
+    mesh?.skeleton?.bones.length === skeleton.bones.length &&
+    skeleton.bones.every((bone, i) => bone === mesh.skeleton.bones[i])
+  );
+  if (skeleton && sharesRig(hands) && sharesRig(sleeve)) {
     tuckUnderCuffs(hands.material, false);
     tuckUnderCuffs(sleeve.material, true);
   }
-  return release;
 }

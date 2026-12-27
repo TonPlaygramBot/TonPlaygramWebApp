@@ -15,7 +15,7 @@ test('Backgammon seats the local GLBs opposite one another and poses the correct
   t.mock.method(GLTFLoader.prototype, 'loadAsync', async function (url) {
     urls.push(url);
     // Keep the authored geometry, bones and skin weights. Node has no image decoder.
-    this.register(() => ({ name: 'TEST_TEXTURES', loadTexture: async () => new THREE.Texture() }));
+    this.register(() => ({ name: 'EXT_texture_webp', loadTexture: async () => new THREE.Texture() }));
     const file = readFileSync(new URL('../webapp/public' + url, import.meta.url));
     return this.parseAsync(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength), '');
   });
@@ -26,9 +26,12 @@ test('Backgammon seats the local GLBs opposite one another and poses the correct
   const arena = createArena(scene, { camera, playerSeat: 1, low: true });
   assert.ok(scene.getObjectByName('TonPlayGram Arena').userData.spectators > 0);
   assert.equal(scene.getObjectsByProperty('name', 'Arena chair · club').length, 2);
-  await setImmediate();
-  assert.deepEqual(urls, [TURI_MODEL_URL, READY_PLAYER_ME_MODEL_URL]);
   const seats = ['Turi', 'Opponent'].map((name) => scene.getObjectByName(name));
+  // Meshopt initializes asynchronously. Wait for the two real actors to mount.
+  await t.waitFor(() => {
+    for (const seat of seats) assert.ok(seat.getObjectByName('snake-right-palm'));
+  }, { timeout: 30000 });
+  assert.deepEqual(urls, [TURI_MODEL_URL, READY_PLAYER_ME_MODEL_URL]);
   // Each corner must rest on the actual octagonal felt, not just its bounding box.
   const felt = seats[0].parent.children
     .flatMap((node) => node.children)

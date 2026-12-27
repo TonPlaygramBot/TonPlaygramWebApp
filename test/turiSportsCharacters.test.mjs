@@ -1,3 +1,4 @@
+import { CAREER_TURI } from '../webapp/src/config/playerCharacter.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -7,6 +8,7 @@ const { outputFiles } = await build({
   stdin: {
     contents: `
       export * as THREE from 'three';
+      export { configureTuriLoader } from './games/shared/careerTuri.mjs';
       export { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
       export { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
       export { bindTuriAthlete, dressAthlete, poseAthlete } from './games/tennis/athlete';
@@ -31,14 +33,14 @@ const api = await import(
 const { THREE: T } = api;
 const bytes = readFileSync(
   new URL(
-    '../webapp/public/assets/tirana-streets/players/turi.glb',
+    '../webapp/public' + CAREER_TURI.url,
     import.meta.url
   )
 );
-const loader = new api.GLTFLoader();
+const loader = api.configureTuriLoader(new api.GLTFLoader());
 // Parse the shipped GLB geometry, skin and materials; only browser image decoding is stubbed.
 loader.register(() => ({
-  name: 'HEADLESS_TEXTURES',
+  name: 'EXT_texture_webp',
   loadTexture: async () => new T.Texture()
 }));
 const source = (
@@ -51,7 +53,7 @@ const source = (
 test('Turi is a free table tennis choice once and Tennis follows either local seat', () => {
   assert.equal(api.CHARACTERS[0].id, 'turi');
   assert.deepEqual(api.CHARACTERS[0].urls, [
-    '/assets/tirana-streets/players/turi.glb'
+    CAREER_TURI.url
   ]);
   assert.equal(
     api.ownedAppearance().characters.filter((c) => c.id === 'turi').length,
@@ -60,7 +62,7 @@ test('Turi is a free table tennis choice once and Tennis follows either local se
   for (const seat of [0, 1]) {
     assert.equal(
       api.athleteUrl(seat, seat),
-      '/assets/tirana-streets/players/turi.glb'
+      CAREER_TURI.url
     );
     assert.match(api.athleteUrl(1 - seat, seat), /athlete-(male|female)\.glb$/);
   }
@@ -98,8 +100,8 @@ test('Tennis binds the actual Turi skin without changing original materials or g
     assert.ok(rig.bones.get(key)?.isBone, key);
 });
 
-// The original Turi grip is offset from the wrist into the palm. Both
-// distances below were measured on the shipped model before expanding the roster.
+// Wrist-to-palm offsets measured on the shipped Career Hija rig at 1.75 m.
+// Normalizing the new mesh to court height changes the world-space grip length.
 // Comparing in wrist space checks all three axes independently of seat or yaw.
 function checkGrip(hand, center, expected) {
   const local = center.clone()
@@ -125,7 +127,7 @@ test('Turi Tennis preserves the original palm grip through walking and swing ani
       api.poseAthlete(rig, root, racket, state, seat, 0.8, 3);
     runPose();
     const hand = rig.bones.get('hand_r');
-    const expected = [-.02672189, .10405516, -.01309111];
+    const expected = [-.02659711, .10265063, -.01309258];
     root.updateMatrixWorld(true);
     checkGrip(hand, racket.getWorldPosition(new T.Vector3()), expected);
     const before = new Map(
@@ -169,7 +171,7 @@ test('Turi table tennis uses both arms and preserves the original paddle grip', 
     api.applyHumanPose(rig, pose, stage, root, paddle);
     stage.updateMatrixWorld(true);
     const handle = paddle.localToWorld(new T.Vector3(0, -0.115, 0));
-    checkGrip(rig.bones.rightHand, handle, [-.01953419, .10362944, -.00769150]);
+    checkGrip(rig.bones.rightHand, handle, [-.01940942, .10222491, -.00769296]);
     for (const bone of Object.values(rig.bones))
       assert.ok(bone.quaternion.toArray().every(Number.isFinite));
   }

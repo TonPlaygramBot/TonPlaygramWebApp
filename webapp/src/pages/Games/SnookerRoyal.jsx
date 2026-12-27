@@ -1,3 +1,5 @@
+import { PracticeReadout } from '../../games/shared/CuePractice.jsx';
+import { emptyVisit, recordVisit, saveVisit } from '../../games/shared/cuePractice.js';
 import useGameOrientation from '../../hooks/useGameOrientation.js';
 import { currencyLabel } from '../../utils/currencyDisplay.js';
 import React, {
@@ -9,6 +11,9 @@ import React, {
   useState
 } from 'react';
 import * as THREE from 'three';
+import { createReplayHighlights, prepareReplayTrail } from './shared/billiardReplay.js';
+import BilliardReplaySlate from './shared/BilliardReplaySlate.jsx';
+import { PoolRoyalPocketLights } from './shared/poolRoyalPocketLights.ts';
 import { createLiveBilliardPlayers } from './shared/liveBilliardPlayers.ts';
 import { isFreeBilliardTable, useBilliardPlayers } from './shared/BilliardPlayerSetting.jsx';
 import { royalAimView, royalCameraBlendFromDrag, captureRoyalPlayerView } from './shared/royalCameraControls.ts';
@@ -114,6 +119,7 @@ import {
 } from '../../utils/snookerRoyalInventory.js';
 import {
   describeTrainingLevel,
+  advanceDrill,
   getNextIncompleteLevel,
   loadTrainingProgress,
   persistTrainingProgress,
@@ -12270,6 +12276,9 @@ function SnookerRoyalGame({
     tableFinishId
   ]);
   const isTraining = playType === 'training';
+  const [visit, setVisit] = useState(emptyVisit);
+  const visitRef = useRef(emptyVisit);
+
   const [trainingMenuOpen, setTrainingMenuOpen] = useState(false);
   const [trainingModeState, setTrainingModeState] = useState(
     trainingMode === 'ai' ? 'ai' : 'solo'
@@ -12282,6 +12291,8 @@ function SnookerRoyalGame({
   }, [trainingModeState]);
   useEffect(() => {
     trainingRulesRef.current = trainingRulesOn;
+    drillRef.current = emptyVisit;
+    setDrillCount(0);
   }, [trainingRulesOn]);
   const [trainingProgress, setTrainingProgress] = useState({
     completed: [],
@@ -12290,7 +12301,8 @@ function SnookerRoyalGame({
   const [trainingLevel, setTrainingLevel] = useState(1);
   const trainingProgressRef = useRef(trainingProgress);
   const trainingLevelRef = useRef(trainingLevel);
-  const trainingCompletionHandledRef = useRef(false);
+  const drillRef = useRef(emptyVisit);
+  const [drillCount, setDrillCount] = useState(0);
   useEffect(() => {
     trainingProgressRef.current = trainingProgress;
   }, [trainingProgress]);
@@ -12299,7 +12311,7 @@ function SnookerRoyalGame({
   }, [trainingLevel]);
   useEffect(() => {
     const stored = loadTrainingProgress();
-    const playableLevel = resolvePlayableTrainingLevel(stored.lastLevel, stored);
+    const playableLevel = resolvePlayableTrainingLevel(getNextIncompleteLevel(stored.completed) ?? 50, stored);
     trainingProgressRef.current = stored;
     setTrainingProgress(stored);
     setTrainingLevel(playableLevel);
@@ -12308,18 +12320,7 @@ function SnookerRoyalGame({
     () => describeTrainingLevel(trainingLevel),
     [trainingLevel]
   );
-  const nextTrainingLevel = useMemo(() => {
-    const next = getNextIncompleteLevel(trainingProgress?.completed || []);
-    if (next != null) return next;
-    if (Number.isFinite(trainingProgress?.lastLevel)) {
-      return Math.min(50, Math.max(1, Number(trainingProgress.lastLevel) + 1));
-    }
-    return Math.min(50, trainingLevel + 1);
-  }, [trainingProgress?.completed, trainingProgress?.lastLevel, trainingLevel]);
-  const nextTrainingInfo = useMemo(
-    () => describeTrainingLevel(nextTrainingLevel ?? trainingLevel),
-    [nextTrainingLevel, trainingLevel]
-  );
+  const nextTrainingInfo = describeTrainingLevel(trainingLevel + 1);
   const completedTrainingCount = useMemo(
     () => (Array.isArray(trainingProgress?.completed) ? trainingProgress.completed.length : 0),
     [trainingProgress]
@@ -13666,32 +13667,6 @@ const shotPowerRef = useRef(0);
       over: trainingRulesOn ? prev.over : false
     }));
   }, [isTraining, trainingModeState, trainingRulesOn, setFrameState]);
-  useEffect(() => {
-    if (!isTraining) {
-      trainingCompletionHandledRef.current = false;
-      return;
-    }
-    if (!frameState.frameOver) {
-      trainingCompletionHandledRef.current = false;
-      return;
-    }
-    if (trainingCompletionHandledRef.current) return;
-    trainingCompletionHandledRef.current = true;
-    const completedLevel = trainingLevelRef.current || 1;
-    setTrainingProgress((prev) => {
-      const completedSet = new Set(
-        (prev?.completed || []).map((lvl) => Number(lvl)).filter((lvl) => Number.isFinite(lvl) && lvl > 0)
-      );
-      completedSet.add(completedLevel);
-      const completed = Array.from(completedSet).sort((a, b) => a - b);
-      const lastLevel = Math.max(prev?.lastLevel ?? 1, completedLevel);
-      const updated = { completed, lastLevel };
-      persistTrainingProgress(updated);
-      const nextPlayable = resolvePlayableTrainingLevel(completedLevel + 1, updated);
-      setTrainingLevel(nextPlayable);
-      return updated;
-    });
-  }, [frameState.frameOver, isTraining, setTrainingProgress, setTrainingLevel]);
   const cueBallPlacedFromHandRef = useRef(false);
   useEffect(() => {
     const playerTurn = (hud.turn ?? 0) === 0;
@@ -18526,40 +18501,8 @@ const shotPowerRef = useRef(0);
           cueStick.position.set(idleSnap.x, idleSnap.y, idleSnap.z);
         };
 
-        const updateReplayTrail = (cuePath, targetTime) => {
-          if (!cuePath || cuePath.length === 0) {
-            replayTrail.visible = false;
-            return;
-          }
-          const points = [];
-          let previous = cuePath[0];
-          for (let i = 0; i < cuePath.length; i++) {
-            const entry = cuePath[i];
-            if (entry.t > targetTime) {
-              if (previous) {
-                const span = Math.max(entry.t - previous.t, 1e-6);
-                const t = THREE.MathUtils.clamp((targetTime - previous.t) / span, 0, 1);
-                points.push(previous.pos.clone());
-                points.push(previous.pos.clone().lerp(entry.pos, t));
-              }
-              break;
-            }
-            points.push(entry.pos.clone());
-            previous = entry;
-          }
-          if (points.length < 2) {
-            replayTrail.visible = false;
-            return;
-          }
-          points.forEach((pt) => {
-            pt.y = REPLAY_TRAIL_HEIGHT;
-          });
-          replayTrail.geometry.setFromPoints(points);
-          replayTrail.visible = true;
-        };
-
         const trimReplayRecording = (recording) => {
-          const frames = recording?.frames ?? [];
+          const frames = (recording?.frames ?? []).slice().sort((a, b) => a.t - b.t);
           const cuePath = recording?.cuePath ?? [];
           const cueStrokeRaw = recording?.cueStroke ?? null;
           const normalizeStrokeVec = (value) =>
@@ -18686,7 +18629,9 @@ const shotPowerRef = useRef(0);
           overheadBroadcastVariantRef.current = 'replay';
           storeReplayCameraFrame();
           resetCameraForReplay();
+          pocketLighting.clear();
           replayPlayback = {
+            highlights: createReplayHighlights(trimmed.frames, pocketCaptureCenters(), BALL_R, shotRecording.replayFoul),
             frames: trimmed.frames,
             cuePath: trimmed.cuePath,
             cueStroke: trimmed.cueStroke ?? null,
@@ -18755,6 +18700,7 @@ const shotPowerRef = useRef(0);
             applyBallSnapshot(playback.postState);
           }
           replayTrail.visible = false;
+          pocketLighting.clear();
           const storedReplayCamera = replayCameraRef.current;
           const targetFov = Number.isFinite(storedReplayCamera?.restoreFov)
             ? storedReplayCamera.restoreFov
@@ -19288,7 +19234,15 @@ const shotPowerRef = useRef(0);
         tableModel,
         true
       );
-      disposeTable = table.userData.disposeTable;
+      const pocketLighting = new PoolRoyalPocketLights(table, {
+        radius: BALL_R,
+        clothY: BALL_CENTER_Y - BALL_R,
+        popupY: BALL_CENTER_Y + BALL_R * 2.4
+      });
+      disposeTable = () => {
+        pocketLighting.dispose();
+        table.userData.disposeTable?.();
+      };
       const SPOTS = spotPositions(baulkZ);
       snookerSpotsRef.current = SPOTS;
       clothMat = tableCloth;
@@ -19552,14 +19506,17 @@ const shotPowerRef = useRef(0);
         replayTrailGeom,
         new THREE.LineBasicMaterial({
           color: REPLAY_TRAIL_COLOR,
-          linewidth: 3,
+          vertexColors: true,
           transparent: true,
           opacity: 0.9,
-          depthTest: false
+          depthWrite: false
         })
       );
       replayTrail.visible = false;
       replayTrail.renderOrder = 5;
+      const points = Array.from({ length: 96 }, () => new THREE.Vector3());
+      replayTrail.geometry.setFromPoints(points);
+      const updateReplayTrail = prepareReplayTrail(replayTrail, REPLAY_TRAIL_HEIGHT);
       table.add(replayTrail);
       const impactRingEnabled = true;
       const impactRing = new THREE.Mesh(
@@ -23239,6 +23196,39 @@ const shotPowerRef = useRef(0);
         } catch (err) {
           console.error('Snooker Royal shot resolution failed:', err);
         }
+        if (shotResolved && mode !== 'online' && (isTraining || careerMatch?.competition === 'career')) {
+          const local = currentState.activePlayer === localSeatRef.current;
+          const shot = {
+            local,
+            pots: potted.filter(entry => entry.id !== 'cue').length,
+            scratch: cueBallPotted,
+            contact: shotContext.contactMade,
+            foul: Boolean(safeState.foul)
+          };
+          const stats = recordVisit(visitRef.current, shot);
+          visitRef.current = stats;
+          if (local) saveVisit('snookerroyale', isTraining ? 'training' : 'career', stats);
+          if (isTraining) setVisit(stats);
+          if (isTraining && trainingRulesRef.current) {
+            const drill = recordVisit(drillRef.current, shot);
+            const level = trainingLevelRef.current;
+            const task = describeTrainingLevel(level);
+            const updated = local && advanceDrill(trainingProgressRef.current, level, drill);
+            if (updated) {
+              trainingProgressRef.current = updated;
+              trainingLevelRef.current = updated.lastLevel;
+              persistTrainingProgress(updated);
+              setTrainingProgress(updated);
+              setTrainingLevel(updated.lastLevel);
+              drillRef.current = emptyVisit;
+              setDrillCount(0);
+              showRuleToast('Drill ' + level + ' complete');
+            } else {
+              drillRef.current = drill;
+              setDrillCount(drill[task.metric]);
+            }
+          }
+        }
         if (isTraining) {
           if (!trainingRulesRef.current) {
             safeState = {
@@ -23603,7 +23593,10 @@ const shotPowerRef = useRef(0);
                 shotRecording = null;
               };
               if (slateLead > 0) {
-                window.setTimeout(beginReplay, slateLead);
+                replayBannerTimeoutRef.current = window.setTimeout(() => {
+                  replayBannerTimeoutRef.current = null;
+                  beginReplay();
+                }, slateLead);
               } else {
                 beginReplay();
               }
@@ -23703,7 +23696,7 @@ const shotPowerRef = useRef(0);
             return;
           }
           try {
-            const targetTime = Math.min(elapsed, duration);
+            const targetTime = playback.highlights(elapsed, duration, now, pocketLighting);
             let frameIndex = playback.lastIndex ?? 0;
             while (frameIndex < frames.length - 1 && frames[frameIndex + 1].t <= targetTime) {
               frameIndex += 1;
@@ -23719,20 +23712,16 @@ const shotPowerRef = useRef(0);
             applyReplayCueStroke(playback, targetTime);
             updateReplayTrail(playback.cuePath, targetTime);
             if (!LOCK_REPLAY_CAMERA) {
-              const nextFrameCamera = frameB?.camera ?? frameA?.camera ?? null;
-              const previousFrameCamera =
-                replayFrameCameraRef.current?.frameB ??
-                replayFrameCameraRef.current?.frameA ??
-                null;
-              if (
-                nextFrameCamera &&
-                (!replayFrameCameraRef.current ||
-                  hasReplayCameraChanged(previousFrameCamera, nextFrameCamera))
-              ) {
+              const cameraA = frameA?.camera ?? frameB?.camera;
+              const cameraB = frameB?.camera ?? cameraA;
+              if (cameraA && cameraB) {
+                // Interpolate within each recorded angle. A cut must never
+                // send the camera through the table between opposite rails.
+                const cut = cameraA.key !== cameraB.key && hasReplayCameraChanged(cameraA, cameraB);
                 replayFrameCameraRef.current = {
-                  frameA: nextFrameCamera,
-                  frameB: nextFrameCamera,
-                  alpha: 0
+                  frameA: cameraA,
+                  frameB: cut ? cameraA : cameraB,
+                  alpha
                 };
               }
             } else {
@@ -24819,6 +24808,7 @@ const shotPowerRef = useRef(0);
               }
               playPocket(pocketVolume);
               if (b.id !== 'cue') arena.cheer();
+              pocketLighting.pulse(pocketIndex, c, performance.now(), b.id === 'cue');
               b.active = false;
               if (b.shadow) b.shadow.visible = false;
               b.vel.set(0, 0);
@@ -25110,6 +25100,7 @@ const shotPowerRef = useRef(0);
               resolve();
             }
           }
+          pocketLighting.update(now);
           if (pocketDropRef.current.size > 0) {
             pocketDropRef.current.forEach((entry, key) => {
               const { mesh } = entry;
@@ -25334,6 +25325,9 @@ const shotPowerRef = useRef(0);
         document.removeEventListener('visibilitychange', cancelAddress);
         pendingAddress = null;
         disposed = true;
+        replayTrail.removeFromParent();
+        replayTrail.geometry.dispose();
+        replayTrail.material.dispose();
         disposeTable?.();
         arena.dispose();
         if (shotCameraHoldTimeoutRef.current) {
@@ -25993,6 +25987,7 @@ const shotPowerRef = useRef(0);
           </div>
         </div>
       )}
+      <BilliardReplaySlate slate={replaySlate} />
       {ruleToast && (
         <div className="pointer-events-none absolute left-1/2 top-6 z-50 -translate-x-1/2 px-3 text-center">
           <span className="text-sm font-bold uppercase tracking-[0.24em] text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.45)]">
@@ -26675,25 +26670,10 @@ const shotPowerRef = useRef(0);
       </div>
 
       {isTraining && !replayActive && (
-        <div className="absolute right-3 top-3 z-50 flex flex-col items-end gap-2">
-          <div className="pointer-events-auto w-64 rounded-2xl border border-emerald-400/50 bg-black/80 p-4 text-sm text-white shadow-[0_24px_48px_rgba(0,0,0,0.6)] backdrop-blur">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <p className="text-[11px] uppercase tracking-[0.3em] text-emerald-200">Training level</p>
-                <p className="text-lg font-semibold leading-tight">Level {currentTrainingInfo.level}</p>
-                <p className="text-xs text-white/70">{currentTrainingInfo.title}</p>
-              </div>
-              <div className="text-right text-[11px] uppercase tracking-[0.2em] text-white/70">
-                <div className="text-emerald-200">{completedTrainingCount} completed</div>
-                <div>Next L{nextTrainingInfo.level}</div>
-              </div>
-            </div>
-            <p className="mt-2 text-xs text-white/80">Objective: {currentTrainingInfo.objective}</p>
-            <p className="mt-1 text-[11px] uppercase tracking-[0.2em] text-emerald-200">
-              Reward: {currentTrainingInfo.reward}
-            </p>
-            <p className="mt-1 text-[11px] text-white/60">Next up: {nextTrainingInfo.objective}</p>
-          </div>
+        <div className="pointer-events-none absolute right-3 z-50 flex flex-col items-end gap-2"
+          style={{top: topControlsOffset}}>
+          {!trainingMenuOpen && <PracticeReadout stats={visit} game="snookerroyale"
+            title={trainingRulesOn ? 'L' + trainingLevel + ' · ' + currentTrainingInfo.title + ' ' + drillCount + '/' + currentTrainingInfo.target : 'Free play'} />}
           <button
             type="button"
             onClick={() => setTrainingMenuOpen((open) => !open)}
@@ -26714,7 +26694,7 @@ const shotPowerRef = useRef(0);
             </svg>
           </button>
             {trainingMenuOpen && (
-            <div className="pointer-events-auto w-64 rounded-2xl border border-emerald-400/50 bg-black/85 p-4 text-sm text-white shadow-[0_24px_48px_rgba(0,0,0,0.6)] backdrop-blur">
+            <div className="pointer-events-auto max-h-[55dvh] overflow-y-auto w-64 rounded-2xl border border-emerald-400/50 bg-black/85 p-4 text-sm text-white shadow-[0_24px_48px_rgba(0,0,0,0.6)] backdrop-blur">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] uppercase tracking-[0.3em] text-emerald-200">Training menu</span>
                 <button
@@ -26733,9 +26713,9 @@ const shotPowerRef = useRef(0);
                   <p className="mt-1 text-xs text-white/80">Objective: {currentTrainingInfo.objective}</p>
                   <p className="mt-1 text-[11px] text-white/60">Completed: {completedTrainingCount || 'None yet'}</p>
                   <p className="mt-1 text-[11px] text-emerald-200">
-                    Next: Level {nextTrainingInfo.level} — {nextTrainingInfo.objective}
+                    {trainingLevel < 50 ? 'Next · ' + nextTrainingInfo.objective : 'Final drill'}
                   </p>
-                  <p className="mt-1 text-[11px] text-white/60">Reward: {currentTrainingInfo.reward}</p>
+                  <p className="mt-1 text-[11px] text-white/60">{trainingRulesOn ? currentTrainingInfo.reward : 'Enable rules for drill progress'}</p>
                 </div>
                 <div>
                   <p className="font-semibold">Opponent</p>

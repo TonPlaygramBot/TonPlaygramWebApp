@@ -1,3 +1,5 @@
+import { PracticeReadout } from '../../games/shared/CuePractice.jsx';
+import { emptyVisit, recordVisit, saveVisit } from '../../games/shared/cuePractice.js';
 import { createMotionStallGuard } from '../../games/shared/motionStallGuard.ts';
 import { currencyLabel } from '../../utils/currencyDisplay.js';
 import React, {
@@ -9,6 +11,8 @@ import React, {
   useState
 } from 'react';
 import * as THREE from 'three';
+import { createReplayHighlights, prepareReplayTrail } from './shared/billiardReplay.js';
+import BilliardReplaySlate from './shared/BilliardReplaySlate.jsx';
 import { createLiveBilliardPlayers } from './shared/liveBilliardPlayers.ts';
 import { isFreeBilliardTable, useBilliardPlayers } from './shared/BilliardPlayerSetting.jsx';
 import {createPocketGrainPixels} from './poolPocketGrain.js';
@@ -5628,8 +5632,6 @@ const RANDOM_BREAK_RESULT_PAUSE_MS = 480;
 const REPLAY_CUE_MIN_PULLBACK_MS = 220; // guarantee a readable pullback in replay/broadcast clips
 const REPLAY_CUE_MIN_RELEASE_MS = 180; // keep forward stroke visible while still feeling fast
 const MIN_VISIBLE_CUE_PUSH_DISTANCE = BALL_R * 0.12;
-const REPLAY_FOUL_WRONG_BALL_IMPACT_WINDOW_MS = 220;
-const REPLAY_FOUL_WRONG_BALL_IMPACT_SLOW_FACTOR = 0.82;
 const CUE_STROKE_POST_HIT_CAMERA_HOLD_MS = 140; // hold broadcast cue angle a bit longer so forward push reads clearly
 // Keep the live stroke timing aligned with the reference cue motion:
 // quick push forward and a short hold before snapping back to idle.
@@ -14672,6 +14674,9 @@ function PoolRoyaleGame({
     tableFinishId
   ]);
   const isTraining = playType === 'training';
+  const [visit, setVisit] = useState(emptyVisit);
+  const visitRef = useRef(emptyVisit);
+
   const hasCareerTaskId = Boolean(careerStageId);
   const usesCareerAttempts = isTraining && careerMode && hasCareerTaskId;
   const isFreePractice = isTraining && !usesCareerAttempts;
@@ -15230,6 +15235,8 @@ function PoolRoyaleGame({
 
   const handlePracticeRestart = useCallback(() => {
     if (!isFreePractice) return;
+    visitRef.current = emptyVisit;
+    setVisit(emptyVisit);
     const activeLevel = trainingLevelRef.current || trainingLevel || 1;
     setRuleToast(null);
     setPottedBySeat({ A: [], B: [] });
@@ -22575,38 +22582,6 @@ const shotPowerRef = useRef(0);
           return false;
         };
 
-        const updateReplayTrail = (cuePath, targetTime) => {
-          if (!cuePath || cuePath.length === 0) {
-            replayTrail.visible = false;
-            return;
-          }
-          const points = [];
-          let previous = cuePath[0];
-          for (let i = 0; i < cuePath.length; i++) {
-            const entry = cuePath[i];
-            if (entry.t > targetTime) {
-              if (previous) {
-                const span = Math.max(entry.t - previous.t, 1e-6);
-                const t = THREE.MathUtils.clamp((targetTime - previous.t) / span, 0, 1);
-                points.push(previous.pos.clone());
-                points.push(previous.pos.clone().lerp(entry.pos, t));
-              }
-              break;
-            }
-            points.push(entry.pos.clone());
-            previous = entry;
-          }
-          if (points.length < 2) {
-            replayTrail.visible = false;
-            return;
-          }
-          points.forEach((pt) => {
-            pt.y = REPLAY_TRAIL_HEIGHT;
-          });
-          replayTrail.geometry.setFromPoints(points);
-          replayTrail.visible = true;
-        };
-
         const trimReplayRecording = (recording) => {
           const rawFrames = recording?.frames ?? [];
           const frames = rawFrames
@@ -22844,14 +22819,14 @@ const shotPowerRef = useRef(0);
           overheadBroadcastVariantRef.current = 'replay';
           storeReplayCameraFrame();
           resetCameraForReplay();
+          pocketLighting.clear();
           replayPlayback = {
+            highlights: createReplayHighlights(trimmed.frames, centers, BALL_R, shotRecording.replayFoul),
             frames: trimmed.frames,
             cuePath: trimmed.cuePath,
             cueStroke: trimmed.cueStroke ?? null,
             duration,
             startedAt: performance.now(),
-            elapsed: 0,
-            lastNow: performance.now(),
             lastIndex: 0,
             postState: postShotSnapshot,
             pocketDrops: pausedPocketDrops ?? pocketDropRef.current
@@ -22918,6 +22893,7 @@ const shotPowerRef = useRef(0);
             applyBallSnapshot(playback.postState);
           }
           replayTrail.visible = false;
+          pocketLighting.clear();
           const storedReplayCamera = replayCameraRef.current;
           const targetFov = Number.isFinite(storedReplayCamera?.restoreFov)
             ? storedReplayCamera.restoreFov
@@ -23842,14 +23818,17 @@ const shotPowerRef = useRef(0);
         replayTrailGeom,
         new THREE.LineBasicMaterial({
           color: REPLAY_TRAIL_COLOR,
-          linewidth: 3,
+          vertexColors: true,
           transparent: true,
           opacity: 0.9,
-          depthTest: false
+          depthWrite: false
         })
       );
       replayTrail.visible = false;
       replayTrail.renderOrder = 5;
+      const points = Array.from({ length: 96 }, () => new THREE.Vector3());
+      replayTrail.geometry.setFromPoints(points);
+      const updateReplayTrail = prepareReplayTrail(replayTrail, REPLAY_TRAIL_HEIGHT);
       table.add(replayTrail);
       const impactRingEnabled = true;
       const impactRing = new THREE.Mesh(
@@ -27785,6 +27764,20 @@ const shotPowerRef = useRef(0);
         } catch (err) {
           console.error('Pool Royale shot resolution failed:', err);
         }
+        if (shotResolved && mode !== 'online' && (isTraining || (careerMode && competitionMatch))) {
+          const local = currentState.activePlayer === localSeatRef.current;
+          const shot = {
+            local,
+            pots: potted.filter(entry => entry.id !== 'cue').length,
+            scratch: cueBallPotted,
+            contact: shotContext.contactMade,
+            foul: Boolean(safeState.foul)
+          };
+          const stats = recordVisit(visitRef.current, shot);
+          visitRef.current = stats;
+          if (local) saveVisit('poolroyale', isTraining ? 'training' : 'career', stats);
+          if (isTraining) setVisit(stats);
+        }
         if (isTraining) {
           const disableRuleEnding = !trainingRulesRef.current;
           const remainingTrainingObjectBalls = balls.filter((entry) => entry?.id !== 'cue' && entry?.active).length;
@@ -28238,7 +28231,10 @@ const shotPowerRef = useRef(0);
                 shotRecording = null;
               };
               if (slateLead > 0) {
-                window.setTimeout(beginReplay, slateLead);
+                replayBannerTimeoutRef.current = window.setTimeout(() => {
+                  replayBannerTimeoutRef.current = null;
+                  beginReplay();
+                }, slateLead);
               } else {
                 beginReplay();
               }
@@ -28336,25 +28332,15 @@ const shotPowerRef = useRef(0);
           };
           const frames = playback.frames || [];
           const duration = Number.isFinite(playback.duration) ? playback.duration : 0;
-          const foulReplay = Boolean(replayFoul);
-          const previousNow = Number.isFinite(playback.lastNow) ? playback.lastNow : playback.startedAt;
-          const rawElapsedStep = Math.max(0, now - previousNow);
-          playback.lastNow = now;
-          const projectedElapsed = Math.max(0, (playback.elapsed ?? 0) + rawElapsedStep);
-          const shouldApplyFoulSlowdown =
-            foulReplay && projectedElapsed <= REPLAY_FOUL_WRONG_BALL_IMPACT_WINDOW_MS;
-          const elapsedStep = shouldApplyFoulSlowdown
-            ? rawElapsedStep * REPLAY_FOUL_WRONG_BALL_IMPACT_SLOW_FACTOR
-            : rawElapsedStep;
-          playback.elapsed = Math.max(0, (playback.elapsed ?? 0) + elapsedStep);
-          const elapsed = playback.elapsed;
+          // The shared clock eases at recorded contact, including on fouls.
+          const elapsed = Math.max(0, now - playback.startedAt);
           if (frames.length === 0) {
             finishReplayPlayback(playback);
             scheduleNext();
             return;
           }
           try {
-            const targetTime = Math.min(elapsed, duration);
+            const targetTime = playback.highlights(elapsed, duration, now, pocketLighting);
             let frameIndex = playback.lastIndex ?? 0;
             while (frameIndex < frames.length - 1 && frames[frameIndex + 1].t <= targetTime) {
               frameIndex += 1;
@@ -30632,6 +30618,9 @@ const shotPowerRef = useRef(0);
         consumers?.delete(table.userData.finish);
         if (!consumers?.size) CLOTH_TEXTURE_CONSUMERS.delete(textureKey);
         CLOTH_CONSUMER_KEYS.delete(table.userData.finish);
+        replayTrail.removeFromParent();
+        replayTrail.geometry.dispose();
+        replayTrail.material.dispose();
         pocketLighting.dispose();
         pocketLightingRef.current = null;
         pocketDropRef.current.forEach((entry) => {
@@ -31274,17 +31263,7 @@ const shotPowerRef = useRef(0);
           </span>
         </div>
       )}
-      {replaySlate && (
-        <div className="pointer-events-none absolute inset-0 z-[105] flex items-center justify-center">
-          <p
-            className={`text-2xl font-black uppercase tracking-[0.2em] drop-shadow-[0_4px_18px_rgba(0,0,0,0.72)] ${
-              replaySlate.accent === 'foul' ? 'text-red-500' : 'text-emerald-400'
-            }`}
-          >
-            {replaySlate.label || 'Replay'}
-          </p>
-        </div>
-      )}
+      <BilliardReplaySlate slate={replaySlate} />
       {ruleToast && (
         <div className="pointer-events-none absolute left-1/2 top-6 z-50 -translate-x-1/2 px-3 text-center">
           <span className="text-sm font-bold uppercase tracking-[0.24em] text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.45)]">
@@ -32098,6 +32077,7 @@ const shotPowerRef = useRef(0);
             right: 'calc(0.75rem + env(safe-area-inset-right, 0px))'
           }}
         >
+          {isFreePractice && <PracticeReadout game="poolroyale" stats={visit} />}
           {usesCareerAttempts && showTrainingIntroCard && (
             <div className="pointer-events-none w-60 rounded-2xl border border-emerald-400/50 bg-black/80 p-3 text-sm text-white shadow-[0_24px_48px_rgba(0,0,0,0.6)] backdrop-blur">
               <p className="text-[11px] uppercase tracking-[0.28em] text-emerald-200">Practice start</p>

@@ -1,3 +1,5 @@
+import { configureTuriLoader, prepareCareerTuri } from '../shared/careerTuri.mjs';
+import { TURI_CHARACTER_ID } from '../../config/playerCharacter.js';
 import * as THREE from 'three';
 import { applySRGBColorSpace } from '../../utils/colorSpace.js';
 import { CHESS_HUMAN_CHARACTER_OPTIONS } from '../../config/chessBattleInventoryConfig.js';
@@ -351,17 +353,19 @@ export function createSeatedHumanModelLibrary({ createLoader, targetHeight, visu
     const fallbackId = fallbackOption.id || selectedId || 'default';
     const cacheKey = selectedId;
     const cached = seatedHumanTemplatePromiseById.get(cacheKey);
-    if (cached) return cached;
+    const isTuri = selectedId === TURI_CHARACTER_ID;
+    if (cached) return isTuri ? prepareCareerTuri(await cached, maxAnisotropy) : cached;
     if (!selectedOption.preserveMaterials && FAILED_HUMAN_CHARACTER_IDS.has(selectedId) && selectedId !== fallbackId) {
       return loadSeatedHumanTemplate(fallbackOption, renderer, maxAnisotropy);
     }
     const promise = (async () => {
       const loader = createConfiguredGLTFLoader(renderer);
+      if (isTuri) configureTuriLoader(loader);
       loader.setCrossOrigin('anonymous');
       const modelUrls = Array.isArray(selectedOption?.modelUrls)
         ? selectedOption.modelUrls.filter(Boolean)
         : [];
-      const candidateUrls = [
+      const candidateUrls = isTuri ? modelUrls : [
         ...(selectedId === fallbackId ? ['/assets/table-tennis/chess-human.glb'] : []),
         ...(modelUrls.length ? normalizeHumanModelUrlCandidates(modelUrls) : [SEATED_HUMAN_DEFAULT_MODEL_URL].filter(Boolean))
       ];
@@ -451,7 +455,7 @@ export function createSeatedHumanModelLibrary({ createLoader, targetHeight, visu
         seatedYOffset,
         seatedZOffset
       };
-      return root;
+      return isTuri ? prepareCareerTuri(root, maxAnisotropy) : root;
     })();
     seatedHumanTemplatePromiseById.set(cacheKey, promise);
     return promise;

@@ -8191,7 +8191,7 @@ async function rebuildDominoCharactersForChairs() {
       human, tableHeight: TABLE_HEIGHT, kind: 'domino',
       localRivals: !DOMINO_ONLINE_MODE,
       passKnock: dominoPassKnockPoint,
-      load: async url => (await new GLTFLoader().loadAsync(url)).scene
+      load: async url => (await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(url)).scene
     });
     return;
   }

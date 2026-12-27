@@ -1,17 +1,17 @@
 import {Vector3, type Object3D, type WebGLRenderer} from 'three';
 import {HumanModelLoader} from '../../games/tiranastreets/HumanModelLoader';
-import {TURI_CHARACTER} from '../../config/playerCharacter.js';
+import {CAREER_TURI, TURI_CHARACTER} from '../../config/playerCharacter.js';
 import {listArenaCharacters} from '../../config/arenaCivilianCharacters.mjs';
 import {disposeOwnedDetailedActor} from '../../games/shared/disposeOwnedDetailedActor.mjs';
 import {correctCasualWomanDepth} from '../../games/shared/casualWomanMaterialDepth.mjs';
 import {bindVerifiedHumanRig} from '../../games/shared/humanRuntimeRig.mjs';
 import {neutralDetailProfileForUrl, verifyNeutralDetailBytes, verifyNeutralDetailRig} from '../../games/tiranastreets-november/street-career/neutralDetailRoster.mjs';
-import turi from '../../games/shared/humanRigProfiles/turi.rig.json';
+import turi from '../../games/shared/humanRigProfiles/turi-b-hija-c99d2b79.rig.json';
 import athletic from '../../games/shared/humanRigProfiles/neutral-detail-athletic-ac27945a.rig.json';
 import female from '../../games/shared/humanRigProfiles/neutral-detail-female-7540d6ed.rig.json';
 import {AirHockeyPlayer, type RinkDimensions} from './turiPlayer';
 
-const turiBytes = 12156604;
+const turiBytes = CAREER_TURI.size;
 const defaultRival = 'neutral-detail-athletic-v1';
 const admitted = listArenaCharacters('airhockey','sport-local-opponent');
 const rivals = [
