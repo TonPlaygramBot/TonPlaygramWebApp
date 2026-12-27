@@ -842,9 +842,9 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       const aid=a.extinguishing;
       if (aid && !travelling) {
         const patient=s.crowd.agents[aid.target];
-        if (patient?.duel?.flareCue) {
+        if (aid.vehicle || patient?.duel?.flareCue) {
           fireKit ??= createFireKit(scene);
-          fireKit.draw(group,patient,aid.spray,camera,calm);
+          fireKit.draw(group,aid.panel ?? patient,aid.spray,camera,calm);
         }
       }
       // Test the player-to-lens corridor in camera space. A nearby placard

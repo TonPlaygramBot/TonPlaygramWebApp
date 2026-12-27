@@ -1,5 +1,6 @@
+import { ignition } from './vehicleFire.mjs';
 import { localGlassContact, recordGlass, markVan, vanLabel } from './parkedVan.mjs';
-import { flareLimit, serviceTruck, suspendTruck, truckFlashSeconds, truckStatus } from './waterCycle.mjs';
+import { flareLimit, serviceTruck, stopTruck, suspendTruck, truckFlashSeconds, truckStatus } from './waterCycle.mjs';
 import { cancelDroneSignal } from './mistLight.mjs';
 import { landingOffset } from './streetObstacles.mjs';
 import { symptomLabel } from './recovery.mjs';
@@ -70,8 +71,8 @@ export function rememberStreet(s) {
   return {
     supplies: s.duel.actors.filter(a=>a.faction==='marcher').map(a=>({id:a.id,ammo:{...a.duel.ammo}})),
     actors: s.duel.actors.filter(a=>a.duel.painted).map(a=>a.id),
-    trucks: s.trucks.map(({id, painted, energy, colour, recovery, reserve, exitZ, scored, flareContacts}) =>
-      ({id, painted, energy, colour, recovery, reserve, exitZ, scored, flareContacts:[...flareContacts]})),
+    trucks: s.trucks.map(({id, painted, energy, colour, recovery, reserve, exitZ, scored, charred, fire, flareContacts}) =>
+      ({id, painted, energy, colour, recovery, reserve, exitZ, scored, charred, fire:fire && {...fire}, flareContacts:[...flareContacts]})),
     drone:{...s.duel.drone}, departed:s.elapsed
   };
 }
@@ -100,7 +101,7 @@ export function restoreStreet(s,record) {
     const saved=record.trucks.find(entry=>entry.id===t.id);
     if (!saved) continue;
     Object.assign(t,saved);
-    if (t.painted) {
+    if (t.painted || t.career && !t.energy) {
       t.z=t.exitZ;
       suspendTruck(t,s.hazards);
     } else if (t.recovery>0) serviceTruck(t,t.recovery);
@@ -112,14 +113,21 @@ export function restoreStreet(s,record) {
 export function markStreet(state,action,hit) {
   if (state.session?.mode!=='free') return false;
   const d=state.duel;
-  if (hit.van) return markVan(d.van,state.elapsed,action,hit);
+  if (hit.streetCar!=null) {
+    const car=state.session.field?.streetCars?.[hit.streetCar];
+    if (!car || !state.session.config?.career || action.author!==-1 || action.kind!=='flare' ||
+        action.resolved || action.group || car.charred) return false;
+    car.fire ??= ignition(car,hit);
+    return true;
+  }
+  if (hit.van) return markVan(d.van,state.elapsed,action,hit,state.session.config?.career);
   const truck=hit.vehicle!=null ? state.trucks[hit.vehicle] : null;
   if (truck && (truck.visible===false || truck.offStreet || truck.state==='refill')) return false;
   const flare=truck && action.kind==='flare';
   if (flare) {
     if (hit.material && hit.material!=='glass' && hit.material!=='metal' || hit.target!=null ||
         hit.drone || hit.obstacle!=null || !Number.isSafeInteger(action.id) || action.id<1) return false;
-    if (truck.recovery>0 || truck.painted || !truck.energy || truck.state==='offline' ||
+    if (truck.recovery>0 || truck.painted || truck.charred || !truck.career && (!truck.energy || truck.state==='offline') ||
         truck.state==='draining' || action.resolved || truck.flareContacts.includes(action.id)) return true;
   }
   // Per-unit caps. Later pulses still collide but cannot repeatedly spend
@@ -135,7 +143,11 @@ export function markStreet(state,action,hit) {
   }
   const prop=hit.drone ? d.drone : truck;
   const bin=hit.obstacle!=null && d.obstacles.find(b=>b.id===hit.obstacle && b.active);
-  const key=truck?.id ?? (bin && 'bin-'+bin.id);
+  if (flare && truck.career && !truck.fire) {
+    truck.fire=ignition(truck,hit);
+    if (truck.energy) stopTruck(truck,state.hazards);
+  }
+  const key=truck?.career ? null : truck?.id ?? (bin && 'bin-'+bin.id);
   if (action.kind==='flare' && key) {
     const point=truck || bin;
     const old=d.zones.find(z=>z.owner===key);
@@ -149,6 +161,7 @@ export function markStreet(state,action,hit) {
   if (!prop) return false;
   if (hit.drone && !prop.active) return false;
   if (truck) {
+    if (truck.career && !truck.energy) return true;
     truck.flash=truckFlashSeconds;
     // The player earns festival livery in arcade. Support adds colour
     // without a second player reward. No contact extends a service clock.
@@ -214,6 +227,7 @@ export function followBursts(d,trucks) {
 }
 
 export function statusLabel(s,c) {
+  if (c.streetCar!=null) return 'Makinë';
   if (c.van && s.duel.van) return vanLabel(c.custody ? s.duel.van.custody : s.duel.van,s.elapsed);
   const truck=c.vehicle!=null && s.trucks?.[c.vehicle];
   if (truck) return 'Ujë · '+truckStatus(truck);

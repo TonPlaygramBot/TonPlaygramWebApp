@@ -108,7 +108,11 @@ export function nextWave(s) {
 export function scheduleWater(s,truck,reactive,aim) {
   // A turn off Bush and a straight lane have different longitudinal axes.
   // Keep each warning on its own approach instead of sliding it down Z.
-  if (truck.fixedPost && !aim) aim=truck.x<0 ? {x:-1.85,z:-43.95} : {x:5.25,z:-51.15};
+  if (truck.fixedPost && !aim) {
+    // In Career both cabs now face the Bush approach.
+    aim=truck.career ? {x:Math.sign(truck.x)*1.85,z:-43.95}
+      : truck.x<0 ? {x:-1.85,z:-43.95} : {x:5.25,z:-51.15};
+  }
   const lane=reactive ? s.session.director.focus.x : 0;
   const x=lane>1 ? 3 : lane< -1 ? -3 : 0;
   s.previousTruck=truck.model;

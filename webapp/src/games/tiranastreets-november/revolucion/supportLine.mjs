@@ -44,7 +44,7 @@ function strained(line,trucks) {
   let loss=0;
   for (const t of trucks) {
     if (t.reserveUnit || t.offStreet || t.visible===false || t.painted) continue;
-    if (t.recovery>0) return true;
+    if (!t.energy || t.recovery>0) return true;
     if (t.energy<=2 || t.flareContacts?.length>=4) loss++;
   }
   return loss>=2;
@@ -91,11 +91,11 @@ function retreatMarchers(line,agents,s,dt) {
   }
 }
 
-// The advancing side faces +Z. The midpoint of each truck leads the
-// standing rank, leaving the whole cab in front and the tank alongside.
+// The advancing side faces +Z. Keep the rear of each mobile tank
+// ahead of the standing rank, including during a moving deployment.
 // Bay attendants, escorts and responders must not pull their own truck.
-function rankDepth(agents,frame) {
-  const centre=frame.focus.z-(frame.ground || 0)-2;
+function rankDepth(agents,frame,gap) {
+  const centre=frame.focus.z-(frame.ground || 0)-(gap || 2);
   let count=0,near=-Infinity,second=-Infinity;
   for (const a of agents) {
     if (a.side>0) break;
@@ -109,11 +109,11 @@ function rankDepth(agents,frame) {
   // Follow the front row, independent of the number of rows behind it.
   // Ignore one lone runner when there are enough officers to do so.
   const rank=count>2 ? second : count ? near : centre;
-  return Math.min(centre,rank)+.8;
+  return Math.min(centre,rank)+(gap ? gap-1.2 : .8);
 }
 
 function alignVehicle(t,frame,goal,dt) {
-  if (t.fixedPost || t.reserveUnit || t.painted || t.visible===false || Math.abs(t.x)<7) return;
+  if (t.fire || t.rescueJet || !t.energy || t.fixedPost || t.reserveUnit || t.painted || t.visible===false || Math.abs(t.x)<7) return;
   if (!t.formation) {
     // Keep the original turnaround at a building or a parked reserve.
     // Open verges can extend as far as the end of the gathering.
@@ -161,7 +161,7 @@ function alignVehicle(t,frame,goal,dt) {
 }
 
 function followVehicle(t,line,frame,dt) {
-  if (t.fixedPost || t.reserveUnit || t.painted || t.offStreet || t.visible===false || t.recovery>0) return;
+  if (t.fire || t.rescueJet || !t.energy || t.fixedPost || t.reserveUnit || t.painted || t.offStreet || t.visible===false || t.recovery>0) return;
   if (t.state!=='parked' || t.water<=0 ||
       frame.hazards.some(h=>h.type==='water' && h.source===t.model)) return;
   if (line.time>retreat && !t.guardRun) {
@@ -209,7 +209,7 @@ export function stepLine(crowd,frame,dt) {
   const line=crowd.line, s=frame.blockers;
   if (!line || !(dt>0)) return;
   stepWithdrawal(crowd,frame,dt);
-  const goal=rankDepth(crowd.agents,frame);
+  const goal=rankDepth(crowd.agents,frame,crowd.rankGap);
   for (const t of frame.trucks) alignVehicle(t,frame,goal,dt);
   if (s?.tour?.contest && !s.tour.walking && !s.duel?.practice) {
     countInjuries(line,crowd.agents);
@@ -267,7 +267,7 @@ export function stepLine(crowd,frame,dt) {
       // The corner has room for three short rows between the rail and
       // the fixed cab. Keep returning officers out of the crossing.
       target.x=side*(6.25-(i%7)*.95);
-      target.z=-48.9+1.18*Math.floor(i/7);
+      target.z=t.career ? t.z-4.65-1.18*Math.floor(i/7) : -48.9+1.18*Math.floor(i/7);
       a.surge=a.stance=0;
       a.closing=false;
       continue;
@@ -275,7 +275,7 @@ export function stepLine(crowd,frame,dt) {
     const rear=vacant ? frame.focus.z-6 : t.homeZ-Math.min(10,refillSpan(t));
     const depth=vacant || t.offStreet || t.state==='refill' ? rear : Math.min(t.z,t.homeZ);
     target.x=side*(5.48-(i%5)*1.12);
-    target.z=clamp((i ? Math.min(depth,frame.focus.z-3.4) : depth)-1.2*Math.floor(i/5),-68.8,-3);
+    target.z=clamp((t?.career ? depth-4.55 : i ? Math.min(depth,frame.focus.z-3.4) : depth)-1.2*Math.floor(i/5),-68.8,-3);
     a.surge=a.stance=0;
     a.closing=false;
   }

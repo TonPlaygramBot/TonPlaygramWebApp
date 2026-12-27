@@ -1,4 +1,6 @@
 import {cityFleet} from '../../tirana-city-source/trafficFleet.mjs';
+import {trafficDiversions,openExits} from './trafficDiversions.mjs';
+import {clearStreetPoint} from './streetSafety.mjs';
 import {roundaboutGap} from './junctionControl.mjs';
 import {scheduledActorStep} from './actorSchedule.mjs';
 import {transitStarts,noticeBusArrival} from './streetTransit.mjs';
@@ -338,7 +340,8 @@ function setTrafficEdge(car,edge){
 }
 /** Staggered 20 Hz nearby / 5 Hz distant traffic. All actors persist. */
 export function updateTraffic(state,dt,onImpact){
-  const {vehicles,people}=citySpatialGrids(state),g=roadGraph();
+  const g=roadGraph(),diversions=trafficDiversions(state,g,lanePoint,clearStreetPoint);
+  const {vehicles,people}=citySpatialGrids(state);
   const viewers=Object.values(state.players);
   state.junctionReservations??={};
   for(const [id,reservation] of Object.entries(state.junctionReservations))if(state.elapsed>reservation.until)delete state.junctionReservations[id];
@@ -363,10 +366,16 @@ export function updateTraffic(state,dt,onImpact){
     let through=link&&(link.bendHeading==null||careerDriver)?link.next:null;
     if(through&&car.model==='tirana-bus'&&!through.busLane)through=null;
     if(!through&&careerDriver&&d<12)through=shortStraightLink(g,e);
+    // Routine patrols obey the same closures. Dispatched emergency
+    // vehicles follow their own response path outside this lane solver.
+    const plan=car.npcDriver && !car.driver && !car.responding ? diversions : undefined;
+    if(through && plan?.avoid.has(through))through=null;
     if(d<.35&&!through){
       const reserved=state.junctionReservations[car.next];if(reserved?.id===car.id)delete state.junctionReservations[car.next];
       const old=car.node;car.node=car.next;
-      let options=g.links[car.node].filter(e=>e.to!==old&&(car.model!=='tirana-bus'||e.busLane));
+      let options=plan && g.links[car.node].some(option=>plan.avoid.has(option))
+        ? openExits(plan,g.links[car.node],old,car.model==='tirana-bus') :
+        g.links[car.node].filter(e=>e.to!==old&&(car.model!=='tirana-bus'||e.busLane));
       if(!options.length)options=g.links[car.node].filter(e=>car.model!=='tirana-bus'||e.busLane);
       const offset=nextRandom(car)%Math.max(1,options.length),local=vehicles.near(car.x,car.z,36);
       let next,cost=Infinity;
@@ -387,7 +396,18 @@ export function updateTraffic(state,dt,onImpact){
     if(refresh){car.awareness=trafficDecision(car,vehicles.near(car.x,car.z,55),nearbyPeople,state.elapsed,true,civilian,state.mode);car.awarenessAt=state.elapsed+.25;}
     const decision=car.awareness;
     let target=cornerSpeed(turn(desired-car.heading),decision.target),junctionGap=Infinity;
-    if (civilian && car.cityPace !== undefined) target = Math.min(target, car.cityPace);
+    if ((civilian || plan) && car.cityPace !== undefined) target = Math.min(target, car.cityPace);
+    // Drivers already committed to a closed approach stop short of the
+    // officer. Don't trap a vehicle whose centre was inside when it closed.
+    let diversionGap=Infinity;
+    const entry=plan && plan.blocked.get(e);
+    if(entry>0) {
+      const remaining=d-e.len*(1-entry);
+      if (remaining>=0) {
+        diversionGap=Math.max(0,remaining-vehicleSize(car).length*.5-.8);
+        target=Math.min(target,Math.sqrt(4*diversionGap));
+      }
+    }
     if(d<16&&g.links[car.next]?.length>2){
       let reservation=state.junctionReservations[car.next];
       if(!reservation){reservation={id:car.id,until:state.elapsed+8};state.junctionReservations[car.next]=reservation;}
@@ -414,6 +434,7 @@ export function updateTraffic(state,dt,onImpact){
     // impact path below; anticipation must not grant instantaneous perfect brakes.
     if((decision.reason!=='pedestrian'||decision.gap>=0)&&decision.gap<car.speed*step)car.speed=Math.max(0,decision.gap/step);
     if(junctionGap<car.speed*step){car.speed=junctionGap/step;car.trafficReason='junction';}
+    if(diversionGap<=car.speed*step){car.speed=diversionGap/step;car.trafficReason='traffic-officer';}
     const oldX=car.x,oldZ=car.z;
     let move=car.speed*step;
     if(through&&move>=d){

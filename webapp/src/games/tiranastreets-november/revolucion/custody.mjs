@@ -37,7 +37,7 @@ function reserve(a,role,peerId) {
 export function beginCustody(s,a,p) {
   const crowd=s.session?.crowd;
   const van=s.duel?.van?.custody;
-  if (s.session?.mode!=='free' || !van || s.tour?.walking ||
+  if (s.session?.mode!=='free' || !van || van.charred || van.fire || s.tour?.walking ||
       crowd.agents[a.id]!==a || a.boarding || p.boarding || a.hidden || p.hidden) return;
   const player=p===s.player;
   const id=player?-1:p.id;
@@ -181,7 +181,7 @@ function makeRoom(s,p,a,dt) {
 }
 
 function approach(s,t,p,a,dt,van,now) {
-  const ready=van.doorOwner==null && !vanLit(van,now);
+  const ready=!van.charred && !van.fire && van.doorOwner==null && !vanLit(van,now);
   const grip=smooth(t.age/.55);
   const offset=.63, back=.19;
   let x=p.x,z=p.z;
@@ -291,7 +291,7 @@ export function stepCustody(s,dt) {
       s.session.escortBlend=Math.max(s.session.escortBlend,Math.min(around,near),smooth(t.inside/1.42));
     }
     // A completely sealed path cannot hold the result or the actors forever.
-    if (!arrived && t.age<48) { i++; continue; }
+    if (!arrived && !van.charred && t.age<48) { i++; continue; }
     if (van.doorOwner===a.id) {
       delete van.doorOwner;
       van.doorOpen=0;

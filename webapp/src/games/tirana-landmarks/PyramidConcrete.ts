@@ -1,5 +1,4 @@
 import * as T from 'three';
-import type {ModelData} from './nativeModels.mjs';
 
 // Representative light aggregate on the as-built public stair/roof concrete.
 // Original tile, not a crop of the reference photo. Integer periodic fields
@@ -34,7 +33,7 @@ export function pyramidConcreteTile() {
   return tile;
 }
 
-export function pyramidConcreteUV({positions:p,normals:n}:ModelData['meshes'][number]){
+export function pyramidConcreteUV({positions:p,normals:n}:{positions:ArrayLike<number>;normals:ArrayLike<number>}){
   const out=new Float32Array(p.length/3*2), metres=1.55;
   for(let i=0,j=0;i<p.length;i+=3,j+=2){
     // Use horizontal world distances for roofs/treads. Plumb risers use

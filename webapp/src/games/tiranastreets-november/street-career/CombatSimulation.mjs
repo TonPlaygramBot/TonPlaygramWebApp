@@ -128,6 +128,23 @@ export class CombatSimulation {
       else Object.assign(m, pointAlong(m, m.direction, travel));
     }
     for (const [id, fire] of this.fires) {
+      if (fire.street) {
+        // A Flaka fire can be put out by the district responders. The
+        // deadline still applies if the player leaves the streamed area.
+        const car=fire.car;
+        if (fire.street.fire && this.sim.state.elapsed<fire.until) continue;
+        if (fire.street.charred || fire.street.fire) {
+          fire.street.charred=car.charred=true;
+          fire.street.fire=null;
+          car.health=0;
+          car.destroyed=true;
+          car.damageCause='heat';
+          this.emit('vehicle-disabled',{...car,y:groundHeight(car.x,car.z)+.8});
+        }
+        car.burning=false;
+        this.fires.delete(id);
+        continue;
+      }
       if (this.sim.state.elapsed > fire.until) { fire.car.burning = false; this.fires.delete(id); continue; }
       fire.tick += dt;
       if (fire.tick >= .5) {

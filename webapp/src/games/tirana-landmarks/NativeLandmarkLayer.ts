@@ -43,6 +43,8 @@ export class NativeLandmarkLayer {
   private battery = false;
   private pyramidGlass?:THREE.MeshStandardMaterial;
   private pyramidTile?:THREE.DataTexture;
+  // Stair extensions borrow the existing concrete tile. The landmark owns its lifetime.
+  get pyramidConcreteMap(){return this.pyramidTile;}
   private mosqueTile?:THREE.DataTexture;
   private clockTile?:THREE.DataTexture;
   private museumTile?:THREE.DataTexture;

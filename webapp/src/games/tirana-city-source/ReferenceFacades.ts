@@ -37,7 +37,8 @@ import {cityBusinessDetails} from './CityBusinessDetails';
 // buildings retains its original finish.
 const COMMERCIAL_GLASS_KEY='commercial:exterior-glazing';
 const isCommercialGlass=(style:string,color:number)=>
-  (style==='toptani'||style==='plaza')&&color===0x365867;
+  ((style==='toptani'||style==='plaza'||style==='stadium')&&color===0x365867)||
+  (style==='sheraton'&&color===0x233c56);
 /** Recognizable, photo-informed details fitted to existing footprints. Dimensions
  * retain game estimates. No claim of photogrammetry, surveyed height or exact bays. */
 export class ReferenceFacades {
@@ -281,7 +282,8 @@ export class ReferenceFacades {
       for(const [color,geometries] of parts){
         const geometry=mergeGeometries(geometries,false);geometries.forEach(g=>g.dispose());if(!geometry)continue;
         const glass=[MARKET_GLAZING,0x28434a,0x345663,0x354349,0x48605f,0x435c68,0x425864].includes(color);
-        const finish=financeFinish?financeFinishKind(profile.style,color,profile.color,profile.trim,!!civicWeather):undefined;
+        const stone=(profile.style==='polytechnic-tower'||profile.style==='polytechnic-wing')&&color===profile.color;
+        const finish=stone?'limestone':financeFinish?financeFinishKind(profile.style,color,profile.color,profile.trim,!!civicWeather):undefined;
         const civicPane=civicWeather&&color===CLASSICAL_WINDOW_PANE&&hasCivicWindows(profile.style);
         // Keep the former stock Finance glass for hosts without a city sky.
         const financePane=financeFinish&&profile.style==='finance'&&color===CLASSICAL_WINDOW_PANE;
@@ -291,7 +293,7 @@ export class ReferenceFacades {
         const commercialGlass=commercialGlassFinish&&isCommercialGlass(profile.style,color);
         const etcDowntownGlass=etcDowntownGlassFinish&&etcDowntownPane(profile.style,color);
         const mondialWall=mondialLighting&&profile.style==='mondial'&&color===profile.color&&reviewedMondial(b,height);
-        const key=civicPane?'civic:exterior-glazing':etcDowntownGlass?`commercial-pane:${profile.style}:${color}`:commercialGlass?COMMERCIAL_GLASS_KEY:mondialWall?MONDIAL_SOFFIT_KEY:financePane?'finance:exterior-glazing':finish?`finance:${color}`:etcGlazing?`etc-curtain:${color}`:color;
+        const key=civicPane?'civic:exterior-glazing':etcDowntownGlass?`commercial-pane:${profile.style}:${color}`:commercialGlass?`${COMMERCIAL_GLASS_KEY}:${color}`:mondialWall?MONDIAL_SOFFIT_KEY:financePane?'finance:exterior-glazing':finish?`finance:${finish}:${color}`:etcGlazing?`etc-curtain:${color}`:color;
         if(finish)financeFinishUV(geometry);
         if(!this.materials.has(key)){
           if(finish&&finish!=='shutter')this.financeTile??=financeFinishTile();

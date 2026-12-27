@@ -1,3 +1,4 @@
+import { ignition,burnSeconds } from './vehicleFire.mjs';
 import { FORCE_VEHICLE_BOUNDS } from '../shared/albanianForces.mjs';
 
 // Both Sprinters and the local arcade sweep use the same poses
@@ -31,7 +32,7 @@ export function vanPose(van,index=van?.district) {
   return van?.transit ?? vanBayFor(index);
 }
 export const supportRange = 34;
-export const vanLightSeconds = 9;
+export const vanLightSeconds = burnSeconds;
 
 // Side of the Sprinter after centring the imported mesh. Its mirrors extend
 // further than the sliding door, so the collision box is not the threshold.
@@ -57,7 +58,7 @@ export function recordGlass(state, point) {
   list.push(point);
 }
 
-/** @typedef {{cracked:boolean,litAt:number,district?:number,glassHits?:GlassContact[],transit?:ReturnType<typeof vanBayFor>,doorOpen?:number,doorOwner?:number}} VanUnit */
+/** @typedef {{cracked:boolean,litAt:number,fire?:ReturnType<typeof ignition>|null,charred?:boolean,district?:number,glassHits?:GlassContact[],transit?:ReturnType<typeof vanBayFor>,doorOpen?:number,doorOwner?:number}} VanUnit */
 /** @typedef {VanUnit & {custody?:VanUnit}} VanState */
 /** @returns {VanUnit} */
 function vanState(district) {
@@ -74,7 +75,7 @@ export function vanLit(van, elapsed) {
 
 // One clock for both the parked view and the same vehicle during travel.
 // Effects do not spawn playable rings or touch the district score.
-export function markVan(van, elapsed, action, contact) {
+export function markVan(van, elapsed, action, contact, career=false) {
   if (!van || action.author !== -1 || action.group || !contact.van) return false;
   if (contact.custody) van=van.custody;
   if (!van) return false;
@@ -94,11 +95,15 @@ export function markVan(van, elapsed, action, contact) {
     return true;
   }
   if (action.kind !== 'flare') return false;
-  if (!vanLit(van,elapsed)) van.litAt = elapsed;
+  if (!van.charred && !van.fire && !vanLit(van,elapsed)) {
+    van.litAt=elapsed;
+    if (career) van.fire=ignition(contact.custody ? custodyBayFor(van.district) : vanPose(van),contact);
+  }
   return true;
 }
 
 export function vanLabel(van, elapsed) {
+  if (van.charred) return 'Furgon · I shkrumbuar';
   if (vanLit(van,elapsed)) return 'Furgon · Flakë';
   return van.cracked ? 'Furgon · Xhama të thyer' : 'Furgon · FNSH';
 }

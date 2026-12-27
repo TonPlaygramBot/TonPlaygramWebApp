@@ -1,3 +1,5 @@
+import {pyramidVisitors,walkVisitor} from './pyramidWalk.mjs';
+import {venueObstacles} from './city/venueSites.mjs';
 import {planVault, vaultSample, occupiedLanding} from './wallTraversal.mjs';
 import {LanaJetSki,LANA_JET_SKI_DOCKS} from './lanaJetSki.mjs';
 import {LanaBridgeWalk} from './lanaBridgeWalk.mjs';
@@ -78,9 +80,16 @@ export const TUTORIAL = [
 /** Owns player intent, action timelines and adapters into the existing city loop.
  * All timers are simulation seconds; presentation never commits gameplay. */
 export class StreetSimulation {
-  constructor(state, world = new StreetWorld(undefined,true,state.mode), {civicWalk=true}={}) {
+  constructor(state, world, {civicWalk=true}={}) {
     this.state = state;
+    if (world === undefined) {
+      world = new StreetWorld(undefined,true,state.mode);
+      if (civicWalk && state.mode === 'solo' && state.missionId === FREE_ROAM.id) {
+        for (const fixture of venueObstacles(groundHeight)) world.indexSolid(fixture);
+      }
+    }
     this.world = world;
+    if (civicWalk && state.mode==='solo' && state.missionId===FREE_ROAM.id) pyramidVisitors(state,world.pyramid);
     this.body = createBody(state.players.local.heading);
     this.body.y=groundHeight(state.players.local.x,state.players.local.z)+.08;
     this.intent = { ...defaults, yaw: this.body.yaw };
@@ -124,7 +133,7 @@ export class StreetSimulation {
       afterLife: (s, dt) => this.afterLife(s, dt),
       canAdvanceObjective: (s, p, m) => this.canAdvance(p, m),
       life: {
-        managedNPC: (n) => !!n.airDeploying,
+        managedNPC: (n,dt) => !!n.airDeploying || walkVisitor(n,dt,this.state.elapsed,this.world.pyramid),
         clear: (a, c) =>
           this.world.clear(
             {

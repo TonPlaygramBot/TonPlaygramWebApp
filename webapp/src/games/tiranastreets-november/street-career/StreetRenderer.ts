@@ -1,3 +1,4 @@
+import {PyramidCrown} from './PyramidCrown';
 import {PeerStream} from './city/PeerStream';
 import {royaleWeatherForRound,withRoyaleWeather,type RoyaleWeatherCondition} from '../battle-royale/royaleWeather.mjs';
 import {isRoyaleCanopy,royaleParachuteCameraRadius} from '../battle-royale/royaleParachutePose.mjs';
@@ -31,7 +32,8 @@ import { DEFAULT_SETTINGS, type StreetSettings } from './settings';
 import { direction3 } from './spatialCore.mjs';
 import { CityRenderer } from '../renderer';
 import { WalkingPavement } from '../WalkingPavement';
-import type { State } from '../shared/engine.mjs';
+import { FREE_ROAM, type State } from '../shared/engine.mjs';
+import { WEST_COURT } from './city/venueSites.mjs';
 import type { attachEnhancements } from '../../tirana-expansion/WorldEnhancements';
 import { SharedHumans } from './SharedHumans';
 import { forceCharacterFor } from '../shared/albanianForces.mjs';
@@ -44,6 +46,8 @@ import {pilotView,angleDifference} from './flightView.mjs';
 /** Unified street campaign presentation: full-body combat, driving and the
  * streamed city share one camera, effects budget and rendering lifecycle. */
 export class StreetRenderer extends CityRenderer {
+  private pyramidCrown?:PyramidCrown;
+  private readonly reduceMotion=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   marchPose?:MarchPose;
   private vehicleTransfer?:ReturnType<typeof sampleVehicleTransfer>;
   private royaleWeather?:RoyaleWeatherCondition;
@@ -164,8 +168,10 @@ export class StreetRenderer extends CityRenderer {
     if(sim.state.elapsed>=this.wreckAt && sim.state.elapsed-this.wreckAt<.1)return;
     this.wreckAt=sim.state.elapsed;
     const active=new Set<T.Mesh>();
-    for(const car of sim.cars())if(car.destroyed||(car.health??140)<110){
-      const damage=vehicleDamageAppearance(car);
+    for(const car of sim.cars()){
+      const streetFire=car.burning && sim.combat.fires.get(car.id)?.street;
+      if(!car.destroyed && (car.health??140)>=110 && !streetFire)continue;
+      const damage=vehicleDamageAppearance(car,streetFire ? streetFire.fire?.age : 0);
       this.vehicleVisual(car.id)?.traverse(o=>{
         if(!(o instanceof T.Mesh))return;active.add(o);const existing=this.wreckMaterials.get(o);if(existing){
           const originals=Array.isArray(existing.original)?existing.original:[existing.original];
@@ -212,6 +218,11 @@ export class StreetRenderer extends CityRenderer {
     this.setFirstPerson(true);
     this.scene.add(this.humans.group);
     this.details = this.cityDetails;
+    // The West court runs east-west. Reserve its surface for the free-roam net and paint.
+    this.details.ground.coverExclusion = (x, z, pad) =>
+      Math.abs(x - WEST_COURT.x) <= WEST_COURT.d / 2 + pad &&
+      Math.abs(z - WEST_COURT.z) <= WEST_COURT.w / 2 + pad &&
+      this.simulation?.state.mode === 'solo' && this.simulation.state.missionId === FREE_ROAM.id;
     this.details.bindBuildings(this.scene, [
       this.nativeLandmarks.group,
       this.referenceFacades.group,
@@ -454,6 +465,16 @@ export class StreetRenderer extends CityRenderer {
     }
     this.dispatchMarker?.update(marker,this.camera);
     if(sim){
+      if(sim.state.mode==='solo'){
+        if(!this.pyramidCrown){
+          const pyramid=this.nativeLandmarks.locations.find(l=>l.id==='pyramid');
+          if(pyramid){
+            this.pyramidCrown=new PyramidCrown(pyramid,this.nativeLandmarks.pyramidConcreteMap);
+            this.scene.add(this.pyramidCrown.group);
+          }
+        }
+        this.pyramidCrown?.update(sim.player,sim.state.elapsed,this.atmosphere.current.night,!!this.reduceMotion?.matches);
+      }else if(this.pyramidCrown)this.pyramidCrown.group.visible=false;
       this.buildingAccess.update(sim.state.elapsed,sim,this.quality==='battery'?120:320);
       if(this.effectState!==sim.state){this.combatEffects.reset();this.impactMarks.reset();this.clearWrecks();this.effectState=sim.state;this.cutCount=0;}
       this.combatEffects.setBloodEnabled(this.settings.bloodEffects);
@@ -558,6 +579,8 @@ export class StreetRenderer extends CityRenderer {
   }
   override destroy() {
     if (this.disposed) return;
+    this.pyramidCrown?.dispose();
+    this.pyramidCrown=undefined;
     this.dispatchMarker?.dispose();
     this.dispatchMarker=undefined;
     this.aliDemiPitches.dispose();

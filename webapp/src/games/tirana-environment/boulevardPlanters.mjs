@@ -45,3 +45,46 @@ export function boulevardPlanterPlacements(roads, cycles, blocked=()=>false) {
     return fits?[{id:'deshmoret-east-pot-'+(i+1),x,z,yaw:Math.atan2(-uz,ux)}]:[];
   });
 }
+
+// Extend the two Dajti anchors on their existing ten-metre grid. Sample the
+// outside edge of each carriageway, never the centre reservation. If a row
+// is obstructed leave a gap rather than shifting the next pot into traffic.
+export function boulevardSquares(roads,cycles,blocked=()=>false){
+  const name='Bulevardi Dëshmorët e Kombit';
+  const lanes=roads.filter(r=>r.name===name&&!r.walk&&Math.abs(r.a[1]-r.b[1])>.01);
+  if(!lanes.length)return [];
+  const near=r=>Math.min(r.a[0],r.b[0])<265&&Math.max(r.a[0],r.b[0])>-45&&
+    Math.max(r.a[1],r.b[1])>50&&Math.min(r.a[1],r.b[1])<1050;
+  const paths=roads.filter(near),tracks=cycles.filter(near),result=[];
+  for(let z=96;z<=1006;z+=10){
+    if(z>370&&z<454)continue; // clear both bridge approaches over Lana
+    const row=lanes.filter(r=>Math.min(r.a[1],r.b[1])<=z&&Math.max(r.a[1],r.b[1])>z)
+      .map(r=>({...r,slope:(r.b[0]-r.a[0])/(r.b[1]-r.a[1])}))
+      .map(r=>({...r,x:r.a[0]+(z-r.a[1])*r.slope})).sort((a,b)=>a.x-b.x);
+    if(!row.length)continue;
+    for(const side of [-1,1]){
+      if(side===1&&(z===316||z===326))continue;
+      const lane=side===1?row.at(-1):row[0];
+      if(lane.bridge||Math.abs(lane.slope)>.55)continue;
+      const norm=Math.hypot(1,lane.slope), ux=lane.slope/norm, uz=1/norm;
+      // On several east stretches the mapped cycle path touches the lane.
+      // Stay on its far side, retaining the same row spacing on both banks.
+      const setback=side<0||z<176 ? .8 : z<370 ? 5.68 : z<706 ? 2.88 : z<880 ? .76 : 4.48;
+      const x=lane.x+side*(lane.w/2+setback)*norm;
+      if(blocked(x,z,.64))continue;
+      const clear=(segments,cycle)=>segments.every(r=>{
+        if(Math.abs(r.a[1]-z)>12&&Math.abs(r.b[1]-z)>12&&(r.a[1]-z)*(r.b[1]-z)>0)return true;
+        const gap=distance(x,z,r.a,r.b)-(cycle?r.width:r.w)/2;
+        if(gap>2.5)return true;
+        if(!cycle&&!r.walk&&r.name!==name)return false;
+        if(gap<.46)return false;
+        return [-.39,.39].every(u=>[-.39,.39].every(v=>
+          distance(x+u*ux+v*uz,z+u*uz-v*ux,r.a,r.b)>=(cycle?r.width:r.w)/2+(cycle ? .10 : r.walk ? .025 : .31)));
+      });
+      if(clear(paths,false)&&clear(tracks,true)){
+        result.push({id:'deshmoret-'+(side>0?'east':'west')+'-square-'+z,x,z,yaw:Math.atan2(-uz,ux),square:true});
+      }
+    }
+  }
+  return result;
+}

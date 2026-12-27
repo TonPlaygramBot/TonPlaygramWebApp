@@ -3,7 +3,7 @@ import type {Aircraft,Car,Point,Player,NPC} from '../shared/engine.mjs';
 export class CombatSimulation {
  constructor(sim:StreetSimulation);
  missiles: ({id:number;age:number;direction:Point&{y:number}}&Point&{y:number})[];
- fires:Map<string,{car:Car;until:number}>;
+ fires:Map<string,{car:Car;until:number;street?:{fire:{age:number}|null}}>;
  emit(kind:string,point:Point&{y:number},extra?:Record<string,unknown>):void;
  actorHit(target:Player|NPC,attacker?:Player|NPC):void;
  launch(aircraft:Aircraft,yaw:number,pitch:number,targetId?:string|null):boolean;

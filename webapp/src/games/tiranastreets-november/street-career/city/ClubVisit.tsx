@@ -47,7 +47,16 @@ export default function ClubVisit({ place, game, onClose, initialStation = 0 }: 
         <button type="button" onClick={onClose}>
           <ArrowLeft size={18} /> Back
         </button>
-        <strong>{place.name}</strong>
+        {place.id === 'piramida' ? (
+          <label>
+            <strong>{place.name}</strong>
+            <select aria-label="Choose a room" value={station}
+              onChange={event => setStation(Number(event.currentTarget.value))}
+              onKeyDown={event => event.stopPropagation()}>
+              {place.games.map((room, i) => <option key={room.slug} value={i}>{room.name}</option>)}
+            </select>
+          </label>
+        ) : <strong>{place.name}</strong>}
       </header>
       {count > 1 && (
         <nav aria-label="Select station">

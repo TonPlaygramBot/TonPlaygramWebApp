@@ -106,3 +106,22 @@ test('disposing actual pending host cancels deferred map bindings',()=>{
    assert.equal(mat.map,null);assert.equal(mat.normalMap,null);assert.equal(mat.roughnessMap,null);assert.equal(host.group.children.length,0);
  }finally{host?.dispose();fixture.entries=[];tracking.restore();}
 });
+
+test('pavement rows move through the same two batches and honor reduced range',()=>{
+ const loads=trackLoads();
+ fixture.entries=[0,120,620].map(z=>({x:4,z,yaw:0}));
+ const layer=new BoulevardPlanterLayer(world);
+ try{
+  const [pot,plant]=layer.group.children as T.InstancedMesh[];
+  layer.update({x:4,z:0});
+  assert.equal(pot.count,2);assert.equal(plant.count,2);
+  layer.update({x:4,z:0},true);
+  assert.equal(pot.count,1);assert.equal(plant.count,1);
+  layer.update({x:4,z:350});assert.equal(layer.group.visible,false);
+  layer.update({x:4,z:620});assert.equal(layer.group.visible,true);
+  const matrix=new T.Matrix4();pot.getMatrixAt(0,matrix);
+  assert.equal(matrix.elements[14],620);
+  assert.equal(layer.group.children[0],pot);
+  layer.retire();layer.update({x:4,z:620});assert.equal(layer.group.visible,false);
+ }finally{layer.dispose();fixture.entries=[];loads.restore();}
+});

@@ -82,7 +82,7 @@ export function visitBay(a, frame) {
   const t = frame.trucks[index];
   const phase = frame.time*(.53+a.phase*.036)+a.phase;
   goal.x = side*Math.min(Math.abs(t.x)>10 ? 8.3 : 5.8, Math.abs(t.x)-2.9+.13*Math.cos(phase));
-  goal.z = t.z-.96+.88*Math.max(-1,Math.min(1,1.75*Math.sin(phase)));
+  goal.z = t.career && !t.reserveUnit ? t.z-4.55+.32*Math.sin(phase) : t.z-.96+.88*Math.max(-1,Math.min(1,1.75*Math.sin(phase)));
   if (frame.blockers && sweep(frame.blockers,a,goal,.34,null)) return;
   a.bayIndex = index;
   return goal;

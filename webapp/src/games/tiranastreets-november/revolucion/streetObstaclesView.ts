@@ -325,7 +325,8 @@ export function createStreetObstaclesView() {
         const time = calm ? 1.72 : s.elapsed + item.id*.271;
         const heat = item.active ? T.MathUtils.smoothstep(item.age-item.warn,0,.34) *
           T.MathUtils.smoothstep(item.life-item.age,0,.76) : 0;
-        bin.visible = item.active || rolling;
+        // Career already renders the physical bin in its static fixture batch.
+        bin.visible = !item.fixture && (item.active || rolling);
         marker.icon.visible = !item.active;
         marker.uniforms.showBin.value = item.active;
         marker.uniforms.progress.value = item.active ? 1 : item.age/Math.max(.001,item.warn);

@@ -773,3 +773,28 @@ it('retains the extra scenery in both street frames without touching the simulat
     shadow.geometry.dispose();shadow.material.dispose();
   }
 });
+
+it('aims a rescue stream at roof height and isolates scorched metal from the next street and twin',()=>{
+  const {fleet,shadow}=fixture();
+  const trucks=createTrucks(0,1,true,true);
+  const [target,source]=trucks;
+  const fire=target.fire={x:target.x,z:target.z,startX:target.x,startZ:target.z,yaw:target.yaw,age:4,suppression:.3};
+  source.rescueJet={type:'rescue',x:fire.x,z:fire.z,y:2.85,age:.24,target:fire};
+  fleet.update(4,false,false,trucks,0,true,undefined,[]);
+  const jet=fleet[source.model].getObjectByName('Windblown water') as THREE.Mesh<THREE.InstancedBufferGeometry,THREE.ShaderMaterial>;
+  expect(jet.visible).toBe(true);
+  expect(jet.material.uniforms.end.value.y).toBeCloseTo(2.85);
+  expect(jet.material.uniforms.head.value).toBeCloseTo(.5);
+  source.rescueJet=target.fire=null;
+  Object.assign(target,{charred:true,state:'offline',energy:0});
+  fleet.update(9,false,false,trucks,0,true,undefined,[]);
+  expect(jet.visible).toBe(false);
+  const burnt=(g:THREE.Group)=>meshes(g).filter(m=>(m.material as THREE.Material).name==='Revolucion · scorched metal');
+  expect(burnt(fleet[target.model]).length).toBeGreaterThan(0);
+  expect(burnt(fleet.reserve)).toHaveLength(0);
+  fleet.update(0,false,false,createTrucks(0,0),0,true,undefined,[]);
+  expect(burnt(fleet[target.model])).toHaveLength(0);
+  fleet.dispose();
+  shadow.geometry.dispose();
+  shadow.material.dispose();
+});

@@ -3,7 +3,7 @@ import { bindWaterMonitor } from './waterMonitor';
 import { flowSeconds } from './waterCycle.mjs';
 import { driftPeriod, sprayHead, sprayPoint } from './windSprayPath.mjs';
 
-export type WaterCue = {type: string; source?: string; x: number; z: number; age: number; waterDye?: number};
+export type WaterCue = {type: string; source?: string; x: number; z: number; y?: number; age: number; waterDye?: number};
 
 // A single draw for three overlapping layers of streaks, wisps and fine spray.
 const waterColor = (blue: boolean) => blue ? 0x006c98 : 0xc5d7de;
@@ -175,8 +175,9 @@ export function createWindSpray(truck: THREE.Group, black: boolean, monitor: THR
         const x = wave.x - truck.position.x, z = wave.z - truck.position.z;
         const c = Math.cos(truck.rotation.y), s = Math.sin(truck.rotation.y);
         mist.scale.x = 1;
-        uniforms.end.value.set(x*c - z*s, .12 - truck.position.y, x*s + z*c);
+        uniforms.end.value.set(x*c - z*s, (wave.y ?? .12) - truck.position.y, x*s + z*c);
         uniforms.bow.value.set(0, .8, 0);
+        if (wave.type==='rescue' && !reduced) uniforms.head.value=Math.min(1,wave.age/.48);
         uniforms.clock.value = reduced ? 0 : wave.age;
         uniforms.period.value = .48;
         uniforms.intensity.value = (.52 + .48 * THREE.MathUtils.smoothstep(wave.age, 0, .17))

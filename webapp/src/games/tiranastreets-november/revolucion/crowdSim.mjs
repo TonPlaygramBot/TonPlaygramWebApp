@@ -59,12 +59,15 @@ export function nearbyActors(crowd, observer, radius, visit) {
   }
 }
 
-export function createCrowd(count = 60, seed = 27, tension = 45, district = 0, free = false) {
+export function createCrowd(count = 60, seed = 27, tension = 45, district = 0, free = false, career = false) {
   const size = crowdCount(count);
   const officers = officerCount(size, district);
   const layout = crowdLayout(district);
   const junction = free && district===toptaniIndex;
   const focus = openingFocus(district,free);
+  // Career keeps a clear strip for the cabs ahead of the shield line.
+  // The Toptani opening must also clear both banks of police rails.
+  const rankGap = career ? (junction ? 9.8 : 5.45) : 0;
   const random = () => ((seed = Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
   const agents = Array.from({ length: size }, (_, id) => {
     const police = id < officers;
@@ -81,7 +84,7 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0, f
     const depth = row * spacing + (random() - .5) * (police ? .19 : Math.min(.6, spacing - .8));
     const x = offset;
     // Keep the first row clear of the rails and the last clear of the cab.
-    const z = focus + side * ((junction && police ? 1.95 : 1.75) + depth);
+    const z = focus + side * ((police ? rankGap || (junction ? 1.95 : 1.75) : 1.75) + depth);
     const unit = police ? gatheringUnit(layout,index,free) : 'civilian';
     return {
       id, faction: /** @type {'marcher'|'police'} */ (police ? 'police' : 'marcher'),
@@ -90,7 +93,7 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0, f
       unit: /** @type {CrowdUnit} */ (unit), side, offset, depth, swayWidth: police ? layout.sway : .87,
       motion:free && police ? officerMotion(id,x,z) : undefined,
       gait:police ? undefined : marcherGait(id,x,z), travelling:false,
-      postX:offset, postDepth:depth, stance:0,
+      postX:offset, postDepth:depth, stance:0, rankGap:police ? rankGap : 0,
       x, z, vx: 0, vz: 0, yaw: police ? Math.PI : 0,
       goal: { x, z }, phase: random() * Math.PI * 2, pace: 1.45 + random() * 1.15,
       stamina: 75 + random() * 25, morale: 60 + random() * 30,
@@ -112,9 +115,9 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0, f
     };
   });
   if (free) assignPosts(agents,officers,layout);
-  chooseVisitors(agents,free ? createTrucks(0,district) : undefined);
+  chooseVisitors(agents,free ? createTrucks(0,district,true,career) : undefined);
   return {
-    run:free ? runClock() : null,
+    rankGap, run:free ? runClock() : null,
     agents, kit:equipmentState(), evacuated:0, takenIn:0, transfers:[],
     line:free ? supportLine(district) : null, rhythm:marchRhythm(), barrier:{observer:-1, age:0}, tick: 0, event: '', heads: new Int16Array(columns * rows), next: new Int16Array(size),
     metrics: { contacts: 0, nearby: 0, stumbles: 0, tension: scale(tension), meanMorale: 75,
@@ -225,7 +228,7 @@ function decide(a, frame, distance2, dt, free) {
   const settled = free && canSettle(a,frame) && !a.dispersing && !a.closing && !a.scattered &&
     (event==='gather' || event==='chant' || event==='calm');
   const spread = a.dispersing ? 1.21 : settled && !police ? 1.04 : grouping ? .89 : 1;
-  const spacing = event === 'march' ? (free ? 1.74 : 1.04) : (free ? 2.04 : 1.72);
+  const spacing = a.rankGap || (event === 'march' ? (free ? 1.74 : 1.04) : (free ? 2.04 : 1.72));
   // A moving crowd has a wider front than a stationary chant. The gap
   // reopens progressively behind the few actors with a contact animation.
   // Once a gathering is active the extra space persists between calls.
@@ -235,7 +238,7 @@ function decide(a, frame, distance2, dt, free) {
     ? (event==='march' ? 1.32 : .97) + .26*sway : 0;
   // The group briefly takes a firmer step without chasing a moving actor.
   // Retain the quiet gap, independent slot width and normal body solver.
-  const gap = a.dispersing ? 4.4 + 1.7 * sway : a.closing ? -.24 : event === 'calm' ? 3.35 : spacing - reply*.81;
+  const gap = a.dispersing ? 4.4 + 1.7 * sway : a.closing ? -.24 : event === 'calm' ? Math.max(3.35,spacing) : spacing - reply*.81;
   // While travelling, sway within half a slot. Adjacent marchers keep
   // their own cadence without swapping paths every few steps.
   const marching = margin && event==='march' && !a.scattered;
@@ -267,6 +270,10 @@ function decide(a, frame, distance2, dt, free) {
     } else if (!a.closing) {
       a.goal.z = Math.max(-69.7,a.goal.z-(a.postDepth-a.depth));
     }
+  }
+  // The Toptani cabs stay in their bays even when the focus drifts.
+  if (a.rankGap && frame.trucks[0]?.fixedPost && !a.closing && !a.dispersing) {
+    a.goal.z = Math.min(-52.8,a.goal.z);
   }
   let attended;
   if (free && a.fleetSlot>=0 && !a.stance && !a.paired && !a.injury && !a.dispersing &&

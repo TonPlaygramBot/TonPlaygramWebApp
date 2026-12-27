@@ -1,8 +1,11 @@
+import { clearHose } from './arcadePhysics.mjs';
+import { advanceFire } from './vehicleFire.mjs';
+import { readyTruck, suspendTruck, flowSeconds } from './waterCycle.mjs';
 import { unavailableOfficer } from './evacuation.mjs';
 
 // One extinguisher in the active gathering. Store only a roster ID, so
 // pausing or leaving the district cannot strand a reference to a borrowed rig.
-/** @typedef {{target:number, age:number, aim:number, spray:number, x:number, z:number, yaw:number}} FireResponse */
+/** @typedef {{target:number, vehicle?:ReturnType<typeof import('./vehicleFire.mjs').ignition>, panel?:{x:number,z:number}, age:number, aim:number, spray:number, x:number, z:number, yaw:number}} FireResponse */
 const clear=a=>a && a.side<0 && a.duel && !unavailableOfficer(a) && !a.hidden && a.visible!==false &&
   !a.held && !a.paired && !a.custodyPose && !a.duel.fall && a.state!=='stumble' && a.state!=='recover';
 const burning=a=>clear(a) && a.duel.flareCue>0;
@@ -19,20 +22,133 @@ function ready(s,a) {
     !(s.duel.light?.phase==='signal' && a.id===s.duel.light.emitterId);
 }
 
+// Keep one extinguisher in service. A person in distress takes priority.
+// Vehicle jobs use a point on the inward panel, not the centre of a solid
+// cab. The responder's normal gait, collisions and turning still apply.
+function crewResponse(s,roster,unit,dt) {
+  const fire=unit.fire;
+  let helper=roster.find(a=>a.extinguishing?.vehicle===fire);
+  if (helper && (!ready(s,helper) || square(helper,fire)>14**2 || !clearHose(s,helper,fire))) {
+    helper.extinguishing=null;
+    helper=undefined;
+  }
+  if (!helper) {
+    let best=11**2;
+    for (const a of roster) {
+      if (a.side>0) break;
+      const d=square(a,fire);
+      if (d<best && a.unit==='fnsh' && ready(s,a) && clearHose(s,a,fire)) {
+        best=d;
+        helper=a;
+      }
+    }
+    if (!helper) return;
+    helper.extinguishing={target:-1,vehicle:fire,panel:{x:0,z:0},age:0,aim:0,spray:0,x:helper.x,z:helper.z,yaw:helper.yaw};
+  }
+  const r=helper.extinguishing;
+  helper.shield=helper.surge=helper.duel.guard=0;
+  helper.closing=false;
+  const dx=helper.x-fire.x,dz=helper.z-fire.z;
+  const c=Math.cos(fire.yaw),sn=Math.sin(fire.yaw);
+  const width=unit.halfWidth ?? 1.14, depth=unit.halfDepth ?? 3.19;
+  const u=Math.max(-width,Math.min(width,dx*c-dz*sn));
+  const v=Math.max(-depth,Math.min(depth,dx*sn+dz*c));
+  const x=fire.x+u*c+v*sn,z=fire.z+v*c-u*sn;
+  r.panel.x=x; r.panel.z=z;
+  const gap=Math.max(.01,Math.hypot(helper.x-x,helper.z-z));
+  r.yaw=Math.atan2(helper.x-x,helper.z-z);
+  r.x=x+2.25*Math.sin(r.yaw);
+  r.z=z+2.25*Math.cos(r.yaw);
+  r.age+=dt;
+  const aligned=gap>1 && gap<3.4 && Math.cos(helper.yaw-r.yaw)>.88;
+  r.aim=aligned ? r.aim+dt : 0;
+  r.spray=r.aim>.38 ? r.spray+dt : 0;
+  if (r.spray>.2) fire.suppression+=dt/2.3;
+  return helper;
+}
+
+function vehicleResponse(s,roster,dt,personal,assigned) {
+  const vans=s?.duel?.van, trucks=s?.trucks;
+  const cars=s?.session?.field?.streetCars;
+  if (!trucks || !(cars?.some(c=>c.fire) || vans?.fire || vans?.custody?.fire || trucks.some(t=>t.fire || t.rescueJet))) {
+    // An unstreamed Career car can finish burning on the host clock.
+    if (assigned) assigned.extinguishing=null;
+    return;
+  }
+  // Jobs stay in the district, including Career's slower bystander ticks.
+  const units=[...trucks,vans,vans?.custody,...(cars ?? [])].filter(u=>u?.fire);
+  // Finish the current job before taking another. Array order can change
+  // if a second fire starts on a truck earlier in the fleet.
+  let assignment=assigned?.extinguishing?.vehicle;
+  for (const unit of units) {
+    const fire=unit.fire;
+    if (fire.age<.55) continue;
+    let source=trucks.find(t=>t.rescueJet?.target===fire);
+    if (source && (!source.water || source.state!=='parked' || source.fire || source.offStreet ||
+        source.visible===false || !source.energy || !clearHose(s,source,fire,3.6))) {
+      source.rescueJet=null;
+      source=undefined;
+    }
+    const helper=!source && !personal && (!assignment || assignment===fire)
+      ? crewResponse(s,roster,unit,dt) : undefined;
+    if (helper) assignment=fire;
+    // Give an approaching officer a chance, then cover them if blocked.
+    if (!source && fire.age>(helper ? 4.5 : 1.1) && !helper?.extinguishing?.spray) {
+      let best=22**2;
+      for (const t of trucks) {
+        const d=square(t,fire);
+        if (d<best && readyTruck(t) && !s.hazards?.some(h=>h.type==='water' && h.source===t.model) &&
+            clearHose(s,t,fire,3.6)) {
+          source=t;
+          best=d;
+        }
+      }
+      if (source) {
+        if (helper) helper.extinguishing=null;
+        source.rescueJet={type:'rescue',target:fire,x:fire.x,z:fire.z,y:unit.height ?? (unit.model ? 2.85 : 2.42),age:0};
+      }
+    }
+    if (source) {
+      const jet=source.rescueJet;
+      const used=Math.min(dt,source.water*flowSeconds);
+      source.water=Math.max(0,source.water-used/flowSeconds);
+      jet.age+=used;
+      fire.suppression+=Math.min(used,Math.max(0,jet.age-.48))/1.55;
+      if (source.water<1e-8) { source.water=0; source.rescueJet=null; }
+    }
+  }
+  for (const unit of units) {
+    advanceFire(unit,dt);
+    if (unit.charred && unit.model) {
+      unit.energy=0;
+      suspendTruck(unit,s.hazards ?? []);
+    }
+  }
+  for (const t of trucks) if (t.rescueJet && !units.some(u=>u.fire===t.rescueJet.target)) t.rescueJet=null;
+  for (const a of roster) if (a.extinguishing?.vehicle &&
+      !units.some(u=>u.fire===a.extinguishing.vehicle)) a.extinguishing=null;
+}
+
 export function stepOfficerFire(crowd,frame,dt,visible) {
   if (!(dt>0) || frame.blockers?.paused) return;
   const s=frame.blockers, roster=crowd.agents;
-  let helper, patient, first;
+  let helper, patient, first, assigned;
   for (const a of roster) {
     if (a.side>0) break;
     if (!first && burning(a)) first=a;
     if (!a.extinguishing) continue;
+    if (a.extinguishing.vehicle) {
+      assigned=a;
+      continue;
+    }
     const p=roster[a.extinguishing.target];
     if (!helper && s && burning(p) && ready(s,a) && square(a,p)<12**2 && visible(s,a,p)) {
       helper=a;
       patient=p;
     } else a.extinguishing=null;
   }
+  if (first && assigned) assigned.extinguishing=null;
+  vehicleResponse(s ?? frame.recovery,roster,dt,!!first,assigned);
   if (!s || !first || s.outcome || s.tour?.walking) {
     if (helper) helper.extinguishing=null;
     return;

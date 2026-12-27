@@ -49,12 +49,14 @@ export function bayWeight(focus, truck) {
 // At the junction the nearer attendant stands on the outside of the
 // forward cab. The other stays within the walkable lane by the branch.
 export function attendantX(truck) {
+  if (truck.career) return Math.sign(truck.x)*Math.min(7.9,Math.abs(truck.x)-.55);
   if (truck.fixedPost) return truck.x<0 ? truck.x-2.3 : Math.min(7.9,truck.x-4.7);
   const limit=Math.abs(truck.x)>10 ? 8.1 : 6.02;
   return Math.sign(truck.x)*Math.min(limit,Math.abs(truck.x)-3.04);
 }
 
 export function attendantZ(truck) {
+  if (truck.career) return truck.z-4.48;
   if (truck.fixedPost && truck.x>0) return truck.z+.82;
   return truck.z-.82;
 }
@@ -68,6 +70,12 @@ function place(a,x,z) {
 
 export function startAtBay(a,truck,agents) {
   const x=attendantX(truck);
+  if (truck.career) {
+    for (let dz=0;dz<4;dz+=.86) {
+      const z=attendantZ(truck)-dz;
+      if (agents.every(b=>b===a || (x-b.x)**2+(z-b.z)**2>.8**2)) return place(a,x,z);
+    }
+  }
   if (truck.fixedPost) return place(a,x,attendantZ(truck));
   // Prefer a clear flank. In a dense formation the officer occupying
   // the chosen slot can take the attendant's vacated starting place.

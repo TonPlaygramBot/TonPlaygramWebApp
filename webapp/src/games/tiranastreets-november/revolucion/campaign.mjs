@@ -157,7 +157,7 @@ export function begin(stage, bonus = false, config = null) {
     player: { x: 0, z: 0, vx: 0, vz: 0, custodyPose:/** @type {import('./custody.mjs').CustodyPose|null} */(null) },
     companion: !bonus && stage === 1 ? { x: 1.5, z: 1, lost: false, moving: false } : null,
     resolve: 100, stamina: 100, boost: 0, stagger: 0, blur: 0, sprinting: false,
-    trucks: bonus ? [] : createTrucks(stage, session && !session.config.practice ? session.config.district ?? 0 : undefined, session?.mode==='free'), previousTruck: '', waveRetry: 0, wet: 0, patrolAge: -1,
+    trucks: bonus ? [] : createTrucks(stage, session && !session.config.practice ? session.config.district ?? 0 : undefined, session?.mode==='free', session?.config.career), previousTruck: '', waveRetry: 0, wet: 0, patrolAge: -1,
     clash: startClash(), view: startView(), contact, duel, resistTapped: false, resistHeld: false,
     slip: { age: -1, x: 0, z: 0 }, feedback: createResponse(),
     gearPickups: bonus ? [] : gearFor(stage, !!session),

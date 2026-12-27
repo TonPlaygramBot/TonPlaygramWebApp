@@ -197,19 +197,20 @@ function board(root: T.Group, slug: string) {
   }
 }
 export async function setTable(root: T.Group, slug: string, dirty: () => void, signal: AbortSignal) {
-  if (slug === 'tennisroyal' || slug === 'tabletennisroyal') {
-    const { createTableTennisPaddle, createTennisRacket } = await import('../../../shared/racketEquipment');
-    const tennis = slug === 'tennisroyal';
-    batch(root, new T.BoxGeometry(1.45, 0.06, 2.52), [[0, 0.745, 0, tennis ? 0x278667 : 0x1f5383]]);
+  if (slug === 'tabletennisroyal') {
+    const { createTableTennisPaddle } = await import('../../../shared/racketEquipment');
+    batch(root, new T.BoxGeometry(1.525, 0.06, 2.74), [[0, 0.745, 0, 0x1f5383]]);
     const legs: number[][] = [];
     for (const i of [-1, 1]) for (const j of [-1, 1]) legs.push([i * 0.61, 0.357, j * 1.1, 0x323947]);
     batch(root, new T.BoxGeometry(0.06, 0.714, 0.06), legs);
+    batch(root, new T.BoxGeometry(.006, .003, 2.74), [[0, .776, 0, ivory]]);
+    batch(root, new T.SphereGeometry(.02, 16, 8), [[.34, .795, .95, ivory]]);
     batch(root, new T.BoxGeometry(1.56, 0.16, 0.012), [[0, 0.855, 0, 0x28303e]]);
     batch(root, new T.BoxGeometry(1.56, 0.01, 0.014), [[0, 0.94, 0, ivory]]);
     for (const side of [-1, 1]) {
-      const racket = tennis
-        ? createTennisRacket(side > 0 ? 0xda4f3e : 0x6edcef).racket
-        : createTableTennisPaddle();
+      batch(root, new T.BoxGeometry(1.525, .003, .02), [[0, .776, side * 1.36, ivory]]);
+      batch(root, new T.BoxGeometry(.02, .003, 2.74), [[side * .752, .776, 0, ivory]]);
+      const racket = createTableTennisPaddle();
       racket.rotation.x = (-side * Math.PI) / 2;
       racket.position.set(0, 0.81, side * 0.95);
       root.add(racket);

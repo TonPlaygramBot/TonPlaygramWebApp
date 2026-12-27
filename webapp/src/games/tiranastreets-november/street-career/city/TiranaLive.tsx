@@ -117,7 +117,7 @@ export default function TiranaLive({game,onResume,onConnect,march,onEnter}:Props
       </>}
       {tab==='Clubs' && <>
         {here && <>
-          <button className="tl-enter" onClick={()=>onEnter(here)}>Enter 3D hall <ArrowUpRight size={16}/></button>
+          <button className="tl-enter" onClick={()=>onEnter(here)}>{here.outdoor ? 'Visit outdoor games' : 'Enter 3D hall'} <ArrowUpRight size={16}/></button>
           <VenuePanel venue={here} onClose={onResume} onLaunch={(_,id)=>game.saveVisit(id)}/>
           {!here.home && person(here)}
         </>}

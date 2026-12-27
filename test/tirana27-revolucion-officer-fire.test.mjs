@@ -133,3 +133,12 @@ test('the panic gesture follows simulation time and the visible mist originates 
   kit.dispose();
   assert.equal(root.children.length,0);
 });
+
+test('an officer returns to the line if a Career car burns out while the district sleeps',()=>{
+  const {s,h}=scene();
+  h.extinguishing={target:-1,vehicle:{age:8}};
+  // The host clock has already retired the last burning car.
+  s.session.field.streetCars=[];
+  stepOfficerFire(s.session.crowd,{recovery:s},.2,()=>true);
+  assert.equal(h.extinguishing,null);
+});

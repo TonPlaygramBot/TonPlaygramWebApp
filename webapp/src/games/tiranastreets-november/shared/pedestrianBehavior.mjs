@@ -8,6 +8,18 @@ const junctions=new WeakMap();
 // A single clear traffic estimate does not release an ambient crossing stop.
 // Keep this per-instance and transient: no new fields in saves or snapshots.
 const crossingConflictAt=new WeakMap();
+const gatherings=new WeakMap();
+// A distant crowd influences pavement choices without putting ordinary
+// passers-by into a permanent sprint or erasing a more urgent danger.
+export function noticeGathering(n,source) {
+  if (source) gatherings.set(n,source);
+  else gatherings.delete(n);
+}
+function approachesCrowd(n,point,source) {
+  const dx=point.x-n.x,dz=point.z-n.z;
+  const t=Math.min(1,((source.x-n.x)*dx+(source.z-n.z)*dz)/(dx*dx+dz*dz||1));
+  return t>0 && Math.hypot(n.x+t*dx-source.x,n.z+t*dz-source.z)<23;
+}
 const CLEAR_INTERVAL=.24;
 // The crowd maintains a .78 m gap. Allow for a person up to .35 m off centre.
 const OCCUPIED_REACH=1.15;
@@ -171,6 +183,14 @@ export function pedestrianIntent(n,state,nearVehicles,nearPeople,world,neighbors
       }
     }
   }else{
+    const street=gatherings.get(n);
+    // Reverse on the current pavement, never directly across a road.
+    if(street && n.path.length===2 && approachesCrowd(n,goal,street) &&
+        !approachesCrowd(n,n.path[1-n.pathIndex],street)) {
+      n.pathIndex=1-n.pathIndex;
+      goal=n.path[n.pathIndex];
+      n.restUntil=0;
+    }
     const resting=time<(n.restUntil||0);
     const beside=!resting&&state.mode==='solo'&&(n.motion==='walk'||n.motion==='cycle')&&
       passedOccupiedJunction(n,goal,neighbors,canSee);
@@ -178,7 +198,8 @@ export function pedestrianIntent(n,state,nearVehicles,nearPeople,world,neighbors
     if(junction){
       n.visits=(n.visits||0)+1;
       const from=n.path[1-n.pathIndex]||n;
-      const exits=junction.filter(p=>p.x!==from.x||p.z!==from.z);
+      const exits=junction.filter(p=>(p.x!==from.x||p.z!==from.z) &&
+        (!street || !approachesCrowd(n,p,street)));
       if(exits.length){const to=chooseCrowdExit(n,exits,nearPeople,hash(n)+n.visits);n.path=[{...goal},{...to}];n.pathIndex=1;}
       else n.pathIndex=1-n.pathIndex;
       goal=n.path[n.pathIndex];
@@ -188,7 +209,13 @@ export function pedestrianIntent(n,state,nearVehicles,nearPeople,world,neighbors
     if(time<(n.restUntil||0)){
       // Some walking waypoints are mid-crossing. Check the actual position
       // even during a break, since a crowd can push someone off the curb.
-      if(!canRest||canRest(n)){n.behavior='rest';return {goal:n,speed:0,anim:'idle'};}
+      if(!canRest||canRest(n)){
+        if(street && canSee(n,street)) {
+          n.behavior='watch';
+          return {goal:n,speed:0,anim:'idle',glance:Math.atan2(n.x-street.x,n.z-street.z)};
+        }
+        n.behavior='rest';return {goal:n,speed:0,anim:'idle'};
+      }
       n.restUntil=0; // Keep the chosen exit and run the traffic checks below.
     }
     n.behavior='walk';

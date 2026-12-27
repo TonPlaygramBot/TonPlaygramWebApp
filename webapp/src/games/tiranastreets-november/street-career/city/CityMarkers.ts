@@ -1,6 +1,9 @@
 import { Group, CanvasTexture, Sprite, SpriteMaterial, SRGBColorSpace } from 'three';
 import { groundHeight } from '../../../tirana-east/terrainCore.mjs';
 import { CITY_VENUES } from './venues.mjs';
+import { VENUE_SITES, type VenueSite } from './venueSites.mjs';
+import { streetFixture } from './VenueFixtures';
+import { releaseTree } from './gameFloor';
 import { meters } from './events.mjs';
 
 type Site = {id:string, x:number, z:number, name:string, phase?:string};
@@ -9,8 +12,23 @@ type Site = {id:string, x:number, z:number, name:string, phase?:string};
 // walking neighbourhood. No network or frame-loop texture uploads.
 export class CityMarkers {
   readonly group = new Group();
+  private fixtures = new Map<VenueSite, Group>();
   private labels = new Map<string,Sprite>();
   update(player:{x:number,z:number}, events:Site[]) {
+    // Keep venue furniture local and allow a 15 m margin on departure.
+    for (const site of VENUE_SITES) {
+      const fixture = this.fixtures.get(site);
+      const distance = meters(player, site);
+      if (!fixture && distance < 110) {
+        const model = streetFixture(site);
+        model.position.set(site.x, groundHeight(site.x, site.z) + .115, site.z);
+        this.fixtures.set(site, model);
+        this.group.add(model);
+      } else if (fixture && distance > 125) {
+        releaseTree(fixture);
+        this.fixtures.delete(site);
+      }
+    }
     const nearby = new Set<string>();
     for (const place of [...CITY_VENUES,...events] as Site[]) {
       const distance = meters(player,place);
@@ -57,6 +75,8 @@ export class CityMarkers {
     this.labels.delete(key);
   }
   dispose() {
+    for (const fixture of this.fixtures.values()) releaseTree(fixture);
+    this.fixtures.clear();
     for(const key of this.labels.keys()) this.release(key);
     this.group.removeFromParent();
   }

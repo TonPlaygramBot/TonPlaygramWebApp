@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { burnSeconds, type ignition } from './vehicleFire.mjs';
 import { festivalGrain } from './festivalGlow';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { gripPoint, type Effect, type Shot, type ArcadePose, type startArcade } from './arcade.mjs';
@@ -6,7 +7,8 @@ import { novaFrame } from './arcadeGrip.mjs';
 import { novaAnswer, novaColour, novaFlight } from './nova.mjs';
 import { festivalStick, starCount, starStart, starSpacing } from './festivalStick';
 
-type Frame = { player: { x: number; z: number }; duel: ReturnType<typeof startArcade>; elapsed?: number; session?: { mode:string } | null };
+type Fire = ReturnType<typeof ignition>;
+type Frame = { trucks?:readonly {fire?:Fire|null}[]; player: { x: number; z: number }; duel: ReturnType<typeof startArcade>; elapsed?: number; session?: { mode:string } | null };
 type Zone = Frame['duel']['zones'][number];
 
 const { sin, cos, PI } = Math;
@@ -696,6 +698,33 @@ function buildPool(group: T.Group) {
     }
   }
 
+  // Start low, spread up the panels and darken the rising smoke. The
+  // response clock reduces both heat and flame height as water arrives.
+  function vehicleFire(f:Fire,calm:boolean,van=false) {
+    const t=calm ? 0 : f.age;
+    const c=cos(f.yaw),s=sin(f.yaw),growth=smoothstep(f.age,0,5.3);
+    const fade=(1-f.suppression)*smoothstep(burnSeconds-f.age,0,1.2);
+    const n=calm ? 10 : 20;
+    for (let i=0;i<n;i++) {
+      const a=i*tau/n,u=sin(a),v=cos(a),k=1/Math.max(Math.abs(u),Math.abs(v));
+      const side=(van ? 1.07 : 1.19)*u*k, front=(van ? 3.19 : 3.32)*v*k;
+      const x=f.x+side*c+front*s,z=f.z-side*s+front*c;
+      const distance=Math.hypot(x-f.startX,z-f.startZ);
+      const spread=smoothstep(f.age+.35,.4*distance,.4*distance+.84);
+      if (!spread) continue;
+      const h=(.86+1.57*growth)*(.91+.21*sin(i*2.4+t*6.3))*spread*fade;
+      const y=(i%3 ? .61 : (van ? 2.41 : 2.76))+.13*sin(i*3.6);
+      light(fire,x,y+.57*h,z,.74,h,.94*fade,t*2.9+i,ember,calm ? 0 : .31*h);
+      if (i%3===0) light(halo,x,y+.23*h,z,1.32,h*1.5,.56*fade,t,sun);
+      if (i%2) continue;
+      const rise=(i*.37+t*.43)%1;
+      const w=.67+rise*1.12+.64*growth;
+      const grey=f.suppression>.3 ? 0xb8c3c7 : growth>.45 ? 0x242426 : 0x514843;
+      light(smoke,x+.8*rise,2.8+rise*(2.8+2*growth),z,w,w,fade*spread*(1-rise)*.9,t+a,grey);
+      if (!calm) spark(x+.45*rise,y+h+rise,z,t+i,.024*fade*(1-rise),1.85,sun);
+    }
+  }
+
   function field(zone: Zone, calm: boolean, free: boolean) {
     const { x, z, age, life, radius } = zone;
     if (zone.kind !== 'flare' || age < 0 || age >= life) return;
@@ -760,6 +789,10 @@ function buildPool(group: T.Group) {
       }
       for (const b of shots) fly(b, calm);
       if (frame.session?.mode==='free') for (const a of frame.duel.actors) onUniform(a,t,calm);
+      if (frame.trucks) for (const truck of frame.trucks) if (truck.fire) vehicleFire(truck.fire,calm);
+      const van=frame.duel.van;
+      if (van?.fire) vehicleFire(van.fire,calm,true);
+      if (van?.custody?.fire) vehicleFire(van.custody.fire,calm,true);
       for (const z of zones) field(z, calm,frame.session?.mode==='free');
       for (const e of effects) burst(e, calm);
       for (const mesh of batches) {
@@ -808,6 +841,7 @@ export function createSurgeFX() {
       pool?.clear();
       if (disposed || !d) return;
       if (!isSurge(d.player.action?.kind ?? d.player.selected) && !d.shots.some(hasArt) &&
+          !d.van?.fire && !d.van?.custody?.fire && !frame.trucks?.some(t=>t.fire) &&
           !d.effects.some(hasArt) && !d.zones.some(hasArt) && !(d.engaged && d.actors.some(performing)) &&
           !d.actors.some((a:Frame['duel']['actors'][number])=>a.duel?.flareCue>0)) return;
       pool ??= buildPool(group);

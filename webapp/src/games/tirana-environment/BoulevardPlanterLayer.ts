@@ -4,12 +4,13 @@ import {applyDecorativeUrbanFinish} from './decorativeUrbanFinish';
 import {EnvironmentMaterials} from './EnvironmentMaterials';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
-import {MAPPED_CYCLING} from '../tirana-city-source/registry.mjs';
-import {pavementHeight} from '../tiranastreets/shared/streetLayout.mjs';
+import {distanceToPolygon} from '../tirana-landmarks/nativeLocations.mjs';
+import {MAPPED_CYCLING,MAPPED_TREES} from '../tirana-city-source/registry.mjs';
+import {pavementHeight,SIGNALS} from '../tiranastreets/shared/streetLayout.mjs';
 import type {WORLD} from '../tiranastreets/shared/world.mjs';
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
 import type {StreetDetailOptions} from '../tirana-street-detail/StreetDetailLayer';
-import {BOULEVARD_PLANTER_REFERENCE as reference,boulevardPlanterPlacements} from './boulevardPlanters.mjs';
+import {BOULEVARD_PLANTER_REFERENCE as reference,boulevardPlanterPlacements,boulevardSquares} from './boulevardPlanters.mjs';
 
 function trough() {
   const {length:w,depth:d,height:h}=reference;
@@ -123,10 +124,25 @@ export class BoulevardPlanterLayer {
   private highPlanting?:T.BufferGeometry;
   private photoFlowers?:BoulevardPhotoFlowers;
   private manualHighDetail=false;
+  private sites:{x:number;z:number;matrix:T.Matrix4}[]=[];
+  private lastX=Infinity;
+  private lastZ=Infinity;
+  private lastRange=0;
   constructor(world:typeof WORLD,options:StreetDetailOptions={}) {
     this.group.name='Tirana: Dëshmorët e Kombit flower troughs';
-    const entries=boulevardPlanterPlacements(world.roads,MAPPED_CYCLING.segments,
-      options.track?ribbonExclusion(options.track):undefined);
+    const exclude=options.track?ribbonExclusion(options.track):undefined;
+    const entries:{id:string;x:number;z:number;yaw:number;square?:boolean}[]=
+      boulevardPlanterPlacements(world.roads,MAPPED_CYCLING.segments,exclude);
+    if(world.roads.length){
+      const nearby=(x:number,z:number)=>z>50&&z<1050&&Math.abs(x-.207*z+14)<45;
+      const facades=world.buildings.filter(b=>b.p.some(([x,z])=>nearby(x,z)));
+      const trees=MAPPED_TREES.filter(t=>nearby(t.x,t.z));
+      const blocked=(x:number,z:number,pad:number)=>!!exclude?.(x,z,pad)||
+        SIGNALS.some(s=>Math.hypot(s.x-x,s.z-z)<s.width/2+2.7)||
+        trees.some(t=>Math.hypot(t.x-x,t.z-z)<1.45)||
+        facades.some(b=>distanceToPolygon(x,z,b.p)<1.2);
+      entries.push(...boulevardSquares(world.roads,MAPPED_CYCLING.segments,blocked));
+    }
     this.group.userData={reference,count:entries.length,accuracy:'Original model, approximate curb placement'};
     this.group.visible=false;
     if(!entries.length)return;
@@ -135,17 +151,21 @@ export class BoulevardPlanterLayer {
     const troughMaterial=applyDecorativeUrbanFinish(new T.MeshStandardMaterial({color:0xd8cbb2,roughness:.96}),'cast-stone');
     this.troughSurface=new EnvironmentMaterials(true,true);
     this.troughSurface.apply(troughMaterial,'rough_concrete');
+    const dummy=new T.Object3D();
+    this.sites=entries.map(p=>{
+      dummy.position.set(p.x,groundHeight(p.x,p.z)+pavementHeight(p.x,p.z)-.01,p.z);
+      dummy.rotation.y=p.yaw;
+      if(p.square)dummy.scale.set(.72/reference.length,1,.72/reference.depth);
+      else dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      return {x:p.x,z:p.z,matrix:dummy.matrix.clone()};
+    });
     for (const [g,m] of [
       [trough(),troughMaterial],
       [planting,new T.MeshStandardMaterial({vertexColors:true,roughness:.93})]
     ] as const) {
       const batch=new T.InstancedMesh(g,m,entries.length);
-      const dummy=new T.Object3D();
-      for (const [i,p] of entries.entries()) {
-        dummy.position.set(p.x,groundHeight(p.x,p.z)+pavementHeight(p.x,p.z)-.01,p.z);
-        dummy.rotation.y=p.yaw;
-        dummy.updateMatrix();batch.setMatrixAt(i,dummy.matrix);
-      }
+      this.sites.forEach(({matrix},i)=>batch.setMatrixAt(i,matrix));
       batch.instanceMatrix.needsUpdate=true;batch.computeBoundingSphere();
       batch.receiveShadow=true;this.meshes.push(batch);this.group.add(batch);
     }
@@ -169,7 +189,24 @@ export class BoulevardPlanterLayer {
   }
   update(viewer?:{x:number;z:number},battery=false) {
     if(this.retired||!viewer||!this.meshes.length)return;
-    this.group.visible=Math.hypot(viewer.x-63,viewer.z-321)<(battery?85:145);
+    // Repack only when crossing a small distance band. Two draw batches
+    // follow the viewer, including when moving from one end of town to the other.
+    const range=battery?85:145;
+    if(range!==this.lastRange||Math.hypot(viewer.x-this.lastX,viewer.z-this.lastZ)>8){
+      this.lastX=viewer.x;this.lastZ=viewer.z;this.lastRange=range;
+      this.photoFlowers?.sync(undefined,false);
+      let n=0;
+      for(const p of this.sites){
+        if((p.x-viewer.x)**2+(p.z-viewer.z)**2>range*range)continue;
+        for(const mesh of this.meshes)mesh.setMatrixAt(n,p.matrix);
+        n++;
+      }
+      this.group.visible=n>0;
+      for(const mesh of this.meshes){
+        mesh.count=n;mesh.instanceMatrix.needsUpdate=true;
+        if(n)mesh.computeBoundingSphere();
+      }
+    }
     this.photoFlowers?.sync(viewer,this.manualHighDetail&&!battery&&this.group.visible);
   }
   retire(){this.retired=true;this.group.visible=false;this.photoFlowers?.dispose();this.photoFlowers=undefined;}
@@ -182,6 +219,6 @@ export class BoulevardPlanterLayer {
     this.basePlanting=undefined;this.highPlanting=undefined;
     this.troughSurface?.dispose();this.troughSurface=undefined;
     for(const mesh of this.meshes){(mesh.material as T.Material).dispose();mesh.dispose();}
-    this.meshes=[];this.group.clear();this.group.removeFromParent();
+    this.sites=[];this.meshes=[];this.group.clear();this.group.removeFromParent();
   }
 }

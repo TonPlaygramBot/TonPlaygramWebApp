@@ -60,6 +60,7 @@ export class BoulevardPhotoFlowers{
  private selected:number[]=[];
  private readonly potMatrix=new T.Matrix4();
  private readonly offset=new T.Matrix4();
+ private readonly unitScale=new T.Vector3(1.42/.72,1,.52/.72);
  private readonly point=new T.Vector3();
  constructor(private readonly parent:T.Object3D,private readonly pots:T.InstancedMesh,
   private readonly fallback:T.InstancedMesh,
@@ -84,7 +85,12 @@ export class BoulevardPhotoFlowers{
    if(!selected.has(i)){this.fallback.setMatrixAt(fallbackCount++,this.potMatrix);continue;}
    this.soil.setMatrixAt(soilCount++,this.potMatrix);
    for(const x of OFFSETS){
+    // The square pots reuse the trough mesh with an anisotropic fit.
+    // Keep one original, undistorted photographic plant in those pots.
+    const square=this.potMatrix.elements[0]**2+this.potMatrix.elements[2]**2<.5;
+    if(square&&x!==0)continue;
     this.offset.makeTranslation(x,0,0).premultiply(this.potMatrix);
+    if(square)this.offset.scale(this.unitScale);
     this.flowers.setMatrixAt(flowerCount++,this.offset);
    }
   }

@@ -32,15 +32,9 @@ export default function TiranaStreetsLobby(){
       <h1>Tirana 27</h1>
       <button className="tsl-back" onClick={()=>{setShowRoyaleModes(false);setPlayerReady(false);}}>Change player</button>
       <div className="tsl-modes">
-        <article className="tsl-card tsl-revolucion">
-          <span className="tsl-tag"><img width="32" height="32" src="/assets/tirana-streets/revolucion/crest.svg" alt="" /> FREE PROTEST</span>
-          <h2>Revolucion</h2>
-          <p>Explore Tirana as Turi. Join the crowd and move freely between seven protest areas.</p>
-          <Link className="tsl-launch" to="/games/tiranastreets?mode=revolucion">Play Revolucion</Link>
-        </article>
         <article className="tsl-card tsl-featured">
           <h2>Career</h2>
-          <p>Take on story jobs and district operations, or explore the city at your own pace.</p>
+          <p>Explore Tirana, take on jobs and play at local clubs. Walk into a protest to join it or leave at any time.</p>
           <Link className="tsl-launch" to="/games/tiranastreets?mode=ai&activity=street-career">Play / Continue Career</Link>
           <small>Campaign progress saves on this device.</small>
         </article>

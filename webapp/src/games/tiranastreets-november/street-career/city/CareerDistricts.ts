@@ -201,7 +201,7 @@ export class CareerDistricts {
       !b.resting && !sim.access.travel && elevation<2.4;
     if (m.joined && (!walking || distance>17 || Date.now()>=site.until)) this.leave();
     if (m.joined) {
-      m.play(dt,p,sim.intent,!this.renderer.thirdPersonOnFoot);
+      m.play(dt,p,sim.intent,!this.renderer.thirdPersonOnFoot,sim);
       this.audio?.arcade(s);
       this.audio?.tick(s.elapsed,s.session!.tension/100,s.clash.active);
       for (const cue of s.events) this.audio?.cue(cue);

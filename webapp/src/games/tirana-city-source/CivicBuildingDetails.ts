@@ -156,12 +156,28 @@ export function civicBuildingDetails(p:ReferenceProfile,edges:FacadeEdge[],heigh
    }}continue;
   }
   if(['archaeology','rectorate'].includes(style)){
-   for(let i=0;i<n;i++)for(const y of [2.2,6.5])window(e,(i+.5)*pitch,y,1.4,2);
-   if(e.nx*direction[0]+e.nz*direction[1]>.65&&e.length>15){
-    wall(e,wood,e.length/2,h*.45,e.length-1,h*.83,.1,.13);
-    for(let i=0;i<=n;i++)wall(e,p.trim,i*pitch,h/2,.6,h,.9,.65);
-    wall(e,p.trim,e.length/2,h-.3,e.length,.6,1.5,.65);
-   }continue;
+   // Stone bases and returns. Put the recessed lining behind the
+   // window surround, whose outer face is at .16 m from the shell.
+   const portico=e.nx*direction[0]+e.nz*direction[1]>.65&&e.length>15;
+   const span=e.length-(portico ? .8 : 0),bay=span/n;
+   if(portico){
+    wall(e,wood,e.length/2,h*.45,e.length-1,h*.83,.08,.055);
+    for(let i=0;i<=n;i++){
+     const u=.4+i*bay;
+     wall(e,p.trim,u,h/2,.6,h-.45,.9,.65);
+     wall(e,p.trim,u,.33,.78,.66,1.02,.65);
+     wall(e,p.trim,u,h-.71,.74,.24,1.04,.65);
+    }
+    wall(e,wood,e.length/2,h-.59,e.length,.16,.82,.71);
+    wall(e,p.trim,e.length/2,h-.27,e.length,.54,1.5,.65);
+   }
+   wall(e,p.trim,e.length/2,.28,e.length,.56,.3,.17);
+   for(let i=0;i<n;i++)for(const y of [2.2,6.5]){
+    const u=(portico ? .4 : 0)+(i+.5)*bay,w=Math.min(1.4,bay-.88);
+    window(e,u,y,w,2);
+    wall(e,p.trim,u,y+.43,w,.06,.08,.25);
+   }
+   continue;
   }
   if(style==='presidency'){
    for(let i=0;i<n;i++)for(const y of [2.8,7.3,11.8])window(e,(i+.5)*pitch,y,1.2,1.8);
@@ -180,6 +196,13 @@ export function civicBuildingDetails(p:ReferenceProfile,edges:FacadeEdge[],heigh
   for(let row=0;row<rows;row++)for(let i=0;i<n;i++){
    const u=(i+.5)*pitch,y=(row+.55)*h/rows;
    if(e===front&&['children-theatre','polytechnic-tower'].includes(style))continue;
+   if(style==='polytechnic-wing'&&row===rows-1&&e.nz<-.7){
+    // Recessed upper loggia behind thin stone uprights.
+    wall(e,wood,u,y,pitch,h/rows*.72,.1,.08);
+    wall(e,p.trim,u-pitch/2+.14,y,.28,h/rows*.77,.65,.4);
+    wall(e,p.trim,u,y-h/rows*.36,pitch,.19,.65,.4);
+    continue;
+   }
    window(e,u,y,Math.min(1.6,pitch-.7),Math.min(2,h/rows*.6),classical||style==='hotel-dajti'||style==='monarc');
    if(classical&&row===1){
     if(style==='infrastructure'||style==='agriculture')arch(e,u,y+1.2,1.95,1.1,p.trim);
@@ -203,11 +226,29 @@ export function civicBuildingDetails(p:ReferenceProfile,edges:FacadeEdge[],heigh
   } else if(style==='parliament'){
    // Blender ParliamentEntrance owns all front ornament, stairs and signage.
   } else if(style==='polytechnic-tower'){
+   // April 2014 reference. Three window courses below the open
+   // arcade. Separate the lighter archivolts from the recessed glass.
+   const arcade=(centre:number,y:number,w:number,hh:number)=>{
+    const r=w/2;
+    const band=new T.RingGeometry(r,r+.29,16,1,0,Math.PI);
+    add(p.trim,place(e,band,centre,y+hh-r,.32));
+    for(const side of [-1,1])wall(e,p.trim,centre+side*(r+.145),y+(hh-r)/2,.29,hh-r,.15,.23);
+    arch(e,centre,y,w,hh,wood);
+   };
    for(let i=0;i<5;i++){
-    arch(e,(i+.5)*e.length/5,h-4.1,e.length/7,3.1,wood);
-    for(const y of [6.7,10.3,13.9,17.5])window(e,(i+.5)*e.length/5,y,1.25,1.8);
+    const centre=(i+1)*e.length/6;
+    arcade(centre,h-4.1,e.length/8,3.1);
+    for(const y of [7.7,12.7,16.4]){
+     const tall=y<8;
+     window(e,centre,y,1.48,tall?2.94:1.96);
+     wall(e,p.trim,centre,y+.26,1.48,.07,.08,.25);
+    }
    }
-   for(let i=0;i<3;i++)arch(e,(i+.5)*e.length/3,.15,Math.min(4,e.length/5),4.8,wood);
+   wall(e,p.trim,u,h-4.22,e.length*.9,.2,.56,.31);
+   wall(e,p.trim,u,h-.18,e.length,.36,.78,.33);
+   wall(e,p.trim,u,6.12,3.7,.32,1.76,.9);
+   wall(e,p.trim,u,6.69,3.7,.88,.25,1.65);
+   for(let i=0;i<3;i++)arcade((i+.5)*e.length/3,.15,Math.min(5.8,e.length/3.8),4.8);
    stairs(e,e.length+3,8);
   } else if(style==='children-theatre'){
    arch(e,u,.1,3.6,5.1,wood);wall(e,p.trim,u,5.8,13,.38,2,.8);

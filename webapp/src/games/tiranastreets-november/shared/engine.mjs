@@ -475,10 +475,11 @@ for (const b of collisionBuildings) {
       cells.get(key).push(b);
     }
 }
-export function collide(entity, radius, buildings = true) {
+export function collide(entity, radius, buildings = true, replacedFootprint) {
   let hit = false;
   const polys = [...(cells.get(`${Math.floor(entity.x / 40)},${Math.floor(entity.z / 40)}`)||[]),...shopObstaclesNear(entity.x,entity.z)];
   for (const building of buildings ? polys : []) {
+    if (replacedFootprint !== undefined && String(building.id) === replacedFootprint) continue;
     const p=building.p,holes=building.holes??[];
     let q = null,
       d = Infinity;

@@ -1,4 +1,4 @@
-import { vanBayFor, vanDoorway as door, vanLit } from './parkedVan.mjs';
+import { vanBayFor, vanPose, vanDoorway as door, vanLit } from './parkedVan.mjs';
 
 // One door per district. The street ends at |x|=8.7. Only the patient and
 // the helpers actually holding them can follow the short path beyond it.
@@ -20,7 +20,7 @@ const ease=(x,a,b)=>{
 };
 
 export function canBoard(van,time) {
-  return van && !van.transit && van.doorOwner==null && !vanLit(van,time);
+  return van && !van.charred && !van.fire && !van.transit && van.doorOwner==null && !vanLit(van,time);
 }
 
 function reserve(a) {
@@ -86,7 +86,7 @@ function accompany(p,agents,t,x,dt,bay) {
 // only behind a shut door. A second patient can enter during treatment.
 export function stepBoarding(p,crowd,s,dt,releaseCrew) {
   const van=s.duel.van;
-  const bay=vanBayFor(van.district);
+  const bay=vanPose(van);
   p.boarding+=dt;
   const t=p.boarding;
   if (p.boarded) {
@@ -98,7 +98,8 @@ export function stepBoarding(p,crowd,s,dt,releaseCrew) {
         delete van.doorOwner;
       }
     }
-    if (p.shuttleSeat && van.withdrawal || t<enter+shut+treatment || !canBoard(van,s.elapsed)) return;
+    if (van.charred ? van.doorOwner!=null :
+        p.shuttleSeat && van.withdrawal || t<enter+shut+treatment || !canBoard(van,s.elapsed)) return;
     van.doorOwner=p.id;
     p.boarded=p.hidden=false;
     p.leaving=true;

@@ -23,6 +23,7 @@ export type ParkGroundOptions={parkFinish?:'leafy-lawn';squareStoneFinish?:boole
  * infill within those boundaries, NOT claimed satellite-detected tree centres. */
 export class GroundDetailLayer {
   readonly group=new T.Group();private dead=false;private disposed=false;private textures=new Set<T.Texture>();private source?:T.Group;
+  coverExclusion?: (x:number,z:number,pad:number)=>boolean;
   private readonly cover:ParkGroundCover;
   private readonly courts:MappedCourts;
   private readonly median:MedianPlanting;
@@ -51,7 +52,7 @@ export class GroundDetailLayer {
     this.group.add(this.median.group);
     this.courts=new MappedCourts(trackBlocked);
     this.group.add(this.courts.group);
-    this.cover=new ParkGroundCover(errors,(x,z,r)=>trackBlocked(x,z,r)||overParkApron(x,z,r)||overCourt(x,z,r));
+    this.cover=new ParkGroundCover(errors,(x,z,r)=>trackBlocked(x,z,r)||overParkApron(x,z,r)||overCourt(x,z,r)||!!this.coverExclusion?.(x,z,r));
     this.group.add(this.cover.group);
     if(parks.length){
       // A numerically recovered park should not cost a draw per fragment.
