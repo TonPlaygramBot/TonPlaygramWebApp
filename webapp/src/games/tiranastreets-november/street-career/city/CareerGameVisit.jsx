@@ -65,7 +65,7 @@ export function CareerGameVisit({ children }) {
 
   // Leave live matches untouched. Kart handles its own garage exit and the
   // local points table goes straight into play without visiting a lobby.
-  const showReturn = pendingDownload || (route && slug !== 'kartroyale' &&
+  const showReturn = pendingDownload || (route && !['kartroyale', 'snow-sled'].includes(slug) &&
     (pathname === game.route || poker || pathname.endsWith('/results')));
   return (
     <ReturnRoute.Provider value={route}>

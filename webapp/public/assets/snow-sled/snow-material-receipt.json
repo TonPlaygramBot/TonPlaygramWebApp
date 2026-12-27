@@ -1,0 +1,2391 @@
+{
+  "license": "https://polyhaven.com/license (CC0)",
+  "author": "Rob Tuytel",
+  "physicalSourceTileMetres": 2,
+  "derivation": "Exact matched native patch crops; rotate 0/90/180/270 incl GL tangent normal xy, toroidal overlap feather at native density into 1024\u00b2=2m tile; no procedural substitute or upscaling. Diffuse linear albedo normalized to bright snow while retaining photographed variations and hue; lower packed reflectance. 512 mobile uses exact 2x area reduction in linear color/roughness, averaged renormalized normal. 1024 retained for measured high tier. Roughness uses ARM G only, no displaced geometry. Packed diffuse broad contrast damped to 0.52 before exposure normalization. Runtime diffuse JPEG quality 92 4:4:4; normal and roughness lossless WebP.",
+  "fresh": {
+    "officialAsset": "https://polyhaven.com/a/snow_02",
+    "sourceMaps": [
+      {
+        "file": "snow_02_diff_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/snow_02/snow_02_diff_1k.jpg",
+        "bytes": 325497,
+        "md5": "fc54766c6b36ff298699115a619d440b",
+        "sha256": "523a4e69c90b96d787dd69b897f29a2b3761a017024405c60aa630d1e8e9009a"
+      },
+      {
+        "file": "snow_02_nor_gl_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/snow_02/snow_02_nor_gl_1k.jpg",
+        "bytes": 1081858,
+        "md5": "f16b5701f9ad521cdd6af10c1d6d2b48",
+        "sha256": "9495ec680616b8340e2cbecbd151bff84c690cfad4209e90cc98d2d0ba81f810"
+      },
+      {
+        "file": "snow_02_arm_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/snow_02/snow_02_arm_1k.jpg",
+        "bytes": 88100,
+        "md5": "701fa0f0fa36bc69f3a8f3cde0ad2d95",
+        "sha256": "1bf5380767702c1ea758f60585c1db1d655d99a2468d359b55d654e6272cc633"
+      }
+    ],
+    "patchSize": 256,
+    "grid": 5,
+    "reviewedNativeRegions": [
+      [
+        210,
+        180,
+        535,
+        485
+      ],
+      [
+        190,
+        470,
+        520,
+        770
+      ],
+      [
+        645,
+        400,
+        930,
+        725
+      ],
+      [
+        315,
+        740,
+        610,
+        1020
+      ],
+      [
+        755,
+        35,
+        1015,
+        315
+      ]
+    ],
+    "nativePatches": [
+      {
+        "sourceRect": [
+          354,
+          749,
+          610,
+          1005
+        ],
+        "reviewedRegion": 3,
+        "rotationCCW90": 3,
+        "destAnchor": [
+          0,
+          0
+        ],
+        "darkOutlierFraction": 0.0
+      },
+      {
+        "sourceRect": [
+          353,
+          740,
+          609,
+          996
+        ],
+        "reviewedRegion": 3,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          204,
+          0
+        ],
+        "darkOutlierFraction": 0.0
+      },
+      {
+        "sourceRect": [
+          755,
+          35,
+          1011,
+          291
+        ],
+        "reviewedRegion": 4,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          409,
+          0
+        ],
+        "darkOutlierFraction": 0.0
+      },
+      {
+        "sourceRect": [
+          251,
+          223,
+          507,
+          479
+        ],
+        "reviewedRegion": 0,
+        "rotationCCW90": 2,
+        "destAnchor": [
+          614,
+          0
+        ],
+        "darkOutlierFraction": 7.62939453125e-05
+      },
+      {
+        "sourceRect": [
+          197,
+          481,
+          453,
+          737
+        ],
+        "reviewedRegion": 1,
+        "rotationCCW90": 1,
+        "destAnchor": [
+          819,
+          0
+        ],
+        "darkOutlierFraction": 1.52587890625e-05
+      },
+      {
+        "sourceRect": [
+          669,
+          466,
+          925,
+          722
+        ],
+        "reviewedRegion": 2,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          0,
+          204
+        ],
+        "darkOutlierFraction": 0.0
+      },
+      {
+        "sourceRect": [
+          672,
+          465,
+          928,
+          721
+        ],
+        "reviewedRegion": 2,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          204,
+          204
+        ],
+        "darkOutlierFraction": 0.0
+      },
+      {
+        "sourceRect": [
+          222,
+          513,
+          478,
+          769
+        ],
+        "reviewedRegion": 1,
+        "rotationCCW90": 1,
+        "destAnchor": [
+          409,
+          204
+        ],
+        "darkOutlierFraction": 1.52587890625e-05
+      },
+      {
+        "sourceRect": [
+          199,
+          506,
+          455,
+          762
+        ],
+        "reviewedRegion": 1,
+        "rotationCCW90": 1,
+        "destAnchor": [
+          614,
+          204
+        ],
+        "darkOutlierFraction": 1.52587890625e-05
+      },
+      {
+        "sourceRect": [
+          654,
+          469,
+          910,
+          725
+        ],
+        "reviewedRegion": 2,
+        "rotationCCW90": 1,
+        "destAnchor": [
+          819,
+          204
+        ],
+        "darkOutlierFraction": 0.0
+      },
+      {
+        "sourceRect": [
+          257,
+          190,
+          513,
+          446
+        ],
+        "reviewedRegion": 0,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          0,
+          409
+        ],
+        "darkOutlierFraction": 6.103515625e-05
+      },
+      {
+        "sourceRect": [
+          346,
+          746,
+          602,
+          1002
+        ],
+        "reviewedRegion": 3,
+        "rotationCCW90": 1,
+        "destAnchor": [
+          204,
+          409
+        ],
+        "darkOutlierFraction": 0.0
+      },
+      {
+        "sourceRect": [
+          215,
+          512,
+          471,
+          768
+        ],
+        "reviewedRegion": 1,
+        "rotationCCW90": 1,
+        "destAnchor": [
+          409,
+          409
+        ],
+        "darkOutlierFraction": 1.52587890625e-05
+      },
+      {
+        "sourceRect": [
+          264,
+          200,
+          520,
+          456
+        ],
+        "reviewedRegion": 0,
+        "rotationCCW90": 3,
+        "destAnchor": [
+          614,
+          409
+        ],
+        "darkOutlierFraction": 6.103515625e-05
+      },
+      {
+        "sourceRect": [
+          757,
+          37,
+          1013,
+          293
+        ],
+        "reviewedRegion": 4,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          819,
+          409
+        ],
+        "darkOutlierFraction": 0.0
+      },
+      {
+        "sourceRect": [
+          658,
+          467,
+          914,
+          723
+        ],
+        "reviewedRegion": 2,
+        "rotationCCW90": 3,
+        "destAnchor": [
+          0,
+          614
+        ],
+        "darkOutlierFraction": 0.0
+      },
+      {
+        "sourceRect": [
+          348,
+          751,
+          604,
+          1007
+        ],
+        "reviewedRegion": 3,
+        "rotationCCW90": 3,
+        "destAnchor": [
+          204,
+          614
+        ],
+        "darkOutlierFraction": 0.0
+      },
+      {
+        "sourceRect": [
+          243,
+          475,
+          499,
+          731
+        ],
+        "reviewedRegion": 1,
+        "rotationCCW90": 1,
+        "destAnchor": [
+          409,
+          614
+        ],
+        "darkOutlierFraction": 1.52587890625e-05
+      },
+      {
+        "sourceRect": [
+          216,
+          202,
+          472,
+          458
+        ],
+        "reviewedRegion": 0,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          614,
+          614
+        ],
+        "darkOutlierFraction": 6.103515625e-05
+      },
+      {
+        "sourceRect": [
+          757,
+          36,
+          1013,
+          292
+        ],
+        "reviewedRegion": 4,
+        "rotationCCW90": 1,
+        "destAnchor": [
+          819,
+          614
+        ],
+        "darkOutlierFraction": 0.0
+      },
+      {
+        "sourceRect": [
+          757,
+          36,
+          1013,
+          292
+        ],
+        "reviewedRegion": 4,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          0,
+          819
+        ],
+        "darkOutlierFraction": 0.0
+      },
+      {
+        "sourceRect": [
+          262,
+          228,
+          518,
+          484
+        ],
+        "reviewedRegion": 0,
+        "rotationCCW90": 1,
+        "destAnchor": [
+          204,
+          819
+        ],
+        "darkOutlierFraction": 7.62939453125e-05
+      },
+      {
+        "sourceRect": [
+          347,
+          745,
+          603,
+          1001
+        ],
+        "reviewedRegion": 3,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          409,
+          819
+        ],
+        "darkOutlierFraction": 0.0
+      },
+      {
+        "sourceRect": [
+          668,
+          466,
+          924,
+          722
+        ],
+        "reviewedRegion": 2,
+        "rotationCCW90": 1,
+        "destAnchor": [
+          614,
+          819
+        ],
+        "darkOutlierFraction": 0.0
+      },
+      {
+        "sourceRect": [
+          757,
+          36,
+          1013,
+          292
+        ],
+        "reviewedRegion": 4,
+        "rotationCCW90": 3,
+        "destAnchor": [
+          819,
+          819
+        ],
+        "darkOutlierFraction": 0.0
+      }
+    ],
+    "coverageMin": 1.0,
+    "sourceMedianLinear": 0.3975123465061188,
+    "targetLinear": 0.78,
+    "gain": 1.9622032041412172,
+    "resultLinearLuma": {
+      "mean": 0.7760842442512512,
+      "p01": 0.6444969773292542,
+      "p05": 0.6945770978927612,
+      "p95": 0.8427316546440125,
+      "p99": 0.8735752701759338
+    },
+    "normalScale": 0.38,
+    "roughnessScale": 1.0,
+    "variants": {
+      "512": [
+        {
+          "file": "fresh-color-512.jpg",
+          "bytes": 51342,
+          "sha256": "7347c7cf196f19bcdec81d3ee2794168c8e79c823fe30f279d3ab5f33a95409d",
+          "size": [
+            512,
+            512
+          ],
+          "seams": {
+            "wrapX": {
+              "mean": 2.513671875,
+              "p95": 6.0
+            },
+            "wrapY": {
+              "mean": 2.552734375,
+              "p95": 7.0
+            },
+            "interiorX": {
+              "mean": 2.9666006706621006,
+              "p95": 8.0
+            },
+            "interiorY": {
+              "mean": 2.8891967853065883,
+              "p95": 8.0
+            }
+          }
+        },
+        {
+          "file": "fresh-normal-512.webp",
+          "bytes": 431966,
+          "sha256": "1badb2380cf41d6b5de1a3bca8f9d8255da656b3eddc23b5c993a52296f20c38",
+          "size": [
+            512,
+            512
+          ],
+          "seams": {
+            "wrapX": {
+              "mean": 5.571614583333333,
+              "p95": 18.0
+            },
+            "wrapY": {
+              "mean": 4.954427083333333,
+              "p95": 17.0
+            },
+            "interiorX": {
+              "mean": 6.992427022178735,
+              "p95": 22.0
+            },
+            "interiorY": {
+              "mean": 7.032009336268754,
+              "p95": 23.0
+            }
+          }
+        },
+        {
+          "file": "fresh-roughness-512.webp",
+          "bytes": 73368,
+          "sha256": "75609ec88bfe0448fe70f2c2231b1a5956f750360660c1e95ac4a0246f33c189",
+          "size": [
+            512,
+            512
+          ],
+          "seams": {
+            "wrapX": {
+              "mean": 0.8671875,
+              "p95": 2.0
+            },
+            "wrapY": {
+              "mean": 0.755859375,
+              "p95": 2.0
+            },
+            "interiorX": {
+              "mean": 0.9836946550880626,
+              "p95": 3.0
+            },
+            "interiorY": {
+              "mean": 0.9923289200097848,
+              "p95": 3.0
+            }
+          }
+        }
+      ],
+      "1024": [
+        {
+          "file": "fresh-color-1024.jpg",
+          "bytes": 245553,
+          "sha256": "3ff58573da7b151f3f3d55ddfd5b79efceff34b0fabfa3ab8cccae95bfe682a4",
+          "size": [
+            1024,
+            1024
+          ],
+          "seams": {
+            "wrapX": {
+              "mean": 3.3746744791666665,
+              "p95": 9.0
+            },
+            "wrapY": {
+              "mean": 3.2373046875,
+              "p95": 8.0
+            },
+            "interiorX": {
+              "mean": 3.878576274336103,
+              "p95": 11.0
+            },
+            "interiorY": {
+              "mean": 3.8580751440819485,
+              "p95": 11.0
+            }
+          }
+        },
+        {
+          "file": "fresh-normal-1024.webp",
+          "bytes": 1772690,
+          "sha256": "50dbf118962ad47dfe6609daf746de4b22b22f29b9a41e7d7837e85816c46ec5",
+          "size": [
+            1024,
+            1024
+          ],
+          "seams": {
+            "wrapX": {
+              "mean": 6.166341145833333,
+              "p95": 20.0
+            },
+            "wrapY": {
+              "mean": 5.8564453125,
+              "p95": 19.0
+            },
+            "interiorX": {
+              "mean": 7.900104561237374,
+              "p95": 25.0
+            },
+            "interiorY": {
+              "mean": 7.928122899865591,
+              "p95": 25.0
+            }
+          }
+        },
+        {
+          "file": "fresh-roughness-1024.webp",
+          "bytes": 257932,
+          "sha256": "f3339996c2539ba2c619af57d5c55acaa805e012af67a929c361b1f9b440bec1",
+          "size": [
+            1024,
+            1024
+          ],
+          "seams": {
+            "wrapX": {
+              "mean": 0.794921875,
+              "p95": 2.0
+            },
+            "wrapY": {
+              "mean": 0.541015625,
+              "p95": 1.0
+            },
+            "interiorX": {
+              "mean": 0.7704648552052786,
+              "p95": 2.0
+            },
+            "interiorY": {
+              "mean": 0.7731644825268817,
+              "p95": 2.0
+            }
+          }
+        }
+      ]
+    }
+  },
+  "packed": {
+    "officialAsset": "https://polyhaven.com/a/snow_01",
+    "sourceMaps": [
+      {
+        "file": "snow_01_diff_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/snow_01/snow_01_diff_1k.jpg",
+        "bytes": 356249,
+        "md5": "1e1ad483b74fddd3be67cfb638d42460",
+        "sha256": "bf71d93b7e47fe29bfb6ae11626439535b647da041b979ba5303ce8b0a862d53"
+      },
+      {
+        "file": "snow_01_nor_gl_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/snow_01/snow_01_nor_gl_1k.jpg",
+        "bytes": 1370735,
+        "md5": "8f703c74553d494f9e0bb4543431dba5",
+        "sha256": "ce806bc45cae729a211b16c94239018d58570b9a796a8cc890cf8cbce2c8f050"
+      },
+      {
+        "file": "snow_01_arm_1k.jpg",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/snow_01/snow_01_arm_1k.jpg",
+        "bytes": 141532,
+        "md5": "7b5ace16467f2f5befd340f54cc127aa",
+        "sha256": "6e25d932538b97dbccf3c6f267588cc59cb749e6845dcde74441a9c58fd615ce"
+      }
+    ],
+    "patchSize": 128,
+    "grid": 10,
+    "reviewedNativeRegions": [
+      [
+        750,
+        80,
+        915,
+        250
+      ],
+      [
+        795,
+        260,
+        930,
+        430
+      ],
+      [
+        480,
+        30,
+        620,
+        180
+      ],
+      [
+        330,
+        220,
+        465,
+        400
+      ],
+      [
+        100,
+        170,
+        235,
+        330
+      ],
+      [
+        620,
+        650,
+        780,
+        805
+      ],
+      [
+        455,
+        720,
+        590,
+        920
+      ],
+      [
+        70,
+        610,
+        205,
+        760
+      ],
+      [
+        820,
+        500,
+        960,
+        655
+      ]
+    ],
+    "nativePatches": [
+      {
+        "sourceRect": [
+          483,
+          51,
+          611,
+          179
+        ],
+        "reviewedRegion": 2,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          0,
+          0
+        ],
+        "darkOutlierFraction": 0.0023193359375
+      },
+      {
+        "sourceRect": [
+          628,
+          674,
+          756,
+          802
+        ],
+        "reviewedRegion": 5,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          102,
+          0
+        ],
+        "darkOutlierFraction": 0.0020751953125
+      },
+      {
+        "sourceRect": [
+          482,
+          51,
+          610,
+          179
+        ],
+        "reviewedRegion": 2,
+        "rotationCCW90": 2,
+        "destAnchor": [
+          204,
+          0
+        ],
+        "darkOutlierFraction": 0.00238037109375
+      },
+      {
+        "sourceRect": [
+          335,
+          260,
+          463,
+          388
+        ],
+        "reviewedRegion": 3,
+        "rotationCCW90": 1,
+        "destAnchor": [
+          307,
+          0
+        ],
+        "darkOutlierFraction": 0.0013427734375
+      },
+      {
+        "sourceRect": [
+          457,
+          792,
+          585,
+          920
+        ],
+        "reviewedRegion": 6,
+        "rotationCCW90": 3,
+        "destAnchor": [
+          409,
+          0
+        ],
+        "darkOutlierFraction": 0.00640869140625
+      },
+      {
+        "sourceRect": [
+          795,
+          291,
+          923,
+          419
+        ],
+        "reviewedRegion": 1,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          512,
+          0
+        ],
+        "darkOutlierFraction": 0.0032958984375
+      },
+      {
+        "sourceRect": [
+          70,
+          622,
+          198,
+          750
+        ],
+        "reviewedRegion": 7,
+        "rotationCCW90": 3,
+        "destAnchor": [
+          614,
+          0
+        ],
+        "darkOutlierFraction": 0.00018310546875
+      },
+      {
+        "sourceRect": [
+          70,
+          623,
+          198,
+          751
+        ],
+        "reviewedRegion": 7,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          716,
+          0
+        ],
+        "darkOutlierFraction": 6.103515625e-05
+      },
+      {
+        "sourceRect": [
+          455,
+          770,
+          583,
+          898
+        ],
+        "reviewedRegion": 6,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          819,
+          0
+        ],
+        "darkOutlierFraction": 0.0068359375
+      },
+      {
+        "sourceRect": [
+          831,
+          525,
+          959,
+          653
+        ],
+        "reviewedRegion": 8,
+        "rotationCCW90": 2,
+        "destAnchor": [
+          921,
+          0
+        ],
+        "darkOutlierFraction": 0.01141357421875
+      },
+      {
+        "sourceRect": [
+          801,
+          281,
+          929,
+          409
+        ],
+        "reviewedRegion": 1,
+        "rotationCCW90": 1,
+        "destAnchor": [
+          0,
+          102
+        ],
+        "darkOutlierFraction": 0.00384521484375
+      },
+      {
+        "sourceRect": [
+          103,
+          202,
+          231,
+          330
+        ],
+        "reviewedRegion": 4,
+        "rotationCCW90": 2,
+        "destAnchor": [
+          102,
+          102
+        ],
+        "darkOutlierFraction": 0.00103759765625
+      },
+      {
+        "sourceRect": [
+          459,
+          786,
+          587,
+          914
+        ],
+        "reviewedRegion": 6,
+        "rotationCCW90": 2,
+        "destAnchor": [
+          204,
+          102
+        ],
+        "darkOutlierFraction": 0.00628662109375
+      },
+      {
+        "sourceRect": [
+          336,
+          259,
+          464,
+          387
+        ],
+        "reviewedRegion": 3,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          307,
+          102
+        ],
+        "darkOutlierFraction": 0.0013427734375
+      },
+      {
+        "sourceRect": [
+          650,
+          676,
+          778,
+          804
+        ],
+        "reviewedRegion": 5,
+        "rotationCCW90": 1,
+        "destAnchor": [
+          409,
+          102
+        ],
+        "darkOutlierFraction": 0.00067138671875
+      },
+      {
+        "sourceRect": [
+          331,
+          252,
+          459,
+          380
+        ],
+        "reviewedRegion": 3,
+        "rotationCCW90": 1,
+        "destAnchor": [
+          512,
+          102
+        ],
+        "darkOutlierFraction": 0.00152587890625
+      },
+      {
+        "sourceRect": [
+          652,
+          676,
+          780,
+          804
+        ],
+        "reviewedRegion": 5,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          614,
+          102
+        ],
+        "darkOutlierFraction": 0.00042724609375
+      },
+      {
+        "sourceRect": [
+          71,
+          619,
+          199,
+          747
+        ],
+        "reviewedRegion": 7,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          716,
+          102
+        ],
+        "darkOutlierFraction": 0.00018310546875
+      },
+      {
+        "sourceRect": [
+          492,
+          34,
+          620,
+          162
+        ],
+        "reviewedRegion": 2,
+        "rotationCCW90": 2,
+        "destAnchor": [
+          819,
+          102
+        ],
+        "darkOutlierFraction": 0.00262451171875
+      },
+      {
+        "sourceRect": [
+          758,
+          105,
+          886,
+          233
+        ],
+        "reviewedRegion": 0,
+        "rotationCCW90": 1,
+        "destAnchor": [
+          921,
+          102
+        ],
+        "darkOutlierFraction": 0.00128173828125
+      },
+      {
+        "sourceRect": [
+          795,
+          288,
+          923,
+          416
+        ],
+        "reviewedRegion": 1,
+        "rotationCCW90": 3,
+        "destAnchor": [
+          0,
+          204
+        ],
+        "darkOutlierFraction": 0.002685546875
+      },
+      {
+        "sourceRect": [
+          770,
+          105,
+          898,
+          233
+        ],
+        "reviewedRegion": 0,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          102,
+          204
+        ],
+        "darkOutlierFraction": 0.00128173828125
+      },
+      {
+        "sourceRect": [
+          102,
+          197,
+          230,
+          325
+        ],
+        "reviewedRegion": 4,
+        "rotationCCW90": 1,
+        "destAnchor": [
+          204,
+          204
+        ],
+        "darkOutlierFraction": 0.00201416015625
+      },
+      {
+        "sourceRect": [
+          105,
+          200,
+          233,
+          328
+        ],
+        "reviewedRegion": 4,
+        "rotationCCW90": 1,
+        "destAnchor": [
+          307,
+          204
+        ],
+        "darkOutlierFraction": 0.00213623046875
+      },
+      {
+        "sourceRect": [
+          831,
+          512,
+          959,
+          640
+        ],
+        "reviewedRegion": 8,
+        "rotationCCW90": 1,
+        "destAnchor": [
+          409,
+          204
+        ],
+        "darkOutlierFraction": 0.01123046875
+      },
+      {
+        "sourceRect": [
+          332,
+          252,
+          460,
+          380
+        ],
+        "reviewedRegion": 3,
+        "rotationCCW90": 1,
+        "destAnchor": [
+          512,
+          204
+        ],
+        "darkOutlierFraction": 0.00152587890625
+      },
+      {
+        "sourceRect": [
+          70,
+          622,
+          198,
+          750
+        ],
+        "reviewedRegion": 7,
+        "rotationCCW90": 2,
+        "destAnchor": [
+          614,
+          204
+        ],
+        "darkOutlierFraction": 0.00018310546875
+      },
+      {
+        "sourceRect": [
+          72,
+          624,
+          200,
+          752
+        ],
+        "reviewedRegion": 7,
+        "rotationCCW90": 3,
+        "destAnchor": [
+          716,
+          204
+        ],
+        "darkOutlierFraction": 6.103515625e-05
+      },
+      {
+        "sourceRect": [
+          481,
+          50,
+          609,
+          178
+        ],
+        "reviewedRegion": 2,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          819,
+          204
+        ],
+        "darkOutlierFraction": 0.0025634765625
+      },
+      {
+        "sourceRect": [
+          798,
+          281,
+          926,
+          409
+        ],
+        "reviewedRegion": 1,
+        "rotationCCW90": 3,
+        "destAnchor": [
+          921,
+          204
+        ],
+        "darkOutlierFraction": 0.0032958984375
+      },
+      {
+        "sourceRect": [
+          795,
+          282,
+          923,
+          410
+        ],
+        "reviewedRegion": 1,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          0,
+          307
+        ],
+        "darkOutlierFraction": 0.00225830078125
+      },
+      {
+        "sourceRect": [
+          462,
+          746,
+          590,
+          874
+        ],
+        "reviewedRegion": 6,
+        "rotationCCW90": 2,
+        "destAnchor": [
+          102,
+          307
+        ],
+        "darkOutlierFraction": 0.0068359375
+      },
+      {
+        "sourceRect": [
+          755,
+          118,
+          883,
+          246
+        ],
+        "reviewedRegion": 0,
+        "rotationCCW90": 1,
+        "destAnchor": [
+          204,
+          307
+        ],
+        "darkOutlierFraction": 0.0006103515625
+      },
+      {
+        "sourceRect": [
+          832,
+          525,
+          960,
+          653
+        ],
+        "reviewedRegion": 8,
+        "rotationCCW90": 3,
+        "destAnchor": [
+          307,
+          307
+        ],
+        "darkOutlierFraction": 0.0113525390625
+      },
+      {
+        "sourceRect": [
+          106,
+          202,
+          234,
+          330
+        ],
+        "reviewedRegion": 4,
+        "rotationCCW90": 3,
+        "destAnchor": [
+          409,
+          307
+        ],
+        "darkOutlierFraction": 0.00225830078125
+      },
+      {
+        "sourceRect": [
+          483,
+          49,
+          611,
+          177
+        ],
+        "reviewedRegion": 2,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          512,
+          307
+        ],
+        "darkOutlierFraction": 0.002685546875
+      },
+      {
+        "sourceRect": [
+          832,
+          504,
+          960,
+          632
+        ],
+        "reviewedRegion": 8,
+        "rotationCCW90": 1,
+        "destAnchor": [
+          614,
+          307
+        ],
+        "darkOutlierFraction": 0.01129150390625
+      },
+      {
+        "sourceRect": [
+          652,
+          677,
+          780,
+          805
+        ],
+        "reviewedRegion": 5,
+        "rotationCCW90": 2,
+        "destAnchor": [
+          716,
+          307
+        ],
+        "darkOutlierFraction": 0.000244140625
+      },
+      {
+        "sourceRect": [
+          832,
+          518,
+          960,
+          646
+        ],
+        "reviewedRegion": 8,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          819,
+          307
+        ],
+        "darkOutlierFraction": 0.0113525390625
+      },
+      {
+        "sourceRect": [
+          492,
+          37,
+          620,
+          165
+        ],
+        "reviewedRegion": 2,
+        "rotationCCW90": 3,
+        "destAnchor": [
+          921,
+          307
+        ],
+        "darkOutlierFraction": 0.00262451171875
+      },
+      {
+        "sourceRect": [
+          483,
+          51,
+          611,
+          179
+        ],
+        "reviewedRegion": 2,
+        "rotationCCW90": 3,
+        "destAnchor": [
+          0,
+          409
+        ],
+        "darkOutlierFraction": 0.0023193359375
+      },
+      {
+        "sourceRect": [
+          492,
+          40,
+          620,
+          168
+        ],
+        "reviewedRegion": 2,
+        "rotationCCW90": 2,
+        "destAnchor": [
+          102,
+          409
+        ],
+        "darkOutlierFraction": 0.00225830078125
+      },
+      {
+        "sourceRect": [
+          70,
+          625,
+          198,
+          753
+        ],
+        "reviewedRegion": 7,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          204,
+          409
+        ],
+        "darkOutlierFraction": 6.103515625e-05
+      },
+      {
+        "sourceRect": [
+          458,
+          775,
+          586,
+          903
+        ],
+        "reviewedRegion": 6,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          307,
+          409
+        ],
+        "darkOutlierFraction": 0.00677490234375
+      },
+      {
+        "sourceRect": [
+          457,
+          775,
+          585,
+          903
+        ],
+        "reviewedRegion": 6,
+        "rotationCCW90": 3,
+        "destAnchor": [
+          409,
+          409
+        ],
+        "darkOutlierFraction": 0.00677490234375
+      },
+      {
+        "sourceRect": [
+          489,
+          52,
+          617,
+          180
+        ],
+        "reviewedRegion": 2,
+        "rotationCCW90": 1,
+        "destAnchor": [
+          512,
+          409
+        ],
+        "darkOutlierFraction": 0.00189208984375
+      },
+      {
+        "sourceRect": [
+          70,
+          620,
+          198,
+          748
+        ],
+        "reviewedRegion": 7,
+        "rotationCCW90": 1,
+        "destAnchor": [
+          614,
+          409
+        ],
+        "darkOutlierFraction": 0.00018310546875
+      },
+      {
+        "sourceRect": [
+          759,
+          110,
+          887,
+          238
+        ],
+        "reviewedRegion": 0,
+        "rotationCCW90": 2,
+        "destAnchor": [
+          716,
+          409
+        ],
+        "darkOutlierFraction": 0.0008544921875
+      },
+      {
+        "sourceRect": [
+          70,
+          622,
+          198,
+          750
+        ],
+        "reviewedRegion": 7,
+        "rotationCCW90": 3,
+        "destAnchor": [
+          819,
+          409
+        ],
+        "darkOutlierFraction": 0.00018310546875
+      },
+      {
+        "sourceRect": [
+          823,
+          507,
+          951,
+          635
+        ],
+        "reviewedRegion": 8,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          921,
+          409
+        ],
+        "darkOutlierFraction": 0.01141357421875
+      },
+      {
+        "sourceRect": [
+          798,
+          284,
+          926,
+          412
+        ],
+        "reviewedRegion": 1,
+        "rotationCCW90": 3,
+        "destAnchor": [
+          0,
+          512
+        ],
+        "darkOutlierFraction": 0.00311279296875
+      },
+      {
+        "sourceRect": [
+          649,
+          671,
+          777,
+          799
+        ],
+        "reviewedRegion": 5,
+        "rotationCCW90": 2,
+        "destAnchor": [
+          102,
+          512
+        ],
+        "darkOutlierFraction": 0.00189208984375
+      },
+      {
+        "sourceRect": [
+          482,
+          50,
+          610,
+          178
+        ],
+        "reviewedRegion": 2,
+        "rotationCCW90": 2,
+        "destAnchor": [
+          204,
+          512
+        ],
+        "darkOutlierFraction": 0.0025634765625
+      },
+      {
+        "sourceRect": [
+          334,
+          236,
+          462,
+          364
+        ],
+        "reviewedRegion": 3,
+        "rotationCCW90": 1,
+        "destAnchor": [
+          307,
+          512
+        ],
+        "darkOutlierFraction": 0.0015869140625
+      },
+      {
+        "sourceRect": [
+          455,
+          782,
+          583,
+          910
+        ],
+        "reviewedRegion": 6,
+        "rotationCCW90": 2,
+        "destAnchor": [
+          409,
+          512
+        ],
+        "darkOutlierFraction": 0.0067138671875
+      },
+      {
+        "sourceRect": [
+          830,
+          503,
+          958,
+          631
+        ],
+        "reviewedRegion": 8,
+        "rotationCCW90": 3,
+        "destAnchor": [
+          512,
+          512
+        ],
+        "darkOutlierFraction": 0.01141357421875
+      },
+      {
+        "sourceRect": [
+          832,
+          524,
+          960,
+          652
+        ],
+        "reviewedRegion": 8,
+        "rotationCCW90": 2,
+        "destAnchor": [
+          614,
+          512
+        ],
+        "darkOutlierFraction": 0.0113525390625
+      },
+      {
+        "sourceRect": [
+          457,
+          775,
+          585,
+          903
+        ],
+        "reviewedRegion": 6,
+        "rotationCCW90": 1,
+        "destAnchor": [
+          716,
+          512
+        ],
+        "darkOutlierFraction": 0.00677490234375
+      },
+      {
+        "sourceRect": [
+          753,
+          113,
+          881,
+          241
+        ],
+        "reviewedRegion": 0,
+        "rotationCCW90": 2,
+        "destAnchor": [
+          819,
+          512
+        ],
+        "darkOutlierFraction": 0.00048828125
+      },
+      {
+        "sourceRect": [
+          754,
+          114,
+          882,
+          242
+        ],
+        "reviewedRegion": 0,
+        "rotationCCW90": 2,
+        "destAnchor": [
+          921,
+          512
+        ],
+        "darkOutlierFraction": 0.00048828125
+      },
+      {
+        "sourceRect": [
+          101,
+          195,
+          229,
+          323
+        ],
+        "reviewedRegion": 4,
+        "rotationCCW90": 3,
+        "destAnchor": [
+          0,
+          614
+        ],
+        "darkOutlierFraction": 0.00213623046875
+      },
+      {
+        "sourceRect": [
+          73,
+          624,
+          201,
+          752
+        ],
+        "reviewedRegion": 7,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          102,
+          614
+        ],
+        "darkOutlierFraction": 0.0001220703125
+      },
+      {
+        "sourceRect": [
+          650,
+          670,
+          778,
+          798
+        ],
+        "reviewedRegion": 5,
+        "rotationCCW90": 1,
+        "destAnchor": [
+          204,
+          614
+        ],
+        "darkOutlierFraction": 0.001708984375
+      },
+      {
+        "sourceRect": [
+          460,
+          789,
+          588,
+          917
+        ],
+        "reviewedRegion": 6,
+        "rotationCCW90": 2,
+        "destAnchor": [
+          307,
+          614
+        ],
+        "darkOutlierFraction": 0.00628662109375
+      },
+      {
+        "sourceRect": [
+          769,
+          110,
+          897,
+          238
+        ],
+        "reviewedRegion": 0,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          409,
+          614
+        ],
+        "darkOutlierFraction": 0.0009765625
+      },
+      {
+        "sourceRect": [
+          335,
+          271,
+          463,
+          399
+        ],
+        "reviewedRegion": 3,
+        "rotationCCW90": 2,
+        "destAnchor": [
+          512,
+          614
+        ],
+        "darkOutlierFraction": 0.0015869140625
+      },
+      {
+        "sourceRect": [
+          491,
+          51,
+          619,
+          179
+        ],
+        "reviewedRegion": 2,
+        "rotationCCW90": 3,
+        "destAnchor": [
+          614,
+          614
+        ],
+        "darkOutlierFraction": 0.0018310546875
+      },
+      {
+        "sourceRect": [
+          751,
+          112,
+          879,
+          240
+        ],
+        "reviewedRegion": 0,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          716,
+          614
+        ],
+        "darkOutlierFraction": 0.00054931640625
+      },
+      {
+        "sourceRect": [
+          648,
+          675,
+          776,
+          803
+        ],
+        "reviewedRegion": 5,
+        "rotationCCW90": 2,
+        "destAnchor": [
+          819,
+          614
+        ],
+        "darkOutlierFraction": 0.00128173828125
+      },
+      {
+        "sourceRect": [
+          797,
+          280,
+          925,
+          408
+        ],
+        "reviewedRegion": 1,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          921,
+          614
+        ],
+        "darkOutlierFraction": 0.00341796875
+      },
+      {
+        "sourceRect": [
+          103,
+          198,
+          231,
+          326
+        ],
+        "reviewedRegion": 4,
+        "rotationCCW90": 2,
+        "destAnchor": [
+          0,
+          716
+        ],
+        "darkOutlierFraction": 0.001953125
+      },
+      {
+        "sourceRect": [
+          825,
+          510,
+          953,
+          638
+        ],
+        "reviewedRegion": 8,
+        "rotationCCW90": 2,
+        "destAnchor": [
+          102,
+          716
+        ],
+        "darkOutlierFraction": 0.01141357421875
+      },
+      {
+        "sourceRect": [
+          71,
+          628,
+          199,
+          756
+        ],
+        "reviewedRegion": 7,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          204,
+          716
+        ],
+        "darkOutlierFraction": 6.103515625e-05
+      },
+      {
+        "sourceRect": [
+          333,
+          263,
+          461,
+          391
+        ],
+        "reviewedRegion": 3,
+        "rotationCCW90": 3,
+        "destAnchor": [
+          307,
+          716
+        ],
+        "darkOutlierFraction": 0.0015869140625
+      },
+      {
+        "sourceRect": [
+          829,
+          507,
+          957,
+          635
+        ],
+        "reviewedRegion": 8,
+        "rotationCCW90": 3,
+        "destAnchor": [
+          409,
+          716
+        ],
+        "darkOutlierFraction": 0.0113525390625
+      },
+      {
+        "sourceRect": [
+          797,
+          283,
+          925,
+          411
+        ],
+        "reviewedRegion": 1,
+        "rotationCCW90": 3,
+        "destAnchor": [
+          512,
+          716
+        ],
+        "darkOutlierFraction": 0.0025634765625
+      },
+      {
+        "sourceRect": [
+          796,
+          292,
+          924,
+          420
+        ],
+        "reviewedRegion": 1,
+        "rotationCCW90": 3,
+        "destAnchor": [
+          614,
+          716
+        ],
+        "darkOutlierFraction": 0.00360107421875
+      },
+      {
+        "sourceRect": [
+          768,
+          111,
+          896,
+          239
+        ],
+        "reviewedRegion": 0,
+        "rotationCCW90": 3,
+        "destAnchor": [
+          716,
+          716
+        ],
+        "darkOutlierFraction": 0.00079345703125
+      },
+      {
+        "sourceRect": [
+          766,
+          111,
+          894,
+          239
+        ],
+        "reviewedRegion": 0,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          819,
+          716
+        ],
+        "darkOutlierFraction": 0.00079345703125
+      },
+      {
+        "sourceRect": [
+          459,
+          780,
+          587,
+          908
+        ],
+        "reviewedRegion": 6,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          921,
+          716
+        ],
+        "darkOutlierFraction": 0.00677490234375
+      },
+      {
+        "sourceRect": [
+          632,
+          675,
+          760,
+          803
+        ],
+        "reviewedRegion": 5,
+        "rotationCCW90": 1,
+        "destAnchor": [
+          0,
+          819
+        ],
+        "darkOutlierFraction": 0.001708984375
+      },
+      {
+        "sourceRect": [
+          100,
+          195,
+          228,
+          323
+        ],
+        "reviewedRegion": 4,
+        "rotationCCW90": 3,
+        "destAnchor": [
+          102,
+          819
+        ],
+        "darkOutlierFraction": 0.00189208984375
+      },
+      {
+        "sourceRect": [
+          330,
+          272,
+          458,
+          400
+        ],
+        "reviewedRegion": 3,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          204,
+          819
+        ],
+        "darkOutlierFraction": 0.00146484375
+      },
+      {
+        "sourceRect": [
+          104,
+          197,
+          232,
+          325
+        ],
+        "reviewedRegion": 4,
+        "rotationCCW90": 1,
+        "destAnchor": [
+          307,
+          819
+        ],
+        "darkOutlierFraction": 0.00299072265625
+      },
+      {
+        "sourceRect": [
+          336,
+          254,
+          464,
+          382
+        ],
+        "reviewedRegion": 3,
+        "rotationCCW90": 2,
+        "destAnchor": [
+          409,
+          819
+        ],
+        "darkOutlierFraction": 0.0013427734375
+      },
+      {
+        "sourceRect": [
+          101,
+          201,
+          229,
+          329
+        ],
+        "reviewedRegion": 4,
+        "rotationCCW90": 2,
+        "destAnchor": [
+          512,
+          819
+        ],
+        "darkOutlierFraction": 0.0009765625
+      },
+      {
+        "sourceRect": [
+          796,
+          302,
+          924,
+          430
+        ],
+        "reviewedRegion": 1,
+        "rotationCCW90": 3,
+        "destAnchor": [
+          614,
+          819
+        ],
+        "darkOutlierFraction": 0.00390625
+      },
+      {
+        "sourceRect": [
+          773,
+          115,
+          901,
+          243
+        ],
+        "reviewedRegion": 0,
+        "rotationCCW90": 3,
+        "destAnchor": [
+          716,
+          819
+        ],
+        "darkOutlierFraction": 0.00042724609375
+      },
+      {
+        "sourceRect": [
+          73,
+          623,
+          201,
+          751
+        ],
+        "reviewedRegion": 7,
+        "rotationCCW90": 1,
+        "destAnchor": [
+          819,
+          819
+        ],
+        "darkOutlierFraction": 0.0001220703125
+      },
+      {
+        "sourceRect": [
+          332,
+          255,
+          460,
+          383
+        ],
+        "reviewedRegion": 3,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          921,
+          819
+        ],
+        "darkOutlierFraction": 0.0013427734375
+      },
+      {
+        "sourceRect": [
+          103,
+          202,
+          231,
+          330
+        ],
+        "reviewedRegion": 4,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          0,
+          921
+        ],
+        "darkOutlierFraction": 0.00103759765625
+      },
+      {
+        "sourceRect": [
+          650,
+          671,
+          778,
+          799
+        ],
+        "reviewedRegion": 5,
+        "rotationCCW90": 1,
+        "destAnchor": [
+          102,
+          921
+        ],
+        "darkOutlierFraction": 0.00164794921875
+      },
+      {
+        "sourceRect": [
+          460,
+          785,
+          588,
+          913
+        ],
+        "reviewedRegion": 6,
+        "rotationCCW90": 2,
+        "destAnchor": [
+          204,
+          921
+        ],
+        "darkOutlierFraction": 0.0064697265625
+      },
+      {
+        "sourceRect": [
+          651,
+          670,
+          779,
+          798
+        ],
+        "reviewedRegion": 5,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          307,
+          921
+        ],
+        "darkOutlierFraction": 0.00140380859375
+      },
+      {
+        "sourceRect": [
+          332,
+          250,
+          460,
+          378
+        ],
+        "reviewedRegion": 3,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          409,
+          921
+        ],
+        "darkOutlierFraction": 0.00152587890625
+      },
+      {
+        "sourceRect": [
+          756,
+          116,
+          884,
+          244
+        ],
+        "reviewedRegion": 0,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          512,
+          921
+        ],
+        "darkOutlierFraction": 0.00042724609375
+      },
+      {
+        "sourceRect": [
+          101,
+          195,
+          229,
+          323
+        ],
+        "reviewedRegion": 4,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          614,
+          921
+        ],
+        "darkOutlierFraction": 0.00213623046875
+      },
+      {
+        "sourceRect": [
+          797,
+          295,
+          925,
+          423
+        ],
+        "reviewedRegion": 1,
+        "rotationCCW90": 0,
+        "destAnchor": [
+          716,
+          921
+        ],
+        "darkOutlierFraction": 0.00421142578125
+      },
+      {
+        "sourceRect": [
+          629,
+          674,
+          757,
+          802
+        ],
+        "reviewedRegion": 5,
+        "rotationCCW90": 3,
+        "destAnchor": [
+          819,
+          921
+        ],
+        "darkOutlierFraction": 0.001953125
+      },
+      {
+        "sourceRect": [
+          829,
+          509,
+          957,
+          637
+        ],
+        "reviewedRegion": 8,
+        "rotationCCW90": 3,
+        "destAnchor": [
+          921,
+          921
+        ],
+        "darkOutlierFraction": 0.0113525390625
+      }
+    ],
+    "coverageMin": 1.0,
+    "sourceMedianLinear": 0.48555928468704224,
+    "targetLinear": 0.59,
+    "gain": 1.215093642746988,
+    "resultLinearLuma": {
+      "mean": 0.5881494283676147,
+      "p01": 0.49081626534461975,
+      "p05": 0.531146764755249,
+      "p95": 0.6400944590568542,
+      "p99": 0.661686897277832
+    },
+    "normalScale": 0.2,
+    "roughnessScale": 0.78,
+    "variants": {
+      "512": [
+        {
+          "file": "packed-color-512.jpg",
+          "bytes": 38615,
+          "sha256": "444748be07fceff012b7b9bbdbd88bb63712ad6fa96295d3911dd944ae5f48ea",
+          "size": [
+            512,
+            512
+          ],
+          "seams": {
+            "wrapX": {
+              "mean": 1.7135416666666667,
+              "p95": 4.25
+            },
+            "wrapY": {
+              "mean": 1.619140625,
+              "p95": 4.25
+            },
+            "interiorX": {
+              "mean": 1.4816281392694064,
+              "p95": 4.0
+            },
+            "interiorY": {
+              "mean": 1.4614611362524461,
+              "p95": 4.0
+            }
+          }
+        },
+        {
+          "file": "packed-normal-512.webp",
+          "bytes": 540962,
+          "sha256": "e90d4394919604b9abbce974dafc3fe3491149a79f94be484acbfe5a0b732cf1",
+          "size": [
+            512,
+            512
+          ],
+          "seams": {
+            "wrapX": {
+              "mean": 9.664713541666666,
+              "p95": 31.0
+            },
+            "wrapY": {
+              "mean": 10.75,
+              "p95": 34.0
+            },
+            "interiorX": {
+              "mean": 13.010619241275277,
+              "p95": 42.0
+            },
+            "interiorY": {
+              "mean": 12.944621962654924,
+              "p95": 42.0
+            }
+          }
+        },
+        {
+          "file": "packed-roughness-512.webp",
+          "bytes": 96822,
+          "sha256": "0ce9065f3bd3c451b259ff735e8783cb87ec698ac21b8b2a5d68ce0f7b722560",
+          "size": [
+            512,
+            512
+          ],
+          "seams": {
+            "wrapX": {
+              "mean": 1.4765625,
+              "p95": 4.0
+            },
+            "wrapY": {
+              "mean": 1.287109375,
+              "p95": 3.0
+            },
+            "interiorX": {
+              "mean": 1.7799504647749511,
+              "p95": 5.0
+            },
+            "interiorY": {
+              "mean": 1.7677692331213308,
+              "p95": 5.0
+            }
+          }
+        }
+      ],
+      "1024": [
+        {
+          "file": "packed-color-1024.jpg",
+          "bytes": 153332,
+          "sha256": "b54c826acdd7bc0053709d7232adebcfa20699ec355581f44d62207a46f44a4f",
+          "size": [
+            1024,
+            1024
+          ],
+          "seams": {
+            "wrapX": {
+              "mean": 1.7340494791666667,
+              "p95": 5.0
+            },
+            "wrapY": {
+              "mean": 1.7154947916666667,
+              "p95": 4.0
+            },
+            "interiorX": {
+              "mean": 1.486029333150049,
+              "p95": 4.0
+            },
+            "interiorY": {
+              "mean": 1.4828018084066472,
+              "p95": 4.0
+            }
+          }
+        },
+        {
+          "file": "packed-normal-1024.webp",
+          "bytes": 2146184,
+          "sha256": "88f4f399c9a1682be63f16d4928bfebf8c9a18d29c35ef4383eaf1e11934305a",
+          "size": [
+            1024,
+            1024
+          ],
+          "seams": {
+            "wrapX": {
+              "mean": 9.553059895833334,
+              "p95": 30.449999999999818
+            },
+            "wrapY": {
+              "mean": 10.56640625,
+              "p95": 34.0
+            },
+            "interiorX": {
+              "mean": 13.091644456154285,
+              "p95": 41.0
+            },
+            "interiorY": {
+              "mean": 13.052082696928966,
+              "p95": 41.0
+            }
+          }
+        },
+        {
+          "file": "packed-roughness-1024.webp",
+          "bytes": 332314,
+          "sha256": "1ab98f064762db5deaedb0a773a7efaf0fd97984ae1aa4ed7a9cb27704480aff",
+          "size": [
+            1024,
+            1024
+          ],
+          "seams": {
+            "wrapX": {
+              "mean": 1.1474609375,
+              "p95": 3.0
+            },
+            "wrapY": {
+              "mean": 1.041015625,
+              "p95": 3.0
+            },
+            "interiorX": {
+              "mean": 1.3735690447825024,
+              "p95": 4.0
+            },
+            "interiorY": {
+              "mean": 1.3674528806207233,
+              "p95": 4.0
+            }
+          }
+        }
+      ]
+    }
+  }
+}

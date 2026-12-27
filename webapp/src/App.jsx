@@ -129,6 +129,7 @@ const ShootingRangeLobby = React.lazy(
   () => import('./pages/Games/ShootingRangeLobby.jsx')
 );
 const TiranaStreets = React.lazy(() => import('./pages/Games/BlackwaterNovember.jsx'));
+const SnowSled = React.lazy(() => import('./pages/Games/SnowSled.jsx'));
 const TiranaStreetsLobby = React.lazy(() => import('./pages/Games/TiranaStreetsLobbyNovember.jsx'));
 const KartRoyale = React.lazy(() => import('./pages/Games/KartRoyale.jsx'));
 const StoreThumbnailStudioPoolRoyale = React.lazy(
@@ -253,6 +254,8 @@ export default function App() {
               <Route path="/games/kartroyale/lobby" element={<KartRoyale />} />
               <Route path="/games/kartroyale" element={<KartRoyale />} />
               <Route path="/games/tiranastreets/lobby" element={<TiranaStreetsLobby />} />
+              <Route path="/games/snow-sled/lobby" element={<SnowSled />} />
+              <Route path="/games/snow-sled" element={<SnowSled />} />
               <Route path="/games/tiranastreets" element={<TiranaStreets />} />
               <Route path="/games/2048royale/*" element={<Navigate to="/games" replace />} />
               <Route path="/games/hextrisbattle/*" element={<Navigate to="/games" replace />} />
