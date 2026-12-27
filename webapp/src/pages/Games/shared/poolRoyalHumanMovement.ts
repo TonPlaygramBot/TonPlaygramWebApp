@@ -69,13 +69,37 @@ export function advancePoolRoyalMovement(movement: PoolRoyalMovement, target: TH
   const remaining = target.distanceTo(movement.root);
   const moving = remaining > 0.015 * CFG.humanScale;
   const route = moving ? poolRoyalWalkRoute(movement.root, target, tableW, tableL) : [];
-  const direction = route[0]?.clone().sub(movement.root).setY(0).normalize();
+  const direction = route[0]?.clone().sub(movement.root);
+  const maxSpeed = 1.1 * CFG.scale * pace;
+  const turnRate = 2.8 * pace;
+  const pathYaw = direction ? Math.atan2(-direction.x, -direction.z) : targetYaw;
+  // Take a short step back or sideways while facing the shot. Turning
+  // around twice for a small correction would swing the cue across the rail.
+  const placing = remaining < .16 * CFG.humanScale || (route.length === 1 &&
+    remaining < .36 * CFG.humanScale && Math.abs(shortestPoolRoyalTurn(movement.yaw, targetYaw)) < .2);
+  let walkingYaw = placing ? targetYaw : pathYaw;
+  if (route.length > 1 && !placing && maxSpeed > 0) {
+    // Start the turn half a bend early at the current walking pace. The
+    // hips follow the original safe perimeter, even during a long frame.
+    const nextYaw = Math.atan2(route[0].x - route[1].x, route[0].z - route[1].z);
+    const bend = shortestPoolRoyalTurn(pathYaw, nextYaw);
+    const timeToCorner = movement.root.distanceTo(route[0]) / maxSpeed;
+    walkingYaw += Math.sign(bend) * Math.max(0, Math.abs(bend) / 2 - turnRate * (timeToCorner - seconds));
+  }
+  const turn = turnRate * seconds;
+  if (!striking) movement.yaw += clamp(shortestPoolRoyalTurn(movement.yaw, walkingYaw), -turn, turn);
   // Stand before a substantial walk. Small corrections may settle in the stance.
   const canWalk = !striking && (poseT < 0.12 || remaining < 0.07 * CFG.humanScale);
   const desiredSpeed = moving && canWalk && route.length
-    ? Math.min(1.1 * CFG.scale * pace, Math.sqrt(2 * 3.5 * CFG.scale * pace * remaining)) : 0;
+    ? Math.min(maxSpeed, Math.sqrt(2 * 3.5 * CFG.scale * pace * remaining)) : 0;
   movement.speed = THREE.MathUtils.damp(movement.speed, desiredSpeed, desiredSpeed ? 9 : 16, seconds);
   if (striking) movement.speed = 0;
+  // Pivot before taking a forward stride, especially on a sudden re-aim.
+  // Only the final foot placement is allowed to move against the heading.
+  const error = Math.abs(shortestPoolRoyalTurn(movement.yaw, pathYaw));
+  const alignment = 1 - THREE.MathUtils.smoothstep(error, Math.PI / 6, Math.PI * .4);
+  const limit = Math.max(placing ? .55 * CFG.humanScale : 0, maxSpeed * alignment);
+  movement.speed = Math.min(movement.speed, limit);
   let travel = canWalk ? movement.speed * seconds : 0;
   for (const point of route) {
     const distance = movement.root.distanceTo(point);
@@ -88,10 +112,6 @@ export function advancePoolRoyalMovement(movement: PoolRoyalMovement, target: TH
     if (travel <= 0) break;
   }
   movement.velocity.copy(movement.root).sub(before).divideScalar(seconds || 1);
-  const walkingYaw = direction && remaining > 0.16 * CFG.humanScale
-    ? Math.atan2(-direction.x, -direction.z) : targetYaw;
-  const turn = 2.8 * seconds * pace;
-  if (!striking) movement.yaw += clamp(shortestPoolRoyalTurn(movement.yaw, walkingYaw), -turn, turn);
   movement.settled = remaining <= 0.025 * CFG.humanScale && Math.abs(shortestPoolRoyalTurn(movement.yaw, targetYaw)) < 0.045;
   return { root: movement.root, yaw: movement.yaw, distance: movement.root.distanceTo(before), speed: movement.velocity.length(), pelvisDrop: 0.065 * CFG.humanScale };
 }

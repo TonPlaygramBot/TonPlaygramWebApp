@@ -332,7 +332,7 @@ export function aiInput(r, track, time, difficulty = 'street', racers = [], opti
     ? aiRecoveryPose(r,n,track,racers,localCircuit&&role?reservations??[]:undefined) : null;
   // A boost pickup would undermine the same clearance check as nitro.
   const saveBoost=localCircuit&&role&&r.raceItem==='boost'&&!tactics.boostSafe;
-  return {
+  const input = {
     useItem: tactics.shield===true || (!saveBoost && shouldAIUseRaceItem(r, racers, track, time)),
     aiLane, aiPassLane:tactics.aiPassLane, aiPassUntil:tactics.aiPassUntil,
     recover:!!recovery, aiRecovery:recovery,
@@ -348,6 +348,8 @@ export function aiInput(r, track, time, difficulty = 'street', racers = [], opti
       difficulty !== 'rookie' && rivalAllowsBoost(role,track,n,r) &&
       (!pace||pace.runway>24||r.speed<18)
   };
+  if (tactics.evading) input.aiEvading = true;
+  return input;
 }
 // Positive input steers visually RIGHT in a chase camera looking along +Z.
 // Both clients and server use this fixed-step simulation; scores are never accepted.

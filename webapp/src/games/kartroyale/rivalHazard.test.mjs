@@ -21,9 +21,9 @@ function group(slot=1,speed=20,gap=24){
   return [me,owner];
 }
 const choose=([me,...others],options=local)=>aiInput(me,track,5,'pro',[me,...others],options);
-function drive(field){
+function drive(field,start=0){
   const [me]=field;
-  for(let i=0;i<120&&me.z<43;i++){
+  for(let i=start;i<120&&me.z<43;i++){
     stepRace(field,track,STEP,5+STEP*i,'pro',local);
     assert.equal(me.recoveryAt,-10);
     assert.ok(!me.wallContact);
@@ -42,6 +42,46 @@ test('local drivers avoid a visible trap with steering alone on a clear straight
     drive(repeat);
     assert.deepEqual(run,repeat);
   }
+});
+test('a rival at 30 m/s finishes steering around a trap spotted 22 metres ahead',()=>{
+  for(let slot=1;slot<=5;slot++){
+    const field=group(slot,30,22);
+    const [me,owner]=field;
+    const {x,z}=owner.tireHazard;
+    let nearest=Infinity;
+    for(let tick=0;tick<90&&me.z<z+15;tick++){
+      stepRace(field,track,STEP,5+STEP*tick,'pro',local);
+      nearest=Math.min(nearest,Math.hypot(me.x-x,me.z-z));
+      assert.ok(!me.wallContact&&me.impactId===0&&me.recoveryAt<0);
+    }
+    assert.ok(me.z>=z+15&&nearest>1.2,'slot '+slot+' passed at '+nearest+' m');
+    assert.ok(owner.tireHazard);
+    assert.equal(me.tireDamage,0);
+    assert.ok(!me.input.aiEvading);
+  }
+});
+test('an escape in progress yields to new traffic and keeps the last-moment shield option',()=>{
+  const field=group(1,30,22);
+  const [me,owner]=field;
+  for(let tick=0;tick<10;tick++)stepRace(field,track,STEP,5+STEP*tick,'pro',local);
+  // The wheels are turned, but the chassis has barely moved yet.
+  assert.ok(me.steering>0&&Math.abs(me.x)<.1);
+  const decide=(r,...traffic)=>aiInput(r,track,5+STEP*10,'pro',[r,owner,...traffic],local);
+  const keep=decide(me);
+  assert.ok(keep.aiPassLane>1.3&&keep.steer>0);
+  // An ordinary lane target at this distance cannot start a fresh dodge.
+  const ordinary=decide({...me,input:{...me.input,aiEvading:false}});
+  assert.ok(!ordinary.aiEvading&&ordinary.steer<0);
+  const rear=driver(0,7,-2,44);
+  rear.id='closing';
+  const abort=decide(me,rear);
+  assert.ok(!abort.aiEvading&&abort.steer<0&&!abort.boost);
+  me.raceItem='shield';
+  assert.equal(decide(me).useItem,true);
+  drive(field,10);
+  assert.equal(me.tireDamage,0);
+  assert.equal(owner.tireHazard,null);
+  assert.ok(me.itemShield>0);
 });
 function pair(slot,stagger){
   const [me,owner]=group(slot);

@@ -38,6 +38,7 @@ export function rivalHazard(r,near,track,racers,time,plannedLane,committed,laneC
  if(!closest)return;
  const {ahead,lane}=closest;
  const current=r.aiLane??near.lane;
+ const shield=r.raceItem==='shield'&&!r.itemUseHeld&&ahead<r.speed*.55&&Math.abs(lane-near.lane)<1.1;
  if(!committed){
   // Traps closer together than one steering manoeuvre need a common
   // line. Reconsider more distant ones when there's time to turn again.
@@ -45,19 +46,23 @@ export function rivalHazard(r,near,track,racers,time,plannedLane,committed,laneC
   const cluster=visible.filter(o=>Math.abs(o.ahead-ahead)<=turnDistance);
   const width=cluster.reduce((width,o)=>Math.min(width,o.width),near.width);
   const room=kartPassingRoom(width,r.bodyWidth);
-  const side=near.lane===lane?(r.slot%2?1:-1):Math.sign(near.lane-lane);
+  // The wheels turn before the chassis moves. Keep the previous escape
+  // side while it still clears this cluster and the traffic sweep below.
+  const previous=r.input?.aiEvading?r.input.aiPassLane-lane:0;
+  const turning=Math.abs(previous)>=CLEARANCE?Math.sign(previous):0;
+  const side=turning||Math.sign(near.lane-lane)||(r.slot%2?1:-1);
   for(const sign of [side,-side]){
    const route=Math.max(-room,Math.min(room,lane+1.52*sign));
    if((route-lane)*sign<CLEARANCE||cluster.some(o=>Math.abs(route-o.lane)<CLEARANCE)||
       laneCost(route)>=18)continue;
-   // An escape needs steering time. Hold an existing correction until
-   // the rear has cleared, even as the time to contact shrinks.
+   // Too late to start a new turn. Keep an existing one, but still
+   // use a shield if the chassis hasn't moved far enough to be safe.
    const clearing=(current-lane)*sign>.7&&(near.lane-lane)*sign>.48;
-   if(!clearing&&ahead<turnDistance)continue;
+   if(ahead<turnDistance&&!clearing&&(turning!==sign||shield))continue;
    return {lane:route};
   }
  }
  // Keep nitro in reserve even if traffic denies both routes. Use only
  // an available shield when the trap is about to reach the tyres.
- return {shield:r.raceItem==='shield'&&!r.itemUseHeld&&ahead<r.speed*.55&&Math.abs(lane-near.lane)<1.1};
+ return {shield};
 }

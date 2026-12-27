@@ -1,8 +1,10 @@
+import {signMount} from './signMount.mjs';
+import {paintSignAtlas,type Glyph} from './SignArtwork';
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
 import {fixtureBase,type PavingSource} from '../tirana-neighbourhood/raisedPaving';
 import {keepInferredTree,keepLampCollider} from '../tirana-environment/fixturePlacement.mjs';
 import {keepStaticFixture} from '../tirana-environment/urbanLampRegistry.mjs';
-import {dressFixture,signalOptics,SIGNAL_MOUNT,SIGN_MOUNT} from './StreetOptics';
+import {directionBase,dressFixture,signalOptics,SIGNAL_MOUNT,SIGN_MOUNT} from './StreetOptics';
 import {LitterBinDetail,DUMPSTER_DETAIL} from './LitterBinDetail';
 import {LitterBins} from './LitterBins';
 import {RECYCLING_DETAIL,updateWasteDetails} from './recyclingDetail';
@@ -56,12 +58,12 @@ export class CityCompletionLayer {
  private readonly recyclingEnabled:boolean;
  private batches=new Map<string,Batch>();private materials=new Map<string,T.Material>();
  private last=-Infinity;private dead=false;private disposed=false;private dummy=new T.Object3D();
- private signs:T.InstancedMesh;private signTexture:T.CanvasTexture;private glyphs=new Map<string,number>();
+ private signs:T.InstancedMesh;private signTexture:T.CanvasTexture;private glyphs=new Map<string,Glyph>();
  private lenses=signalOptics(signalLimit);private white:T.InstancedMesh;private arrows:T.InstancedMesh;
  private arrowTexture:T.CanvasTexture;
  private bays:Nearby<Point&{yaw:number;w:number;d:number}>;private arrowPoints:Nearby<Point&{yaw:number}>;
- private activeLenses:{id:string;index:number;lit:number}[]=[];
- private rows=1;private color=new T.Color();
+ private activeLenses:{id:string;index:number;lit:number;cross:boolean}[]=[];
+ private color=new T.Color();
  private readonly paving?:PavingSource;
  private hedgeRevision=-1;
  constructor(options:TreeLayerOptions & {standalone?:boolean;paving?:PavingSource}={},data=CITY_COMPLETION,private readonly controls?:SoloSignalPresentation, readTree?:(tree:CanopyTree)=>CanopyTree,
@@ -80,7 +82,9 @@ export class CityCompletionLayer {
   const fixtures=[...restoredWaste,...data.fixtures
     .filter(p=>data!==CITY_COMPLETION||keepFixture(p))
     .filter(p=>!controls||p.kind!=='traffic_signals'||!controlPoints.some(s=>
-    s.id===p.id||Math.hypot(s.point[0]-p.point[0],s.point[1]-p.point[1])<9)),...controlPoints].filter(p=>!exclusion(p.x,p.z,p.kind==='waste_container'?1.2:.5));
+    s.id===p.id||Math.hypot(s.point[0]-p.point[0],s.point[1]-p.point[1])<9)),...controlPoints]
+    .map(signMount)
+    .filter(p=>!exclusion(p.x,p.z,p.kind==='waste_container'?1.2:.5));
   const trees=data===CITY_COMPLETION?data.trees.filter(keepInferredTree):data.trees;
   this.trees=new MatureTreeLayer(readTree?trees.map(readTree):trees,options);this.group.add(this.trees.group);
   this.bays=nearbyIndex(data.parking.flatMap(p=>p.bays).filter(p=>!exclusion(p.x,p.z,Math.hypot(p.w,p.d)/2)));
@@ -90,9 +94,11 @@ export class CityCompletionLayer {
    const capacity=name==='shrub'?220:name==='traffic_signals'?signalLimit:96;
    const meshes=bakedParts(name).map(p=>{
     const paintBin=name==='waste_container'&&p.material==='green';
-    const materialKey=paintBin?'waste_container:blue-painted-steel':p.material;
+    const signalPaint=name==='traffic_signals'&&p.material==='dark';
+    const materialKey=signalPaint?'signal:hardware':paintBin?'waste_container:blue-painted-steel':p.material;
     if(!this.materials.has(materialKey)){
      const m=bakedMaterial(p.material);
+     if(signalPaint){m.vertexColors=true;m.color.setScalar(1);}
      this.materials.set(materialKey,paintBin?applyDecorativeUrbanFinish(m,'blue-painted-steel'):m);
     }
     if(name==='shrub'){
@@ -104,9 +110,8 @@ export class CityCompletionLayer {
    this.batches.set(name,{meshes,capacity,near:nearbyIndex(name==='shrub'?data.shrubs.filter(p=>!exclusion(p.x,p.z,1)):fixtures.filter(p=>model(p.kind)===name))});
   }
   const labels=fixtures.filter(p=>['speed','stop','give_way','parking','direction'].includes(p.kind));
-  const keys=[...new Set(labels.map(p=>this.key(p)))];keys.forEach((key,i)=>this.glyphs.set(key,i));this.rows=Math.max(1,Math.ceil(keys.length/8));
-  const canvas=document.createElement('canvas');canvas.width=2048;canvas.height=this.rows*128;const ctx=canvas.getContext('2d')!;
-  keys.forEach((key,i)=>{const [kind,...values]=key.split('|'),text=values.join('|'),x=i%8*256,y=Math.floor(i/8)*128;ctx.save();ctx.translate(x,y);drawSign(ctx,kind,text);ctx.restore();});
+  const keys=[...new Set(labels.map(p=>this.key(p)))];
+  const canvas=paintSignAtlas(keys,this.glyphs);
   this.signTexture=new T.CanvasTexture(canvas);this.signTexture.colorSpace=T.SRGBColorSpace;this.signTexture.anisotropy=2;
   const material=new T.MeshStandardMaterial({map:this.signTexture,roughness:.52,alphaTest:.2,side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1});
   material.onBeforeCompile=shader=>{
@@ -131,11 +136,19 @@ export class CityCompletionLayer {
  private key(p:Fixture){return p.kind+'|'+(p.text||'');}
  private matrix(x:number,y:number,z:number,yaw=0,sx=1,sy=1,sz=1){this.dummy.position.set(x,y,z);this.dummy.rotation.set(0,yaw,0);this.dummy.scale.set(sx,sy,sz);this.dummy.updateMatrix();return this.dummy.matrix;}
  private updateSignalLenses(seconds:number){
-  if(!this.controls)return;
+  const cycle=((seconds%48)+48)%48;
   let changed=false;
   for(const lens of this.activeLenses){
-   const phase=this.controls.phaseAt(lens.id,seconds);
-   const lit=phase==='red'?0:phase==='amber'?1:phase==='green'?2:-1;
+   let lit:number;
+   if(this.controls){
+    // Solo uses the braking timer. Unbound mapped casings stay dark.
+    const phase=this.controls.phaseAt(lens.id,seconds);
+    lit=phase==='red'?0:phase==='amber'?1:phase==='green'?2:-1;
+   }else{
+    // Two cardinal phases with a two-second all-red interval after each.
+    const local=lens.cross?(cycle+24)%48:cycle;
+    lit=local<19?2:local<22?1:0;
+   }
    if(lit===lens.lit)continue;
    lens.lit=lit;changed=true;
    for(let k=0;k<3;k++)this.lenses.setColorAt(lens.index+k,this.color.setHex(k===lit?phases[k]:darkLens));
@@ -166,7 +179,9 @@ export class CityCompletionLayer {
    // sample must not consume a slot needed by its visible neighbour.
    const points=b.near(viewer,radius,owner?Infinity:isBoard?Math.min(limit,boards):limit);let n=0;
    if(isBoard)boards-=points.length;
-   if(name!=='shrub')for(const p of points)mounted.set(p,fixtureBase(this.paving,p.x,p.z,p.y??.065));
+   if(name!=='shrub')for(const p of points)mounted.set(p,p.kind==='direction'
+    ?directionBase(this.paving,p.x,p.z,p.yaw,p.y)
+    :fixtureBase(this.paving,p.x,p.z,p.y??.065));
    const upgraded=name==='waste_container'?updateWasteDetails(points,viewer,battery,this.recyclingEnabled,this.dumpsterDetail,this.recyclingDetail,mounted):name==='litter_bin'?this.litterDetail.update(points,viewer,battery,mounted):undefined;
    // Baked small bins start at +8 cm. Both wheeled meshes start at +1.5 cm.
    const toe=name==='litter_bin' ? .08 : name==='waste_container' ? .015 : 0;
@@ -192,26 +207,20 @@ export class CityCompletionLayer {
    const glyph=this.glyphs.get(this.key(p));
    if(glyph!==undefined){const n=this.signs.count++,large=p.kind==='direction';
     const {depth,height,width,heightSpan}=large?SIGN_MOUNT.direction:SIGN_MOUNT.small;
-    const m=this.matrix(p.x+Math.sin(p.yaw)*depth,y+height,p.z+Math.cos(p.yaw)*depth,p.yaw,width,heightSpan,1);this.signs.setMatrixAt(n,m);uv.setXYZW(n,(glyph%8+(large?.01:.25))/8,1-(Math.floor(glyph/8)+.99)/this.rows,(large?.98:.5)/8,.98/this.rows);
+    const m=this.matrix(p.x+Math.sin(p.yaw)*depth,y+height,p.z+Math.cos(p.yaw)*depth,p.yaw,width,heightSpan,1);this.signs.setMatrixAt(n,m);
+    uv.setXYZW(n,glyph.u,glyph.v,glyph.w,glyph.h);
    }
    if(p.kind==='traffic_signals'){
-    if(this.controls)this.activeLenses.push({id:p.id,index:this.lenses.count,lit:-2});
-    // Shared cardinal phases with two all-red intervals. Presentation only;
-    // legacy/racing visuals are unchanged. Solo lights use the same
-    // timer as braking; unbound mapped casings stay dark.
-    const phase=((seconds%48)+48)%48,axis=Math.abs(Math.sin(p.yaw))>.707?1:0;
-    const green=axis===0?phase<19:phase>=24&&phase<43,amber=axis===0?phase>=19&&phase<22:phase>=43&&phase<46;
-    const lit=this.controls?-1:green?2:amber?1:0;
+    this.activeLenses.push({id:p.id,index:this.lenses.count,lit:-2,cross:Math.abs(Math.sin(p.yaw))>.707});
     const {height,step,depth}=SIGNAL_MOUNT;
     for(let k=0;k<3;k++){
      const n=this.lenses.count++;
      this.lenses.setMatrixAt(n,this.matrix(p.x+Math.sin(p.yaw)*depth,y+height-k*step,p.z+Math.cos(p.yaw)*depth,p.yaw));
-     if(!this.controls)this.lenses.setColorAt(n,this.color.setHex(k===lit?phases[k]:darkLens));
     }
    }
   }
   this.updateSignalLenses(seconds);
-  this.signs.instanceMatrix.needsUpdate=true;uv.needsUpdate=true;this.lenses.instanceMatrix.needsUpdate=true;if(this.lenses.instanceColor)this.lenses.instanceColor.needsUpdate=true;
+  this.signs.instanceMatrix.needsUpdate=true;uv.needsUpdate=true;this.lenses.instanceMatrix.needsUpdate=true;
   this.white.count=0;for(const p of this.bays(viewer,radius,battery?90:240)){
    const c=Math.cos(p.yaw),s=Math.sin(p.yaw);
    for(const [x,z,w,d] of [[-p.w/2,0,.10,p.d],[p.w/2,0,.10,p.d],[0,-p.d/2,p.w,.10],[0,p.d/2,p.w,.10]]){
@@ -233,35 +242,4 @@ export class CityCompletionLayer {
   }
   this.signTexture.dispose();this.arrowTexture.dispose();this.group.clear();this.group.removeFromParent();
  }
-}
-function drawSign(c:CanvasRenderingContext2D,kind:string,text:string){
- c.textAlign='center';c.textBaseline='middle';c.lineJoin='round';
- if(kind==='direction'){
-  c.fillStyle='#14518a';c.fillRect(2,2,252,124);
-  c.strokeStyle='#e9f1f1';c.lineWidth=3;c.strokeRect(6,6,244,116);
-  // Keep every mapped destination. The Bajram Curri boards have a long
-  // double stadium name followed by a fourth destination, Parku i Madh.
-  const lines:string[]=[];
-  for(const label of text.split(';')){
-   let row='';
-   for(const word of label.trim().split(/\s+/)){
-    if(row&&row.length+1+word.length>24){lines.push(row);row='';}
-    row+=row?' '+word:word;
-   }
-   if(row)lines.push(row);
-  }
-  const leading=Math.min(36,104/Math.max(1,lines.length));
-  c.fillStyle='#fff';c.font='600 '+Math.floor(leading*.81)+'px Arial';
-  lines.forEach((s,i)=>c.fillText(s,111,64+(i-(lines.length-1)/2)*leading,190));
-  c.lineWidth=5;
-  c.beginPath();c.moveTo(229,86);c.lineTo(229,42);
-  c.moveTo(216,56);c.lineTo(229,42);c.lineTo(242,56);c.stroke();
-  return;
- }
- // Standard symbol proportions are kept square within the wide atlas cell.
- c.translate(64,0);c.fillStyle='#f1f0e9';c.strokeStyle='#bf332c';c.lineWidth=10;
- if(kind==='stop'){c.beginPath();for(let i=0;i<8;i++){const a=Math.PI/8+i*Math.PI/4,x=64+58*Math.cos(a),y=64+58*Math.sin(a);if(i)c.lineTo(x,y);else c.moveTo(x,y);}c.closePath();c.fillStyle='#bd3028';c.fill();c.strokeStyle='#f3eee8';c.lineWidth=3;c.stroke();c.fillStyle='#fff';c.font='bold 28px Arial';c.fillText('STOP',64,64);}
- else if(kind==='give_way'){c.beginPath();c.moveTo(10,12);c.lineTo(118,12);c.lineTo(64,112);c.closePath();c.fill();c.stroke();}
- else if(kind==='speed'){c.beginPath();c.arc(64,64,54,0,Math.PI*2);c.fill();c.stroke();c.fillStyle='#20272a';c.font='bold 47px Arial';c.fillText(text,64,65);}
- else{c.fillStyle='#165aa4';c.fillRect(10,8,108,112);c.strokeStyle='#fff';c.lineWidth=4;c.strokeRect(14,12,100,104);c.fillStyle='#fff';c.font='bold 82px Arial';c.fillText('P',64,66);}
 }

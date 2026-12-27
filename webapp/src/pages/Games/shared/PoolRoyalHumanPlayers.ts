@@ -646,7 +646,7 @@ export class PoolRoyalHumanPlayers {
         if (player.movement && (!bridgeMotion || human.poseT < 1)) {
           relaxPoolRoyalFreeArm(human, player.movement, bridgeMotion);
         }
-        if (motion && player.walk) player.walk.update(motion, Math.min(dt, .05));
+        if (player.movement && player.walk) player.walk.update(player.movement, Math.min(dt, .05));
       }
       player.handClear = true;
       // Snooker's table-owned rest has already cleared the rails and balls.

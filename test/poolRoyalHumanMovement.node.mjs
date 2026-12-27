@@ -59,6 +59,32 @@ test('movement caps speed, stands before walking, and rotates across the short a
   assert.equal(movement.settled, true);
 });
 
+test('a brisk walk to the opposite rail turns into the corner before changing direction', () => {
+  const unit = CFG.humanScale;
+  const start = new THREE.Vector3(0, 0, 8 + .215 * unit);
+  const end = start.clone().negate();
+  const [corner] = poolRoyalWalkRoute(start, end, 8, 16);
+  for (const fps of [20, 30, 60, 120]) {
+    const movement = createPoolRoyalMovement(start, 0);
+    let anticipated = false, brisk = 0;
+    for (let i = 0; i < fps * 6; i++) {
+      const before = movement.root.clone();
+      const motion = advancePoolRoyalMovement(movement, end, Math.PI, 8, 16, 1 / fps, 0, false, 1.6);
+      assert.equal(crossesPoolRoyalTable(before, motion.root, 4 + .18 * unit, 8 + .18 * unit), false);
+      const facing = new THREE.Vector3(-Math.sin(motion.yaw), 0, -Math.cos(motion.yaw));
+      if (motion.speed > unit) {
+        assert.ok(facing.angleTo(movement.velocity) < Math.PI / 3, 'no sideways stride at speed');
+        brisk += motion.distance;
+      }
+      if (Math.abs(motion.root.x) < Math.abs(corner.x) && motion.root.distanceTo(corner) < .2 * unit &&
+          facing.z < -.3) anticipated = true;
+      if (movement.settled) break;
+    }
+    assert.ok(anticipated && brisk > 4 * unit, 'turn on approach and keep the long rail brisk');
+    assert.ok(movement.settled && movement.root.distanceTo(end) < .025 * unit);
+  }
+});
+
 test('actual rig walks around the table upright and settles its feet before a shot', async () => {
   const metrics = await readPoolRoyalMetrics();
   const players = new PoolRoyalHumanPlayers(new THREE.Scene(), { ...metrics, model: await loadPoseModel(), realisticMovement: true });

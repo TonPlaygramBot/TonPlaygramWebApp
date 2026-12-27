@@ -589,10 +589,13 @@ export function updateCityLife(state, dt, env, mission) {
       return vehicleClear(a,b);
     };
     const navigate=n.kind!=='civilian'||parked.length>0||players.some(p=>(p.x-n.x)**2+(p.z-n.z)**2<140**2);
+    // Career civilians check traffic on the step they'll actually take.
+    // Plan once, keeping the existing order for connected play and patrols.
+    const steer=goal=>steerNPC(n,goal,walkClear,state.elapsed,vehicleClear);
+    const planBeforeTraffic=navigate&&state.mode==='solo'&&n.kind==='civilian';
     const walkTo=(goal,speed,radius=.45)=>{
-      // Recheck changing vehicle bodies each tick; retain the existing cached
-      // building ray tests so dense streets do not multiply geometry queries.
-      const x=n.x,z=n.z,arrived=env.along(n,navigate?steerNPC(n,goal,walkClear,state.elapsed,vehicleClear):goal,speed,npcDt);
+      const target=navigate&&!planBeforeTraffic?steer(goal):goal;
+      const x=n.x,z=n.z,arrived=env.along(n,target,speed,npcDt);
       env.collide(n,radius);
       // Rendered gait follows movement after collision, including scheduled
       // distant steps. Depenetration cannot accelerate the intended stride.
@@ -610,7 +613,8 @@ export function updateCityLife(state, dt, env, mission) {
       }
       const nearbyPeople=peopleGrid.near(n.x,n.z,10),neighbors=crowdNeighbors(n,nearbyPeople);
       const intent=greetingIntent(n,state.elapsed,nearVehicles,env.clear)??
-        pedestrianIntent(n,state,nearVehicles,nearbyPeople,env.world,neighbors,players,env.clear,vehicleSize,canRest);
+        pedestrianIntent(n,state,nearVehicles,nearbyPeople,env.world,neighbors,players,env.clear,
+          vehicleSize,canRest,planBeforeTraffic?steer:undefined);
       n.speed=0;
       if(intent.speed>0)walkTo(intent.goal,intent.speed,.4);
       else if(Number.isFinite(intent.glance)){

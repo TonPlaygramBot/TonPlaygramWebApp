@@ -152,7 +152,7 @@ test('both live skeletons carry Pool and Snooker cues with closed fingers and a 
   }
 });
 
-test('Turi lifts his bridge over the rail and picks it up from the shot as the white rolls away', async t => {
+async function forEachLocalTable(t, check) {
   const turi = await loadTuri(t);
   const model = await loadPoseModel();
   for (const game of ['pool', 'snooker']) {
@@ -172,6 +172,39 @@ test('Turi lifts his bridge over the rail and picks it up from the shot as the w
     t.after(() => players.dispose());
     assert.ok(await players.ready);
     const unit = players.referenceScale * CFG.humanScale;
+    await check({ game, m, players, scene, unit, cueRadius });
+  }
+}
+
+test('Turi steps back facing the next shot without playing the forward walk', async t => {
+  await forEachLocalTable(t, ({ game, m, players, cueRadius }) => {
+    const actor = players.players[0];
+    const aimForward = new THREE.Vector3(-1, 0, 0);
+    const cueBall = new THREE.Vector3(0, m.ballY, 0);
+    const frame = { activeSeat: 'A', state: 'idle', cueBall, aimForward, power: .3, nowMs: 0 };
+    players.update(1 / 30, frame);
+    const start = actor.movement.root.clone();
+    cueBall.x = .24 * m.playW;
+    const cueTip = cueBall.clone().addScaledVector(aimForward, -m.ballR);
+    const cueBack = cueTip.clone().addScaledVector(aimForward, -m.cueLength);
+    let stepping = false;
+    for (let i = 1; i <= 48; i++) {
+      players.update(1 / 30, { ...frame, state: 'dragging', cueTip, cueBack, cueRadius, nowMs: i * 1000 / 30 });
+      if (actor.movement.velocity.x > 0) {
+        assert.ok(Math.abs(actor.human.yaw - Math.PI / 2) < .02, game + ' faces the shot');
+        assert.equal(actor.walk.weight, 0, game + ' uses the planted feet');
+        assert.ok(actor.carry.axis.y > .95, game + ' carries the cue upright');
+        if (actor.feet.feet.some(foot => foot.progress < 1)) stepping = true;
+      }
+      if (players.readyToShoot) break;
+    }
+    assert.ok(stepping && actor.movement.root.x - start.x > .2 * CFG.humanScale, game + ' takes a step back');
+    assert.ok(players.readyToShoot, game + ' settles both feet and addresses the cue');
+  });
+});
+
+test('Turi lifts his bridge over the rail and picks it up from the shot as the white rolls away', async t => {
+  await forEachLocalTable(t, ({ game, m, players, scene, unit, cueRadius }) => {
     const ball = new THREE.Vector3(0, m.ballY, m.playL * .295);
     const forward = new THREE.Vector3(0, 0, -1);
     const tip = ball.clone().addScaledVector(forward, -m.ballR);
@@ -217,7 +250,7 @@ test('Turi lifts his bridge over the rail and picks it up from the shot as the w
       }
       assert.equal(actor.human.poseT, 0);
     }
-  }
+  });
 });
 
 test('both seats reach for the mechanical rest and release it from the planted grip', async t => {
