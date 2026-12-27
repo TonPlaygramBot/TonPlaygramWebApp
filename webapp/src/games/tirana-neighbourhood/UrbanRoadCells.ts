@@ -4,7 +4,7 @@ import {SidewalkTreeSoil,isTreeSoilPavement} from './sidewalkTreeSoil';
 import {DURRES_RETAIL_SURFACE_WEIGHT_GLSL} from './durresRetailFinish';
 import {reviewedBridgePavingFor} from '../tirana-environment/reviewedBridgePaving.mjs';
 import {squarePathContact,SQUARE_CONTACT_PATH_Y,SQUARE_CONTACT_PATH_DETAIL_Y} from '../tirana-environment/squarePavingContact';
-import {CrossingSlopes,CurbBatch,CURB_STYLE,PATH_LEVEL} from './sidewalkLevels';
+import {CrossingSlopes,CurbBatch,CURB_STYLE,PATH_LEVEL,ROAD_LEVEL} from './sidewalkLevels';
 import {SIDEWALK_HEIGHT} from '../tiranastreets/shared/streetLayout.mjs';
 import {STREET_DETAILS} from '../tirana-street-detail/sharedRoadDetails.mjs';
 import {CITY_RADIUS, CITY_CACHE, runCityWork} from '../tiranastreets/renderSettings';
@@ -157,9 +157,22 @@ export function applyStreetWeathering(material:T.MeshStandardMaterial,amount:num
       jointTilt.x=.39*sign(fract(along)-.5)*seam.y;
       stoneEdge=seam.x+seam.y;
       float fade=1.-smoothstep(.023,.11,spread);
+      // The second byte is the height of the kerb above the adjacent
+      // road, in mm. Ground contact follows ramps as well as level runs.
+      float height=across*.001;
+      float above=height-vPaving.y;
       float wash=smoothstep(.032,.16,vPaving.y);
+      float contact=1.-smoothstep(.001,.034,above);
+      float silt=0.;
+      if(above<.09 && fade>0.){
+       float fleck=tiranaStoneGrain(vPaving.xy*vec2(13.,42.));
+       float run=tiranaStoneGrain(vec2(vPaving.x*2.4,0.));
+       float film=1.-smoothstep(.005,.052,above-.033*run-.018*fleck);
+       silt=film*fade*(.54+.43*fleck+.34*seam.x);
+      }
+      vec3 foot=(1.-.46*contact*fade)*(1.-vec3(.29,.39,.49)*silt);
       float hue=fract(floor(along)*.38197)-.5;
-      return vec3(1.42,1.43,1.41)*((1.-.56*wash)*(1.+fade*.23*hue-.59*seam.x+.09*seam.y));
+      return foot*vec3(1.42,1.43,1.41)*((1.-.49*wash)*(1.+fade*.23*hue-.59*seam.x+.09*seam.y));
      }
      if(style>25.5){
       // Surface selection is per clipped side. Asphalt paths and verge
@@ -370,6 +383,9 @@ export function applyStreetWeathering(material:T.MeshStandardMaterial,amount:num
     bool pavers=surfaceId>26.5&&surfaceId<28.5;
     bool curb=surfaceId>30.5;
     bool attached=vPaving.z>.5&&vPaving.z<1.5;
+    // Lateral runs outwards from the road on both sides. Mirror the
+    // normal, but keep the joint on the original metric boundary.
+    if(attached)pavementTilt.y*=orientation;
     if((curb&&!curbFace)||((slab||pavers)&&(!attached||vCorridorMaterial.y>17.5)))
      pavementTilt+=jointTilt*vec2(1.,orientation);
     vec2 delta=fwidth(vPaving.xy);
@@ -539,7 +555,7 @@ export function applyStreetWeathering(material:T.MeshStandardMaterial,amount:num
   }
   if(closeRange&&!treeRim)applyCloseStreetScan(shader,renderer,pavement,closeRange);
  };
- material.customProgramCacheKey=()=> `tirana-shared-street-weathering-${pavement?'v20-curb-relief':'v18'}-${pavement?'pavement':'asphalt'}-${Number(reviewStreetFinish)}-${Number(treeRim)}${pavement&&!treeRim&&pathScan?'-shared-asphalt-path-v1':''}${closeRange?(pavement?'-close-scan-v2':'-close-scan-v3'):''}`;
+ material.customProgramCacheKey=()=> `tirana-shared-street-weathering-${pavement?'v20-curb-relief':'v18'}-${pavement?'pavement':'asphalt'}-${Number(reviewStreetFinish)}-${Number(treeRim)}${pavement&&!treeRim&&pathScan?'-shared-asphalt-path-v1':''}${closeRange?(pavement?'-close-scan-v2':'-close-scan-v3'):''}${pavement?'-kerb-foot-v1':''}`;
 }
 
 /** One surface owner for the complete city. Cheap asphalt reaches the horizon;
@@ -726,7 +742,7 @@ export class UrbanRoadCells {
      const record=roads[index],ring=roadRing(record,record.w,.06,this.bends);
      const r=reviewedSurface(record),style=streetSurfaceStyle(r);
      if(ring){const positions=r.walk?walk:drive;
-      const y=this.plazaContact?.(r,ring)?SQUARE_CONTACT_PATH_Y:r.bridge?.16:r.walk?.071:.09;
+      const y=this.plazaContact?.(r,ring)?SQUARE_CONTACT_PATH_Y:r.bridge?.16:r.walk?.071:ROAD_LEVEL;
       const lateral=r.walk&&style===20?pathAggregate(r):streetProjection(r,style);
       const packedStyle=r.walk?pavementFinish(r,style):asphaltFinish(r,style,this.reviewStreetFinish)+32*streetWearBands(r,style);
       const pieces=y!==SQUARE_CONTACT_PATH_Y?this.plazaContact?.split(r,[ring]):undefined;

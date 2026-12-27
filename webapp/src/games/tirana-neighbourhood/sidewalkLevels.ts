@@ -5,7 +5,7 @@ import type {Road} from '../tirana-environment/roadSurfaceCore.mjs';
 import type {Decal} from '../tirana-street-detail/roadDetailCore.mjs';
 import {SIDEWALK_HEIGHT} from '../tiranastreets/shared/streetLayout.mjs';
 
-export const PATH_LEVEL=.075, LIP_LEVEL=.115, CURB_STYLE=31;
+export const ROAD_LEVEL=.09, PATH_LEVEL=.075, LIP_LEVEL=.115, CURB_STYLE=31;
 const RUN=.95, BIN=32;
 type Crossing={x:number;z:number;dx:number;dz:number;length:number;half:number};
 type Projection={x:number;z:number;bias:number};
@@ -79,13 +79,19 @@ export class CrossingSlopes {
 }
 
 type Point=[number,number,number];
+// Retain the exposed height above the local road bed when the ramp
+// refines a triangle. World Y also includes relief and is not a height.
+type LipPoint=[number,number,number,number];
+const FULL_FACE=SIDEWALK_HEIGHT-ROAD_LEVEL;
 function rampGeometry(geo:T.BufferGeometry,ramps:Crossing[],repeat:number){
-  const p=geo.getAttribute('position'),positions:number[]=[],uv:number[]=[];
+  const p=geo.getAttribute('position'),positions:number[]=[],uv:number[]=[],heights:number[]=[];
   const point=(i:number):Point=>[p.getX(i),p.getY(i),p.getZ(i)];
   const put=([x,y,z]:Point)=>{
     let t=1;
     for(const c of ramps)t=Math.min(t,distance(c,x,z)/RUN);
-    positions.push(x,y-(SIDEWALK_HEIGHT-LIP_LEVEL)*(1-t),z);
+    const drop=(SIDEWALK_HEIGHT-LIP_LEVEL)*(1-t);
+    positions.push(x,y-drop,z);
+    heights.push(FULL_FACE-drop);
     uv.push(x/repeat,z/repeat);
   };
   // The ordinary grid is much wider than a dropped kerb. Refine only
@@ -113,10 +119,11 @@ function rampGeometry(geo:T.BufferGeometry,ramps:Crossing[],repeat:number){
   geo.setAttribute('position',new T.Float32BufferAttribute(positions,3));
   geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
   geo.deleteAttribute('normal');geo.computeVertexNormals();geo.computeBoundingBox();
+  return heights;
 }
 
 type PavingAxis={x:number;z:number};
-type Edge={a:Point;b:Point;bevel:number;axis?:PavingAxis;keepShortRemainder?:boolean};
+type Edge={a:LipPoint;b:LipPoint;bevel:number;axis?:PavingAxis;keepShortRemainder?:boolean};
 type Attribute=T.BufferAttribute|T.InterleavedBufferAttribute;
 // Coordinate keys cover the mapped area at sub-millimetre precision.
 const vertexKey=(p:Attribute,i:number)=>Math.round(p.getX(i)*2048)*134217728+Math.round(p.getZ(i)*2048);
@@ -131,9 +138,9 @@ function gridGcd(a:number,b:number):number{
  a=Math.abs(a);b=Math.abs(b);while(b){const next=a%b;a=b;b=next;}return a;
 }
 type Run={edge:Edge;start:number;end:number;lo:number;hi:number;removed:[number,number][]};
-function pointOnRun(run:Run,t:number):Point{
+function pointOnRun(run:Run,t:number):LipPoint{
  const {a,b}=run.edge, f=(t-run.start)/(run.end-run.start);
- return [a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f,a[2]+(b[2]-a[2])*f];
+ return [a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f,a[2]+(b[2]-a[2])*f,a[3]+(b[3]-a[3])*f];
 }
 function* exteriorRuns(edges:Iterable<Edge>):Generator<void,Edge[]>{
  const all=[...edges], groups=new Map<string,Run[]>(),runs=new Map<Edge,Run>();
@@ -211,14 +218,14 @@ export class CurbBatch {
     if(!geo.getAttribute('position').count)return;
     if(!geo.boundingBox)geo.computeBoundingBox();
     const ramps=geo.boundingBox ? this.slopes.candidates(geo.boundingBox) : [];
-    if(ramps.length)rampGeometry(geo,ramps,this.repeat);
+    const heights=ramps.length?rampGeometry(geo,ramps,this.repeat):undefined;
     const p=geo.getAttribute('position');
     const index=(i:number)=>{
       const key=vertexKey(p,i),stored=this.vertices.get(key);
       if(stored!==undefined)return stored;
       const id=this.vertices.size;this.vertices.set(key,id);return id;
     };
-    const point=(i:number):Point=>[p.getX(i),p.getY(i),p.getZ(i)];
+    const point=(i:number):LipPoint=>[p.getX(i),p.getY(i),p.getZ(i),heights?.[i]??FULL_FACE];
     const [x0,z0,x1,z1]=this.bounds;
     for(let i=0;i<p.count;i+=3){
       const ids=[index(i),index(i+1),index(i+2)];
@@ -235,7 +242,7 @@ export class CurbBatch {
         // Road masks are 20 mm wider on each side than the final surface.
         // A splayed top meets the asphalt across this clearance, and only
         // on the long edge of its own street. No extension around corners.
-        const lateral=(p:Point)=>(p[0]*projection.x+p[2]*projection.z+projection.bias)*width/2;
+        const lateral=(p:LipPoint)=>(p[0]*projection.x+p[2]*projection.z+projection.bias)*width/2;
         const u=lateral(a),v=lateral(b),dx=b[0]-a[0],dz=b[2]-a[2];
         const front=(dx*projection.z-dz*projection.x)*u<0;
         const bevel=front&&Math.abs(u-v)<.002&&Math.abs(Math.abs(u)-width/2-.02)<.002
@@ -251,6 +258,9 @@ export class CurbBatch {
     for(const edge of edges)count+=edge.bevel?12:6;
     if(!count){this.edges.clear();return;}
     const pos=new Float32Array(count*3),uv=new Float32Array(count*2);
+    // Style 31 has no lateral coordinate. Its spare byte holds the
+    // exposed face in mm, constant vertically and interpolated along it.
+    const style=new Uint8Array(count*2);
     let i=0,budget=0;
     for(const {a,b,bevel,axis,keepShortRemainder} of edges){
       if(++budget===384){budget=0;yield;}
@@ -262,7 +272,8 @@ export class CurbBatch {
       // far from the origin and reverses stone colours on one side.
       // End caps and returns still unwrap along their own edges.
       const tx=axis?.x??nz,tz=axis?.z??-nx;
-      const put=(p:Point,h:number,offset:number)=>{
+      const put=(p:LipPoint,h:number,offset:number)=>{
+        style[2*i]=CURB_STYLE;style[2*i+1]=Math.round(p[3]*1000);
         pos[3*i]=p[0]+nx*offset;pos[3*i+1]=p[1]-h;pos[3*i+2]=p[2]+nz*offset;
         uv[2*i]=(p[0]*tx+p[2]*tz)/this.repeat;uv[2*i+1]=h/this.repeat;
         i++;
@@ -276,11 +287,9 @@ export class CurbBatch {
     }
     this.edges.clear();
     if(!i)return;
-    const style=new Uint8Array(i*2);
-    for(let j=0;j<style.length;j+=2)style[j]=CURB_STYLE;
     const g=new T.BufferGeometry().setAttribute('position',new T.BufferAttribute(pos.subarray(0,i*3),3))
       .setAttribute('uv',new T.BufferAttribute(uv.subarray(0,i*2),2))
-      .setAttribute('corridorMaterial',new T.BufferAttribute(style,2));
+      .setAttribute('corridorMaterial',new T.BufferAttribute(style.subarray(0,i*2),2));
     g.computeVertexNormals();return g;
   }
 }

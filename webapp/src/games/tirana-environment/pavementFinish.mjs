@@ -169,7 +169,24 @@ vec2 tiranaStoneJoint(vec2 tileUV,vec2 unit,vec2 width,out vec2 tilt) {
  vec2 aa=clamp(.5*width,.0004,.025);
  vec2 cut=1.-smoothstep(.002-aa,.004+aa,abs(gap));
  vec2 bevel=1.-smoothstep(.001-aa,.004+aa,abs(abs(gap)-.006));
- tilt=-sign(gap)*bevel*.36*(1.-smoothstep(vec2(.003),vec2(.015),width));
+ vec2 fade=1.-smoothstep(vec2(.003),vec2(.015),width);
+ tilt=-sign(gap)*bevel*.36*fade;
+ // Ease only the four corners of a close block. Use distance to a
+ // quarter circle inside the original footprint so successive rows
+ // can stagger without creating an extra seam along the entire row.
+ float pixel=max(width.x,width.y);
+ if(pixel<.015 && max(abs(gap.x),abs(gap.y))<.014){
+  vec2 q=.014-abs(gap);
+  float radius=length(q);
+  float inset=.014-radius;
+  float spread=max(aa.x,aa.y);
+  float grout=1.-smoothstep(.002-spread,.004+spread,inset);
+  float roll=1.-smoothstep(.001-spread,.004+spread,abs(inset-.006));
+  vec2 slope=-sign(gap)*q/max(radius,.0001)*roll*.36;
+  float weight=min(fade.x,fade.y);
+  tilt=mix(tilt,slope,weight);
+  cut=mix(cut,vec2(grout),weight);
+ }
  return cut;
 }
 
@@ -230,7 +247,12 @@ vec3 tiranaPavingEdge(vec3 base,vec2 p,float profile,float lateral,out vec2 tilt
  float block=fract(along);
  float cut=min(block,1.-block)*unit;
  vec2 seam=tiranaCurbJoint(cut,delta.x);
- float joint=tiranaCurbJoint(min(abs(lateral-.195),abs(lateral-.352)),delta.y).x;
+ // Recess both longitudinal joins too. The former colour-only line
+ // looked painted on, especially across a change of light direction.
+ float gap=lateral-(lateral<.2735?.195:.352);
+ vec2 groove=tiranaCurbJoint(abs(gap),delta.y);
+ float joint=groove.x;
+ tilt.y=-.43*sign(gap)*groove.y;
  float roll=1.-smoothstep(.02,.065+delta.y,abs(lateral-.078));
  // The side faces slope into their cut joints along the tangent axis.
  tilt.x=.39*sign(block-.5)*seam.y*course;

@@ -44,6 +44,8 @@ const paving = `
     // shorter setts behind the coping. Never stamp a kerb on a free path.
     float lateral = vCorridorMaterial.y/48.;
     if (attached && lateral < .352) {
+      // The cast slab underneath stops at the two separate edge courses.
+      scanBevel = vec2(0.);
       bool coping = lateral < .195;
       scanTile = coping ? vec2(.96,.195) : vec2(.205,.157);
       scanBond = vec2(vPaving.x,lateral-(coping ? 0. : .195))/scanTile;
@@ -135,6 +137,9 @@ export function applyCloseStreetScan(
         ${guard}
           // Remove the old atlas joints along with their diffuse image.
           if (mappedWalk) normal = mix(normal,pavementUp,scanWeight);
+          // The new cut follows the real slab. Remove the residual normal
+          // map of the atlas grid when its old colour is fully replaced.
+          else if (slab || pavers) normal = mix(normal,pavementUp,scanWeight);
         #endif`)
       .replace('/* close-street-face */', `\n${guard}\n${paving}\n#endif`);
   } else {
