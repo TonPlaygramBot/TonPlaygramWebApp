@@ -131,6 +131,9 @@ export default function GameLiveAvatarOverlay({ gameSlug, children, onlineOnly =
   const params = useMemo(() => new URLSearchParams(search), [search]);
   const isOnline = params.get('mode') === 'online';
   const previewOnly = gameSlug === 'poolroyale' && !isOnline;
+  // A private elimination code is not a verified avatar room. Never attach
+  // unrelated hosts to the shared default video room.
+  if (gameSlug === 'airhockey' && params.get('type') === 'elimination' && !isOnline) return children;
   // An incomplete online link must never share a default call.
   if ((onlineOnly || gameSlug === 'snookerroyale') && !previewOnly && (!isOnline || !params.get('tableId')?.trim())) {
     return children;

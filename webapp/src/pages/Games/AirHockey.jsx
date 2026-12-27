@@ -1,3 +1,5 @@
+import { lazy, Suspense } from 'react';
+import { eliminationOptions } from '../../components/airHockey/eliminationOptions.mjs';
 import { useLocation } from 'react-router-dom';
 import useTelegramBackButton from '../../hooks/useTelegramBackButton.js';
 import AirHockey3D from '../../components/AirHockey3D.jsx';
@@ -5,11 +7,21 @@ import { FLAG_EMOJIS } from '../../utils/flagEmojis.js';
 import { avatarToName } from '../../utils/avatarUtils.js';
 import useOnlineRoomSync from '../../hooks/useOnlineRoomSync.js';
 
+const EliminationMatch = lazy(() => import('../../components/airHockey/EliminationMatch.jsx'));
+
 export default function AirHockey() {
   useTelegramBackButton();
   const { search } = useLocation();
   const params = new URLSearchParams(search);
-  useOnlineRoomSync(search, 'Air Hockey Player');
+  const elimination =
+    params.get('type') === 'elimination' && !params.has('tableId') && params.get('mode') !== 'online';
+  useOnlineRoomSync(elimination ? '' : search, 'Air Hockey Player');
+  if (elimination)
+    return (
+      <Suspense fallback={<p role="status">Preparing the arena…</p>}>
+        <EliminationMatch key={search} {...eliminationOptions(params)} />
+      </Suspense>
+    );
   const target = Number(params.get('target')) || 11;
   const playType = params.get('type') || 'regular';
   const playerFlagParam = params.get('flag');
@@ -21,7 +33,8 @@ export default function AirHockey() {
   const aiFlag = aiFlagParam && FLAG_EMOJIS.includes(aiFlagParam) ? aiFlagParam : '';
   const player = {
     name: params.get('name') || 'You',
-    avatar: params.get('avatar') ||
+    avatar:
+      params.get('avatar') ||
       (playerFlagParam && FLAG_EMOJIS.includes(playerFlagParam) ? playerFlagParam : '') ||
       '/assets/icons/profile.svg'
   };
@@ -33,6 +46,17 @@ export default function AirHockey() {
         avatar: params.get('opponentAvatar') || chosenAiFlag
       }
     : { name: avatarToName(chosenAiFlag) || 'AI', avatar: chosenAiFlag };
-  return <AirHockey3D key={search} player={player} ai={ai} target={target} playType={playType}
-    accountId={accountId} online={online} tableId={tableId} seatIndex={seatIndex} />;
+  return (
+    <AirHockey3D
+      key={search}
+      player={player}
+      ai={ai}
+      target={target}
+      playType={playType}
+      accountId={accountId}
+      online={online}
+      tableId={tableId}
+      seatIndex={seatIndex}
+    />
+  );
 }

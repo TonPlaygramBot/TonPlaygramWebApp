@@ -10,24 +10,41 @@ export function actorVelocity(actor) {
 /** Continuous relative sweep against the oriented vehicle footprint. Unlike
  * sampled positions, this catches a fast car between two prediction instants. */
 export function sweptVehicleConflict(car, actor, velocity, halfWidth, halfLength, horizon = 1.8) {
+  return vehicleEntryTime(car, actor, velocity, halfWidth, halfLength, horizon) < Infinity;
+}
+
+// Return seconds to the first contact or Infinity. The ordinary collision
+// query above always uses the full footprint, including overlaps at t=0.
+export function vehicleEntryTime(car, actor, velocity, halfWidth, halfLength, horizon, crossing = false) {
   const heading = finite(car.heading), fx = -Math.sin(heading), fz = -Math.cos(heading);
   const dx = actor.x - car.x, dz = actor.z - car.z, c = actorVelocity(car);
   const vx = velocity.x - c.x, vz = velocity.z - c.z;
+  const front = dx * fx + dz * fz, side = dx * fz - dz * fx;
+  const along = vx * fx + vz * fz, across = vx * fz - vz * fx;
+  // A driver waiting for a walker and a walker already clearing the driver
+  // can otherwise wait for each other forever. Release only the soft buffer
+  // around a stopped vehicle. Keep .40 m for the walker on the separating
+  // axis. Never waive a contact with the body, or a moving vehicle.
+  if (crossing && c.x*c.x+c.z*c.z < 1e-6 && Math.abs(front)<=halfLength && Math.abs(side)<=halfWidth) {
+    const clearFront = Math.abs(front)>=halfLength-.4 && front*along>=-1e-7;
+    const clearSide = Math.abs(side)>=halfWidth-.2 && side*across>=-1e-7;
+    if ((clearFront || clearSide) && vx*vx+vz*vz>.0001)
+      return Infinity;
+  }
   let enter = 0, leave = Math.max(0, horizon);
-  for (const [position, speed, extent] of [
-    [dx * fx + dz * fz, vx * fx + vz * fz, halfLength],
-    [dx * fz - dz * fx, vx * fz - vz * fx, halfWidth]
-  ]) {
+  for (let i=0;i<2;i++) {
+    const position = i ? side : front, speed = i ? across : along;
+    const extent = i ? halfWidth : halfLength;
     if (Math.abs(speed) < 1e-6) {
-      if (Math.abs(position) > extent) return false;
+      if (Math.abs(position) > extent) return Infinity;
       continue;
     }
     const a = (-extent - position) / speed, b = (extent - position) / speed;
     enter = Math.max(enter, Math.min(a, b));
     leave = Math.min(leave, Math.max(a, b));
-    if (leave < enter) return false;
+    if (leave < enter) return Infinity;
   }
-  return leave >= enter;
+  return enter;
 }
 
 /** A parked or wrecked body is an obstacle to walk around, not a driver whose

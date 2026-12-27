@@ -2,7 +2,7 @@ import {CityCheckout} from './CityCheckout';
 import { useState } from 'react';
 import { ArrowUpRight, ChevronRight, MapPin, MessagesSquare, Navigation, Trophy } from 'lucide-react';
 import { CITY_VENUES, nearbyVenue, type CityVenue } from './venues.mjs';
-import { cityEvents, meters } from './events.mjs';
+import { openCityEvents, marchDistance, meters } from './events.mjs';
 import { contactAt, offer, periods } from './careerCity.mjs';
 import type { StreetCareerRuntime, StreetView } from '../StreetCareerRuntime';
 import { VenuePanel } from './VenuePanel';
@@ -26,8 +26,9 @@ export default function TiranaLive({game,onResume,onConnect,march,onEnter}:Props
   const [tab,setTab] = useState<typeof tabs[number]>(here&&!march?.joined&&!march?.canJoin?'Clubs':'Live');
   const [error,setError] = useState('');
   const now = Date.now();
-  const events = cityEvents(now,city.last);
-  const active = events.find(e=>e.phase==='riot');
+  const events = openCityEvents(now,city);
+  const active = events.find(e=>e.phase==='riot' && e.serial===march?.serial) ??
+    events.filter(e=>e.phase==='riot').sort((a,b)=>marchDistance(a,player)-marchDistance(b,player))[0];
   const clubs = [...CITY_VENUES].sort((a,b)=>meters(player,a)-meters(player,b));
   const venue = (id:string) => CITY_VENUES.find(v=>v.id===id)!;
   const route = (v:Stop) => {
@@ -56,7 +57,7 @@ export default function TiranaLive({game,onResume,onConnect,march,onEnter}:Props
         if (game.joinDistrict(active.serial)) onResume();
         else setError('This gathering is unavailable. Try again on foot in free roam.');
       }}>Join Revolucion <ArrowUpRight size={16}/></button> : <>
-        <p>{current?.loading ? 'Resume to see the crowd.' : 'Join on foot or pass by in Career.'}</p>
+        <p>{current?.loading ? 'Resume to see the crowd.' : 'Walk into the crowd to take part. Walk away to leave.'}</p>
         {navigate(active, 'Route to Revolucion')}
       </>}
   </article>;
@@ -102,7 +103,8 @@ export default function TiranaLive({game,onResume,onConnect,march,onEnter}:Props
         {eventCard}
         {events.filter(e=>e!==active).map(e=><div key={e.id} className="tl-block">
           <div className="tl-kicker">{calls[e.phase as keyof typeof calls]}</div>
-          <strong>{e.name}</strong><p>{e.phase==='recovery'?'Traffic is returning. Nearby deliveries pay extra.':'A crowd is forming. Expect slower traffic.'}</p>
+          <strong>{e.name}</strong><p>{e.phase==='recovery'?'Traffic is returning. Nearby deliveries pay extra.':
+            e.phase==='riot'?'Walk into the crowd to take part.':'A crowd is forming. Expect slower traffic.'}</p>
           {navigate(e)}
         </div>)}
         <div className="tl-kicker">Your city · local news</div>

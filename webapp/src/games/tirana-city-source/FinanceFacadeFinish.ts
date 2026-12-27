@@ -1,11 +1,13 @@
 import * as T from 'three';
 import { buildingSurfaceUV } from '../tirana-environment/buildingSurfaceUV.mjs';
 
+const classicalStyles=new Set(['interior','infrastructure','agriculture','education']);
 type Finish='plaster'|'trim'|'shutter';
-/** Pick only painted materials on the already sourced finance-style façades.
+/** The same painted stucco and shutter kit is also used by four other ministries.
  * Neither their reference colours nor the glazing are re-authored. */
-export function financeFinishKind(style:string,color:number,wall:number,trim:number):Finish|undefined{
-  if(style!=='finance')return undefined;
+export function financeFinishKind(style:string,color:number,wall:number,trim:number,civic=false):Finish|undefined{
+  if(style!=='finance'&&(!civic||!classicalStyles.has(style)))return undefined;
+  if(style==='education'&&color===0x8f9590)return 'plaster';
   if(color===0x355545)return 'shutter';
   if(color===trim)return 'trim';
   if(color===wall||color===0xdfc782)return 'plaster';

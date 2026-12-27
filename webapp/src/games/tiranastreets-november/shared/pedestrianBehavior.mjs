@@ -1,5 +1,5 @@
 import {chooseCrowdExit,crowdNeighbors,crowdSteering} from './crowdBehavior.mjs';
-import {sweptVehicleConflict,parkedVehicleObstacle} from './trafficAwareness.mjs';
+import {vehicleEntryTime,parkedVehicleObstacle} from './trafficAwareness.mjs';
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const identities=new WeakMap();
 const hash=n=>{let value=identities.get(n);if(value===undefined){value=0;for(const c of String(n.id))value=(Math.imul(value,31)+c.charCodeAt(0))>>>0;identities.set(n,value);}return value;};
@@ -95,7 +95,7 @@ export function rememberPedestrianThreat(n,source,time,duration=10){
 }
 /** Stay on connected walking paths; crossing vehicles get right of way before
  * stepping off a kerb. A threat changes the route goal, not world position. */
-export function pedestrianIntent(n,state,nearVehicles,nearPeople,world,neighbors=crowdNeighbors(n,nearPeople),players=Object.values(state.players),canSee=()=>true){
+export function pedestrianIntent(n,state,nearVehicles,nearPeople,world,neighbors=crowdNeighbors(n,nearPeople),players=Object.values(state.players),canSee=()=>true,measureVehicle){
   const time=state.elapsed;
   if(!n.path?.length)return {goal:n,speed:0,anim:'idle'};
   const cafe=n.role==='cafe-guest'&&cafePlaces.get(n);
@@ -147,21 +147,31 @@ export function pedestrianIntent(n,state,nearVehicles,nearPeople,world,neighbors
   const dx=goal.x-n.x,dz=goal.z-n.z,len=Math.hypot(dx,dz)||1;
   const velocity={x:dx/len*speed,z:dz/len*speed},horizon=Math.min(1.8,len/Math.max(.01,speed));
   let glance;
+  const crossing = state.mode==='solo' && !panic && n.kind==='civilian' && n.motion==='walk';
+  let first=Infinity, hazard;
   for(const c of nearVehicles){
-    // Parked bodies are included in the navigation clearance below; waiting
-    // forever for an empty car to move used to strand citizens on the kerb.
     if(parkedVehicleObstacle(c))continue;
-    if(sweptVehicleConflict(c,n,velocity,(c.w||1.9)/2+.6,(c.d||(c.model==='tirana-bus'?18:4.5))/2+.8,horizon)){
-      speed=0;n.behavior='yield';
-      const carDistance=Math.hypot(c.x-n.x,c.z-n.z);
-      if(!panic&&n.kind==='civilian'&&n.motion!=='cycle'&&carDistance>2.5&&carDistance<24){
-        // Readable curbside look without changing path or hands/animation.
-        const walkingYaw=Math.atan2(n.x-goal.x,n.z-goal.z);
-        const delta=Math.atan2(n.x-c.x,n.z-c.z)-walkingYaw;
-        const turn=Math.atan2(Math.sin(delta),Math.cos(delta));
-        glance=walkingYaw+Math.max(-.65,Math.min(.65,turn));
-      }
-      break;
+    // Career uses the same bus, car and bike dimensions as traffic and
+    // navigation. Retain the original ordering and sizes in network play.
+    const size=crossing ? measureVehicle?.(c) : undefined;
+    const width=size?.width ?? (c.w||1.9);
+    const length=size?.length ?? (c.d||(c.model==='tirana-bus'?18:4.5));
+    const entry=vehicleEntryTime(c,n,velocity,width/2+.6,length/2+.8,horizon,crossing);
+    if(entry===Infinity)continue;
+    if(entry<first || (entry===first && distance(n,c)<distance(n,hazard))){
+      first=entry;
+      hazard=c;
+    }
+    if(!crossing)break;
+  }
+  if(hazard){
+    speed=0;n.behavior='yield';
+    const carDistance=distance(hazard,n);
+    if(!panic&&n.kind==='civilian'&&n.motion!=='cycle'&&carDistance>2.5&&carDistance<24){
+      const walkingYaw=Math.atan2(n.x-goal.x,n.z-goal.z);
+      const delta=Math.atan2(n.x-hazard.x,n.z-hazard.z)-walkingYaw;
+      const turn=Math.atan2(Math.sin(delta),Math.cos(delta));
+      glance=walkingYaw+Math.max(-.65,Math.min(.65,turn));
     }
   }
   if(!panic&&n.kind==='civilian'&&n.motion!=='cycle'){

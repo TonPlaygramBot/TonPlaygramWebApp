@@ -22,6 +22,7 @@ import { createBlackwaterStakeService } from './services/blackwaterStake.js';
 import { createRacingExplore } from './services/racingExplore.js';
 import { createKartStakeService } from './services/kartStake.js';
 import KartMatch from './models/KartMatch.js';
+import { createAirHockeyElimination } from './services/airHockeyElimination.js';
 import { createTennisRoyal } from './services/tennisRoyal.js';
 import { LudoBattleGame } from './logic/ludoBattleGame.js';
 import { GameRoomManager } from './gameEngine.js';
@@ -748,6 +749,7 @@ function sendLiveChatPeers(roomId, excludedSocketId, event, payload) {
 // Dynamic lobby tables grouped by game type and capacity
 const lobbyTables = {};
 const tableMap = new Map();
+const airElimination = createAirHockeyElimination();
 const tennisRoyal = createTennisRoyal({io,tableMap});
 const tabletennisRoyal = createTableTennisRoyal({io,tableMap});
 app.set('gameManager', gameManager);
@@ -2454,6 +2456,7 @@ io.on('connection', (socket) => {
     }
   });
   racingExplore.attach(socket);
+  airElimination.attach(socket);
   tennisRoyal.attach(socket);
   tabletennisRoyal.attach(socket);
   const authAccountId = resolveTpcIdentity(socket.handshake?.auth || {});

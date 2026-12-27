@@ -101,6 +101,17 @@ function controller(name, dependencies) {
 
 const noop = () => {};
 
+test('Ludo seats keep the chosen local player, default invalid indices and use the bundled fallback only for guest seats', async () => {
+  const factory = ast.program.body.find(node => node.type === 'FunctionDeclaration' && node.id.name === 'loadLudoSeats');
+  const options = [{id:'turi'}, {id:'chosen'}, {id:'opponent'}];
+  const fallback = {id:'local'};
+  const loadSeats = Function('HUMAN_CHARACTER_OPTIONS', 'loadSeatedHumanTemplate',
+    `return (${source.slice(factory.start, factory.end)});`)(options, async (_, option) => option);
+  assert.deepEqual(await loadSeats({}, [1,2,77], () => false), [options[1], options[2], options[0]]);
+  assert.deepEqual(await loadSeats({}, [1,2,77], () => false, fallback), [options[1], fallback, fallback]);
+  assert.deepEqual(await loadSeats({}, [77,1], () => false, fallback), [options[0], fallback]);
+});
+
 test('portrait seated-human sizing and character selection remain wired to the restored implementation', () => {
   assert.match(source, /const SEATED_HUMAN_TARGET_HEIGHT = BACK_HEIGHT \* 2\.42;/);
   assert.match(source, /const SEATED_HUMAN_VISUAL_SCALE_MULTIPLIER = 4\.2;/);
@@ -108,7 +119,6 @@ test('portrait seated-human sizing and character selection remain wired to the r
   assert.match(source, /const SEATED_HUMAN_SEAT_Z_OFFSET = -SEAT_DEPTH \* 0\.42;/);
   assert.match(source, /const SELF_BOTTOM_HUMAN_EXTRA_Z_OFFSET = SEAT_DEPTH \* 0\.12;/);
   assert.match(source, /const SEATED_HUMAN_FOOT_GROUND_CLEARANCE = -1\.55 \* MODEL_SCALE \* STOOL_SCALE;/);
-  assert.match(source, /const humanOption = HUMAN_CHARACTER_OPTIONS\[humanIndex\] \?\? HUMAN_CHARACTER_OPTIONS\[0\];/);
   assert.match(source, /humanTemplate = await loadSeatedHumanTemplate\(renderer, humanOption\);/);
   assert.match(source, /actor\.scale\.setScalar\(baseScale\);/);
   assert.match(source, /actor\.position\.set\(0, SEATED_HUMAN_SEAT_Y_OFFSET, seatZOffset\);/);

@@ -1,0 +1,331 @@
+.ahk-setup,
+.ahk-format,
+.ahk-match {
+  --ice: #72e4fa;
+  --line: #ffffff21;
+  color: #edf7ff;
+  font-family: system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.ahk-options,
+.ahk-format {
+  display: flex;
+  gap: 6px;
+}
+.ahk-format {
+  padding: 4px;
+  background: #0e1929;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.ahk-setup button,
+.ahk-format button,
+.ahk-match button {
+  font: inherit;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  border-radius: 11px;
+  background: #ffffff0a;
+  border: 1px solid var(--line);
+  color: #deedf9;
+  font-size: 14px;
+  font-weight: 650;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.ahk-format button,
+.ahk-options button {
+  flex: 1;
+  padding: 4px;
+  line-height: 1.1;
+}
+.ahk-format small {
+  font-size: 11px;
+  opacity: 0.74;
+}
+.ahk-format button[aria-pressed='true'],
+.ahk-options button[aria-pressed='true'] {
+  background: #14394e;
+  border-color: #4cd3ff94;
+  color: #a3efff;
+}
+.ahk-options button:active,
+.ahk-match button:active {
+  transform: scale(0.96);
+}
+.ahk-setup {
+  padding: 18px;
+  display: grid;
+  gap: 21px;
+  background: linear-gradient(145deg, #132337, #0c1424);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+}
+.ahk-setup p,
+.ahk-match p {
+  font-size: 13px;
+  line-height: 1.5;
+  color: #b6c9da;
+  margin: 0;
+}
+.ahk-setup > p:last-child {
+  margin-top: -12px;
+  text-align: center;
+}
+.ahk-schematic {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.ahk-schematic svg {
+  flex: none;
+  width: 32%;
+  max-width: 115px;
+}
+.ahk-schematic strong {
+  font-size: 18px;
+}
+.ahk-setup fieldset {
+  margin: 0;
+  border: 0;
+  min-width: 0;
+  padding: 0;
+}
+.ahk-setup legend {
+  margin-bottom: 9px;
+  font-size: 14px;
+  font-weight: 650;
+}
+.ahk-setup input {
+  display: block;
+  margin-top: 9px;
+  padding: 12px;
+  border-radius: 10px;
+  width: 100%;
+  font-size: 20px;
+  letter-spacing: 0.12em;
+  background: #070f1b;
+  border: 1px solid var(--line);
+}
+.ahk-setup .ahk-primary,
+.ahk-match .ahk-primary {
+  background: var(--ice);
+  color: #031b29;
+  border: none;
+  font-weight: 750;
+  min-height: 48px;
+}
+.ahk-match button:disabled,
+.ahk-setup button:disabled,
+.ahk-format button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.ahk-match {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  background: radial-gradient(ellipse at center, #0d2437, #050c16 70%);
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+    max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  touch-action: none;
+  overscroll-behavior: none;
+  user-select: none;
+  box-sizing: border-box;
+}
+.ahk-match header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+}
+.ahk-match header > div {
+  flex: 1;
+  display: grid;
+  text-align: left;
+  line-height: 1.3;
+}
+.ahk-match header strong {
+  font-size: 17px;
+}
+.ahk-match header small,
+.ahk-match footer {
+  font-size: 12px;
+  color: #a3b9ce;
+}
+.ahk-match header button {
+  width: 44px;
+}
+.ahk-match ol {
+  list-style: none;
+  margin: 10px auto 0;
+  display: flex;
+  justify-content: center;
+  gap: 5px;
+  padding: 0;
+  width: 100%;
+  max-width: 590px;
+}
+.ahk-match li {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  align-items: center;
+  text-align: center;
+  background: #102136;
+  border-top: 3px solid var(--team);
+  border-radius: 6px;
+  padding: 6px 0;
+}
+.ahk-match li span {
+  font-size: clamp(10px, 2.95vw, 13px);
+  line-height: 1.2;
+}
+.ahk-match li b {
+  color: var(--team);
+  font-size: 17px;
+  line-height: 1.2;
+}
+.ahk-match li.out {
+  opacity: 0.62;
+  filter: grayscale(1);
+}
+.ahk-match li.out b {
+  font-size: 11px;
+}
+.ahk-stage {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  place-items: center;
+}
+.ahk-stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+.ahk-match footer {
+  text-align: center;
+  padding: 7px 0;
+  line-height: 1.3;
+}
+.ahk-sheet {
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(275px, 94%);
+  gap: 12px;
+  text-align: center;
+  max-height: 100%;
+  overflow-y: auto;
+  touch-action: pan-y;
+  padding: 20px;
+  border: 1px solid #87c4d557;
+  border-radius: 20px;
+  background: #061423ed;
+  box-shadow: 0 12px 38px #01081266;
+}
+.ahk-sheet > strong {
+  font-size: 21px;
+  line-height: 1.25;
+}
+.ahk-sheet small {
+  font-size: 12px;
+  color: #b2cada;
+}
+.ahk-sheet button {
+  width: 100%;
+}
+.ahk-sheet .ahk-code {
+  letter-spacing: 0.15em;
+  font-size: 26px;
+  color: var(--ice);
+  user-select: text;
+}
+@media (orientation: landscape) and (min-width: 510px) {
+  .ahk-match {
+    grid-template-rows: auto 1fr auto;
+    grid-template-columns: clamp(156px, 24%, 224px) minmax(0, 1fr);
+    column-gap: 10px;
+  }
+  .ahk-stage {
+    grid-area: 1 / 2 / 4 / 3;
+  }
+  .ahk-match header {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .ahk-match header > div {
+    order: 1;
+    flex-basis: 100%;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .ahk-match header strong {
+    font-size: 14px;
+  }
+  .ahk-match ol {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    margin: 8px auto;
+    align-self: center;
+  }
+  .ahk-match li {
+    display: flex;
+    justify-content: space-evenly;
+    gap: 2px;
+    flex-wrap: wrap;
+  }
+  .ahk-match li span {
+    font-size: 11px;
+  }
+  .ahk-match footer {
+    font-size: 11px;
+  }
+}
+
+.ahk-heading {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  font:
+    700 21px/1.2 system-ui,
+    sans-serif;
+  color: #f2fbff;
+}
+.ahk-heading img {
+  border-radius: 14px;
+  object-fit: cover;
+  width: 66px;
+  height: 66px;
+}
+.ahk-heading span {
+  display: block;
+  color: #91d3e7;
+  font:
+    600 12px/1.9 system-ui,
+    sans-serif;
+  letter-spacing: 0.08em;
+}
+@media (max-width: 400px) {
+  .ahk-setup {
+    padding: 14px;
+    gap: 16px;
+  }
+  .ahk-format button,
+  .ahk-setup .ahk-options button {
+    font-size: 13px;
+  }
+}

@@ -10,6 +10,8 @@ import { createGearDisplays } from '../../revolucion/gearDisplays';
 import { createWaterFleet } from '../../revolucion/waterFleet';
 import { createAmbulanceView } from '../../revolucion/ambulanceView';
 import { createCityKarts } from '../../revolucion/cityKarts';
+import { fallPose } from '../../revolucion/arcadeGrip.mjs';
+import { humanoidBones, solveHumanoidLimb } from '../humanoidRig.mjs';
 import { pressBadge, pressVan } from '../../revolucion/pressKit';
 import { slipDuration } from '../../revolucion/campaign.mjs';
 import { createSupportFleet } from '../../revolucion/supportFleet';
@@ -26,6 +28,15 @@ import { createSupplyView } from '../../revolucion/streetSuppliesView';
 import { ringRadius } from '../../revolucion/rallyGuide.mjs';
 
 type March = ReturnType<typeof begin>;
+type Reporter = ReturnType<Awaited<ReturnType<typeof loadCrowd>>['createPerson']>;
+
+function bindReporter(person: Reporter) {
+  return {
+    person, frame:person.group.children[0], bones:humanoidBones(person.group),
+    camera:person.group.getObjectByName('Reporter camera')!,
+    lift:0, phase:(person.seed*.618)%1, last:-1, district:-1
+  };
+}
 
 // Use one contact decal for vehicle shadows and the entire animated cast.
 function shadowTemplate() {
@@ -64,7 +75,8 @@ export class CareerMarchView {
   private readonly support = createSupportFleet(this.shade);
   private readonly pressSign = pressBadge();
   private readonly media = pressVan(this.pressSign, this.shade);
-  private readonly reporters: ReturnType<Awaited<ReturnType<typeof loadCrowd>>['createPerson']>[] = [];
+  private readonly reporters: ReturnType<typeof bindReporter>[] = [];
+  private readonly grip = new T.Vector3();
   private readonly reaction = {fall:0, reaction:0};
   private ambulance?: ReturnType<typeof createAmbulanceView>;
   private karts?: ReturnType<typeof createCityKarts>;
@@ -130,7 +142,7 @@ export class CareerMarchView {
       const reporter = crowd.createPerson('reporter', seed);
       reporter.group.name = 'Career · press ' + seed;
       reporter.group.visible = false;
-      this.reporters.push(reporter);
+      this.reporters.push(bindReporter(reporter));
       this.rigs.push(reporter.group);
       this.root.add(reporter.group);
     }
@@ -157,6 +169,7 @@ export class CareerMarchView {
     if (!march || !session || !frame) {
       this.root.visible = false;
       this.cast?.reset();
+      for (const pose of this.reporters) pose.last = -1;
       return;
     }
     const {root, eye, camera, look, rally, beacon, cast} = this;
@@ -185,16 +198,44 @@ export class CareerMarchView {
       this.media.group.rotation.y = yaw;
     }
     for (let i=0; i<this.reporters.length; i++) {
-      const reporter = this.reporters[i], actor = press?.crew[i];
-      const {group} = reporter;
+      const pose = this.reporters[i], actor = press?.crew[i];
+      const {person, camera:cam, bones} = pose;
+      const {group} = person;
+      const reset = !group.visible || pose.last < 0 || elapsed < pose.last || index !== pose.district;
       group.visible = !!actor && (actor.x-eye.position.x)**2+(actor.z-eye.position.z)**2 < 55**2;
       if (!actor || !group.visible) continue;
+      // Measure travel on the simulation clock. Sideline reporters often
+      // back away while facing the action. A pause must not move their feet.
+      const delta = reset ? 0 : Math.min(.12, elapsed-pose.last);
+      const speed = Math.hypot(actor.vx,actor.vz);
+      const run = calm ? 0 : T.MathUtils.smoothstep(speed,2.15,3.35);
+      const dx = actor.x-group.position.x, dz = actor.z-group.position.z;
+      if (delta > 0 && actor.slipAge < 0) {
+        const distance = Math.min(speed*delta*1.5, Math.hypot(dx,dz));
+        const backwards = dx*Math.sin(actor.yaw)+dz*Math.cos(actor.yaw) > .12*distance;
+        pose.phase = (pose.phase + (backwards ? -distance : distance)/(1.42+.7*run) + 1)%1;
+      }
+      pose.last = elapsed;
+      pose.district = index;
       group.position.set(actor.x,0,actor.z);
       group.rotation.y = actor.yaw;
       this.reaction.fall = actor.slipAge < 0 ? 0 : 1.3*Math.max(0,1-actor.slipAge/slipDuration);
       this.reaction.reaction = .35*Math.min(1, actor.stagger);
-      reporter.animate(elapsed, Math.min(1,Math.hypot(actor.vx,actor.vz)*.5), 0);
-      reporter.arcade(this.reaction, calm);
+      const fall = calm ? 0 : fallPose(this.reaction.fall);
+      const stride = actor.slipAge < 0 ? T.MathUtils.smoothstep(speed,0,1.35) : 0;
+      person.animate(elapsed, stride, 0, -1, 0, false, 0, 0, 0, pose.phase, run);
+      person.arcade(this.reaction, calm);
+
+      // Use the broadcast camera's grip points from Revolucion's pressView.
+      // Lower it between takes and follow the body through a slip, then fit
+      // both arms to the prop after applying the full-body reaction.
+      const filming = actor.filming && actor.slipAge < 0 && actor.stagger <= .3 && !actor.injury;
+      const lift = filming ? 1 : 0;
+      pose.lift = calm || reset ? lift : T.MathUtils.damp(pose.lift,lift,12,delta);
+      cam.position.set(.212,1.13+.41*pose.lift-.68*fall,-.405+.10*pose.lift);
+      cam.rotation.set(-.31*(1-pose.lift),0,-.53*fall);
+      solveHumanoidLimb(pose.frame,bones,'left',cam.localToWorld(this.grip.set(-.1,-.082,-.062)));
+      solveHumanoidLimb(pose.frame,bones,'right',cam.localToWorld(this.grip.set(.085,-.082,.051)));
     }
     if (cast) {
       cast.draw(march, eye, dt, 0, calm, look);

@@ -24,6 +24,7 @@ const RETIRE_BUFFER=60;
 type Cell={root:T.Group; near:T.InstancedMesh[]; far:T.InstancedMesh[];gx:number;gz:number;detailed?:boolean;};
 
 type Corner={x:number;z:number;panel:WallPanel};
+const returnWidth=(p:WallPanel)=>isFenceStyle(p.style)?Math.min(.20,p.depth):p.depth+.055;
 function cornerIndex(cells:Map<string,WallPanel[]>){
   const ends=new Map<string,{cell:string;panel:WallPanel;end:0|1}[]>();
   for(const [cell,panels] of cells)for(const panel of panels){
@@ -39,10 +40,15 @@ function cornerIndex(cells:Map<string,WallPanel[]>){
     // Join only two matching half-piers at an exact surviving endpoint.
     // An opening, clipped gate, fork or neighbouring way stays untouched.
     if(joint.length!==2)continue;
-    const [{cell,panel:p,end},{panel:q}]=joint;
+    const [{cell,panel:p,end},{panel:q,end:otherEnd}]=joint;
     if(p.id!==q.id||p.style!==q.style||p.height!==q.height||p.depth!==q.depth)continue;
     const dot=(p.b[0]-p.a[0])*(q.b[0]-q.a[0])+(p.b[1]-p.a[1])*(q.b[1]-q.a[1]);
-    if(Math.abs(dot)>.9*p.len*q.len)continue;
+    // Two square ends leave a V on the outside even at a shallow turn.
+    // Measure the chord between their outside shoulders, not just the angle.
+    // Reverse one tangent if both source rows start or end here. Never add a
+    // post to a folded-back duplicate or a millimetre rounding discrepancy.
+    const cosine=(end===otherEnd?-dot:dot)/(p.len*q.len);
+    if(cosine<-.9||returnWidth(p)**2*(1-cosine)/2<.01**2)continue;
     const [x,z]=end?p.b:p.a;
     const list=corners.get(cell)??[];
     list.push({x,z,panel:p});
@@ -301,7 +307,7 @@ export class MappedPerimeterWalls {
       node.rotation.set(0,0,0);
       corners.forEach(({x,z,panel:p},i)=>{
         const fence=isFenceStyle(p.style);
-        const width=fence?Math.min(.20,p.depth):p.depth+.055;
+        const width=returnWidth(p);
         node.position.set(x-x0,groundHeight(x,z)-(fence ? .025 : .03),z-z0);
         node.scale.set(width,fence?p.height*.991:p.height+.0525,width);
         node.updateMatrix();

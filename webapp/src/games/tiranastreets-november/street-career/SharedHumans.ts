@@ -417,7 +417,8 @@ export class SharedHumans {
         a.glance?.restore();
         this.pose(a,n,time,a.poseTime,held);
         a.glance?.sample(viewer.x-a.root.position.x,viewer.z-a.root.position.z,yaw,a.poseTime,
-          discontinuity,!battery&&!this.calm?.matches&&onScreen&&neutralCivilianPose(n,a.gaitSpeed));
+          discontinuity,!battery&&!this.calm?.matches&&onScreen&&neutralCivilianPose(n,a.gaitSpeed),
+          n.behavior==='yield' ? n.lookYaw??0 : undefined);
         a.poseTime=0;
         this.held.pose(`shared-${n.id}`,a.root,n,time,held);
       }else if(first||onScreen&&(!royale||n.health<=0))this.held.pose(`shared-${n.id}`,a.root,n,time);

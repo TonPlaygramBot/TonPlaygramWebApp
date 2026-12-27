@@ -16,7 +16,7 @@ export function MarchBanner({game, march, hall}: Props & {hall?:{name:string;ent
   const [failed, setFailed] = useState(false);
   const {joined, name, loading, canJoin, phase, target, targetDistance} = march;
   const title = phase === 'gathering' ? 'Gathering' : phase === 'recovery' ? 'Recovery' : 'Revolucion';
-  const result = game.profile.city.last;
+  const result = game.profile.city.results?.find(r=>r?.serial===march.serial) ?? game.profile.city.last;
   const settled = result?.serial===march.serial && phase==='recovery';
   const hint = settled ? result.owner==='marchers' ? 'The march took the square' : 'The crowd dispersed' :
     loading ? 'Preparing the crowd…' : march.hint ||

@@ -238,7 +238,7 @@ export class MappedBuildingCells {
   buildings=buildings.map(b=>{
    const observed=b.id==='651919189'||b.id==='415633438'||b.id==='1210708943'?OBSERVED_HEIGHTS[b.id]:undefined;
    const estimate=observed??ROOFTOP_HEIGHT_ESTIMATES[b.id as keyof typeof ROOFTOP_HEIGHT_ESTIMATES];
-   return estimate?{...b,h:estimate.height,visualHeightSource:estimate.source,heightBasis:estimate.basis}:reviewedBuildingHeight(b);
+   return estimate?{...b,h:estimate.height,visualHeightSource:estimate.source,heightBasis:estimate.basis}:reviewedBuildingHeight(b,buildings);
   });
   const mapped=buildings.filter(b=>!DEDICATED_ACCESS_BUILDING_IDS.has(String(b.id)));
   this.partyWalls=indexPartyWalls(mapped);

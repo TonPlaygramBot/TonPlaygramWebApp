@@ -24,6 +24,27 @@ export function cityEvents(now, last) {
   });
 }
 
+// Every street has a live encounter in free roam. Stagger the twelve-minute
+// rounds so a neighbouring street can refresh without resetting this one.
+// Reserve an id range above every possible legacy Date slot. The low
+// remainder still validates against the original district ordering.
+const firstOpenRound = Math.ceil(8.64e15 / slot / order.length) + 1;
+export function openCityEvents(now, city) {
+  const last=city?.last;
+  const legacy=last && last.serial < firstOpenRound*order.length
+    ? cityEvents(now,last).find(e=>e.serial===last.serial && e.phase==='recovery') : undefined;
+  return order.map((district,i)=>{
+    const shift=Math.floor(i*slot/order.length);
+    const tick=Math.floor((now-shift)/slot);
+    const serial=(firstOpenRound+tick)*order.length+i;
+    const result=city?.results?.[district];
+    if (legacy?.district===district && result?.serial===legacy.serial) return legacy;
+    const settled=result?.serial===serial;
+    return {...eventSites[district], serial, until:(tick+1)*slot+shift,
+      phase:settled?'recovery':'riot'};
+  });
+}
+
 export function localEvent(events, point, radius = 145) {
   let nearest, best = radius;
   for (const event of events) {
@@ -42,15 +63,26 @@ export function validResult(result) {
 // Select once per simulation update, not per frame or for every city vehicle.
 export function applyCityTraffic(state, events) {
   for (const car of state.traffic) {
-    const nearby = localEvent(events, car, 100);
+    const nearby = streetEvent(events, car, 100);
     car.cityPace = nearby ? { gathering: 4, riot: 2, recovery: 5 }[nearby.phase] : undefined;
   }
   for (const person of state.npcs) {
     if (person.kind !== 'civilian' || person.motion !== 'walk') continue;
-    const nearby = localEvent(events, person, 40);
+    const nearby = streetEvent(events, person, 40);
     if (nearby?.phase === 'riot' && person.health > 0 && !person.cityHost)
       rememberPedestrianThreat(person, nearby, state.elapsed, 2);
   }
+}
+
+// Traffic and passers-by react along the full street, including the end
+// opposite the map pin. Club neighbourhoods keep their existing radii.
+function streetEvent(events, point, radius) {
+  let nearest;
+  for (const e of events) {
+    const distance = districts[e.district] ? marchDistance(e,point) : meters(e,point);
+    if (distance <= radius) { nearest=e; radius=distance; }
+  }
+  return nearest;
 }
 
 // Reserve a local face at each entrance, reusing the ordinary pedestrian

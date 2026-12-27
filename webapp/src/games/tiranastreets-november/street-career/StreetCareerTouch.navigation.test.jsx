@@ -4,6 +4,7 @@ import {expect,it,vi} from 'vitest';
 import {StreetCareerGame} from './StreetCareerGame';
 import {StreetInput} from './StreetInput';
 import {CityAppBoundary, retryableApp} from './city/CityAppBoundary';
+import {openCityEvents} from './city/events.mjs';
 import {CITY_VENUES, careerReturnRoute} from './city/venues.mjs';
 
 let localPlayer, game;
@@ -195,8 +196,9 @@ it.each([false,true])('enters a hall on foot, preserving the right table on retu
   }
 });
 
+const marchNow = 7*720000;
 const march = {
-  serial:7,name:'Piramida',phase:'riot',distance:14,canJoin:true,joined:false,
+  serial:openCityEvents(marchNow,{}).find(e=>e.district===1).serial,name:'Piramida',phase:'riot',distance:14,canJoin:true,joined:false,
   kit:'chalk',health:78,stamina:32,rounds:0,progress:.45,near:false,
   ammo:{chalk:12,ink:16,nova:3,flare:6,bloom:5},
   target:{name:'Rally',id:'march-target-1',x:89,z:511},targetDistance:11
@@ -298,7 +300,7 @@ it('joins and leaves on the street with the same camera, joystick, inventory and
 }));
 
 it('routes via Tirana Live and resumes the same Career after joining, without reopening on an expired event',()=>cityHud(async(host,show,runtime)=>{
-  vi.spyOn(Date,'now').mockReturnValue(march.serial*720000);
+  vi.spyOn(Date,'now').mockReturnValue(marchNow);
   const byLabel=label=>host.querySelector('[aria-label="'+label+'"]');
   const phone=()=>{
     act(()=>byLabel('Open game phone').click());
@@ -308,6 +310,7 @@ it('routes via Tirana Live and resumes the same Career after joining, without re
   };
   show(undefined);
   phone();
+  for(const site of openCityEvents(marchNow,{})) expect(host.querySelector('.tl').textContent).toContain(site.name);
   act(()=>byLabel('Route to Revolucion').click());
   expect(game.setDestination).toHaveBeenCalledWith({id:'march-1',x:89,z:500,name:'Piramida'});
   expect(runtime.paused).toBe(false);
@@ -332,7 +335,7 @@ it('routes via Tirana Live and resumes the same Career after joining, without re
 
 it('isolates a broken Tirana Live panel, retries and returns to the still-mounted street',()=>cityHud(async(host,show,runtime)=>{
   vi.spyOn(console,'error').mockImplementation(()=>{});
-  vi.spyOn(Date,'now').mockReturnValue(march.serial*720000);
+  vi.spyOn(Date,'now').mockReturnValue(marchNow);
   const dispose=vi.spyOn(runtime,'dispose');
   show(march);
   let fail=true;

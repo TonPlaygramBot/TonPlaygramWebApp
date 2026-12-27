@@ -608,11 +608,20 @@ export function updateCityLife(state, dt, env, mission) {
       }
       const nearbyPeople=peopleGrid.near(n.x,n.z,10),neighbors=crowdNeighbors(n,nearbyPeople);
       const intent=greetingIntent(n,state.elapsed,nearVehicles,env.clear)??
-        pedestrianIntent(n,state,nearVehicles,nearbyPeople,env.world,neighbors,players,env.clear);
+        pedestrianIntent(n,state,nearVehicles,nearbyPeople,env.world,neighbors,players,env.clear,vehicleSize);
       n.speed=0;
       if(intent.speed>0)walkTo(intent.goal,intent.speed,.4);
       else if(Number.isFinite(intent.glance)){
-        const turn=intent.glance-n.heading;
+        let target=intent.glance;
+        if(state.mode==='solo' && n.behavior==='yield' && n.motion==='walk'){
+          // A glance starts with the head. Keep the shoes aligned with the
+          // route instead of pivoting the whole actor toward every vehicle.
+          const walking=Math.atan2(n.x-intent.goal.x,n.z-intent.goal.z);
+          const turn=target-walking;
+          n.lookYaw=.72*Math.atan2(Math.sin(turn),Math.cos(turn));
+          target-=n.lookYaw;
+        }
+        const turn=target-n.heading;
         n.heading+=Math.atan2(Math.sin(turn),Math.cos(turn))*Math.min(1,npcDt*5);
       }
       const beforeX=n.x,beforeZ=n.z;

@@ -1,4 +1,4 @@
-import { cityEvents, eventSites, localEvent, meters, validResult } from './events.mjs';
+import { openCityEvents, eventSites, localEvent, meters, validResult } from './events.mjs';
 
 export const hosts = [
   ['blloku','Lira','Club manager','Billiards club','Brackets','Outgoing','Komuna e Parisit',15],
@@ -31,10 +31,16 @@ export function normalizeCity(raw) {
     const entry = v.leagues?.[key];
     if (Number.isSafeInteger(entry?.period)) leagues[key] = { period:entry.period, jobs:count(entry.jobs), xp:count(entry.xp) };
   }
-  return {version:1, contacts, xp:count(v.xp), jobs:count(v.jobs),
+  const results=eventSites.map(({district})=>{
+    const saved=v.results?.[district];
+    const entry=validResult(saved) && saved.district===district ? saved : last;
+    return validResult(entry) && entry.district===district
+      ? {serial:entry.serial,district,owner:entry.owner} : null;
+  });
+  return {version:1, results, contacts, xp:count(v.xp), jobs:count(v.jobs),
     job:job && hostFor(job.from) && hostFor(job.to) && job.from !== job.to ? { from:job.from, to:job.to } : null,
     leagues, trophies:count(v.trophies),
-    last:validResult(last) ? {serial:last.serial,district:last.district,owner:last.owner} : null,
+    last:validResult(last) ? results[last.district] : null,
     news:(Array.isArray(v.news) ? v.news : []).filter(n=>typeof n==='string').slice(0,12).map(n=>n.slice(0,140)) };
 }
 function record(city, text) {
@@ -42,8 +48,9 @@ function record(city, text) {
   city.news.length = Math.min(city.news.length, 12);
 }
 export function resolveEvent(city, result) {
-  if (!validResult(result) || city.last?.serial >= result.serial) return false;
-  city.last = { serial:result.serial, district:result.district, owner:result.owner };
+  if (!validResult(result)) return false;
+  if (city.results[result.district]?.serial >= result.serial) return false;
+  city.last = city.results[result.district] = { serial:result.serial, district:result.district, owner:result.owner };
   const site = eventSites[result.district];
   record(city, site.name + (result.owner === 'marchers' ? ' · The march took the square. Local organisers need supplies.' :
     ' · The gathering dispersed. Recovery deliveries are open.'));
@@ -52,7 +59,7 @@ export function resolveEvent(city, result) {
 export function contactAt(city, venue, now) {
   const person = hostFor(venue.home ?? venue.id), memory = city.contacts[person.id];
   const shift = ((Math.floor(now / 3600000) + 1 - person.hour) % 24 + 24) % 24;
-  const phase = localEvent(cityEvents(now, city.last), venue, 225)?.phase || 'normal';
+  const phase = localEvent(openCityEvents(now, city), venue, 225)?.phase || 'normal';
   const routine = phase === 'riot' ? 'Helping at the entrance' : phase === 'recovery' ? 'Restocking' :
     shift < 8 ? 'On shift' : shift < 12 ? 'Hosting friends' : 'Off shift';
   return { ...person, ...memory, phase, routine, mood:phase === 'riot' ? 'Concerned' :

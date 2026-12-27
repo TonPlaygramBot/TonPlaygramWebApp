@@ -34,10 +34,16 @@ export class CareerDistricts {
   private failureUntil=0;
   private previous={x:0,z:0};
   private suppressed=false;
+  private optedOut?:number;
   active?:CareerMarch;
   get joined() { return !!this.active?.joined; }
 
-  constructor(private renderer:StreetRenderer, private loadLayer=load) {}
+  private readonly renderer:StreetRenderer;
+  private readonly loadLayer:typeof load;
+  constructor(renderer:StreetRenderer, loadLayer=load) {
+    this.renderer=renderer;
+    this.loadLayer=loadLayer;
+  }
 
   sync(events:Site[], player:Point) {
     const site:Site|undefined = streamedMarch(events,player,this.site);
@@ -47,7 +53,10 @@ export class CareerDistricts {
         (!site || this.active || this.preparing || Date.now()<this.failureUntil)) return;
     const serialChanged = this.site?.serial!==site?.serial;
     if (!site) { this.clear(); return; }
-    if (serialChanged || site.phase!=='riot') this.leave();
+    if (serialChanged || site.phase!=='riot') {
+      this.leave();
+      this.optedOut=undefined;
+    }
     this.site = site;
     if (this.active && !serialChanged) {
       this.active.event=site;
@@ -90,11 +99,13 @@ export class CareerDistricts {
   join(serial:number, player:Point, paused:boolean, volume:number) {
     if (!this.active || this.site?.serial!==serial || !this.eligible(player)) return false;
     if (!this.active.join(player,this.renderer.yaw,this.renderer.pitch)) return false;
+    this.optedOut=undefined;
     if (!paused) this.resume(volume);
     return true;
   }
-  leave() {
+  leave(manual=false) {
     if (!this.joined) return;
+    if (manual) this.optedOut=this.site?.serial;
     this.active!.leave();
     this.audio?.enable(false);
     this.renderer.marchPose=undefined;
@@ -130,6 +141,21 @@ export class CareerDistricts {
   before(position:Point) {
     this.previous.x=position.x;
     this.previous.z=position.z;
+  }
+
+  // Walking through the centre is enough. Keep the outer pavement available
+  // to bystanders, and never take over on spawn, a camera turn or a teleport.
+  walkIn(sim:StreetSimulation, elevation:number) {
+    const m=this.active, site=this.site;
+    if (!m || !site || m.joined || site.phase!=='riot' || m.owner) return;
+    const p=sim.player, distance=marchDistance(site,p);
+    if (distance>17) this.optedOut=undefined;
+    if (this.optedOut===site.serial || distance>8 || elevation>=1.5 ||
+        !sim.body.grounded || sim.body.resting || sim.access.travel || sim.access.binoculars ||
+        sim.lanaSki?.current || p.carId || p.aircraftId || p.arrest || p.health<=0 ||
+        sim.intent.fire || !(sim.intent.x || sim.intent.y)) return;
+    const moved=meters(this.previous,p);
+    if (moved>.0001 && moved<1 && this.eligible(p)) return site.serial;
   }
 
   step(sim:StreetSimulation, dt:number, elevation:number) {
@@ -192,12 +218,12 @@ export class CareerDistricts {
     const hint=this.failureUntil ? 'Crowd unavailable · retrying shortly' :
       e.phase==='recovery' ? (m?.owner==='marchers'?'Rally complete':'Streets reopening') :
       e.phase==='gathering' ? 'The crowd is gathering' :
-      !m?.joined ? (!canVisit?'Approach on foot':'') :
+      !m?.joined ? (!canVisit?'Approach on foot':this.optedOut===e.serial?'Watching · Join to return':'Walk into the crowd to take part') :
       s?.contact.risk ? 'Hold Guard · break contact' :
       s?.duel.messageTime ? s.duel.message :
       u?.calling ? 'Rally in progress' : 'Rallies '+(u?.rounds??0)+'/2 · '+(u?.near?'Tap Rally':'Reach the marker');
     return {serial:e.serial,name:e.name,phase:e.phase as MarchStatus['phase'],
-      distance:meters(player,target??e),joined:!!m?.joined,loading:this.preparing,
+      distance:m?.joined && target ? meters(player,target) : marchDistance(e,player),joined:!!m?.joined,loading:this.preparing,
       canJoin:canVisit && this.eligible(player),rounds:u?.rounds??0,progress:u?.progress??0,
       near:!!u?.near,target,targetDistance:target?meters(player,target):undefined,hint,
       kit:(m?.kit??'chalk') as Kit,ammo:{...v?.ammo},health:v?.health??100,stamina:s?.stamina??100,busy:!!v?.action};
@@ -205,6 +231,7 @@ export class CareerDistricts {
 
   clear() {
     ++this.generation;
+    this.optedOut=undefined;
     this.leave();
     this.preparing=false;
     this.site=undefined;

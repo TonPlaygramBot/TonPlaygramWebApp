@@ -9,4 +9,4 @@ export const REVIEWED_BUILDING_HEIGHTS:Readonly<Record<string,{
 } | {
  method:'photo';photo:string;use:string;cm:number[];wall:number;
 })>>;
-export function reviewedBuildingHeight<T extends {id:string|number;h:number}>(building:T):T;
+export function reviewedBuildingHeight<T extends {id:string|number;h:number}>(building:T,buildings?:readonly unknown[]):T;

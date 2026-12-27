@@ -227,6 +227,19 @@ describe.each(['checkersbattleroyal', 'poolroyale'])('%s shared live video', (de
     });
   }
 
+  if (defaultGame === 'poolroyale') {
+    it.each(['ai', 'friends', 'friends&room=ABC234'])('keeps Air Hockey elimination outside live avatar rooms (%s)', async (mode) => {
+      gameSlug = 'airhockey';
+      await mount('?type=elimination&mode=' + mode);
+      await act(async () => window.dispatchEvent(new CustomEvent('tonplaygram:live-avatar:start', { detail: { gameSlug } })));
+      await frame();
+      expect(button('Take shot')).not.toBeNull();
+      expect(container.querySelector('[data-live-avatar-ui]')).toBeNull();
+      expect(getUserMedia).not.toHaveBeenCalled();
+      expect(socket.emit).not.toHaveBeenCalledWith('liveChat:join', expect.anything());
+    });
+  }
+
   it('uses one room for both sides while separating matches and other games', () => {
     const params = new URLSearchParams('mode=online&tableId=match-42&accountId=one&side=light');
     const rival = new URLSearchParams('mode=online&tableId=match-42&accountId=two&side=dark');
