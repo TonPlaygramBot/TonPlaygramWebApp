@@ -7,7 +7,7 @@ import {MeshoptDecoder} from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 import {clone} from 'three/examples/jsm/utils/SkeletonUtils.js';
 import {ORIGINAL_TURI_URL, selectedPlayerUrl} from './playerCatalog.mjs';
 import {prepareTuriWardrobe} from './turiWardrobe.mjs';
-import {prepareTuriPortrait} from './turiPortrait.mjs';
+import {prepareTuriPortrait, prepareTiranaPortrait, setTiranaPortraitDetail} from './turiPortrait.mjs';
 
 async function load(url) {
   const bytes = await readFile(new URL('../../../public' + url, import.meta.url));
@@ -90,7 +90,66 @@ test('legacy Turi keeps the original shaders', async () => {
   };
   const keys = capture();
   assert.ok(keys.length);
-  const release = prepareTuriPortrait(scene);
-  assert.deepEqual(capture(), keys);
+  for (const prepare of [prepareTuriPortrait, prepareTiranaPortrait]) {
+    const release = prepare(scene, {maxAnisotropy: 16, high: true});
+    assert.deepEqual(capture(), keys);
+    release();
+  }
+});
+
+test('Tirana lights the corrected Hija atlas once and retains the original shader outside the city', async () => {
+  const model = await load(selectedPlayerUrl());
+  let head;
+  model.traverse(o => {if (o.material?.name === 'Turi multi-view head') head = o;});
+  const source = head.material;
+  const shared = prepareTuriPortrait(model);
+  const bakedKey = head.material.customProgramCacheKey();
+  const baked = {...T.ShaderLib.standard};
+  head.material.onBeforeCompile(baked);
+  assert.doesNotMatch(baked.fragmentShader, /diffuseColor.rgb = totalEmissiveRadiance/);
+  shared();
+  const release = prepareTiranaPortrait(model, {maxAnisotropy: 2, high: true});
+  const lit = {...T.ShaderLib.standard};
+  head.material.onBeforeCompile(lit);
+  assert.equal(head.material.emissiveMap.source, source.emissiveMap.source);
+  assert.equal(head.material.emissiveMap.anisotropy, 2);
+  assert.notEqual(head.material.customProgramCacheKey(), bakedKey);
+  assert.equal(lit.fragmentShader.split('#include <emissivemap_fragment>').length, 2);
+  const shade = lit.fragmentShader.indexOf('diffuseColor.rgb = totalEmissiveRadiance');
+  assert.ok(shade > lit.fragmentShader.indexOf('nape * speckle'));
+  assert.match(lit.fragmentShader, /beard \* \(1.0 - lip\) \* fleck/);
+  assert.ok(shade < lit.fragmentShader.indexOf('#include <lights_physical_fragment>'));
+  const normals = lit.vertexShader.indexOf('objectNormal = normalize(mix(');
+  assert.ok(normals > 0 && normals < lit.vertexShader.indexOf('#include <skinnormal_vertex>'));
   release();
+  assert.equal(head.material, source);
+});
+
+test('High filters only Hija’s colour maps up to the GPU limit, including live wardrobe clones', async () => {
+  const model = await load(selectedPlayerUrl());
+  for (const limit of [4, 12, 16, 32]) {
+    const release = prepareTiranaPortrait(model, {maxAnisotropy: limit, high: true});
+    const actor = clone(model);
+    const maps = [];
+    let normal;
+    actor.traverse(o => {
+      if (!o.isSkinnedMesh) return;
+      maps.push(o.material.map || o.material.emissiveMap);
+      if (o.material.normalMap) normal = o.material.normalMap;
+    });
+    assert.equal(maps.length, 3);
+    assert.ok(maps.every(map => map.anisotropy === Math.min(limit, 16)));
+    assert.equal(normal.anisotropy, Math.min(limit, 8));
+    const versions = maps.map(map => map.version);
+    setTiranaPortraitDetail(model, true);
+    assert.deepEqual(maps.map(map => map.version), versions);
+    setTiranaPortraitDetail(model, false);
+    assert.ok(maps.every(map => map.anisotropy === Math.min(limit, 8)));
+    setTiranaPortraitDetail(model, true);
+    assert.ok(maps.every(map => map.anisotropy === Math.min(limit, 16)));
+    setTiranaPortraitDetail(model, false);
+    release(actor);
+    setTiranaPortraitDetail(model, true);
+    assert.ok(maps.every(map => map.anisotropy === Math.min(limit, 8)));
+  }
 });

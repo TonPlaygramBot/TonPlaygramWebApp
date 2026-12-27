@@ -245,8 +245,7 @@ export class FirstPersonBody {
     this.lowPose = useTuriRig ? new TuriLowPose(actor.group,this.bones) : undefined;
     this.momentum = useTuriRig ? new TuriMomentum(this.bones) : undefined;
     this.clipPose.clear();
-    // Three skips unchanged tracks when paused. Save the full unmodified
-    // sample, including both knees, ankles and toes, before applying IK.
+    // Cache the raw mixer output before applying any presentation layers.
     if(useTuriRig) for(const bone of this.bones.values())
       this.clipPose.set(bone,bone.quaternion.clone());
     this.rests.clear();
@@ -498,7 +497,10 @@ export class FirstPersonBody {
     this.motion = motion;
     // Scale the walk/run clip, not the mixer's clock: fading must take the same
     // real time at a slow walk as at a sprint. Keep unkeyed IK joints fresh.
-    for (const [bone, rest] of this.rests) bone.quaternion.copy(rest);
+    // Three skips writing unchanged samples even while time advances.
+    // Hija's idle holds the fingertips curled for the whole clip. Restore
+    // that sample, so a held key never falls back to the flat bind pose.
+    for (const [bone, rest] of this.rests) bone.quaternion.copy(this.clipPose.get(bone) ?? rest);
     // The skeleton faces the camera/weapon while movement may be sideways or
     // backward. Redirect the lower-body stride in the actor's local frame.
     const travelSpeed=Math.hypot(b.travelX,b.travelZ);
@@ -532,9 +534,6 @@ export class FirstPersonBody {
       action.setEffectiveTimeScale(moving && locomotion ? (unarmed ? authoredCadence ?? groundCadence(speed,runningClip) :
         T.MathUtils.clamp(speed / (runningClip ? 5.4 : 1.45), .15, 2.3)) : outgoingCadence ?? 1);
     }
-    // Avoid accumulating the previous frame’s procedural offsets on pause.
-    if(dt===0)
-      for(const [bone,pose] of this.clipPose)bone.quaternion.copy(pose);
     actor.mixer?.update(dt);
     for(const [bone,pose] of this.clipPose)pose.copy(bone.quaternion);
     const walkWeight=this.turiArms && actor.walk?.enabled && actor.walk.isScheduled()
