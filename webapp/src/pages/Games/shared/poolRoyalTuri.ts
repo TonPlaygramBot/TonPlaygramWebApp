@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { turiGroundCadence } from '../../../games/tiranastreets-november/street-career/groundMotion.mjs';
 import { MOTOR } from '../../../games/tiranastreets-november/street-career/playerCore.mjs';
-import { CFG, type HumanMotionFrame, type HumanRig } from './poolRoyalReferenceHuman.ts';
-import type { PoolRoyalFeet } from './poolRoyalHumanMovement.ts';
+import { CFG, type HumanRig } from './poolRoyalReferenceHuman.ts';
+import type { PoolRoyalFeet, PoolRoyalMovement } from './poolRoyalHumanMovement.ts';
 
 // Height of the original billiards reference GLB, before its scene scale.
 // Both seats must use the same solver space even when their models differ.
@@ -69,9 +69,12 @@ export function createBilliardTuriWalk(human: HumanRig, feet: PoolRoyalFeet) {
   return {
     get time() { return time; },
     get weight() { return weight; },
-    update(motion: HumanMotionFrame, dt: number) {
+    update(motion: PoolRoyalMovement, dt: number) {
       if (dt > 0) {
-        const speed = motion.distance / (dt * units);
+        // The authored clip walks forward. Leave a backward or lateral
+        // adjustment to the planted feet already solved for this frame.
+        const { velocity, yaw } = motion;
+        const speed = Math.max(0, -velocity.x * Math.sin(yaw) - velocity.z * Math.cos(yaw)) / units;
         // Never march in place while the player pivots or waits for a shot.
         if (speed > 0) {
           const cadence = turiGroundCadence(speed, clip.name, clip.duration)!;
