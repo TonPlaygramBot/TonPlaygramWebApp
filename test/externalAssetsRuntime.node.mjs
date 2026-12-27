@@ -159,3 +159,15 @@ test('page download interceptor preserves authenticated and verification request
   await context.fetch(asset);
   assert.equal(cacheLookups, 1, 'ordinary public requests still inspect completed downloads');
 });
+
+test('asset lookup recovers from a near match preceding an overlapping source', () => {
+  const map = {
+    'abcabcab-no': '/unused',
+    'abcabcabc': '/full',
+    'abc': '/short'
+  };
+  assert.equal(replaceExternalAssetUrls('abcabcabcabc!', map), '/full/short!');
+  assert.equal(replaceExternalAssetUrls('abcabcabc', {
+    'abcabcab-no': '/unused', 'bcabcabc': '/nested'
+  }), 'a/nested');
+});
