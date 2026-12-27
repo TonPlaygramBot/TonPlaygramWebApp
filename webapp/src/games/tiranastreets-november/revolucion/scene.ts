@@ -871,6 +871,7 @@ function buildMarch(
       drone.position.z += ((overhead?.z ?? p.z - 16) - drone.position.z) * follow;
       drone.position.y = 5.1 + .28 * Math.sin(time * 2);
       drone.rotation.set(0, time * .56, calm ? 0 : .12 * Math.sin(time * 3));
+      drone.spin(calm ? 0 : time * 20.16);
     }
     hazards.forEach((area, i) => area.update(march.hazards[i], time, reduceMotion.matches, free));
     ripples.update(march.slip, reduceMotion.matches);

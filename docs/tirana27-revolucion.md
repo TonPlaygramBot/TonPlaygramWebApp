@@ -1,8 +1,19 @@
 # Tirana 27 · Revolucion
 
-Open **Games → Tirana 27 → Play Revolucion** or visit `/games/tiranastreets?mode=revolucion`. **Free Protest** is the only playable mode on this route. Turi can start in any of seven districts, walk between them and explore the open spaces along the way. Street Career has its own entry in the Tirana 27 lobby.
+Open **Games → Tirana 27 → Career → Play / Continue** and explore on foot. The direct Career route is `/games/tiranastreets?mode=ai&activity=street-career`. The separate Free Protest route `/games/tiranastreets?mode=revolucion` is still available.
 
-## Starting a run
+## Career free roam
+
+Walk into a gathering or press **Join** while on foot. A result, a change in the street calendar or a sidestep does not end your visit. Press **Leave** to watch, or walk away to continue exploring. Entering a vehicle, going down or entering Career custody also ends participation. This integration uses the same player, inventory, movement, camera and city as the rest of solo free roam.
+
+- On foot, press **Rally** on the inventory rail to use the six Revolucion items on any street. Select an item by touch or keys 1–6. **Gear** brings back the Career loadout. The Revolucion bag is shared across streets for the current session. A manual exit holsters it. Walking away keeps your selection.
+- In **Tirana Live**, use **Crowd deliveries** to route to a pickup. On foot near a participating host, choose Flaka, fireworks, masks or goggles. Follow the route, get within 12 metres of the gathering on foot, then use **Hand over to the crowd**. Up to four eligible marchers receive supplies. An undelivered parcel survives a saved Career session. A completed run grants local XP and host trust. A cancelled order grants neither.
+- In quiet neighbourhoods plainclothes officers, Shqiponjat and Operacionalja use the existing patrol roster. Witnessed incidents start a warning or pursuit. A patrol can follow a car, stop and chase on foot, then return to its car.
+- On a major withdrawal a limited group of fit officers heads toward a civic building by street distance. Marchers move to a nearby active group closer to Piramida or to Piramida itself. Approaching groups avoid occupied bays and the host city's solid geometry. The receiving group gains morale on arrival. The moving groups share a budget of 24 people and update at 15 Hz.
+
+## Standalone Free Protest
+
+### Starting a run
 
 The launch screen starts with 100 participants, at the Pyramid. Choose 30, 60 or 100. The roster shows the split between protesters and officers. Pick a weather preset, time of day and starting district. The two galleries still preview vehicles and formations. Start Free Protest, reach the gathering and hold Rally or earn points with Kit. **Restart simulation** resets the current run. It leaves the older campaign save `tirana27.revolucion.v1` untouched.
 
@@ -18,7 +29,7 @@ One available officer per active gathering can run over with an extinguisher. Th
 
 Each side counts people with active injuries once per district. Six injured marchers start a six-second withdrawal that suspends new calls. Six injured officers recall available patrols and FNSH, including when the vehicle bays are empty. A withdrawal caused solely by truck condition only recalls FNSH. Both sides can fall back at once. Staying above the threshold does not keep restarting either clock.
 
-Two FNSH karts carry a driver and a passenger each behind the formation. One passenger uses the existing gas warning, flight and return sequence. The other has a rubber round that checks the path to the first contact. They need a visible attack to start aiming. A warning can be interrupted and the karts stop starting actions during a withdrawal. The gas passenger checks for encounters near the landing point again before release. A formation retreat cancels pending kart shots before they can register a hit or start a new cloud.
+Two FNSH quad bikes carry a driver and a passenger each behind the formation. One passenger uses the existing gas warning, flight and return sequence. The other has a rubber round that checks the path to the first contact. They need a visible attack to start aiming. A warning can be interrupted and the quad bikes stop starting actions during a withdrawal. The gas passenger checks for encounters near the landing point again before release. A formation retreat cancels pending passenger shots before they can register a hit or start a new cloud.
 
 The two white Career police vans have separate bays behind the line. One stays available for custody. On a group withdrawal, up to two available FNSH officers can board the transport through the side door. It travels down the local service lane toward the nearest eligible civic approach, then returns. The path ends at the district boundary. Other officers hold the fallback line.
 
@@ -109,7 +120,7 @@ During one run, each district remembers completed calls, passes, tag score, clea
 
 ### Walking beyond the kerb
 
-Free Protest allocates no player vehicles or parking prompts. The two FNSH support karts still use their own roster. Turi can walk on pavements, road surfaces and lawns inside the central map. The foot sweep checks mapped buildings, water, garden walls and hedges. Decks retain their crossing heights. Paths for traffic and staged photo walks keep their existing route network. A compass pin reconnects a walker on open ground to a visible route where one is available.
+Free Protest allocates no player vehicles or parking prompts. The two FNSH support quad bikes still use their own roster. Turi can walk on pavements, road surfaces and lawns inside the central map. The foot sweep checks mapped buildings, water, garden walls and hedges. Decks retain their crossing heights. Paths for traffic and staged photo walks keep their existing route network. A compass pin reconnects a walker on open ground to a visible route where one is available.
 
 See the [Toptani storefront sources](revolucion-toptani-frontages.md) and [park and café sources](tirana27-revolucion-park-frontages.md) for the photographed details and the artistic estimates.
 
@@ -254,13 +265,17 @@ During an active Free Protest gathering, available FNSH members can break from t
 
 At all seven Free Protest gatherings, the arresting officer escorts the detainee to a separate Sprinter. A single baton motion across the shoulder or upper back plays during the walk. The sound and body reaction share a simulation tick. It cannot apply additional damage or prolong a stun. The pair walks around vehicles and waits for the passenger door. The passenger steps up, ducks and disappears inside as the door closes. The same vehicle can take successive passengers. Medical transfers use their own door on the other van.
 
-For Turi the arrest decides the outcome immediately. The camera follows the pair before showing the result. Pause freezes the trip, **Kalo** skips it and **Vazhdo në qytet** returns Turi outside the van. A sealed route times out without crediting a delivery. Street patrol encounters outside gatherings keep the previous result flow.
+During an escort, existing projectiles and active fire patches can still reach the escorting officer. A valid hit before the door closes releases the person held by that officer. Other transfers continue. A freed marcher has two seconds to move away. Turi regains the previous view and equipment with a short recovery window. Only a completed transfer increments the van count.
+
+In Career, the street motor checks the walk against the city. A blocked pavement ends the attempt without dragging the player through geometry. The visible third-person body can step into the van while the street collider stays on the pavement. After the handover, Turi can continue on the same street. In standalone Free Protest the camera follows the pair, pause freezes the trip, **Kalo** skips to the result and **Vazhdo në qytet** returns Turi outside the van.
 
 ### FNSH assistance and lost equipment
 
 In Free Protest, a Guri or Llastiqe hit on an exposed head can bring an officer down. Two available colleagues must reach opposite sides before they can move the patient. An exposed FNSH leg hit uses one walking companion. The stone sweep follows two separate legs based on rig dimensions, heading and relative motion. It does not sample the animated boot mesh every frame. An intervening shield, wall or vehicle takes priority.
 
 The crew follows the street to the FNSH Sprinter reserved for injured officers. The van sits farther along the verge at Teatri and Rruga e Durrësit to clear a tree and a building. Helpers release if they lose contact or meet an obstruction on the way to the kerb. A patient without a crew has a 6.4 s recovery window. The clock allows extra travel time once the crew establishes contact, with a timeout for a blocked route.
+
+The crew retreats toward the police side. If reaching the parked van would take the patient through the crowd, the crew gives care behind the line. A direct impact can interrupt an assisting officer. The crew lets go before movement, and an available colleague can take over. The patient and the medical doorway stay protected. Ground fire cannot pull one helper off a shared carry path.
 
 One group at a time uses the sliding door. A new passage waits if the van is alight. The running board extends, the patient crosses the threshold and the helpers step back. The evacuation counter increments once the door closes with the patient inside. The officer stays out of street collisions and encounters during care. After six seconds the same officer can leave through the door, walk back to the kerb and rejoin with 2.4 s of grace. Crew, patient and van share the district clock when Turi leaves or returns. The original model, collision outline and glass damage persist through each opening.
 

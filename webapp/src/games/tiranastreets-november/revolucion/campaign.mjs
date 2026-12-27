@@ -9,7 +9,7 @@ import { changeRide, drive, updateParking } from './cityRide.mjs';
 import { stepTraffic, endTraffic, stepDeparture } from './cityTraffic.mjs';
 import { stepStreetKit } from './streetKit.mjs';
 import { startTour, walkOut, tourConfig, tryLeave, stepWalk, scoreTour, joinDistrict } from './cityTour.mjs';
-import { startArcade, prepareArcade, finishArcade } from './arcade.mjs';
+import { advanceEscortShots, startArcade, prepareArcade, finishArcade } from './arcade.mjs';
 import { updateObstacles, resolveObstacles } from './streetObstacles.mjs';
 import { moveDrone } from './streetStatus.mjs';
 import { stepLight } from './mistLight.mjs';
@@ -479,7 +479,11 @@ function liveActivities(s, input, dt) {
 // Mutate one live simulation. Callers pause by not stepping, and drain events after each frame.
 export function step(s, input, dt, streetMotor = false) {
   if (s.outcome === 'arrested' && s.player.custodyPose) {
+    if (s.paused || !(dt>0)) return;
+    advanceEscortShots(s,dt);
+    const delivered=s.session.inCustody;
     stepCustody(s,dt);
+    if (!delivered && s.outcome==='arrested' && (s.session.inCustody || !s.player.custodyPose)) scoreTour(s);
     return;
   }
   s.resistTapped = !!input.resistTap;
@@ -542,7 +546,8 @@ export function step(s, input, dt, streetMotor = false) {
     if (s.tour) resolveObstacles(s,dt);
     stepRecovery(s,dt);
     if (s.tour?.supplies && !s.session.field?.player.rescue) collectSupplies(s,dt);
-    scoreTour(s,dt);
+    // An interrupted transfer must not award the district to police.
+    if (!s.player.custodyPose) scoreTour(s,dt);
     return;
   }
   walk(s, input, dt);

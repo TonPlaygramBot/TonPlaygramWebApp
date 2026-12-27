@@ -1,3 +1,4 @@
+import { DistrictFlow } from './districtFlow.mjs';
 import { begin, step } from '../../revolucion/campaign.mjs';
 import { preset } from '../../revolucion/session.mjs';
 import { districts, toLocal, toWorld } from '../../revolucion/cityWalk.mjs';
@@ -8,6 +9,7 @@ import { hasRails, slideRails } from '../../revolucion/railCollision.mjs';
 import { commandArcade, cancelArcade, kits } from '../../revolucion/arcade.mjs';
 import { arcadeGrip, inkGesture, novaFrame } from '../../revolucion/arcadeGrip.mjs';
 import { createResponse, strideScale } from '../../revolucion/playerResponse.mjs';
+import { leaveCustody } from '../../revolucion/custody.mjs';
 import { resetLiveContact } from '../../revolucion/contact.mjs';
 import { resetObstacles } from '../../revolucion/streetObstacles.mjs';
 import { ringRadius } from '../../revolucion/rallyGuide.mjs';
@@ -33,6 +35,7 @@ export class CareerMarch {
       return Math.abs(x)<=8 && z>=-69 && z<=2 ? [{fixture:fixture.id,x,z}] : [];
     });
     this.joined = false;
+    this.escortBlocked = 0;
     this.kit = 'chalk';
     this.pending = 0;
     this.ambient = district(event.district, s.session, s.trucks);
@@ -40,6 +43,7 @@ export class CareerMarch {
     this.action = this.tap = this.guard = this.fire = false;
     this.retarget();
   }
+  createFlow() { return new DistrictFlow(); }
   retarget() {
     const u = this.state.session;
     u.target.x = u.director.focus.x + [-1.5,2.6,0][u.rounds % 3];
@@ -97,7 +101,7 @@ export class CareerMarch {
     session.camera.pitch = duel.player.pitch = pitch;
   }
   select(kind) {
-    if (!this.joined || !Object.hasOwn(kits,kind)) return false;
+    if (!this.joined || this.escorted || !Object.hasOwn(kits,kind)) return false;
     const action = this.state.duel.player.action;
     if (action && action.phase !== 'wind') return false;
     commandArcade(this.state,{type:'select',kind});
@@ -105,7 +109,7 @@ export class CareerMarch {
     return true;
   }
   input(key,held) {
-    if (!this.joined) return;
+    if (!this.joined || this.escorted) return;
     if (key==='action') {
       if (held && !this.action) this.tap = true;
       this.action = held;
@@ -130,8 +134,11 @@ export class CareerMarch {
   leave() {
     if (!this.joined) return;
     this.joined = false;
+    this.escortBlocked=0;
     this.pause();
     const s = this.state, {duel,session:u} = s;
+    leaveCustody(s);
+    if (s.outcome==='arrested') s.outcome='';
     resetLiveContact(s);
     leaveGathering(s);
     this.ambient = s.tour.life.records[this.event.district];
@@ -178,7 +185,19 @@ export class CareerMarch {
     this.retarget();
   }
 
+  get escorted() { return !!this.state.player.custodyPose && this.state.outcome==='arrested'; }
+  get boarding() {
+    return this.escorted && this.state.session.crowd.transfers.some(t=>t.id===-1 && t.inside);
+  }
+  escortPose() {
+    const pose=this.state.player.custodyPose;
+    if (!this.escorted || !pose) return;
+    return {yaw:this.state.session.playerYaw+districts[this.event.district].yaw,
+      speed:pose.stride*2.52,impact:pose.impact,duck:pose.duck,rise:pose.rise,
+      door:this.boarding ? toWorld(this.event.district,this.state.player) : undefined};
+  }
   get pace() {
+    if (this.escorted) return 0;
     const s=this.state, p=s.duel.player;
     if (p.fall || p.stun || s.session.field.player.rescue) return 0;
     return strideScale(s) * (s.stagger ? .28 : this.guard ? .47 : p.action ? .52 : this.action ? .72 : 1);
@@ -210,13 +229,35 @@ export class CareerMarch {
   // Original 60 Hz gameplay, already inside the host fixed step.
   play(dt, position, motion, firstPerson, sim) {
     const s = this.state, u = s.session, local = toLocal(this.event.district,position);
-    this.face(motion.yaw,motion.pitch);
+    const escorted=this.escorted;
+    if (!escorted) this.face(motion.yaw,motion.pitch);
     u.camera.kind = firstPerson ? 'first' : 'follow';
-    Object.assign(s.player,{x:local.x,z:local.z,vx:0,vz:0});
+    // Follow the host motor on the street. The last step inside the van is
+    // local to the transfer, leaving Career's collider outside the door.
+    if (!this.boarding) Object.assign(s.player,{x:local.x,z:local.z,vx:0,vz:0});
     const cars=this.parkedCars(sim);
     u.holdOpening = !u.rounds;
     step(s,{x:motion.x,y:motion.y,sprint:motion.fast,action:this.action || this.tap,
       actionTap:this.tap,guard:this.guard,resistHeld:this.guard},dt,true);
+    // Keep the transfer interactive until the door closes. If an escort
+    // loses contact, custody releases the player in place, without a loss.
+    const ended=s.outcome==='arrested' && (!this.escorted || u.inCustody || this.escortBlocked>1.25);
+    if (ended) {
+      const delivered=u.inCustody;
+      leaveCustody(s);
+      resetLiveContact(s);
+      s.outcome='';
+      s.contact.respite=3;
+      s.stagger=delivered ? .8 : .24;
+      s.duel.message=delivered ? 'Escort complete · Regroup' : 'Contact broken';
+      s.duel.messageTime=2;
+    }
+    if (this.escorted && !escorted) this.pause();
+    if (!this.escorted && (escorted || ended)) {
+      this.escortBlocked=0;
+      Object.assign(s.player,{x:local.x,z:local.z,vx:0,vz:0});
+      this.pause();
+    }
     // The host keeps its own smoke and wreck when the street streams out.
     if (cars) for (const unit of cars) {
       if (!unit.fire || sim.combat.fires.has(unit.id)) continue;
@@ -227,6 +268,7 @@ export class CareerMarch {
       sim.combat.fires.set(unit.id,{car,street:unit,started:sim.state.elapsed,until:sim.state.elapsed+burnSeconds});
     }
     this.tap = false;
+    if (this.escorted) return;
     // Equipping normally levels the standalone camera. Keep the Career view.
     this.face(motion.yaw,motion.pitch);
     if (s.duel.player.selected) this.kit = s.duel.player.selected;
@@ -253,6 +295,11 @@ export class CareerMarch {
   // Same pose clock and palm centres as the emitted projectile and held prop.
   hands() {
     const v = this.state.duel.player;
+    if (this.escorted) {
+      const lift=.12*this.state.player.custodyPose.impact;
+      return {right:{right:.095,height:1.04+lift,forward:.29},
+        left:{right:-.095,height:1.06+lift,forward:.29},open:true};
+    }
     if (!this.joined || v.guard || v.fall) return;
     const kind = v.action?.kind ?? v.selected;
     const right = arcadeGrip(v);

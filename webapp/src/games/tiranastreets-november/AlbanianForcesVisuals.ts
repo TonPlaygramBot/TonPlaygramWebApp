@@ -1,3 +1,4 @@
+import {nameTabs} from './forceNameTabs';
 import {HumanModelLoader} from './HumanModelLoader';
 import {loadCityAssetBytes} from './cityAssetBytes.mjs';
 import {prepareForceUniform} from './forceUniformMaterials';
@@ -8,6 +9,8 @@ import {alignVehicle} from '../tirana-east/terrainTransforms';
 import {forcePersonBudget,forcePoseInterval} from './shared/parliamentCordon.mjs';
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
 import * as T from 'three';
+import {mountPatrolBody} from './patrolSuspension';
+import {PursuitStride} from './forcePursuit';
 import {resetForcePose,poseForce} from './forcePose';
 import type {GLTF} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {clone} from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -17,18 +20,20 @@ import {prepareVehicleMaterials} from './vehicleMaterials';
 import {forceVehicleFor, forceCharacterFor, type ForceAsset} from './shared/albanianForces.mjs';
 import type {Point, NPC, Car} from './shared/engine.mjs';
 
-export type ForceCar = Pick<Car, 'id' | 'x' | 'z' | 'heading' | 'speed' | 'steering' | 'steerAngle' | 'model' | 'forceVehicle' | 'responding'>;
-export type ForceNPC = Pick<NPC, 'id' | 'x' | 'z' | 'heading' | 'speed' | 'kind' | 'motion' | 'health' | 'forceCharacter' | 'anim'> & Partial<Pick<NPC,'weapon'|'aimPitch'|'hitUntil'|'lookYaw'>> & {cordon?:string; y?:number};
-export type ForceFrame = {cars: ForceCar[]; traffic: ForceCar[]; units: ForceCar[]; npcs: ForceNPC[]};
+export type ForceCar = Pick<Car, 'id' | 'x' | 'z' | 'heading' | 'speed' | 'steering' | 'steerAngle' | 'model' | 'forceVehicle' | 'responding' | 'braking' | 'yawRate'>;
+export type ForceNPC = Pick<NPC, 'id' | 'x' | 'z' | 'heading' | 'speed' | 'kind' | 'motion' | 'health' | 'forceCharacter' | 'anim'> & Partial<Pick<NPC,'role'|'weapon'|'aimPitch'|'hitUntil'|'lookYaw'>> & {cordon?:string; y?:number};
+export type ForceFrame = {mode?:string; cars: ForceCar[]; traffic: ForceCar[]; units: ForceCar[]; npcs: ForceNPC[]};
 type Candidate = {key: string; asset: ForceAsset; entity: ForceCar | ForceNPC; distance: number; flashing: boolean};
 type Source = {gltf: GLTF; frame: T.Group; used: number; lod?:ForceLOD;releaseMaterials?:()=>void};
 type Actor = {
   root: T.Group; asset: ForceAsset; wheels: RollingWheel[]; steering: T.Object3D[];
-  lamps: {material: T.MeshStandardMaterial; base: number}[];
+  lamps: {material: T.MeshStandardMaterial; base: number; brake:boolean}[];
+  suspension?:ReturnType<typeof mountPatrolBody>;
   mixer?: T.AnimationMixer; idle?: T.AnimationAction; walk?: T.AnimationAction;
   moving?: boolean;
   height?:number;
   gaitSpeed?:number;
+  stride?:PursuitStride;
   poseTime?:number;
   lod?:boolean;
   releaseBackCode?:()=>void;
@@ -106,24 +111,32 @@ export class AlbanianForcesVisuals {
     }
   }
 
-  private create(key: string, asset: ForceAsset, source: Source): Actor {
+  private create(key: string, asset: ForceAsset, source: Source, role?: string): Actor {
     const root = clone(source.frame) as T.Group;
     const actor: Actor = {root, asset, wheels: asset.category==='vehicle'?authoredRollingWheels(root,asset.wheelRadius):[], steering: [], lamps: []};
     root.name = key;
     root.traverse(o => {
       if (o.name.startsWith('Steer_')) actor.steering.push(o);
       if (o instanceof T.Mesh) {
-        // Only the emergency lenses need private materials for flashing.
+        // Only emergency and brake lenses need private materials for flashing.
         const privateLamp = (m: T.Material) => {
-          if (!(m instanceof T.MeshStandardMaterial) || !m.name.startsWith('Blue emergency')) return m;
+          const brake=m.name.startsWith('Red rear lens');
+          if (!(m instanceof T.MeshStandardMaterial) || (!brake&&!m.name.startsWith('Blue emergency'))) return m;
           const material = m.clone();
-          actor.lamps.push({material, base: m.emissiveIntensity});
+          actor.lamps.push({material, base: m.emissiveIntensity,brake});
           return material;
         };
         o.material = Array.isArray(o.material) ? o.material.map(privateLamp) : privateLamp(o.material);
       }
     });
-    if (asset.id === 'fnsh_officer') {
+    const spine=role==='operacionale' ? root.getObjectByName('spine02') : undefined;
+    if (spine && asset.id==='fnsh_officer') {
+      // Reuse the local vest and the same sewn tabs as the march crew.
+      const tabs=nameTabs('OPERACIONALE');
+      root.children[0].children[0].children[0].add(tabs);
+      spine.attach(tabs);
+      actor.releaseBackCode=()=>{tabs.removeFromParent();disposeWeaponResources([tabs]);};
+    } else if (asset.id === 'fnsh_officer') {
       actor.releaseBackCode = attachFictionalBackCode(root,this.backCodes.codeFor(key));
     }
     if (asset.category === 'person') {
@@ -177,7 +190,7 @@ export class AlbanianForcesVisuals {
       source.used = this.frame;
       let actor = this.actors.get(c.key);
       if (actor && actor.asset.id !== c.asset.id) { this.remove(c.key); actor = undefined; }
-      actor ||= this.create(c.key, c.asset, source);
+      actor ||= this.create(c.key, c.asset, source, (c.entity as ForceNPC).role);
       if((c.entity as ForceNPC).cordon&&source.lod){
         // Four nearby hero uniforms at most; battery uses the same rig at LOD.
         // Hysteresis avoids changing topology repeatedly at the distance edge.
@@ -195,6 +208,7 @@ export class AlbanianForcesVisuals {
       actor.root.position.x+=(e.x-actor.root.position.x)*alpha;
       actor.root.position.z+=(e.z-actor.root.position.z)*alpha;
       actor.root.position.y=ground+(person?.06:.03);
+      const prevYaw=actor.root.rotation.y;
       actor.root.rotation.y += Math.atan2(Math.sin(e.heading + Math.PI - actor.root.rotation.y), Math.cos(e.heading + Math.PI - actor.root.rotation.y)) * (first ? 1 : 1-Math.exp(-Math.max(0,dt)*14));
       if(!person)alignVehicle(actor.root,e.heading+Math.PI);
       actor.root.userData.placed = true;
@@ -205,7 +219,16 @@ export class AlbanianForcesVisuals {
         const moving=actor.gaitSpeed>(actor.moving?.08:.18)&&npc.health>0&&!riding;
         const height=riding?.38:npc.anim==='cover'?-.32:npc.anim==='assist'?-.21:.06;
         actor.height=(actor.height??height)+(height-(actor.height??height))*(1-Math.exp(-dt*(npc.anim==='assist'?8:12)));
-        actor.root.position.y=ground+actor.height;
+        // Only close, moving Career officers need the pursuit layer. A
+        // relocation or a vehicle handoff must not preserve a previous stride.
+        if(relocated||riding||npc.health<=0)actor.stride=undefined;
+        const pursuit=state.mode==='solo'&&moving&&c.distance<(battery?24:46)
+          &&(npc.anim==='run'||npc.anim==='walk'||!npc.anim);
+        if(pursuit&&actor.gaitSpeed>1.9)actor.stride??=new PursuitStride();
+        if(actor.stride){
+          actor.stride.update(pursuit?actor.gaitSpeed:0,dt,dt>0?(actor.root.rotation.y-prevYaw)/dt:0);
+        }
+        actor.root.position.y=ground+actor.height-(actor.stride?.drop??0);
         actor.root.rotation.x = npc.health <= 0 ? -Math.PI / 2 : 0;
         if (actor.moving !== moving) {
           (moving ? actor.walk : actor.idle)?.reset().fadeIn(.18).play();
@@ -223,14 +246,19 @@ export class AlbanianForcesVisuals {
           actor.idle?.setEffectiveTimeScale(1);
           if(npc.health>0)actor.mixer?.update(poseDt);
           poseForce(actor.root,npc.anim||(moving?'walk':'idle'),npc.health>0,poseDt,npc.aimPitch||0,npc.anim==='assist'||npc.anim==='check-in'?undefined:npc.weapon??undefined,
-            time,npc.hitUntil,npc.lookYaw);
+            time,npc.hitUntil,npc.lookYaw,actor.stride);
         }
       } else {
         const car = e as ForceCar;
+        if(state.mode==='solo'&&actor.wheels.length===4){
+          if(car.responding&&!actor.suspension)actor.suspension=mountPatrolBody(actor.root,c.asset.wheelRadius);
+          actor.suspension?.advance(car.speed,car.yawRate??0,!!car.braking,dt,relocated);
+        }
         rollWheels(actor.wheels,car.speed,dt);
         for (const steer of actor.steering) steer.rotation.y = -(car.steerAngle??car.steering*.32);
         actor.lamps.forEach((lamp, i) => {
-          lamp.material.emissiveIntensity = c.flashing && Math.sin(time * 18 + i * Math.PI) > 0 ? 4 : lamp.base;
+          const lit=lamp.brake ? !!car.braking : c.flashing && Math.sin(time * 18 + i * Math.PI)>0;
+          lamp.material.emissiveIntensity=lit?4:lamp.base;
         });
       }
     }

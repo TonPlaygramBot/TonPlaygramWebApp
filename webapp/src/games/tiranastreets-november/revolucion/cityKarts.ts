@@ -272,13 +272,13 @@ export function createCityKarts(turi:Pilot, police?:{responder():T.Group}) {
       if ((unit.x-frame.player.x)**2+(unit.z-frame.player.z)**2>=70**2) continue;
       let crew=response.get(unit.kind);
       if (!crew) {
-        crew=createResponseKartView(kart(template ??= racingTemplate(),true),police,unit.kind);
+        crew=createResponseKartView(police,unit.kind);
         response.set(unit.kind,crew);
-        shade(crew.root,true);
+        shade(crew.frame,true);
         group.add(crew.root);
       }
       crew.root.visible=true;
-      crew.update(unit,frame.elapsed,calm,!!tour.walking);
+      crew.update(unit,calm,!!tour.walking);
     }
     if (ride.active < 0) return;
     if (!ready) ready = patrolDriver(abort.signal).then(source => {

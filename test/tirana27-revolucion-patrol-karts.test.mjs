@@ -391,3 +391,36 @@ test('a moving ambulance slides walkers along its side but never displaces the l
     assert.equal(s.player.x,0);
   }
 });
+
+test('Career ATV crews respond independently to two committed attacks, leaving a peaceful player alone',()=>{
+  const s=begin(0,false,{...preset('free'),career:true,count:30});
+  const people=s.duel.actors;
+  for (const person of [...people,...s.session.field.press.crew]) person.hidden=true;
+  Object.assign(people.find(a=>a.unit==='fnsh'),{x:0,z:-12,hidden:false});
+  const [left,right]=people.filter(a=>a.faction==='marcher'&&!a.helper);
+  Object.assign(s.player,{x:0,z:-4});
+  Object.assign(left,{hidden:false,x:-4.5,z:-6});
+  Object.assign(right,{hidden:false,x:4.29,z:-6});
+  left.duel.action={kind:'chalk',phase:'active',spent:false};
+  right.duel.action={kind:'pad',phase:'active',variant:'feint',spent:true};
+  run(s,10);
+  const [gas,rubber]=s.session.field.supportKarts;
+  assert.equal(gas.phase,'idle');
+  assert.equal(rubber.phase,'idle');
+  left.duel.action.spent=true;
+  right.duel.action.variant='jab';
+  run(s,1);
+  assert.equal(gas.targetId,left.id);
+  assert.equal(rubber.targetId,right.id);
+  left.duel.action=right.duel.action=null;
+  run(s,47);
+  assert.equal(s.duel.light.source,'kart');
+  assert.equal(s.duel.light.phase,'arrive');
+  assert.equal(rubber.round.active,true);
+  assert.ok(s.duel.light.fromY>1.7 && supportMuzzle(rubber,{}).y>1.7);
+  run(s,120);
+  assert.equal(left.incident,'canister');
+  assert.equal(right.incident,'rubber');
+  assert.equal(s.duel.player.health,100);
+  assert.equal(s.duel.score,0);
+});

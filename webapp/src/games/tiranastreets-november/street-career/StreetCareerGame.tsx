@@ -309,6 +309,8 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
   const march = !storyPreview && !mission && !view?.paused && !club && !view?.economy.robbery
     ? view?.march : undefined;
   const participating = march?.joined && !gearDisabled && !driving && !riding && !flying ? march : undefined;
+  const streetBag=!gearDisabled && !mission && !riding && !driving && !flying && !club ? view?.streetBag : undefined;
+  const carried=participating ?? streetBag;
   // The map always advertises the market pickup. Only a leg currently
   // tracked by the HUD occupies the street prompt.
   const trackingJob = (dispatchTask && view?.destination?.id===dispatchTask.followStopId) ||
@@ -363,7 +365,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
             driving?'drive-'+view.settings.drivingView:view.settings.walkingView}
           reset={()=>runtime.current?.levelCamera()}/>}
         {view?.ready&&p&&objective&&!view.paused&&!panel&&!failure&&!riding&&
-          <CameraOverlay view={participating ? streetOpticalView() : sight}/>}
+          <CameraOverlay view={carried ? streetOpticalView() : sight}/>}
       </CameraFrame>
       <header className="tsc-header">
         <strong>TIRANA 27<small>{storyPreview?'STORY PREVIEW':mission?.operation?'CITY OPERATION':'CITY CAMPAIGN'}</small></strong>
@@ -488,11 +490,12 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
           {driving && <RadioControls radio={view.radio} onAction={action=>runtime.current?.radioAction(action)}
             onVolume={value=>runtime.current?.setRadioVolume(value)}/>}
           {!participating&&!driving&&!flying&&!riding&&<AccessEquipmentControls actions={view.actions} onAction={id=>{runtime.current?.action(id);}}/>}
-          {participating && runtime.current ?
-            <MarchGear game={runtime.current} march={participating}/> :
+          {participating?.escorted ? null : carried && runtime.current ?
+            <MarchGear game={runtime.current} march={carried} street={!participating}/> :
             !driving && !flying && !riding && <CarriedWeaponHud
             status={status} slots={p.carriedSlots || []} active={p.weapon || ''}
             disabled={gearDisabled}
+            onStreetKit={view.kitAvailable && !mission && !club ? ()=>runtime.current?.toggleStreetKit() : undefined}
             items={Object.entries(p.inventory).flatMap(([id, ammo]) => {
               const w = WEAPON_BY_ID.get(id);
               return w && id!=='fpsGunAttack' && w.category!=='equipment' ? [{id, label: w.label, icon:({punch:'✊',egg:'🥚',tomato:'🍅'} as Record<string,string>)[id], category:w.category, thumbnail: `/assets/tirana-streets/weapon-thumbnails/${id}.webp`,
@@ -536,14 +539,14 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                   BRAKE
                 </button>
               </>
-            ) : (
+            ) : participating?.escorted ? null : (
               <>
-                {participating && runtime.current ? <MarchControls key={participating.serial} game={runtime.current} march={participating}/> : <>
+                {participating && runtime.current ? <MarchControls key={participating.serial} game={runtime.current} march={participating}/> : streetBag ? null : <>
                   {actionButton(p.weapon && p.weapon!=='punch' ? 'aim' : 'guard', 'aim')}
                   {actionButton(p.weapon && p.weapon!=='punch' ? 'reload' : 'kick', 'secondary')}
                 </>}
                 {actionButton(rest?.id ?? 'jump', 'jump')}
-                {participating ? <MarchPrimary march={participating} pointer={pointer}/> : primary && (
+                {carried ? <MarchPrimary march={carried} pointer={pointer}/> : primary && (
                   <button
                     className="tsc-slot-primary"
                     aria-label={primary.label}
@@ -568,7 +571,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
             {view.settings.showPerformance ? <output className="tsc-performance" aria-label="Performance statistics">{view.fps} FPS · p95 {view.metrics.p95} ms · {view.metrics.drawCalls} draws · {Math.round(view.metrics.triangles/1000)}k tris</output> : flying ? `${aircraft?.kind === 'jet' ? 'Fighter jet' : 'Helicopter'} · ${Math.round(aircraft?.y || 0)} m · ${Math.round(p.speed * 3.6)} km/h` : driving
               ? `Steer: ${view.settings.leftHanded?'right':'left'} stick · Pedals: ${view.settings.leftHanded?'left':'right'}`
               : `Move: ${view.settings.leftHanded?'right':'left'} stick · Look: drag the view`}
-            {!participating && !driving && !flying && p.weapon && (
+            {!carried && !driving && !flying && p.weapon && (
               <small>
                 {WEAPON_BY_ID.get(p.weapon)?.label} ·{' '}
                 {p.inventory[p.weapon]?.ammo || 0}/

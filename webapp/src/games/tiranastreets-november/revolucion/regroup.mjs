@@ -105,7 +105,10 @@ export function stepRegroup(crowd,frame,dt,visit,clear) {
       const dx=a.x-b.x, dz=a.z-b.z;
       const distance=Math.max(.01,Math.hypot(dx,dz));
       a.regroupGoal.x=clamp(b.x+dx/distance,-8.2,8.2);
-      a.regroupGoal.z=clamp(b.z+dz/distance,-69.4,2.65);
+      const z=clamp(b.z+dz/distance,-69.4,2.65);
+      // A fit officer can return to the front while a colleague rests.
+      // Keep that colleague at the rear until the recovery clock ends.
+      a.regroupGoal.z=civilian ? z : Math.min(a.regroupGoal.z,a.z,z);
     }
     // Get back to the group sooner with help. There is also a bounded
     // solo recovery when nobody can reach this part of the street.

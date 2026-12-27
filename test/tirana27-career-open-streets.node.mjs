@@ -4,6 +4,8 @@ import {CareerDistricts} from '../webapp/src/games/tiranastreets-november/street
 import {CareerMarch} from '../webapp/src/games/tiranastreets-november/street-career/city/careerMarch.mjs';
 import {cityEvents,openCityEvents,eventSites,applyCityTraffic,marchDistance,streamedMarch,validResult} from '../webapp/src/games/tiranastreets-november/street-career/city/events.mjs';
 import {normalizeCity,resolveEvent} from '../webapp/src/games/tiranastreets-november/street-career/city/careerCity.mjs';
+import {custodyBayFor} from '../webapp/src/games/tiranastreets-november/revolucion/parkedVan.mjs';
+import {beginCustody,custodyStop} from '../webapp/src/games/tiranastreets-november/revolucion/custody.mjs';
 import {toWorld} from '../webapp/src/games/tiranastreets-november/revolucion/cityWalk.mjs';
 
 const minute=60000, now=7*12*minute+minute;
@@ -70,12 +72,12 @@ test('normal streets keep moving while vehicles and walkers near either end of e
 test('walk in, opt out, walk away and return to the same cast and equipment, across all seven streets',async t=>{
   t.mock.method(Date,'now',()=>now);
   class View { ready=Promise.resolve(true); update(){} dispose(){} }
-  class Audio { enable(){} dispose(){} }
+  class Audio { enable(){} dispose(){} tick(){} cue(){} arcade(){} }
   const city=new CareerDistricts({yaw:0,pitch:0,quality:'battery'},async()=>({CareerMarch,CareerMarchView:View,MarchAudio:Audio}));
   t.after(()=>city.dispose());
   const events=openCityEvents(now), streets=active(events);
   const p={health:81};
-  const sim={player:p,body:{grounded:true},access:{},intent:{x:1,y:0,fire:false}};
+  const sim={player:p,body:{grounded:true},access:{},world:{move(){}},intent:{x:1,y:0,yaw:0,pitch:0,fast:false,fire:false}};
   const casts=new Set();
   for(const e of [...streets,streets[0]]){
     const move=x=>{
@@ -112,7 +114,18 @@ test('walk in, opt out, walk away and return to the same cast and equipment, acr
     move(18);
     assert.ok(marchDistance(e,p)>17);
     city.step(sim,1/60,0);
-    assert.equal(city.joined,false);
+    assert.equal(city.joined,true,'stepping onto the pavement does not exit');
+    sim.intent.x=0;
+    move(41);
+    city.step(sim,1/60,0);
+    assert.equal(city.joined,true,'a displacement alone does not exit');
+    sim.intent.x=1;
+    for(let n=0;n<45;n++){
+      city.before(p);
+      Object.assign(p,at(e,41+(n+1)*.05));
+      city.step(sim,1/60,0);
+    }
+    assert.equal(city.joined,false,'walking away still works');
     assert.equal(p.health,81);
   }
   assert.equal(casts.size,7);
@@ -210,5 +223,122 @@ test('one foreground, bounded distant streets and independent recovery near the 
     assert.equal(city.active.event.phase,'recovery');
     assert.equal(city.status(at(other),true).canJoin,false);
     city.dispose();
+  }
+});
+
+
+test('result, recovery, a new time slot and an arrest never eject an on-foot Career participant',async t=>{
+  let clock=now;
+  t.mock.method(Date,'now',()=>clock);
+  class View { ready=Promise.resolve(true); update(){} dispose(){} }
+  class Audio { enable(){} dispose(){} tick(){} cue(){} arcade(){} }
+  const city=new CareerDistricts({yaw:0,pitch:0,quality:'battery'},async()=>({CareerMarch,CareerMarchView:View,MarchAudio:Audio}));
+  t.after(()=>city.dispose());
+  const save=normalizeCity({version:1,xp:77});
+  const e=openCityEvents(clock,save)[0], p={...at(e,6),health:93};
+  const sim={player:p,body:{grounded:true},access:{},world:{move(){}},intent:{x:0,y:0,yaw:0,pitch:0,fire:false}};
+  const sync=()=>city.sync(openCityEvents(clock,save),p);
+  const tick=(height=0)=>{city.before(p);return city.step(sim,1/60,height);};
+  sync();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.ok(city.join(e.serial,p,false,0));
+  const m=city.active, s=m.state;
+  m.select('nova');
+  tick();
+  const ammo={...s.duel.player.ammo};
+  s.tour.contest.zones[e.district].owner='police';
+  assert.ok(resolveEvent(save,tick()));
+  assert.equal(tick(),undefined,'result reported once');
+  assert.equal(sync()[0].phase,'riot');
+  assert.equal(openCityEvents(clock,save)[0].phase,'recovery');
+  clock=e.until+30*minute;
+  city.pause();
+  sync();
+  city.resume(0);
+  p.arrest={phase:'pursuit'};
+  tick(3);
+  delete p.arrest;
+  assert.equal(city.active,m);
+  assert.equal(city.status(p,true).joined,true);
+  assert.equal(city.status(p,true).serial,e.serial);
+  const officer=s.session.crowd.agents.find(a=>a.faction==='police');
+  const start={...p};
+  Object.assign(officer,{x:s.player.x-.65,z:s.player.z});
+  sim.world.move=(q,dx,dz)=>{q.x+=dx;q.z+=dz;};
+  beginCustody(s,officer,s.player);
+  s.outcome='arrested';
+  assert.ok(s.session.crowd.transfers.some(t=>t.id===-1));
+  const elapsed=s.elapsed;
+  for (let i=0;i<75;i++) tick();
+  assert.equal(city.status(p,true).escorted,true);
+  assert.equal(m.pace,0);
+  assert.equal(m.select('ink'),false);
+  assert.ok(Math.hypot(p.x-start.x,p.z-start.z)>.1,'escort walks the Career player');
+  const grip={...p};
+  officer.duel.health-=7;
+  tick();
+  assert.equal(city.status(p,true).escorted,false);
+  assert.ok(s.contact.respite>0);
+  assert.ok(Math.hypot(p.x-grip.x,p.z-grip.z)<.1,'break grip where Turi stands');
+  assert.equal(s.session.crowd.takenIn,0);
+  tick();
+  assert.ok(s.elapsed>elapsed);
+  assert.equal(s.session.crowd.transfers.some(t=>t.id===-1),false);
+  assert.equal(s.player.custodyPose,null);
+  assert.equal(s.outcome,'');
+  assert.equal(m.kit,'nova');
+  assert.equal(s.duel.player.selected,'nova');
+  assert.deepEqual(s.duel.player.ammo,ammo);
+  assert.equal(p.health,93);
+  assert.equal(city.joined,true);
+  city.leave(true);
+  m.observe(.2,p,false);
+  sync();
+  assert.equal(city.joined,false);
+  assert.notEqual(city.active.event.serial,e.serial);
+  sim.intent.x=1;
+  city.before(at(e,6.04));
+  assert.equal(city.walkIn(sim,0),undefined,'opt-out survives a new round on that street');
+  assert.equal(save.news.length,1);
+});
+
+test('Career escort keeps the host outside the van and will not drag Turi through a blocked pavement',async t=>{
+  t.mock.method(Date,'now',()=>now);
+  const e=openCityEvents(now).find(site=>site.district===1);
+  const stop=custodyStop(custodyBayFor(e.district));
+  for (const blocked of [false,true]) {
+    class View { ready=Promise.resolve(true); update(){} dispose(){} }
+    class Audio { enable(){} dispose(){} tick(){} cue(){} arcade(){} }
+    const renderer={yaw:0,pitch:0,quality:'battery'};
+    const city=new CareerDistricts(renderer,async()=>({CareerMarch,CareerMarchView:View,MarchAudio:Audio}));
+    t.after(()=>city.dispose());
+    const p={...at(e,stop.x-1.15,stop.z),health:91},start={...p};
+    const sim={player:p,body:{grounded:true},access:{},intent:{x:0,y:0,yaw:0,pitch:0,fire:false},
+      world:{move(q,dx,dz){if (!blocked) {q.x+=dx;q.z+=dz;}}}};
+    city.sync([e],p);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.ok(city.join(e.serial,p,false,0));
+    const m=city.active,s=m.state;
+    const officer=s.session.crowd.agents.find(a=>a.unit==='fnsh');
+    Object.assign(officer,{x:stop.x-1.15,z:stop.z+.65});
+    beginCustody(s,officer,s.player);
+    s.outcome='arrested';
+    let boarded=false;
+    for(let i=0;i<370 && m.escorted;i++) {
+      city.before(p);
+      city.step(sim,1/60,0);
+      city.draw(1/60);
+      if (m.boarding) boarded=true;
+      if (m.escorted) assert.ok(Number.isFinite(renderer.marchPose.escort.yaw));
+      assert.ok(Math.hypot(start.x-p.x,start.z-p.z)<1.3);
+    }
+    assert.equal(m.escorted,false);
+    assert.equal(boarded,!blocked);
+    assert.equal(s.session.crowd.takenIn,blocked?0:1);
+    assert.equal(s.session.crowd.transfers.length,0);
+    assert.equal(s.session.inCustody,false);
+    assert.equal(officer.boarding,0);
+    assert.equal(city.joined,true);
+    assert.equal(p.health,91);
   }
 });

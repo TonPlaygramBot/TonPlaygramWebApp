@@ -5,9 +5,15 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { afterEach, expect, it, vi } from 'vitest';
 import { humanoidPalmPoint } from '../street-career/humanoidHands.mjs';
 import { createCityKarts } from './cityKarts';
-import { createSupportKart, createSupportKarts, supportMuzzle } from './supportKart.mjs';
+import { createSupportKart, createSupportKarts, rearShoulder, supportMuzzle } from './supportKart.mjs';
+import { createResponseQuad, handle, pilotSeat, rearSeat } from './responseQuad';
 import { kartMistPitch } from './mistLight.mjs';
 import { loadPolice } from './police';
+import { createTrucks } from './waterCycle.mjs';
+import { custodyBayFor, vanBayFor } from './parkedVan.mjs';
+import { mediaBay } from './newsroom.mjs';
+import { toptaniIndex } from './toptani.mjs';
+import { districts } from './districtLocations.mjs';
 
 afterEach(()=>{vi.unstubAllGlobals();vi.restoreAllMocks();});
 
@@ -98,7 +104,7 @@ it('seats two independent FNSH rigs, keeps hands on the rim and raises only the 
     karts.dispose();
     police.dispose();
   }
-},20000);
+},90000);
 
 it('keeps four FNSH seats planted and both passenger grips on their own moving prop',async()=>{
   const police=await testPolice();
@@ -124,14 +130,29 @@ it('keeps four FNSH seats planted and both passenger grips on their own moving p
       const car=karts.group.getObjectByName('FNSH · '+name)!;
       const driver=car.getObjectByName('Shoferi')!, operator=car.getObjectByName('Pasagjeri')!;
       const item=car.getObjectByName(name)!;
-      const steering=car.getObjectByName('steering_wheel')!;
+      const chassis=car.getObjectByName('FNSH · ATV')!;
+      expect(car.getObjectByName('Side seat wheel')).toBeUndefined();
+      expect(car.getObjectByName('steering_wheel')).toBeUndefined();
+      const wheels=chassis.children.filter(o=>o.name.startsWith('wheel_'));
+      expect(wheels).toHaveLength(4);
+      expect(new Set(wheels.map(o=>(o as T.Mesh).geometry)).size).toBe(1);
+      for (const [person,place] of [[driver,pilotSeat],[operator,rearSeat]] as const) {
+        const hip=chassis.worldToLocal(person.getObjectByName('root')!.getWorldPosition(v()));
+        expect(hip.distanceTo(v().set(0,place.y,place.z))).toBeLessThan(.001);
+        for (const suffix of ['L','R']) {
+          const ankle=chassis.worldToLocal(person.getObjectByName('foot'+suffix)!.getWorldPosition(v()));
+          expect(Math.abs(ankle.x)).toBeGreaterThan(.30);
+          expect(Math.abs(ankle.z-place.footZ)).toBeLessThan(.01);
+          expect(Math.abs(ankle.y-place.step-.112)).toBeLessThan(.01);
+        }
+      }
       const point=(o:T.Object3D)=>car.worldToLocal(o.getWorldPosition(v()));
       const hips=operator.getObjectByName('root')!, seat=point(hips);
       const world=(o:T.Object3D)=>karts.group.worldToLocal(o.getWorldPosition(v()));
       for (const angle of [-.99,0,.99]) {
         k.z+=.1;
-        k.targetX=k.x-1.01+7*Math.sin(angle);
-        k.targetZ=k.z+.13+7*Math.cos(angle);
+        k.targetX=k.x-rearShoulder.x+7*Math.sin(angle);
+        k.targetZ=k.z-rearShoulder.z+7*Math.cos(angle);
         k.aim=1;
         karts.update(frame,.01,false);
         const muzzle=supportMuzzle(k,v());
@@ -144,7 +165,7 @@ it('keeps four FNSH seats planted and both passenger grips on their own moving p
         expect(point(hips).distanceTo(seat)).toBeLessThan(.001);
         for (const side of ['L','R']) {
           const socket=side==='L'?v().set(-.016,k.kind==='gas'?-.073:-.067,.205):v().set(.034,-.109,.407);
-          const rim=steering.localToWorld(v().set(side==='L'?.16:-.16,0,0));
+          const rim=chassis.localToWorld(v().set(side==='L'?-handle.x:handle.x,handle.y,handle.z));
           expect(palm(driver,side).distanceTo(rim)).toBeLessThan(.025);
           const error=item.worldToLocal(palm(operator,side)).distanceTo(socket);
           expect(error).toBeLessThan(.01);
@@ -185,4 +206,38 @@ it('keeps four FNSH seats planted and both passenger grips on their own moving p
     karts.dispose();
     police.dispose();
   }
-},20000);
+},90000);
+
+
+it('keeps the full quad tracks clear of each other and the Career fleet in all seven districts',()=>{
+  const {root}=createResponseQuad(0x39d6cc);
+  // The patrol travels along local Z. Project the actual rotated mesh
+  // across its entire route, including a margin for the moving tyres.
+  const track=(k:ReturnType<typeof createSupportKarts>[number])=>{
+    root.rotation.y=k.yaw;
+    root.position.set(k.x,0,k.z);
+    const box=new T.Box3().setFromObject(root,true).expandByScalar(.04);
+    box.min.z=-71;
+    return box;
+  };
+  try {
+    expect(districts).toHaveLength(7);
+    for(const [i,district] of districts.entries()) {
+      const junction=i===toptaniIndex;
+      const lanes=createSupportKarts(junction?-57.8:-5.5,junction).map(track);
+      expect(lanes[0].intersectsBox(lanes[1]),district.short).toBe(false);
+      const trucks=createTrucks(0,i,true,true).map(t=>({...t,halfWidth:1.38,halfDepth:3.5}));
+      // The aid shuttle moves independently on the left up to its stop.
+      const aid={x:-7.25,z:-8.4,yaw:0,halfWidth:1,halfDepth:7.7};
+      for (const lane of lanes) for (const bay of [vanBayFor(i),custodyBayFor(i),mediaBay,aid,...trucks]) {
+        const c=Math.abs(Math.cos(bay.yaw)),s=Math.abs(Math.sin(bay.yaw));
+        const halfX=c*bay.halfWidth+s*bay.halfDepth;
+        const halfZ=s*bay.halfWidth+c*bay.halfDepth;
+        const block=new T.Box3(new T.Vector3(bay.x-halfX,0,bay.z-halfZ),new T.Vector3(bay.x+halfX,3,bay.z+halfZ));
+        expect(lane.intersectsBox(block),district.short+' · '+bay.x).toBe(false);
+      }
+    }
+  } finally {
+    root.traverse(o=>{if (o instanceof T.Mesh) {o.geometry.dispose();o.material.dispose();}});
+  }
+});

@@ -134,7 +134,7 @@ export function advanceDistrict(record, time, delta, visitor, driving) {
   }
   // The neighbouring district has no live player, inputs or arrest owner.
   // Give its existing rescue team the district's own street and van.
-  const recovery=record.van ? {session:{crowd,field:record.field},duel:{van:record.van},
+  const recovery=record.van ? {session:{crowd,field:record.field,mode:record.mode},duel:{van:record.van},
     trucks,elapsed:time,contact:{}} : undefined;
   stepCrowd(crowd,{mode:'free',stage:0,district:record.index,player:absent,camera:visitor,trucks,hazards:dry,recovery,
     focus:director.focus,event:director.event,tension:record.tension,time},delta);

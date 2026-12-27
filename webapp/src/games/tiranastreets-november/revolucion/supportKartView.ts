@@ -1,6 +1,8 @@
 import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { solveHumanoidLimb } from '../street-career/humanoidRig.mjs';
+import { createResponseQuad, handle, pilotSeat, rearSeat } from './responseQuad';
 import { solveHumanoidGrip } from '../street-career/humanoidHands.mjs';
 import { createKartSeat, type KartSeat } from './turi';
 import type { createSupportKart, createSupportKarts } from './supportKart.mjs';
@@ -17,7 +19,7 @@ const gripLift=.36;
 
 // The original FNSH rig uses MakeHuman's split upper/lower limbs. The first
 // joint of each pair is the hinge, the second carries the uniform weights.
-function sit(person:T.Group,seat:KartSeat) {
+function sit(person:T.Group,seat:KartSeat,atv?:typeof pilotSeat) {
   const root=person.children[0] as T.Group;
   const bone=(name:string)=>root.getObjectByName(name) as T.Bone;
   const bones=new Map([['hips',bone('root')],['head',bone('head')]]);
@@ -38,7 +40,25 @@ function sit(person:T.Group,seat:KartSeat) {
   const fingers=[...bones].filter(([name])=>name.includes('hand') && !name.endsWith('hand'))
     .map(([,bone])=>({bone,open:bone.quaternion.clone()}));
   const pose=createKartSeat(root,bones,gripLift);
-  pose.apply(seat,true);
+  if (!atv) pose.apply(seat,true);
+  else {
+    const {body}=seat, hips=bones.get('hips')!;
+    const point=new T.Vector3();
+    body.localToWorld(point.set(0,atv.y,atv.z));
+    hips.position.copy(hips.parent!.worldToLocal(point));
+    const pilot=atv===pilotSeat;
+    if (pilot) root.getObjectByName('spine02')!.rotateX(.18);
+    const forward=new T.Vector3(0,0,-1).transformDirection(body.matrixWorld);
+    const down=new T.Vector3(0,-1,0).transformDirection(body.matrixWorld);
+    sides.forEach((side,i)=>{
+      const sign=i?1:-1;
+      body.localToWorld(point.set(sign*(pilot?.341:.374),atv.step+.112,atv.footZ));
+      solveHumanoidLimb(root,bones,side,point,true);
+      if (!pilot) return;
+      body.localToWorld(point.set(sign*handle.x,handle.y,handle.z));
+      solveHumanoidGrip(root,pose.hands,side,point,forward,down,.94);
+    });
+  }
   sides.forEach((side,i)=>{
     const foot=bones.get(side+'foot')!;
     foot.quaternion.copy(foot.parent!.getWorldQuaternion(new T.Quaternion()).invert().multiply(shoes[i]));
@@ -48,7 +68,7 @@ function sit(person:T.Group,seat:KartSeat) {
 
 // Build the passenger pod around Racing's seat sockets. Keep the additional
 // rigid parts to a single draw plus one shared wheel and a status light.
-function sideSeat(rig:Rig, stripe?:number) {
+function sideSeat(rig:Rig) {
   const body=new T.Group();
   const scale=rig.seat.body.parent!.scale.x;
   body.position.set(-.91/scale,.18/scale,0);
@@ -79,28 +99,12 @@ function sideSeat(rig:Rig, stripe?:number) {
   panel(.22,-.25,.478,.30*scale,.53*scale,0x145bb3);
   panel(.39,-.25,.5,.09*scale,.53*scale,0x253146);
   panel(.68,-.55,.49,.65*scale,.068,0x253146);
-  if (stripe) {
-    // Low passenger fairing leaves the upper body free to pivot. Give
-    // these crews a distinct livery without the aid shuttle's cross.
-    panel(.39,.40,.075,.68*scale,.84*scale,0x13366c,.25);
-    panel(.33,.40,.014,.14,.79*scale,0xf1f6fb,.29);
-    panel(.18,.40,.014,.044,.79*scale,stripe,.29);
-    panel(.31,.90,.49,.4,.056,0x10356c);
-    panel(.51,.90,.51,.054,.074,stripe);
-    panel(.12,.90,.52,.064,.072,0x262f40);
-    for (const sign of [-1,1]) {
-      panel(.33,.40+sign*.305,.018,.092,.074,0x18345b,.29);
-      panel(.33,.40+sign*.305,.020,.057,.042,stripe,.29);
-      panel(.19,.94,.10,.024,.012,0xdce8ff,.176*sign);
-    }
-  } else {
-    panel(.59,.16,.053,.94*scale,.053,0x465468);
-    panel(.70+gripLift,.16,.42,.041,.041,0xccd5da);
-    panel(.39,.40,.075,.68*scale,.84*scale,0x007957,.25);
-    panel(.42,.40,.012,.29,.081,0xffffff,.29);
-    panel(.42,.40,.012,.081,.29,0xffffff,.29);
-    panel(.14,.4,.012,.038,.74*scale,0xffcd20,.29);
-  }
+  panel(.59,.16,.053,.94*scale,.053,0x465468);
+  panel(.70+gripLift,.16,.42,.041,.041,0xccd5da);
+  panel(.39,.40,.075,.68*scale,.84*scale,0x007957,.25);
+  panel(.42,.40,.012,.29,.081,0xffffff,.29);
+  panel(.42,.40,.012,.081,.29,0xffffff,.29);
+  panel(.14,.4,.012,.038,.74*scale,0xffcd20,.29);
   const shell=new T.Mesh(mergeGeometries(parts),new T.MeshStandardMaterial({vertexColors:true,roughness:.7}));
   for (const piece of parts) piece.dispose();
   const lamp=new T.Mesh(new T.CylinderGeometry(.052,.068,.09,12),new T.MeshBasicMaterial({toneMapped:false}));
@@ -164,28 +168,26 @@ export function createSupportKartView(rig:Rig,police:{responder():T.Group}) {
 
 type Unit = ReturnType<typeof createSupportKarts>[number];
 
-export function createResponseKartView(rig:Rig,police:{responder():T.Group},kind:Unit['kind']) {
-  const {root}=rig;
+export function createResponseKartView(police:{responder():T.Group},kind:Unit['kind']) {
   const gas=kind==='gas';
   const stripe=gas ? 0x39d6cc : 0xffac21;
-  const {seat,lamp,wheel,tyre}=sideSeat(rig,stripe);
+  const {root,frame,move}=createResponseQuad(stripe);
+  const seat={body:frame,yaw:0,steer:0,speed:0,time:0};
   const driver=police.responder(), operator=police.responder();
   root.name=gas?'FNSH · Gaz':'FNSH · Gomë';
   driver.name='Shoferi';
   operator.name='Pasagjeri';
   root.add(driver,operator);
-  const pilot=sit(driver,rig.seat);
-  const passenger=sit(operator,seat);
+  const pilot=sit(driver,seat,pilotSeat);
+  const passenger=sit(operator,seat,rearSeat);
   const launcher=createSupportLauncher(root,passenger,pilot.bones.get('head')!,gas,stripe);
-  function update(k:Unit,time:number,calm:boolean,away:boolean) {
+  function update(k:Unit,calm:boolean,away:boolean) {
     root.position.set(k.x,0,k.z);
     root.rotation.y=k.yaw;
-    rig.move(0,away?0:k.speed,k.distance,time,0x154995,calm,away || !k.speed);
-    wheel.rotation.x=calm ? 0 : k.distance/tyre;
-    lamp.material.color.setHex(away?0x263a56:k.aim>0?stripe:0x4278df);
+    move(k.distance,calm,away,k.aim);
     launcher(k,calm,away);
   }
-  return {root,update,detach(){
+  return {root,frame,update,detach(){
     driver.removeFromParent();
     operator.removeFromParent();
   }};

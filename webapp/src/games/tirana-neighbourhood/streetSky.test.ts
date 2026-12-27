@@ -57,6 +57,7 @@ it('keeps the original sky fallback in other worlds sharing the same Three runti
   expect(s.fragmentShader).not.toContain('#define TIRANA_REFLECT_SKY');
   expect(s.uniforms.paneCloudMap).toBeUndefined();
   expect(glass.customProgramCacheKey()).not.toContain('street-sky-v1');
+  expect(glass.customProgramCacheKey()).not.toContain('roller-shutter');
   glass.dispose();
 });
 
@@ -86,6 +87,19 @@ it('projects the existing bars in front of the room and keeps sky, blinds and em
       expect(src.slice(receiver,receiver+180)).toContain('1.-shade');
       expect(uniforms.paneSun).toBe(sky.sunDirection);
       expect(uniforms.paneEconomy).toBe(sky.economy);
+      // A lowered blind must occlude the sun at the frame, not at the
+      // observer's UV. The original room-light and reflection masks remain.
+      expect(m.customProgramCacheKey()).toContain('roller-shutter');
+      expect(src.match(/float shutterFinish\(/g)).toHaveLength(1);
+      const profile=src.slice(src.indexOf('float shutterFinish('),src.indexOf('float frameSunlight('));
+      expect(profile).toContain('paneEconomy || aa >= .022 || paneSun.y <= .12');
+      expect(profile).not.toMatch(/texture|dFdx|dFdy|fwidth/);
+      expect(src).toContain('min(edge,bottom-aperture.y)');
+      expect(src.slice(receiver,receiver+160)).toContain('aa,shutterBottom)');
+      expect(src).toMatch(/shutterBottom\s*=\s*1\.-drop;/);
+      expect(src).toMatch(/shutterFinish\(reflectionRay,(uvPane|pane)\.y,shutterBottom,aa,finish\)/);
+      if(m===kit)expect(src).toContain('if(ordinaryWeather && shade>.001)');
+      else expect(src).toContain('openGlass*exposed*(1.-shade)');
     }
     const projected=compile(wall).fragmentShader;
     expect(projected).toContain('ordinaryUpperTrim = coverage<.001 && !entryFace');

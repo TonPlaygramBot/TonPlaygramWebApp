@@ -185,18 +185,24 @@ vec4 tiranaPane(vec2 uvPane, vec2 pixel, float style, float seed, vec3 glassBase
   float contact = 1.-.46*nearby*(1.-smoothstep(.002,.047+aa,stop));
   tint = mix(framePaint*(.35+.23*smoothstep(.08,.92,inset.y)),tint,exposed);
   float shade = 0.;
+  float shutterBottom = 1.;
   if (!slim && seed < 16.) {
     float drop = .09 + .043*seed;
-    shade = smoothstep(1.-drop-aa,1.-drop+aa,uvPane.y);
+    shutterBottom = 1.-drop;
+    shade = smoothstep(shutterBottom-aa,shutterBottom+aa,uvPane.y);
     float ridge = (fract(uvPane.y*23.)-.5)*(1.-smoothstep(.009,.028,aa));
-    tint = mix(tint,slats*(1.+.34*ridge),shade);
+    float finish = 1.+.34*ridge;
+    #if defined(TIRANA_STREET_GLASS) && defined(TIRANA_REFLECT_SKY) && !defined(FLAT_SHADED)
+      if (shade > .001) finish = shutterFinish(reflectionRay,uvPane.y,shutterBottom,aa,finish);
+    #endif
+    tint = mix(tint,slats*finish,shade);
   }
   #ifdef TIRANA_STREET_GLASS
     #if defined(TIRANA_REFLECT_SKY) && !defined(FLAT_SHADED)
       if (openGlass * exposed * (1.-shade) > .001) {
         vec2 receiver = mix(inset,room,curtain);
         vec2 depth = vec2((slim ? .036 : .061) + .11*curtain);
-        tint *= mix(1.,frameSunlight(reflectionRay,receiver,depth,rim,vec2(.5,.753),vec2(.018),aa),1.-shade);
+        tint *= mix(1.,frameSunlight(reflectionRay,receiver,depth,rim,vec2(.5,.753),vec2(.018),aa,shutterBottom),1.-shade);
       }
     #endif
     tint = tiranaWindowReflection(reflectionRay,sight.z,tint,exposed*(1.-shade)*(1.-.30*curtain));

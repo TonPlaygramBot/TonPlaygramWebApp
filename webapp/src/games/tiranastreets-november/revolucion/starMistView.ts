@@ -323,7 +323,8 @@ function liveMist(group: THREE.Group, fog: THREE.Texture) {
     if (!reduced && (l.phase==='arrive' || l.phase==='return')) {
       // No history buffer or frame interpolation; every drop is a sample
       // of this particular flight, including after a restart or camera cut.
-      curls.material.opacity = .45;
+      const descent=drone && l.phase==='arrive';
+      curls.material.opacity = descent ? .53 : .45;
       for (let i=0;i<16;i++) {
         const back = (i+1)*(l.phase==='return' ? .019 : .033);
         if (back>age) break;
@@ -332,7 +333,14 @@ function liveMist(group: THREE.Group, fog: THREE.Texture) {
         ribbon.extend(past);
         const w = 1-i/16;
         const tint = l.phase==='return' ? 0xffdc72 : color;
-        if (i%2===0) put(curls,past.x,past.y,past.z,w*.59,w*.59,i,tint);
+        if (descent) {
+          // The first puffs remain tight at the vent, then spread in
+          // the rotor wash. Use the same sixteen sprites as the cloud.
+          const spread=(1-w)*.19, radius=.135+spread*3.1;
+          const twist=time*6+i*1.7;
+          put(curls,past.x+spread*cos(twist),past.y+.05,past.z+spread*sin(twist),
+            radius,radius,twist,i%2 ? 0xc5d3d3 : 0xeff5ed);
+        } else if (i%2===0) put(curls,past.x,past.y,past.z,w*.59,w*.59,i,tint);
         put(drops,past.x+.07*sin(i*3),past.y+.08*cos(i*2),past.z,
           w*.051,w*.072,time+i,tint);
       }
@@ -340,6 +348,64 @@ function liveMist(group: THREE.Group, fog: THREE.Texture) {
     ribbon.flush();
     flush(curls);
     flush(drops);
+  };
+}
+
+// The live drone payload fits over the shared pickup core. Leave a
+// sightline through the jacket to its illuminated identification band.
+function dronePayload(group: THREE.Group, core: THREE.Mesh) {
+  const steel=0xb5c2c5, rubber=0x293843, stripe=0xf3aa34, blue=0x2e7088;
+  const rows=[
+    [0,-.219,rubber],[.289,-.219,rubber],[.325,-.207,steel],[.325,-.181,steel],
+    [.296,-.176,rubber],[.296,-.15,blue],[.297,-.128,blue],[.301,-.12,steel],
+    [.305,-.114,steel],[.305,-.104,rubber],[.26,-.097,rubber],
+    [.26,.097,rubber],[.305,.104,rubber],[.305,.115,steel],[.294,.124,steel],
+    [.294,.147,stripe],[.294,.16,stripe],[.319,.167,rubber],[.323,.182,steel],
+    [.289,.19,steel],[.179,.19,blue],[.158,.215,rubber],[0,.215,rubber]
+  ];
+  const shell=new THREE.LatheGeometry(rows.map(([r,y])=>new THREE.Vector2(r,y)),24);
+  const color=new THREE.BufferAttribute(new Float32Array(shell.attributes.position.count*3),3);
+  const tint=new THREE.Color();
+  for(let i=0;i<color.count;i++) {
+    const row=i%rows.length, slice=Math.floor(i/rows.length);
+    tint.setHex((row===5 || row===6) && slice%3===0 ? rubber : rows[row][2]);
+    color.setXYZ(i,tint.r,tint.g,tint.b);
+  }
+  shell.setAttribute('color',color);
+  const sleeve=new THREE.Mesh(shell,new THREE.MeshStandardMaterial({vertexColors:true,metalness:.42,roughness:.38}));
+  sleeve.name='Mist capsule · rolled casing';
+  core.add(sleeve);
+  // One telescoping carriage and two opposed jaws, all in the live
+  // capsule's frame. During release the jaws follow the aircraft, while
+  // the capsule keeps the simulation's own position and collision path.
+  const rack=new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial({
+    metalness:.34,roughness:.46
+  }),6);
+  rack.name='Drone · release cradle';
+  rack.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  rack.frustumCulled=false;
+  group.add(rack);
+  for(let i=0;i<6;i++) rack.setColorAt(i,tint.setHex(i===0 ? steel : i<4 ? rubber : stripe));
+  const transform=new THREE.Matrix4();
+  return (s:March)=>{
+    const l=s.duel.light, d=s.duel.drone;
+    sleeve.visible=l.source==='drone';
+    const loaded=l.phase==='signal';
+    rack.visible=sleeve.visible && d.active && (loaded || l.phase==='arrive' && l.age<.32);
+    if (!rack.visible) return;
+    const open=loaded ? THREE.MathUtils.smoothstep(l.age,signalDuration-.14,signalDuration) :
+      1-THREE.MathUtils.smoothstep(l.age,.09,.32);
+    const length=loaded ? Math.max(.024,d.y-l.y-.445) : .215*open;
+    rack.position.set(d.x-l.x,d.y-l.y-.226,d.z-l.z);
+    rack.rotation.y=d.yaw;
+    rack.setMatrixAt(0,transform.makeScale(.087,length,.086).setPosition(0,-length*.5,0));
+    rack.setMatrixAt(1,transform.makeScale(.317,.038,.078).setPosition(0,-length,0));
+    for(let i=0;i<2;i++) {
+      const x=(i ? 1 : -1)*(.134+.054*open);
+      rack.setMatrixAt(2+i,transform.makeScale(.025,.117,.056).setPosition(x,-length-.05,0));
+      rack.setMatrixAt(4+i,transform.makeScale(.048,.027,.059).setPosition(.9*x,-length-.098,0));
+    }
+    rack.instanceMatrix.needsUpdate=true;
   };
 }
 
@@ -376,7 +442,8 @@ function build(root: THREE.Group, count: number) {
       polygonOffset:true, polygonOffsetFactor:-2}));
   shadow.name='Mist capsule · contact';
   live.add(shadow);
-  return {pickup,glove,aura,ring,shadow,capsules,updateLive:liveMist(live,fog)};
+  return {pickup,glove,aura,ring,shadow,capsules,updateLive:liveMist(live,fog),
+    payload:dronePayload(live,capsules[count-1].body)};
 }
 
 // One short landing bounce and a smaller settling hop. Absolute simulation
@@ -416,10 +483,12 @@ export function createStarMist(scene: THREE.Group) {
       const cloud = light.phase === 'cloud', held = light.phase === 'held', signal = light.phase === 'signal';
       const age=light.age, returning=light.phase==='return', flying=light.phase==='arrive';
       const fade = cloud ? Math.min(1,Math.max(0,mistLifetime-age)*2.4) : 1;
-      const charge = signal && !reduced ? .58+.42*Math.min(1,age/signalDuration) : 1;
+      const attached = signal && light.source==='drone';
+      const charge = signal && !attached && !reduced ? .58+.42*Math.min(1,age/signalDuration) : 1;
       const progress=flying ? age/arrivalDuration : returning ? age/.8 : 0;
       const tumble=flying && light.drop ? Math.max(0,age-light.drop.age)*9 : 0;
-      const roll=reduced ? 0 : (flying || returning) ? PI*2*progress+tumble :
+      const roll=reduced || attached ? 0 : (flying || returning) ?
+        PI*2*(light.source==='drone' && flying ? progress*progress*(3-2*progress) : progress)+tumble :
         cloud ? .32*Math.exp(-age*6)*sin(age*19) : .12*sin(3*t);
       const lift=cloud && !reduced ? rebound(age) : 0;
       const size=held ? .36+.64*(1-Math.min(1,age/.18)) : returning ? .36+.64*Math.min(1,age*5) : charge;
@@ -452,6 +521,7 @@ export function createStarMist(scene: THREE.Group) {
         token.vapour.position.set(.24*cos(t)+.44*sin(view.yaw),.88,-.44*cos(view.yaw));
         token.vapour.material.opacity = .32*fade;
       }
+      pool.payload(s);
       pool.updateLive(s,reduced,fade);
     }
     for (let i = 0; i < mist.stars.length; i++) {

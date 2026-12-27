@@ -104,7 +104,7 @@ export function initCityLife(state, env, mission) {
   state.effectSeq = 0;
   state.nextDispatch = 8;
   initCityPopulation(state, env);
-  state.npcs.push(...createFootPatrols(env.world,env.spawn),...createTrafficOfficers());
+  state.npcs.push(...createFootPatrols(env.world,env.spawn,32,state.mode==='solo'&&state.missionId==='free-roam'),...createTrafficOfficers());
   state.npcs.push({
     ...state.shop,
     id: "dealer",
@@ -528,7 +528,7 @@ export function updateCityLife(state, dt, env, mission) {
     if (!p.aircraftId && state.elapsed - p.inputAt < 0.45 && p.input.fire) (env.firePlayer || fire)(state, p, env);
     if (state.elapsed - p.lastDamage > 18 && p.health < 100)
       p.health = Math.min(100, p.health + dt * 1.5);
-    const visible = citySpatialGrids(state).people.near(p.x,p.z,60).some(
+    const visible = env.pursuit?.observe(p, env, citySpatialGrids(state)) ?? citySpatialGrids(state).people.near(p.x,p.z,60).some(
       (n) =>
         (n.kind === 'police' || n.kind === 'soldier') &&
         n.health > 0 &&
@@ -651,7 +651,10 @@ export function updateCityLife(state, dt, env, mission) {
       continue;
     }
     const assignedUnit=n.unit&&unitsById.get(n.unit);
-    if(assignedUnit){
+    const offDuty=n.patrol&&players[0]?.wanted&&env.pursuit?.onWatchBreak?.(n);
+    if(!offDuty&&env.pursuit && (n.kind==='police'||n.kind==='soldier'||n.kind==='military')){
+      if(env.pursuit.officer(n,assignedUnit,npcDt,env))continue;
+    }else if(assignedUnit){
       if((assignedUnit.destroyed||assignedUnit.burning)&&!n.deployed){
         n.deployed=true;n.motion='walk';n.x+=Math.cos(n.heading)*(n.seat%2?2:-2);n.z-=Math.sin(n.heading)*(n.seat%2?2:-2);env.collide(n,.45);
       }
@@ -669,6 +672,7 @@ export function updateCityLife(state, dt, env, mission) {
     }
     let actual,nearest=Infinity;
     for(const candidate of players){
+      if(offDuty)break;
       if(candidate.health<=0||candidate.failed||candidate.finished)continue;
       const distance=dist(n,candidate);
       if(distance>=nearest||!(n.kind==='gang'||candidate.wanted>0&&(assignedUnit?assignedUnit.target===candidate.id:distance<70&&env.clear(n,candidate))))continue;

@@ -435,3 +435,52 @@ it('keeps a nearby hall accessible to passers-by during a march',()=>cityHud(asy
   expect(host.querySelector('[data-table]')?.dataset.table).toBe(place.games[0].slug);
   expect(runtime.joinDistrict).not.toHaveBeenCalled();
 }));
+
+it('swaps the free-roam bag and Revolucion rail without opening a mission, pausing or hiding movement',async()=>{
+  globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+  const host=document.body.appendChild(document.createElement('div'));
+  const root=createRoot(host);
+  localPlayer={x:1800,z:600,speed:0,health:100,cash:0,armor:0,inventory:{}};
+  const show=streetBag=>act(()=>publish({
+    ready:true,body:{stamina:100},economy:{},objective:{title:'Explore'},kitAvailable:true,streetBag,
+    state:{elapsed:1,players:{local:localPlayer}},settings:{walkingView:'shoulder'},actions:[]
+  }));
+  try {
+    await act(async()=>{root.render(<StreetCareerGame onExit={()=>{}}/>);});
+    game.toggleStreetKit=vi.fn();
+    game.selectMarchKit=vi.fn();
+    show();
+    const stick=host.querySelector('.tsc-stick');
+    expect(stick).toBeTruthy();
+    act(()=>host.querySelector('[aria-label="Use Revolucion gear"]').click());
+    expect(game.toggleStreetKit).toHaveBeenCalledTimes(1);
+    show({kit:'chalk',ammo:{chalk:6,ink:5,flare:2,nova:3,bloom:1},busy:false});
+    expect(host.querySelector('.tsc-stick')).toBe(stick);
+    expect(host.querySelectorAll('button[data-kit]')).toHaveLength(6);
+    expect(host.querySelector('[data-action="march-fire"]')).toBeTruthy();
+    expect(host.querySelector('[aria-label="Leave Revolucion"]')).toBeNull();
+    act(()=>host.querySelector('[data-kit="nova"]').click());
+    expect(game.selectMarchKit).toHaveBeenCalledWith('nova');
+    act(()=>window.dispatchEvent(new KeyboardEvent('keydown',{code:'Digit4'})));
+    expect(game.selectMarchKit).toHaveBeenLastCalledWith('flare');
+    act(()=>host.querySelector('[aria-label="Return to Career gear"]').click());
+    expect(game.toggleStreetKit).toHaveBeenCalledTimes(2);
+    show();
+    expect(host.querySelector('[aria-label="Manage carried gear"]')).toBeTruthy();
+    expect(game.paused).toBe(false);
+  } finally {
+    act(()=>root.unmount());
+    host.remove();
+    delete globalThis.IS_REACT_ACT_ENVIRONMENT;
+  }
+});
+
+it('hides item controls only for the duration of an escort without removing Leave',()=>cityHud(async(host,show)=>{
+  show({...march,joined:true,escorted:true,canJoin:false,hint:'Escorted to the van'});
+  expect(host.textContent).toContain('Escorted to the van');
+  expect(host.querySelector('[aria-label="Leave Revolucion"]')).toBeTruthy();
+  expect(host.querySelector('[data-action="march-fire"],[data-kit]')).toBeNull();
+  show({...march,joined:true,escorted:false,canJoin:false});
+  expect(host.querySelector('[data-action="march-fire"]')).toBeTruthy();
+  expect(host.querySelectorAll('[data-kit]')).toHaveLength(6);
+}));

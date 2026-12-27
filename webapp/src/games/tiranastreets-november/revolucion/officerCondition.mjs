@@ -1,3 +1,5 @@
+import { debit } from './impactCost.mjs';
+
 // Free Protest uses the crowd's 0..100 resolve. The legacy chapter actors have
 // a different range and never enter this path. No second health meter.
 const fatigue = { pad:22, chalk:36, ink:36, bloom:16, flare:44, nova:24 };
@@ -5,6 +7,8 @@ const fatigue = { pad:22, chalk:36, ink:36, bloom:16, flare:44, nova:24 };
 // 66 resolve, with a separate grace period and a lower exit threshold.
 const floor = 45;
 export const flareRetreat = 5.6;
+const burnDelay = 3;
+const burnCost = 36;
 export const fireLimit = 3;
 export const novaBraceTime = .58;
 
@@ -68,6 +72,7 @@ export function pressureOfficer(s, actor, action, blocked) {
 
   v.withdraw = flare ? flareRetreat : 3.2;
   v.flareCue = flare ? v.withdraw : 0;
+  v.flareAge = 0;
   if (flare) {
     v.flareSources=[action.id ?? -1];
     actor.extinguishing=null;
@@ -77,6 +82,7 @@ export function pressureOfficer(s, actor, action, blocked) {
   v.reach = 0;
   v.panelRest = v.withdraw;
   actor.regroup = v.withdraw;
+  actor.regroupGoal.z=Math.max(-69.5,actor.z-3.4);
   return true;
 }
 
@@ -84,6 +90,16 @@ export function recoverOfficer(actor,dt) {
   if (!(dt > 0)) return;
   const v=actor.duel;
   if (v.withdraw > 0) {
+    // The extinguisher shortens flareCue and additional bursts extend it.
+    // Neither changes the time actually spent burning. Cap the clock at
+    // the threshold so even a long sleeping-district step debits only once.
+    if (v.flareCue>0 && v.flareAge<burnDelay) {
+      v.flareAge+=Math.min(dt,v.flareCue);
+      if (v.flareAge>=burnDelay-1e-9) {
+        v.flareAge=burnDelay;
+        if (!actor.immune && !actor.condition?.grace) debit(v,burnCost,1);
+      }
+    }
     v.withdraw = Math.max(0,v.withdraw-dt);
     if (v.withdraw < 1e-9) v.withdraw = 0;
     if (v.flareCue) v.flareCue = Math.max(0,Math.min(v.withdraw,v.flareCue-dt));

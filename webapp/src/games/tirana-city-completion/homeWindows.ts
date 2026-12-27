@@ -120,12 +120,18 @@ vec4 apartmentInterior(vec2 pane, vec3 eye, float code, vec2 pixel, vec3 base, v
     fabricCoverage=cloth;
   }
   float shade=0.;
+  float shutterBottom=1.;
   if(!slim && seed<16.){
     float drop=.09+.043*seed;
-    shade=smoothstep(1.-drop-aa,1.-drop+aa,pane.y);
+    shutterBottom=1.-drop;
+    shade=smoothstep(shutterBottom-aa,shutterBottom+aa,pane.y);
     float ridge=(fract(pane.y*23.)-.5)*(1.-smoothstep(.009,.028,aa));
     vec3 slats=style==2.?vec3(.135,.212,.18):style==1.?vec3(.42,.319,.224):vec3(.35,.358,.33);
-    room=mix(room,slats*(1.+.43*ridge),shade);
+    float finish=1.+.43*ridge;
+    #if defined(TIRANA_KIT_WEATHER_GLASS) && defined(TIRANA_REFLECT_SKY) && !defined(FLAT_SHADED)
+      if(ordinaryWeather && shade>.001)finish=shutterFinish(reflectionRay,pane.y,shutterBottom,aa,finish);
+    #endif
+    room=mix(room,slats*finish,shade);
     light*=1.-shade;
   }
   float occlusion=.44+.56*smoothstep(.012,.128,min(side,1.-pane.y));
@@ -157,7 +163,7 @@ vec4 apartmentInterior(vec2 pane, vec3 eye, float code, vec2 pixel, vec3 base, v
           vec2 size=vec2(1.34,1.51);
           vec2 depth=vec2(.065+.11*fabricCoverage)/size;
           float sunlight=frameSunlight(reflectionRay,pane-depth*ray,depth,0.,
-            vec2(.5)+vec2(0.,.10)/size,vec2(.0275,.0175)/size,aa);
+            vec2(.5)+vec2(0.,.10)/size,vec2(.0275,.0175)/size,aa,shutterBottom);
           room*=mix(1.,sunlight,1.-shade);
         #endif
         room=tiranaWindowReflection(reflectionRay,eye.z,room,(1.-shade)*(1.-.30*fabricCoverage))+.054*rim*closeUp;

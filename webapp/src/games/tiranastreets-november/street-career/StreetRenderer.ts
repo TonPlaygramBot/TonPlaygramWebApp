@@ -276,7 +276,14 @@ export class StreetRenderer extends CityRenderer {
     // Career keeps its actual loadout. Only the local skin borrows the
     // district's grip layer, and only while on foot.
     const march = !car && !glide ? this.marchPose : undefined;
-    this.bodyRig.update(actor, march?{...p,weapon:''}:p, march?{...pose,guard:march.guard}:pose, state.elapsed, dt, transfer?.car??car,
+    const escort=march?.escort;
+    const yaw=escort && !firstPerson ? escort.yaw : pose.yaw;
+    // On the sliding step only the visible body boards. The Career camera
+    // and street collider remain on the pavement throughout the transfer.
+    const step=!firstPerson && escort?.door;
+    this.bodyRig.update(actor, march?{...p,weapon:'',speed:escort?.speed??p.speed,
+      x:step ? step.x : p.x,z:step ? step.z : p.z}:p,
+      march?{...pose,yaw,y:pose.y+(step ? escort.rise : 0),guard:march.guard}:pose, state.elapsed, dt, transfer?.car??car,
       firstPerson,undefined,glide?chute:undefined,state.mode==='royale-local-3d',this.royalePickupTimes.get(state),undefined,march);
     if(transfer&&actor.importedRig)poseVehicleTransfer(actor.group,actor.importedRig.bones,transfer,
       {x:p.x,y:pose.y,z:p.z},pose.yaw);
@@ -513,7 +520,13 @@ export class StreetRenderer extends CityRenderer {
     // Classify once. SharedHumans selects its own nearest civilian budget;
     // selecting it again for a force-only render list did duplicate sorting.
     const civilians:State['npcs']=[],forces:State['npcs']=[];
-    if(state)for(const npc of state.npcs)(forceCharacterFor(npc)?forces:civilians).push(npc);
+    if(state)for(const npc of state.npcs){
+      // Plainclothes officers use the local civilian wardrobe. Only the
+      // renderer sees a civilian, so reports and custody keep the same ID.
+      if(npc.role==='plainclothes'&&npc.kind==='police'){
+        civilians.push({...npc,kind:'civilian',weapon:npc.anim==='aim'?npc.weapon:null});
+      }else (forceCharacterFor(npc)?forces:civilians).push(npc);
+    }
     if(state && !replay)this.peers.append(civilians,dt);
     const autoNav=navigator as Navigator&{deviceMemory?:number;connection?:{saveData?:boolean}};
     const autoActive=!!state&&!!p&&state.phase==='active'&&dt>0&&!lobby&&!replay&&!this.royaleInsertion;

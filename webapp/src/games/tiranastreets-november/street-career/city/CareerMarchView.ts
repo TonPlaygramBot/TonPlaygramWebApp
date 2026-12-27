@@ -164,7 +164,8 @@ export class CareerMarchView {
     return true;
   }
 
-  update(march: March | null, dt: number, joined: boolean, neighbours: readonly District[] = []) {
+  update(march: March | null, dt: number, joined: boolean, neighbours: readonly District[] = [],
+    walkers:ReadonlyArray<import('./districtFlow.mjs').DistrictFlow['walkers'][number]> = []) {
     if (this.abort.signal.aborted) return;
     const session = march?.session;
     const index = march?.tour?.district ?? -1;
@@ -241,7 +242,7 @@ export class CareerMarchView {
       solveHumanoidLimb(pose.frame,bones,'right',cam.localToWorld(this.grip.set(.085,-.082,.051)));
     }
     if (cast) {
-      cast.draw(march, eye, dt, 0, calm, look, neighbours);
+      cast.draw(march, eye, dt, 0, calm, look, neighbours, false, walkers);
       if (this.standaloneMarker) this.standaloneMarker.visible = false;
       let count = 0;
       for (const rig of this.rigs) {
@@ -258,7 +259,7 @@ export class CareerMarchView {
 
     // Keep the beacon tied to the moving simulation objective, even when
     // the user turns the camera away or drives past without participating.
-    rally.visible = joined && !march.outcome && !march.tour?.contest?.zones[index].owner;
+    rally.visible = joined && !march.outcome;
     if (rally.visible) {
       rally.position.set(session.target.x, 0, session.target.z);
       beacon.visible = !session.near;

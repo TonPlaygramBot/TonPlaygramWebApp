@@ -49,7 +49,7 @@ export function civicWindowMaterial(color:number, weather:StreetGlassWeather) {
           vec3 room = diffuseColor.rgb*(.66+.48*smoothstep(.04,.93,vCivicPane.y));
           #ifdef TIRANA_REFLECT_SKY
             room *= frameSunlight(ray,vCivicPane,vec2(.044,.035),.006,
-                                  vec2(.5,-1.),vec2(.01875,0.),aa);
+                                  vec2(.5,-1.),vec2(.01875,0.),aa,1.);
           #endif
           // Env-mapped scenes already get the environment specular from Three.
           #ifndef USE_ENVMAP

@@ -117,7 +117,7 @@ export function panelFrame(out, state, calm, lateral, signal = 0, carry = 0) {
 // borrowed skeleton. No animation callbacks advance the two-person sequence.
 export function streetPose() {
   return {
-    panic:0,flinchBeat:0,extinguisher:false,
+    panic:0,flinchBeat:0,extinguisher:false,fireAim:0,fireSpray:0,
     sprint:0,gait:0,cycle:0,brace:0,unwind:0,settle:0,pivot:0,lateral:0,
     care:0, temple:0, limp:0, assist:0, assistSpan:0, assistSide:0, collapsed:0,
     custodyPose:/** @type {import('./custody.mjs').CustodyPose|null} */(null),
@@ -268,6 +268,8 @@ export function sampleStreetPose(out, a, agents, contact, elapsed, dt, calm, bea
     !v?.fall && v?.flareCue ? smooth(v.flareCue/.46) : 0;
   out.flinchBeat=calm || !out.panic ? 0 : Math.sin(elapsed*10.6+a.id*.45);
   out.extinguisher=!!a.extinguishing;
+  out.fireAim=a.extinguishing?.aim ?? 0;
+  out.fireSpray=a.extinguishing?.spray ?? 0;
   if (out.extinguisher || out.panic) {
     out.active=true;
     out.yaw=a.yaw;

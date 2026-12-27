@@ -9,6 +9,7 @@ import {MarketDelivery} from './marketDelivery.mjs';
 import {BuildingAccessSimulation} from './BuildingAccessSimulation.mjs';
 import {CityEconomySimulation} from './CityEconomySimulation.mjs';
 import {ReneaResponseSimulation} from './ReneaResponseSimulation.mjs';
+import {PolicePursuit} from './PolicePursuit.mjs';
 import {ArrestSimulation} from './ArrestSimulation.mjs';
 import {createMissionDirector, extractionSeconds, operationEscapeSeconds, recoverOperationIntel, updateMissionDirector} from './missionDirectorCore.mjs';
 import {operationTarget} from './operationRoute.mjs';
@@ -133,8 +134,9 @@ export class StreetSimulation {
       afterLife: (s, dt) => this.afterLife(s, dt),
       canAdvanceObjective: (s, p, m) => this.canAdvance(p, m),
       life: {
+        pursuit: state.mode==='solo' ? new PolicePursuit(this) : undefined,
         managedNPC: (n,dt) => !!n.airDeploying || walkVisitor(n,dt,this.state.elapsed,this.world.pyramid),
-        clear: (a, c) =>
+        clear: (a, c, cars, ignore) =>
           this.world.clear(
             {
               x: a.x,
@@ -151,7 +153,7 @@ export class StreetSimulation {
                   ? this.body.y + this.body.eye
                   : (c.y ?? groundHeight(c.x,c.z)) + 1.55,
               z: c.z
-            }
+            }, cars, ignore
           ),
         firePlayer: () => this.fire(),
         fireNPC: (n,p,scale) => this.fireNPC(n,p,scale),

@@ -92,7 +92,7 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0, f
       duel: /** @type {import('./arcade.mjs').ArcadePose | undefined} */ (undefined),
       unit: /** @type {CrowdUnit} */ (unit), side, offset, depth, swayWidth: police ? layout.sway : .87,
       motion:free && police ? officerMotion(id,x,z) : undefined,
-      gait:police ? undefined : marcherGait(id,x,z), travelling:false,
+      gait:police ? undefined : marcherGait(id,x,z), travelling:false, inTransit:false,
       postX:offset, postDepth:depth, stance:0, rankGap:police ? rankGap : 0,
       x, z, vx: 0, vz: 0, yaw: police ? Math.PI : 0,
       goal: { x, z }, phase: random() * Math.PI * 2, pace: 1.45 + random() * 1.15,
@@ -466,7 +466,8 @@ function move(a, frame, dt, free) {
     // Ease into a space behind the moving line without leaving the regular
     // avoidance, street, vehicle and building constraints.
     dx = a.goal.x - a.x;
-    dz = Math.min(0, Math.max(-69.5,frame.focus.z - a.depth - 4.5) - a.z);
+    const rear=frame.focus.z-(frame.ground || 0)-(a.rankGap || 1.75)-a.depth-2.75;
+    dz = Math.min(0, Math.max(-69.5,Math.min(a.regroupGoal.z,rear)) - a.z);
   } else if (!diverted && !light && (a.fallingBack || a.retreating || a.joining && frame.time>=a.joinAt)) {
     dx=a.lineGoal.x-a.x;
     dz=a.lineGoal.z-a.z;
@@ -557,6 +558,8 @@ function move(a, frame, dt, free) {
   const lateral=passing*(yielding ? Math.min(1.95,pace*speed) : Math.min(1.28,gap*step*.72));
   a.vx += (dx * forward + lateral*plan.offsetX + (linked ? contact.stepX : 0) - a.vx) * blend;
   a.vz += (dz * forward + lateral*plan.offsetZ + (linked ? contact.stepZ : 0) - a.vz) * blend;
+  // Drop any remaining forward stride from a rush or passing manoeuvre.
+  if (a.side<0 && (a.relocating || duel?.withdraw)) a.vz=Math.min(0,a.vz);
   // A side-step already in progress needs less room than an idle slot.
   const room=bystander && mobile && !a.helper && !a.injury && !a.eyeSting && !a.careRest &&
     !a.held && !a.distress && !a.scattered && !duel?.yieldTime &&
@@ -865,7 +868,7 @@ export function stepCrowd(crowd, frame, dt) {
     a.touching = a.startled = false;
     // The passage runs outside the street grid. Neither project a person
     // back onto the kerb nor insert an out-of-range cell into the row above.
-    if (a.boarding || a.rescue) {
+    if (a.inTransit || a.boarding || a.rescue) {
       a.cell=next[a.id]=-1;
       a.playerTouch=false;
       a.neighbours=a.impact=0;
@@ -908,7 +911,7 @@ export function stepCrowd(crowd, frame, dt) {
     heads[a.cell] = a.id;
   }
   for (const a of agents) {
-    if (a.boarding || a.rescue) {
+    if (a.inTransit || a.boarding || a.rescue) {
       if (a.motion) stepOfficerMotion(a,frame.blockers?.contact,dt,frame.player);
       metrics.tension+=a.tension;
       metrics.meanMorale+=a.morale;

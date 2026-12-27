@@ -9,6 +9,13 @@ import { hasRails, localRails, railHit } from './railCollision.mjs';
 /** @typedef {{side:number,height:number,angle:number}} LegHit */
 /** @typedef {{t:number,x:number,y:number,z:number,dx:number,dz:number,nx:number,nz:number,material:Material,head?:boolean,leg?:boolean,legHit?:LegHit,target:number|null,vehicle?:number,streetCar?:number,van?:boolean,custody?:boolean,obstacle?:number,drone?:boolean}} Contact */
 
+// Escorts reserve boarding slots while still walking in the open. Keep
+// patients, detainees and the medical van doorway out of independent hits.
+export function exposedHelper(actor) {
+  return actor?.faction==='police' && !actor.knockedOut && !actor.limping && !actor.boarded &&
+    (actor.custodyPose?.role==='escort' || !!actor.evac && !actor.boarding);
+}
+
 const miss = Infinity;
 const epsilon = 1e-9;
 
@@ -284,9 +291,9 @@ function trace(s, from, to, r, authorId, camera = false, stone = false) {
     const extent = Math.hypot(.36 + r, .41 + r);
     for (let i = -1; i < actors.length; i++) {
       // A separate contact attempt owns Turi and its initiator until release.
-      if (authorId >= 0 && (i === -1 ? s.contact?.risk || s.contact?.respite : actors[i]?.id === s.contact?.ownerId)) continue;
+      if (authorId >= 0 && (i === -1 ? s.contact?.risk || s.contact?.respite : actors[i]?.id === s.contact?.ownerId && !exposedHelper(actors[i]))) continue;
       const actor = i === -1 ? s.player : actors[i];
-      if (!actor || actor.visible === false || actor.hidden || actor.held || actor.boarding) continue;
+      if (!actor || actor.visible === false || actor.hidden || actor.held || (actor.boarding && !exposedHelper(actor))) continue;
       if (i===-1 && s.session?.field?.player.rescue==='aboard') continue;
       if (i !== -1 && actor.state === 'surrender') continue;
       const id = i === -1 ? -1 : actor.id;
