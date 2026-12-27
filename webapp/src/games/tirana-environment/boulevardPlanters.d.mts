@@ -7,3 +7,5 @@ export const BOULEVARD_PLANTER_REFERENCE: Readonly<{
 }>;
 export function boulevardPlanterPlacements(roads:readonly Road[], cycles:readonly Cycle[],
   blocked?:(x:number,z:number,pad:number)=>boolean):{id:string;x:number;z:number;yaw:number}[];
+export function boulevardSquares(roads:readonly Road[], cycles:readonly Cycle[],
+  blocked?:(x:number,z:number,pad:number)=>boolean):{id:string;x:number;z:number;yaw:number;square:true}[];
