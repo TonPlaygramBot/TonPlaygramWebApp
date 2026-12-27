@@ -35,6 +35,7 @@ export function createClubInterior(
   const room = new T.Group();
   scene.add(room);
   let terrace: T.Group | undefined;
+  let courtBackdrop = false;
   if (!place.outdoor) {
     const wood = surface('/assets/arena/woodfloor070-color-1024-q92.jpg');
     const plaster = surface('/assets/tirana-streets/materials/storefront-plastered-wall-nor_gl.webp', true);
@@ -113,13 +114,14 @@ export function createClubInterior(
     const tennis = slug === 'tennisroyal';
     const outside = place.outdoor || tennis ||
       (slug === 'kartroyale' && (place.id === 'skenderbej' || place.id === 'mother'));
-    if (outside && !terrace) {
-      terrace = outdoorSetting(()=>{dirty=true;});
+    if (outside && (!terrace || courtBackdrop!==tennis)) {
+      if(terrace)releaseTree(terrace);
+      courtBackdrop=tennis;
+      terrace = outdoorSetting(()=>{dirty=true;},tennis);
       scene.add(terrace);
     }
     if (terrace) {
       terrace.visible = outside;
-      terrace.scale.setScalar(tennis ? 7 : 1);
       terrace.position.y = tennis ? -.085 : 0;
     }
     room.visible = !outside;

@@ -54,8 +54,28 @@ it('shares park foliage with another street visit and releases the final lease o
     expect(load).toHaveBeenCalledTimes(1);
     expect(dispose).not.toHaveBeenCalled();
     expect(changed).toHaveBeenCalledTimes(1);
-    expect(b.getObjectsByProperty('isMesh',true)).toHaveLength(4);
+    // Four fixture draws plus the shared Tirana park shader on the lawn.
+    const meshes=b.getObjectsByProperty('isMesh',true) as T.Mesh[];
+    expect(meshes).toHaveLength(5);
+    expect(meshes.filter(m=>m.userData.borrowedMap===tree)).toHaveLength(1);
+    const lawns=meshes.filter(m=>!Array.isArray(m.material)&&m.material.customProgramCacheKey()==='tirana-park-leafy-grass-v1');
+    expect(lawns).toHaveLength(1);
+    const release=vi.fn();
+    lawns[0].geometry.addEventListener('dispose',release);
     releaseTree(b);
+    expect(release).toHaveBeenCalledTimes(1);
     expect(dispose).toHaveBeenCalledTimes(1);
   }finally{load.mockRestore();}
+});
+
+it('keeps real-scale trees and flowerbeds outside the full 16 by 32 metre tennis apron',()=>{
+  const terrace=outdoorSetting(()=>{},true);
+  const batches=terrace.children.filter(n=>n instanceof T.InstancedMesh);
+  expect(batches).toHaveLength(2);
+  for(const n of batches){
+    const box=new T.Box3().setFromObject(n);
+    expect(box.max.z).toBeLessThan(-16);
+    expect(box.max.y).toBeLessThan(9);
+  }
+  releaseTree(terrace);
 });

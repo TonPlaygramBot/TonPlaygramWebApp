@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { acquireDistanceTreeTexture } from '../../../tirana-street-life/DistantBroadleafLayer';
+import { grassSurface } from '../../../tirana-environment/grassSurface';
 import { squarePavingTexture } from '../../../tirana-environment/SquarePaving';
 import { Parts } from '../../../tirana-environment/parkEquipment';
 import { courtKit } from '../../../tirana-environment/courtEquipment';
@@ -118,12 +119,28 @@ export function streetFixture(site: VenueSite) {
 
 // A small backdrop for paused game previews. In free roam the surrounding
 // landscape, walking paths and vegetation are already part of the city.
-export function outdoorSetting(dirty:()=>void) {
+export function outdoorSetting(dirty:()=>void, tennis=false) {
   const group = new T.Group();
   const parts = new Parts();
-  parts.box([0, -.11, 0], [60, .16, 60], 0x598055);
+  const z = tennis ? -15.5 : 0;
+  const turf=new T.MeshStandardMaterial({roughness:1,vertexColors:true});
+  grassSurface(turf,'park');
+  const lawn = new T.PlaneGeometry(tennis?150:60,tennis?150:60,60,60).rotateX(-Math.PI/2);
+  const points=lawn.attributes.position;
+  const shades=new Float32Array(points.count*3);
+  for(let i=0;i<points.count;i++){
+    const radius = Math.hypot(points.getX(i)*.22,points.getZ(i)-z+6.5);
+    // Soft cover beneath the two rows of trees. No extra light or depth pass.
+    const shade=.56+.44*T.MathUtils.smoothstep(radius,1,5.5);
+    shades.fill(shade,i*3,i*3+3);
+  }
+  lawn.setAttribute('color',new T.BufferAttribute(shades,3));
+  const lawnMesh=new T.Mesh(lawn,turf);
+  lawnMesh.position.y=-.03;
+  group.add(lawnMesh);
   const pavement = typeof document==='undefined' ? null : squarePavingTexture(true);
-  const deck = new T.Mesh(new T.PlaneGeometry(4.9,4.9).rotateX(-Math.PI/2),
+  if(tennis)pavement?.repeat.set(2,3.5);
+  const deck = new T.Mesh(new T.PlaneGeometry(tennis?20:4.9,tennis?35:4.9).rotateX(-Math.PI/2),
     new T.MeshStandardMaterial({map:pavement,roughness:.87}));
   group.add(deck);
   // A stone rim, shaded soil and irregularly sized shrubs in a single batch.
@@ -145,7 +162,9 @@ export function outdoorSetting(dirty:()=>void) {
       hedge.setColorAt(k,new T.Color([0x486125,0x34552e,0x527934,0x3f6527][k%4]));
     }
   }
-  group.add(hedge,new T.Mesh(parts.finish(), new T.MeshStandardMaterial({ vertexColors: true })));
+  const beds = new T.Mesh(parts.finish(), new T.MeshStandardMaterial({ vertexColors: true }));
+  hedge.position.z=beds.position.z=z;
+  group.add(hedge,beds);
   // The camera stays on one side of this preview. Reuse the city's
   // distant tree silhouettes without loading a forest of individual GLBs.
   const trees = acquireDistanceTreeTexture('/assets/tirana-streets/city-realism/urban-tree-distance-v1.webp');
@@ -154,7 +173,7 @@ export function outdoorSetting(dirty:()=>void) {
   grove.visible=false;
   for(let i=0;i<18;i++){
     const far=i>=9,h=(far?7:4.2)+.78*Math.sin(i*1.3);
-    dummy.position.set((i%9-4)*(far?4:2.65)+(far?1.4:0),h*.5,far?-10:-5.2);
+    dummy.position.set((i%9-4)*(far?4:2.65)+(far?1.4:0),h*.452,z+(far?-10:-5.2));
     dummy.rotation.set(0,.13,0);
     dummy.scale.set(h*(.94+.11*Math.sin(i)),h*1.045,1);
     dummy.updateMatrix();
