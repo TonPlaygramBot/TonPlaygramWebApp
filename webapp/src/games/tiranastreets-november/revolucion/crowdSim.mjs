@@ -92,7 +92,7 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0, f
       duel: /** @type {import('./arcade.mjs').ArcadePose | undefined} */ (undefined),
       unit: /** @type {CrowdUnit} */ (unit), side, offset, depth, swayWidth: police ? layout.sway : .87,
       motion:free && police ? officerMotion(id,x,z) : undefined,
-      gait:police ? undefined : marcherGait(id,x,z), travelling:false,
+      gait:police ? undefined : marcherGait(id,x,z), travelling:false, inTransit:false,
       postX:offset, postDepth:depth, stance:0, rankGap:police ? rankGap : 0,
       x, z, vx: 0, vz: 0, yaw: police ? Math.PI : 0,
       goal: { x, z }, phase: random() * Math.PI * 2, pace: 1.45 + random() * 1.15,
@@ -865,7 +865,7 @@ export function stepCrowd(crowd, frame, dt) {
     a.touching = a.startled = false;
     // The passage runs outside the street grid. Neither project a person
     // back onto the kerb nor insert an out-of-range cell into the row above.
-    if (a.boarding || a.rescue) {
+    if (a.inTransit || a.boarding || a.rescue) {
       a.cell=next[a.id]=-1;
       a.playerTouch=false;
       a.neighbours=a.impact=0;
@@ -908,7 +908,7 @@ export function stepCrowd(crowd, frame, dt) {
     heads[a.cell] = a.id;
   }
   for (const a of agents) {
-    if (a.boarding || a.rescue) {
+    if (a.inTransit || a.boarding || a.rescue) {
       if (a.motion) stepOfficerMotion(a,frame.blockers?.contact,dt,frame.player);
       metrics.tension+=a.tension;
       metrics.meanMorale+=a.morale;

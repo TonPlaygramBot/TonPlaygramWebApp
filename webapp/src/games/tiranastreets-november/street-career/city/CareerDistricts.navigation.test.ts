@@ -97,7 +97,7 @@ it('keeps the city playable during an asset failure and retries after cooldown',
   city.dispose();
 });
 
-it('only an active event can be joined and phase changes end participation in the same street',async()=>{
+it('only an active event can be joined and recovery waits for voluntary exit',async()=>{
   const {city,load,enable}=fixture();
   const p=at(2);
   city.sync([{...event,phase:'gathering'}],p);
@@ -112,6 +112,11 @@ it('only an active event can be joined and phase changes end participation in th
   city.resume(.5);
   city.sync([{...event,phase:'recovery'}],p);
   expect(city.active).toBe(m);
+  expect(city.joined).toBe(true);
+  expect(city.status(p,true)?.phase).toBe('riot');
+  expect(enable).toHaveBeenLastCalledWith(true,.5);
+  city.leave(true);
+  city.sync([{...event,phase:'recovery'}],p);
   expect(city.joined).toBe(false);
   expect(city.status(p,true)?.canJoin).toBe(false);
   expect(load).toHaveBeenCalledTimes(1);

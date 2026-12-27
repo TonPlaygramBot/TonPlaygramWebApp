@@ -1,3 +1,4 @@
+import { districts } from './districtLocations.mjs';
 import { escortCycle } from './custodyMotion.mjs';
 import { createFireKit } from './fireKit.mjs';
 import { createSalineSpray } from './salineSpray.mjs';
@@ -21,7 +22,7 @@ import type { loadPolice } from './police';
 
 // The free-protest controller temporarily hides riders from the street.
 type Agent = CrowdAgent & { hidden?:boolean; visible?:boolean };
-type March = { contact?: OfficerContact & {approachId?:number}; duel?: { light: ReturnType<typeof startLight> }; elapsed: number; player: {x:number, z:number, vx:number, vz:number}; session?: ReturnType<typeof startSession> | null };
+type March = { tour?:{district:number}|null; contact?: OfficerContact & {approachId?:number}; duel?: { light: ReturnType<typeof startLight> }; elapsed: number; player: {x:number, z:number, vx:number, vz:number}; session?: ReturnType<typeof startSession> | null };
 type Person = ReturnType<Awaited<ReturnType<typeof loadCrowd>>['createPerson']>;
 type Officer = ReturnType<Awaited<ReturnType<typeof loadPolice>>['officer']>;
 
@@ -605,7 +606,8 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
   }
 
   function draw(march: March, camera: THREE.PerspectiveCamera, dt: number, floor: number, calm: boolean, target?: THREE.Vector3,
-                neighbours: readonly District[] = [], travelling = false) {
+                neighbours: readonly District[] = [], travelling = false,
+                walkers:readonly {x:number;y:number;z:number;yaw:number;speed:number;age:number;pose:Agent}[] = []) {
     const s = march.session;
     const near = travelling ? neighbours[0] : undefined;
     const live: Agent[] | undefined = travelling ? near?.crowd.agents : s?.crowd.agents;
@@ -844,7 +846,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         const patient=s.crowd.agents[aid.target];
         if (aid.vehicle || patient?.duel?.flareCue) {
           fireKit ??= createFireKit(scene);
-          fireKit.draw(group,aid.panel ?? patient,aid.spray,camera,calm);
+          fireKit.draw(group,aid.panel ?? patient,aid.spray,camera,calm,aid.aim,!!aid.vehicle);
         }
       }
       // Test the player-to-lens corridor in camera space. A nearby placard
@@ -964,6 +966,21 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
     // Other gatherings stay in their own local coordinates. Transform at
     // submission only, after frustum testing and without moving their rigs.
     let remaining = capacity;
+    if (walkers.length && march.tour) {
+      const origin=districts[march.tour.district];
+      const c=Math.cos(origin.yaw), sn=Math.sin(origin.yaw);
+      for (const w of walkers) {
+        const x=c*(w.x-origin.x)-sn*(w.z-origin.z), z=sn*(w.x-origin.x)+c*(w.z-origin.z);
+        const y=w.y-origin.y;
+        bounds.center.set(x,y+1.13,z);
+        if (!remaining || bounds.center.distanceToSquared(camera.position)>145**2 ||
+            target && !frustum.intersectsSphere(bounds)) continue;
+        const a=w.pose;
+        batches.add(a,colour(a.id),y,0,0,calm?0:Math.min(1,w.speed/2),0,
+          (a.phase+w.age*5)%phases,w.yaw-origin.yaw,calm,distantCue,x,z);
+        remaining--;
+      }
+    }
     for (const street of neighbours) {
       if (street === near) continue;
       const c = Math.cos(street.yaw), sn = Math.sin(street.yaw);

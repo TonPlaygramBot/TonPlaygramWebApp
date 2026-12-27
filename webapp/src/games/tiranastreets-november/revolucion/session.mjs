@@ -111,7 +111,7 @@ export function sessionMove(s, input, dt) {
   // A tap can sustain one call, never a shove or a second call. A held
   // button still works on approach. Use the last displayed circle on the
   // initial edge and recheck the position after movement below.
-  const free = u.mode === 'free' && !s.tour?.contest?.zones[s.tour.district].owner;
+  const free = u.mode === 'free' && (u.config.career || !s.tour?.contest?.zones[s.tour.district].owner);
   const canCall = free && active && u.near && !u.guard && !u.dash &&
     u.camera.kind !== 'overview' && !s.contact.risk && !s.duel.player.action &&
     !s.art && !input.use && !input.art && !input.neon && !input.cheer &&

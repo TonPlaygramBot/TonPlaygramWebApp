@@ -30,7 +30,7 @@ function gate(index) {
 }
 export function supportLine(index) {
   return {gate:gate(districts[index] ? index : 0), time:0, ready:true, stagger:0, age:0,
-    officersHurt:0, marchersHurt:0, regroup:0, regroupReady:true, recallPatrols:false,
+    officersHurt:0, marchersHurt:0, departed:false, notice:'', regroup:0, regroupReady:true, recallPatrols:false,
     joined:0, assembling:false, party:/** @type {number[]} */ ([])};
 }
 const wait=2, retreat=5, hold=8, total=wait+2*retreat+hold;
@@ -236,7 +236,9 @@ export function stepLine(crowd,frame,dt) {
       s.noticeTime=2.4;
     }
   }
-  line.time=Math.max(0,line.time-dt);
+  // In open Career the detail that lost the street remains at its
+  // fallback post. A vehicle service stop alone never retires the line.
+  line.time=Math.max(line.departed ? retreat+1 : 0,line.time-dt);
   // Vehicle service alone only recalls its escorts. If the injury count
   // crosses the threshold mid-retreat, patrols join for the remaining time.
   if (line.time>0 && !line.recallPatrols && line.officersHurt>5 && s?.duel?.van) {

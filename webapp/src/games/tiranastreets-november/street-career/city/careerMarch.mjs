@@ -1,3 +1,4 @@
+import { DistrictFlow } from './districtFlow.mjs';
 import { begin, step } from '../../revolucion/campaign.mjs';
 import { preset } from '../../revolucion/session.mjs';
 import { districts, toLocal, toWorld } from '../../revolucion/cityWalk.mjs';
@@ -8,6 +9,7 @@ import { hasRails, slideRails } from '../../revolucion/railCollision.mjs';
 import { commandArcade, cancelArcade, kits } from '../../revolucion/arcade.mjs';
 import { arcadeGrip, inkGesture, novaFrame } from '../../revolucion/arcadeGrip.mjs';
 import { createResponse, strideScale } from '../../revolucion/playerResponse.mjs';
+import { leaveCustody } from '../../revolucion/custody.mjs';
 import { resetLiveContact } from '../../revolucion/contact.mjs';
 import { resetObstacles } from '../../revolucion/streetObstacles.mjs';
 import { ringRadius } from '../../revolucion/rallyGuide.mjs';
@@ -40,6 +42,7 @@ export class CareerMarch {
     this.action = this.tap = this.guard = this.fire = false;
     this.retarget();
   }
+  createFlow() { return new DistrictFlow(); }
   retarget() {
     const u = this.state.session;
     u.target.x = u.director.focus.x + [-1.5,2.6,0][u.rounds % 3];
@@ -132,6 +135,7 @@ export class CareerMarch {
     this.joined = false;
     this.pause();
     const s = this.state, {duel,session:u} = s;
+    leaveCustody(s);
     resetLiveContact(s);
     leaveGathering(s);
     this.ambient = s.tour.life.records[this.event.district];
@@ -217,6 +221,19 @@ export class CareerMarch {
     u.holdOpening = !u.rounds;
     step(s,{x:motion.x,y:motion.y,sprint:motion.fast,action:this.action || this.tap,
       actionTap:this.tap,guard:this.guard,resistHeld:this.guard},dt,true);
+    // A district loss still scores. Only Career can move its player into
+    // custody: release the local escort before the next ambient/active tick.
+    if (s.outcome==='arrested') {
+      leaveCustody(s);
+      Object.assign(s.player,{x:local.x,z:local.z,vx:0,vz:0});
+      resetLiveContact(s);
+      s.outcome='';
+      s.contact.respite=3;
+      s.stagger=.8;
+      s.duel.message='Regroup · Contact broken';
+      s.duel.messageTime=2;
+      this.pause();
+    }
     // The host keeps its own smoke and wreck when the street streams out.
     if (cars) for (const unit of cars) {
       if (!unit.fire || sim.combat.fires.has(unit.id)) continue;
