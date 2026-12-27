@@ -1,3 +1,3 @@
-import type {Road} from './roadSurfaceCore.mjs';
+import type {Road,Polygon} from './roadSurfaceCore.mjs';
 export function reviewedBridgePavingFor(roads:readonly Road[],enabled?:boolean):
-  (road:Road)=>Readonly<{width:number;ox:number;oz:number}>|undefined;
+  (road:Road)=>Polygon|undefined;
