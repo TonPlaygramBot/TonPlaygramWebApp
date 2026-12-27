@@ -1,3 +1,4 @@
+import {nameTabs} from './forceNameTabs';
 import {HumanModelLoader} from './HumanModelLoader';
 import {loadCityAssetBytes} from './cityAssetBytes.mjs';
 import {prepareForceUniform} from './forceUniformMaterials';
@@ -20,7 +21,7 @@ import {forceVehicleFor, forceCharacterFor, type ForceAsset} from './shared/alba
 import type {Point, NPC, Car} from './shared/engine.mjs';
 
 export type ForceCar = Pick<Car, 'id' | 'x' | 'z' | 'heading' | 'speed' | 'steering' | 'steerAngle' | 'model' | 'forceVehicle' | 'responding' | 'braking' | 'yawRate'>;
-export type ForceNPC = Pick<NPC, 'id' | 'x' | 'z' | 'heading' | 'speed' | 'kind' | 'motion' | 'health' | 'forceCharacter' | 'anim'> & Partial<Pick<NPC,'weapon'|'aimPitch'|'hitUntil'|'lookYaw'>> & {cordon?:string; y?:number};
+export type ForceNPC = Pick<NPC, 'id' | 'x' | 'z' | 'heading' | 'speed' | 'kind' | 'motion' | 'health' | 'forceCharacter' | 'anim'> & Partial<Pick<NPC,'role'|'weapon'|'aimPitch'|'hitUntil'|'lookYaw'>> & {cordon?:string; y?:number};
 export type ForceFrame = {mode?:string; cars: ForceCar[]; traffic: ForceCar[]; units: ForceCar[]; npcs: ForceNPC[]};
 type Candidate = {key: string; asset: ForceAsset; entity: ForceCar | ForceNPC; distance: number; flashing: boolean};
 type Source = {gltf: GLTF; frame: T.Group; used: number; lod?:ForceLOD;releaseMaterials?:()=>void};
@@ -110,7 +111,7 @@ export class AlbanianForcesVisuals {
     }
   }
 
-  private create(key: string, asset: ForceAsset, source: Source): Actor {
+  private create(key: string, asset: ForceAsset, source: Source, role?: string): Actor {
     const root = clone(source.frame) as T.Group;
     const actor: Actor = {root, asset, wheels: asset.category==='vehicle'?authoredRollingWheels(root,asset.wheelRadius):[], steering: [], lamps: []};
     root.name = key;
@@ -128,7 +129,14 @@ export class AlbanianForcesVisuals {
         o.material = Array.isArray(o.material) ? o.material.map(privateLamp) : privateLamp(o.material);
       }
     });
-    if (asset.id === 'fnsh_officer') {
+    const spine=role==='operacionale' ? root.getObjectByName('spine02') : undefined;
+    if (spine && asset.id==='fnsh_officer') {
+      // Reuse the local vest and the same sewn tabs as the march crew.
+      const tabs=nameTabs('OPERACIONALE');
+      root.children[0].children[0].children[0].add(tabs);
+      spine.attach(tabs);
+      actor.releaseBackCode=()=>{tabs.removeFromParent();disposeWeaponResources([tabs]);};
+    } else if (asset.id === 'fnsh_officer') {
       actor.releaseBackCode = attachFictionalBackCode(root,this.backCodes.codeFor(key));
     }
     if (asset.category === 'person') {
@@ -182,7 +190,7 @@ export class AlbanianForcesVisuals {
       source.used = this.frame;
       let actor = this.actors.get(c.key);
       if (actor && actor.asset.id !== c.asset.id) { this.remove(c.key); actor = undefined; }
-      actor ||= this.create(c.key, c.asset, source);
+      actor ||= this.create(c.key, c.asset, source, (c.entity as ForceNPC).role);
       if((c.entity as ForceNPC).cordon&&source.lod){
         // Four nearby hero uniforms at most; battery uses the same rig at LOD.
         // Hysteresis avoids changing topology repeatedly at the distance edge.

@@ -1,3 +1,4 @@
+import {quietStreet,watchOnDuty,watchIncident} from './neighbourhoodWatch.mjs';
 import {groundHeight} from '../../tirana-east/terrainCore.mjs';
 import {forceBehavior, pursuitGoal, vehicleBlocks} from '../shared/forceTactics.mjs';
 import {crowdNeighbors, separateCrowd} from '../shared/crowdBehavior.mjs';
@@ -23,18 +24,34 @@ export class PolicePursuit {
   observe(p,env,grids){
     this.grids=grids;
     this.sighted.clear();
-    const now=this.sim.state.elapsed;
+    const {state}=this.sim,now=state.elapsed;
+    this.watchPaused=!!p.wanted&&!quietStreet(state,p);
+    if(p.arrest)this.handledCrime=p.lastCrime;
     if(!p.wanted||p.failed||p.finished||p.health<=0){
       if(this.report){this.report=null;this.tracking=new WeakSet();}
       return false;
     }
+    const incident=!this.watchPaused&&this.handledCrime!==p.lastCrime&&watchIncident(p,now);
+    let witness,nearest=42;
     const cars=grids.vehicles.near(p.x,p.z,96).filter(c=>c.id!==p.carId);
     for(const n of grids.people.near(p.x,p.z,85)){
       if(!officer(n)||n.health<=0||n.custody||n.airDeploying)continue;
+      const watcher=watchOnDuty(state,n);
+      if(watcher&&(this.watchPaused||!quietStreet(state,n)))continue;
       const mounted=n.motion==='drive'&&!n.deployed;
       const key=mounted?n.unit:n.id;
       if(!key||this.sighted.has(key)||distance(n,p)>=(mounted?85:65))continue;
-      if(env.clear(n,p,cars,mounted?n.unit:undefined))this.sighted.add(key);
+      if(!env.clear(n,p,cars,mounted?n.unit:undefined))continue;
+      this.sighted.add(key);
+      if(incident&&watcher&&n.motion!=='drive'&&!(n.hitUntil>now)){
+        const gap=distance(n,p);
+        if(gap<nearest){nearest=gap;witness=n;}
+      }
+    }
+    if(witness&&this.sim.arrest.provoke(witness,'unarmed')){
+      this.handledCrime=p.lastCrime;
+      const name=witness.role==='plainclothes'?'Policia civile':witness.role==='operacionale'?'Operacionale':'Shqiponja';
+      this.sim.body.notice=name+' · Ndalo ose dorëzohu';
     }
     const visible=this.sighted.size>0;
     if(visible||!this.report||this.report.at>now||p.lastCrime>this.report.at){
@@ -134,6 +151,10 @@ export class PolicePursuit {
   canReach(n,p){
     const cars=citySpatialGrids(this.sim.state).vehicles.near(n.x,n.z,16);
     return this.sim.hooks.life.clear(n,p)&&this.sim.world.clear(knee(n),knee(p))&&!cars.some(c=>vehicleBlocks(n,p,c,.1));
+  }
+
+  onWatchBreak(n){
+    return watchOnDuty(this.sim.state,n)&&(this.watchPaused||!quietStreet(this.sim.state,n));
   }
 
   officer(n,u,dt,env){

@@ -1,3 +1,4 @@
+import { updateWatch } from '../neighbourhoodWatch.mjs';
 import { setTrafficDiversions } from '../../shared/trafficDiversions.mjs';
 import { cafeHome, noticeGathering, rememberPedestrianThreat } from "../../shared/pedestrianBehavior.mjs";
 // One timetable, seven existing Revolucion locations, including while offline.
@@ -70,6 +71,7 @@ export function applyCityTraffic(state, events) {
       return {district:e.district,x:e.x,z:e.z,length:marchLength,s:Math.sin(yaw),c:Math.cos(yaw)};
     });
     setTrafficDiversions(state,closures);
+    updateWatch(state,closures,events.length>0);
   }
   for (const car of state.traffic) {
     const nearby = streetEvent(events, car, 100);

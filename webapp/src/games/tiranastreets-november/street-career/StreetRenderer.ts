@@ -513,7 +513,13 @@ export class StreetRenderer extends CityRenderer {
     // Classify once. SharedHumans selects its own nearest civilian budget;
     // selecting it again for a force-only render list did duplicate sorting.
     const civilians:State['npcs']=[],forces:State['npcs']=[];
-    if(state)for(const npc of state.npcs)(forceCharacterFor(npc)?forces:civilians).push(npc);
+    if(state)for(const npc of state.npcs){
+      // Plainclothes officers use the local civilian wardrobe. Only the
+      // renderer sees a civilian, so reports and custody keep the same ID.
+      if(npc.role==='plainclothes'&&npc.kind==='police'){
+        civilians.push({...npc,kind:'civilian',weapon:npc.anim==='aim'?npc.weapon:null});
+      }else (forceCharacterFor(npc)?forces:civilians).push(npc);
+    }
     if(state && !replay)this.peers.append(civilians,dt);
     const autoNav=navigator as Navigator&{deviceMemory?:number;connection?:{saveData?:boolean}};
     const autoActive=!!state&&!!p&&state.phase==='active'&&dt>0&&!lobby&&!replay&&!this.royaleInsertion;

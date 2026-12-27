@@ -164,6 +164,9 @@ export function footDuty(n,time,dt,people,vehicles,sizeOf,walkTo,visible,streetC
   n.x=previous.x;n.z=previous.z;
  }
  n.behavior=aid?'approach-aid':plan.goal!==target?'pass':'patrol';
+ if(!aid&&(n.role==='operacionale'||n.role==='plainclothes'||n.role==='shqiponja')){
+  n.lookYaw=.5*Math.sin(time*.92+m.seed%23);
+ }
  n.anim=n.speed<.04?'idle':n.speed>1.9?'run':'walk';
  if(n.speed<.04){
   m.stalled+=dt;
