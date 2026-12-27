@@ -43,6 +43,61 @@ test('local drivers avoid a visible trap with steering alone on a clear straight
     assert.deepEqual(run,repeat);
   }
 });
+function pair(slot,stagger){
+  const [me,owner]=group(slot);
+  const second=driver(0,76);
+  second.id='other';
+  const z=owner.tireHazard.z+stagger;
+  second.tireHazard={...owner.tireHazard,x:slot%2?-1.56:1.56,z,index:z};
+  return [me,owner,second];
+}
+test('rivals clear both traps when their usual escape lane is occupied',()=>{
+  for(const slot of [1,2,3,4,5])for(const stagger of [-3,0,4]){
+    const field=pair(slot,stagger);
+    const [me,owner,second]=field;
+    const plan=choose(field);
+    assert.ok(plan.steer*choose([me,owner]).steer<0);
+    assert.deepEqual(plan,choose([me,second,owner]));
+    drive(field);
+    assert.equal(me.tireDamage,0);
+    assert.equal(me.impactId,0);
+    assert.ok(owner.tireHazard&&second.tireHazard);
+  }
+});
+test('a second trap only rules out a lane when visible on this straight and close enough',()=>{
+  const [me,owner,second]=pair(1,2);
+  const single=choose([me,owner]);
+  assert.deepEqual(choose([me,second]),choose([me]));
+  for(const update of [{y:6},{expiresAt:5.2},{expiresAt:5+RACE_ITEM_RULES.hazardLifetime},
+    {index:180},{z:20,index:20}]){
+    assert.deepEqual(choose([me,owner,{...second,tireHazard:{...second.tireHazard,...update}}]),single);
+  }
+});
+test('a rival saves its boost pickup during a swerve and spends it on clear road',()=>{
+  const field=pair(1,0);
+  const [me]=field;
+  me.raceItem='boost';
+  assert.equal(choose(field).useItem,false);
+  for(const options of [{},{localBattleRivals:true}]){
+    assert.equal(choose(field,options).useItem,true);
+  }
+  assert.equal(choose([{...me,id:'remote'},...field.slice(1)]).useItem,true);
+  drive(field);
+  assert.equal(me.tireDamage,0);
+  assert.equal(me.raceItem,null);
+  assert.equal(me.itemEventKind,'boost');
+});
+test('traffic in the only clear lane keeps a rival in line with both boosts in reserve',()=>{
+  const field=pair(1,0);
+  const [me]=field;
+  me.raceItem='boost';
+  const rear=driver(0,2,2,37);
+  const plan=choose([...field,rear]);
+  assert.equal(plan.aiLane,0);
+  assert.equal(plan.useItem,false);
+  assert.equal(plan.boost,false);
+  assert.ok(choose(field).steer<0);
+});
 test('a rival respects closing rear traffic and never changes sides into another kart',()=>{
   const [me,owner]=group();
   const plan=choose([me,owner]);
