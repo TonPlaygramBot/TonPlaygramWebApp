@@ -71,6 +71,24 @@ export class PavingMasks {
     }
     return seen;
   }
+  // Return only actual intersecting convex pieces for the indexed asphalt
+  // strip cutter. A footprint reaching the protected lane may be a passage
+  // or an inconsistent map outline. Leave that entire footprint alone.
+  edgeCuts(ring:number[][],t:number) {
+    const masks=this.candidates([ring]);
+    if(!masks.size)return;
+    const inset=(a:number[],b:number[])=>[a[0]+t*(b[0]-a[0]),a[1]+t*(b[1]-a[1])];
+    const [a,b,c,d]=ring;
+    const lane=[inset(a,d),inset(b,c),inset(c,b),inset(d,a)];
+    const cuts:Polygon=[];
+    const touches=(p:number[][],q:number[][])=>!separated(p,q)&&!separated(q,p);
+    for(const mask of masks){
+      const faces=mask.pieces??=parts(mask.polygon);
+      if(faces.some(face=>touches(lane,face)))continue;
+      for(const face of faces)if(touches(ring,face))cuts.push(face);
+    }
+    return cuts.length?cuts:undefined;
+  }
   cut(polygon:Polygon) {
     if(!valid(polygon))return [];
     const masks=this.candidates(polygon);
@@ -91,11 +109,14 @@ export class PavingMasks {
 // preserve prior visible height and give equal-height faces stable ownership.
 export class PavingPartition {
   private occupied=new PavingMasks();
-  constructor(private buildings:PavingMasks){}
+  constructor(private buildings:PavingMasks,private footings?:PavingMasks){}
   claim(polygon:Polygon,walk:boolean) {
     const pieces=walk?[polygon]:this.buildings.cut(polygon),result:Polygon[]=[];
     for(const piece of pieces){
-      result.push(...this.occupied.cut(piece));
+      const free=this.occupied.cut(piece);
+      if(!walk&&this.footings){
+        for(const part of free)result.push(...this.footings.cut(part));
+      }else result.push(...free);
       // Storing the whole donor rather than fragments keeps subsequent
       // junction cuts independent of triangulation and partial overlap.
       this.occupied.add(piece);

@@ -1,5 +1,5 @@
 import {ringCurtainGLSL} from '../tirana-city-source/RingCurtainGlass';
-import {upperWallReliefGLSL,officeUpperReliefGLSL,ordinaryUpperWallHeightGLSL} from './upperWallRelief';
+import {upperWallReliefGLSL,officeUpperReliefGLSL,ordinaryUpperWallHeightGLSL,ordinaryStreetHeightGLSL} from './upperWallRelief';
 import {lowRiseReliefGLSL} from './lowRiseRelief';
 import {bindStreetSky, streetSkyKey} from './streetSky';
 import {streetGlassWeatherUniform,upperPaneGLSL} from './upperFacade';
@@ -149,7 +149,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
   const panelScanReady={value:0};
   const oldCompile = material.onBeforeCompile;
   const oldKey = material.customProgramCacheKey;
-  material.customProgramCacheKey = () => oldKey.call(material) + (modeledGlass?':civilian-facade-response-bays-v26:':':civilian-facade-response-bays-v25:') + Number(reviewedPaintResponse) + ':' + modeledGlass + (reviewedPaintResponse?':ordinary-upper-trim-v1':'') + (coatingSupported?':licensed-coating-macro-v1':'')+':ordinary-plinth-scan-v1:ordinary-fired-scan-v1:ordinary-panel-scan-v1:ordinary-brick-face-v1:ordinary-office-concrete-v1:ordinary-stone-microdetail-v1:ordinary-concrete-microdetail-v1' + (modeledGlass ? streetSkyKey(streetGlassWeatherUniform(material)) : '');
+  material.customProgramCacheKey = () => oldKey.call(material) + (modeledGlass?':civilian-facade-response-bays-v26:':':civilian-facade-response-bays-v25:') + Number(reviewedPaintResponse) + ':' + modeledGlass + (reviewedPaintResponse?':ordinary-upper-trim-v1:street-trim-v1':'') + (coatingSupported?':licensed-coating-macro-v1':'')+':ordinary-plinth-scan-v1:ordinary-fired-scan-v1:ordinary-panel-scan-v1:ordinary-brick-face-v1:ordinary-office-concrete-v1:ordinary-stone-microdetail-v1:ordinary-concrete-microdetail-v1' + (modeledGlass ? streetSkyKey(streetGlassWeatherUniform(material)) : '');
   material.onBeforeCompile = (shader, renderer) => {
     const ordinaryCoatingMacro=coatingSupported;
     const upperReliefSource=ordinaryCoatingMacro?upperWallReliefGLSL
@@ -180,7 +180,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
       .replace('#include <common>', '#include <common>\nattribute float cityFacadeClass;\nattribute vec4 cityWindow;\nvarying vec4 vCityFacade;\nvarying vec4 vCityWindow;\nvarying vec2 vCityWindowSize;\nvarying float vCityWallWeather;\nvarying float vCityPlasterMode;')
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvCityFacade = vec4(uv, mod(cityFacadeClass,16.), step(2.5,cityWindow.y * 128.)+2.*mod(floor(cityFacadeClass/16.),4.));\nvCityWallWeather = mod(cityFacadeClass,16.)==9. || mod(cityFacadeClass,16.)==1. ? 0. : step(63.5,cityFacadeClass)*(mod(cityFacadeClass,16.)==5. ? 0. : 1.)*(mod(cityFacadeClass,16.)==12. || mod(cityFacadeClass,16.)==3. ? 0. : 1.);\nvCityPlasterMode = floor(cityFacadeClass/64.);\nfloat cityMeta = floor(cityWindow.z*65535.+.5);\nvCityWindow = vec4(cityWindow.xy * vec2(24.,128.) - vec2(0.,2.),floor(cityMeta/512.),mod(cityMeta,512.));\nfloat baySize = floor(cityWindow.w * 65535. + .5);\nvCityWindowSize = vec2(floor(baySize / 256.), mod(baySize, 256.)) / 510.;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D cityFacadeAtlas;\nuniform float cityFacadeAtlasReady;\nuniform sampler2D cityFacadeResponse;\nuniform float cityFacadeResponseReady;\nuniform sampler2D cityOrdinaryPlasterColor;\nuniform sampler2D cityOrdinaryPlasterResponse;\nuniform float cityOrdinaryPlasterReady;\nuniform float cityOrdinaryPlasterAtlasHeight;\nuniform float cityOrdinaryPlinthReady;\nuniform float cityOrdinaryFiredReady;\nuniform float cityOrdinaryPanelReady;\nvarying vec4 vCityFacade;\nvarying vec4 vCityWindow;\nvarying vec2 vCityWindowSize;\nvarying float vCityWallWeather;\nvarying float vCityPlasterMode;\n' + (modeledGlass ? '#define TIRANA_STREET_GLASS\n' : '') + (ordinaryCoatingMacro?'uniform float cityOrdinaryCoatingEnabled;\n':'') + upperPaneGLSL + lowRiseReliefGLSL + upperReliefSource + officeUpperReliefGLSL + (reviewedPaintResponse?ordinaryUpperWallHeightGLSL:""))
+      .replace('#include <common>', '#include <common>\nuniform sampler2D cityFacadeAtlas;\nuniform float cityFacadeAtlasReady;\nuniform sampler2D cityFacadeResponse;\nuniform float cityFacadeResponseReady;\nuniform sampler2D cityOrdinaryPlasterColor;\nuniform sampler2D cityOrdinaryPlasterResponse;\nuniform float cityOrdinaryPlasterReady;\nuniform float cityOrdinaryPlasterAtlasHeight;\nuniform float cityOrdinaryPlinthReady;\nuniform float cityOrdinaryFiredReady;\nuniform float cityOrdinaryPanelReady;\nvarying vec4 vCityFacade;\nvarying vec4 vCityWindow;\nvarying vec2 vCityWindowSize;\nvarying float vCityWallWeather;\nvarying float vCityPlasterMode;\n' + (modeledGlass ? '#define TIRANA_STREET_GLASS\n' : '') + (ordinaryCoatingMacro?'uniform float cityOrdinaryCoatingEnabled;\n':'') + upperPaneGLSL + lowRiseReliefGLSL + upperReliefSource + officeUpperReliefGLSL + (reviewedPaintResponse?ordinaryUpperWallHeightGLSL+ordinaryStreetHeightGLSL:""))
       .replace('#include <map_fragment>', `
         // Keep the standard texture sample and its derivatives coherent.
         // Only recorded surfaces bypass the shared warm plaster and grain.
@@ -423,6 +423,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
         bool reversePane = wallDx.x*bayDx.x + wallDy.x*bayDy.x > 0.;
         float projectedPane = 0.;
         bool ordinaryUpperTrim = false;
+        bool streetTrim = false;
         float packedFinish = floor(vCityWindow.w+.5);
         bool entryFace = packedFinish > .5 && packedFinish < 12.5;
         bool doorway = entryFace && vCityWindow.y < 1. && floor(vCityWindow.x)+1. == packedFinish;
@@ -633,6 +634,35 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
               }` :''}
             }
           }
+          ${reviewedPaintResponse?`#ifdef TIRANA_REFLECT_SKY
+          // Keep the original materials on legacy, named and reviewed
+          // shells, entries, blocked ground floors and glass. Use only
+          // the two previously assigned civilian trim layouts.
+          bool lowTrim=packedFinish>=256.;
+          if((lowTrim || streetBase) && useOrdinaryPlaster && !paintedPlaster && !entryFace &&
+             !paneEconomy && closeDetail>0. && coverage<.10) {
+            float edge=max(d.x-vCityWindowSize.x,d.y-vCityWindowSize.y);
+            float weight=closeDetail*(1.-smoothstep(.009,.032,max(aa.x,aa.y)))
+                         *(1.-smoothstep(22.,52.,length(vViewPosition)));
+            if(weight>.001){
+              streetTrim=coverage<.001;
+              if(lowTrim){
+                ordinaryWallReliefHeight=max(ordinaryWallReliefHeight,
+                  weight*streetShutterHeight(vCityWindow.xy,vCityWindowSize,aa,finish));
+              }else{
+                float clearance=smoothstep(.003,.023,edge);
+                ordinaryWallReliefHeight=weight*streetTrimHeight(vCityWindow.xy,vCityWindowSize,aa,mod(finish,16.))*clearance;
+                ordinaryWallReliefMask=weight*(1.-smoothstep(.001,.10,coverage))*clearance;
+              }
+              // Wrap contact shade around the foot of the original wall
+              // and the inner return of its window frame.
+              float localY=lowTrim ? vCityFacade.w : vCityWindow.y;
+              float foot=1.-smoothstep(.014,.115,localY);
+              float revealShade=(1.-smoothstep(.002,.033,edge))*(1.-smoothstep(.004,.014,max(aa.x,aa.y)));
+              diffuseColor.rgb*=1.-weight*max(.44*foot,.31*revealShade);
+            }
+          }
+          #endif` :''}
           if(finish > .5 && (closeDetail > 0. || (roomsOn && coverage > .001)) &&
              (streetBase || vCityWindow.y > step(16.,mod(finish,32.)))) {
             float seed = mod(finish*13.+floor(vCityWindow.y)*17.+floor(vCityWindow.x)*23.,32.);
@@ -849,9 +879,13 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
         #if defined(TIRANA_REFLECT_SKY) && NUM_DIR_LIGHTS == 1
           float wallSun=smoothstep(.65,2.55,directionalLights[0].color.r);
-          if(ordinaryUpperTrim && !paneEconomy && wallSun>0. && length(vViewPosition)<64.){
+          if((ordinaryUpperTrim && !paneEconomy || streetTrim) && wallSun>0. && length(vViewPosition)<64.){
+            // Sill underside, extra end return and course in bay units.
+            // Single-tier walls have no inter-storey course.
+            vec3 profile=streetTrim ? (packedFinish>=256. ? vec3(.052,.005,2.) : vec3(.075,.023,.413))
+                                    : vec3(.075,.022,.47);
             float shade=projectedTrimShade(directionalLights[0].direction,q0,q1,
-                                           vCityWindow.xy,vCityWindowSize,bayDx,bayDy,false);
+                                           vCityWindow.xy,vCityWindowSize,bayDx,bayDy,profile);
             reflectedLight.directDiffuse*=1.-wallSun*shade;
             reflectedLight.directSpecular*=1.-wallSun*shade;
           }

@@ -30,6 +30,7 @@ export class TiranaCityScene {
       } } : {}),
     });
     this.city = new FpsCity(loadAssets, track ? ribbonExclusion(track) : undefined);
+    this.city.urbanRoads.pavingPanels=this.enhancements.perimeterWalls.pavingPanels;
     this.enhancements.setRetailTime(this.racingNight?RACING_EVENING.hour:14);
     if(this.racingNight){
       this.city.setNightWindows();

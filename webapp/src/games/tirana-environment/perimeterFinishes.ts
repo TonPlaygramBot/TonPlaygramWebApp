@@ -161,19 +161,16 @@ const compileScannedWall:T.MeshStandardMaterial['onBeforeCompile']=shader=>{
 // passes per cell. All parts have indexed vertices, normals, colours and UVs.
 function moduleParts(){
   const parts:T.BufferGeometry[]=[];
-  function add(geometry:T.BufferGeometry,light:number,face=false){
+  function add(geometry:T.BufferGeometry,light:number){
     const {position:p,normal:n,uv}=geometry.attributes;
     const rgb=new T.BufferAttribute(new Float32Array(p.count*3),3);
     for(let i=0;i<p.count;i++){
       const k=light*(1+.13*n.getY(i))*(.81+.19*T.MathUtils.smoothstep(p.getY(i),0,.32));
       rgb.setXYZ(i,k,k,k);
-      uv.setY(i,face ? .012+.721*uv.getY(i) : .8+.16*uv.getY(i));
+      uv.setY(i,.8+.16*uv.getY(i));
     }
     geometry.setAttribute('color',rgb);
     parts.push(geometry);
-  }
-  function box(x:number,y:number,z:number,w:number,h:number,d:number,light:number){
-    add(new T.BoxGeometry(w,h,d).translate(x,y,z),light);
   }
   function finish(extra?:T.BufferGeometry){
     if(extra)parts.push(extra);
@@ -182,25 +179,75 @@ function moduleParts(){
     geometry.computeBoundingBox();
     return geometry;
   }
-  return {add,box,finish};
+  return {add,finish};
 }
 
-/** Adjacent half-piers meet at the actual end of each bay. Projecting
- * courses stop at the original coping envelope, even beside a clipped gate. */
+// A course gives its height, half depth and the light on the band above it.
+// The two outer pier faces also close exposed ends next to clipped gates.
+// Keep every shoulder inside the original coping and leave the foot open
+// below grade. The sloping cap sheds to either side of the wall.
+type Course=readonly [height:number,halfDepth:number,light:number];
 export function wallUnit(style:StoneStyle){
-  const {box,add,finish}=moduleParts();
-  const depth=style==='stone' ? .35/.405 : .24/.295;
-  add(new T.BoxGeometry(1,.935,depth).translate(0,.4675,0),1,true);
-  box(0,.055,0,1,.11,depth+.045,.77);
-  box(0,.117,0,1,.017,depth+.066,1.02);
-  box(0,.932,0,1,.029,depth+.025,.57);
-  box(0,.961,0,1,.036,.983,1.11);
-  for(const side of [-1,1]){
-    box(side*.475,.461,0,.05,.922,.948,.94);
-    box(side*.471,.926,0,.058,.034,.972,.72);
-    box(side*.466,.971,0,.068,.058,1,1.12);
+  const depth=style==='stone' ? .175/.405 : .12/.295;
+  const body:Course[]=[
+    [0,depth+.022,.71],[.098,depth+.022,.70],[.108,depth+.033,1.01],
+    [.119,depth+.033,1.06],[.135,depth,1],[.917,depth,.53],
+    [.937,.486,1.08],[.964,.486,1.12],[.978,0,1]
+  ];
+  const pier:Course[]=[
+    [0,.474,.76],[.119,.474,1.02],[.135,.45,.97],[.918,.45,.64],
+    [.942,.5,1.13],[.984,.5,1.12],[1,0,1]
+  ];
+  const positions:number[]=[],colours:number[]=[],uv:number[]=[],indices:number[]=[];
+  function vertex(x:number,y:number,z:number,u:number,v:number,k:number){
+    positions.push(x,y,z);
+    colours.push(k,k,k);
+    uv.push(u,v);
   }
-  return finish();
+  function profile(left:number,right:number,rows:Course[],isPier:boolean){
+    for(let i=1;i<rows.length;i++){
+      const [y0,r0,light]=rows[i-1],[y1,r1]=rows[i];
+      const field=!isPier&&i===5;
+      const xs=field?[left,left+.041,right-.041,right]:[left,right];
+      // Split the jamb contact bands in the same draw as the brick face.
+      // The UVs follow the bay, so a mortar joint continues through them.
+      for(const side of [-1,1]){
+        const first=positions.length/3;
+        for(const x of xs){
+          const shade=field&&(x===left||x===right) ? .64 : 1;
+          const u=field?x+.5:(x-left)/(right-left);
+          vertex(side*x,y0,side*r0,u,field?.012+.721*y0/.935:.8,shade*light*(y0===0?.7:1));
+          vertex(side*x,y1,side*r1,u,field?.012+.721*y1/.935:.96,shade*light);
+        }
+        for(let j=0;j<xs.length-1;j++){
+          const a=first+j*2;
+          indices.push(a,a+2,a+1,a+2,a+3,a+1);
+        }
+      }
+      if(!isPier)continue;
+      for(const side of [-1,1]){
+        const x=side===1?right:left;
+        const a=positions.length/3;
+        for(const z of [-side,side]){
+          vertex(x,y0,z*r0,.5+z*r0,.8,light*(y0===0?.7:1));
+          if(z===-side||r1>0)vertex(x,y1,z*r1,.5+z*r1,.96,light);
+        }
+        indices.push(a,a+1,a+2);
+        if(r1>0)indices.push(a+2,a+1,a+3);
+      }
+    }
+  }
+  profile(-.45,.45,body,false);
+  profile(-.5,-.45,pier,true);
+  profile(.45,.5,pier,true);
+  const geometry=new T.BufferGeometry();
+  geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  geometry.setAttribute('color',new T.Float32BufferAttribute(colours,3));
+  geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  geometry.computeBoundingBox();
+  return geometry;
 }
 
 // Fold the upper strap to catch a highlight from either side. Its ends
@@ -285,6 +332,54 @@ function fenceEnds(style:FenceStyle,rise:number){
   return geometry;
 }
 
+// The shaft has four planar sides meeting at hard right angles. Roll the
+// highlights on its long edges and keep the forged head faceted. Weight by
+// the two half widths in bay space so the instance normal matrix can apply
+// the actual width and depth of a clipped span. No change to the silhouette.
+function dressIron(bar:T.BufferGeometry){
+  const {position:p,normal:n,color}=bar.attributes;
+  bar.computeBoundingBox();
+  const bounds=bar.boundingBox!;
+  const x=(bounds.min.x+bounds.max.x)*.5;
+  const normal=new T.Vector3();
+  for(let i=0;i<p.count;i++){
+    const dx=p.getX(i)-x,z=p.getZ(i);
+    const isTip=Math.abs(dx)<1e-6;
+    const isHead=n.getY(i)>.02;
+    const foot=p.getY(i)===bounds.min.y;
+    if(!isHead&&!isTip){
+      normal.fromBufferAttribute(n,i);
+      if(Math.abs(normal.x)>.5)normal.z+=.32*Math.abs(dx)/z;
+      else normal.x+=.32*Math.abs(z)/dx;
+      normal.normalize();
+      n.setXYZ(i,normal.x,normal.y,normal.z);
+    }
+    // A darker oxide wash at the crossbar, with slightly polished peaks.
+    const light=color.getX(i)*(foot?.76:isTip?1.6:isHead?1.23:1.05);
+    color.setXYZ(i,light*(foot?1.38:1),light,light*(foot?.78:1.04));
+  }
+}
+
+// Each strand has two four-vertex faces. Bend their edge normals around the
+// strand centreline, including where a raised lower rail shortens the weave.
+// The normal matrix scales these from bay coordinates into the narrow depth
+// of the real mesh. Keep the distant wire flat to limit specular shimmer.
+function dressWire(wire:T.BufferGeometry){
+  const {position:p,normal:n}=wire.attributes;
+  const normal=new T.Vector3();
+  for(let i=0;i<p.count;i+=4){
+    const dx=p.getX(i+2)-p.getX(i),dy=p.getY(i+2)-p.getY(i);
+    const len=Math.hypot(dx,dy);
+    if(!len)continue;
+    const face=n.getZ(i);
+    for(let j=0;j<4;j++){
+      const roll=(j%2?6:-6)*Math.sign(dx)/len;
+      normal.set(-dy*roll,dx*roll,face).normalize();
+      n.setXYZ(i+j,normal.x,normal.y,normal.z);
+    }
+  }
+}
+
 export function fenceCloseUp(style:FenceStyle,rise=0){
   const {add,finish}=moduleParts();
   const timber=style==='wood-rail',wire=style==='wire-mesh';
@@ -292,7 +387,9 @@ export function fenceCloseUp(style:FenceStyle,rise=0){
   add(fenceBeam(lower,rise),wire?.87:.77);
   add(fenceBeam(upper),wire?1.13:timber?.77:.81);
   if(wire){
-    add(wireLattice(true,rise),1.36);
+    const lattice=wireLattice(true,rise);
+    dressWire(lattice);
+    add(lattice,1.36);
   }else if(timber){
     for(let i=0;i<7;i++){
       const x=-.39+i*.78/6, h=.688+.021*(i%3);
@@ -305,7 +402,10 @@ export function fenceCloseUp(style:FenceStyle,rise=0){
     }
   } else {
     add(ironStrap(),1.26);
-    ironPickets(true,rise).forEach((bar,i)=>add(bar,.95+.068*(i%3)));
+    ironPickets(true,rise).forEach((bar,i)=>{
+      add(bar,.95+.068*(i%3));
+      dressIron(bar);
+    });
   }
   return finish(fenceEnds(style,rise));
 }

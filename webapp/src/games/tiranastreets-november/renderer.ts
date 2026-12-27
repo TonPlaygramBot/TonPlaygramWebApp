@@ -80,6 +80,7 @@ export class CityRenderer extends BaseCityRenderer {
       ...WORLD, parks:[...WORLD.parks, recreation.park],
       areas:[...WORLD.areas, recreation.skate, ...recreation.pitches]
     });
+    this.urbanRoads.pavingPanels=this.cityDetails.perimeterWalls.pavingPanels;
     this.trimEuropaLowerGrass(this.cityDetails.ground.europaUnderlay);
     this.cityDetails.bindBuildings(this.scene,[this.nativeLandmarks.group,this.referenceFacades.group]);
     this.enableSidewalkTreeSoil([

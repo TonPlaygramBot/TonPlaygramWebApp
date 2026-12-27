@@ -393,7 +393,10 @@ export function* junctionCutSteps(roads,bends,onPlane){
 // first. Extending both near-parallel kerb lines across the other arm
 // during sequential subtraction otherwise leaves subpixel slivers.
 const samePoint=(p,q)=>Math.abs(p[0]-q[0])+Math.abs(p[1]-q[1])<1e-9;
-const connected=(a,b)=>a.length===4&&b.length===4&&samePoint(a[1],b[0])&&samePoint(a[2],b[3]);
+// Building rings can also meet end-to-end but may have the opposite
+// winding. Only the clockwise pair supports splitSubtract's two half-planes.
+const connected=(a,b)=>a.length===4&&b.length===4&&samePoint(a[1],b[0])&&samePoint(a[2],b[3])&&
+  signedArea(a)<0&&signedArea(b)<0;
 function splitSubtract(p,a,b){
   // roadRing is clockwise, with the incoming end at 1→2 and the outgoing
   // start at 3→0. Do not intersect with that same line a second time.

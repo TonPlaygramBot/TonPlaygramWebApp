@@ -117,3 +117,29 @@ Run after the previous passes, then repeat the boundary tests above.
 python3 webapp/scripts/extract-tirana-boundary-extensions.py --pitches albania.osm.pbf /tmp/tirana-pitches.json
 node webapp/scripts/compile-tirana-boundary-extensions.mjs --pitches /tmp/tirana-pitches.json
 ```
+
+## Fitted wall sections and metalwork
+
+The shared near model follows the existing clipped span. A wall bay previously
+stacked 11 overlapping boxes, including several end faces on the same plane
+beside a gate. Masonry, stone and concrete now use one profiled central wall
+and two matching half piers. Both faces have a sloped plinth, a shadow under
+the coping and a crown draining to either side. The shadow at each pier
+shares the same mortar coordinates as the field. The outside end is closed
+even when the next bay is absent. The base remains open below grade.
+
+The iron finish rounds the light on each shaft while leaving its head
+faceted. The wire finish follows the slope of each strand, including when a
+paving fit raises the lower rail. Both use baked vertex attributes. The
+existing relief, rough concrete scan, materials, instance batches, clearance
+and distant meshes are unchanged. The close triangle counts remain 132 per
+wall bay and 240 per iron bay.
+
+The input inventory used for the model checks contains 482 masonry, 192
+stone, 27 concrete, 280 iron and 1,006 wire spans before scene exclusions.
+They are existing spans. The profiles and finishes are authored details
+within their original bounds. The checks use no new location evidence.
+
+```sh
+node --test --test-isolation=none test/tiranaBoundaryProfiles.test.mjs test/tiranaBoundaryFinishes.test.mjs test/tiranaBoundaryReturns.test.mjs test/tiranaFenceEnds.test.mjs test/tiranaFenceIronwork.test.mjs
+```

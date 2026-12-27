@@ -15,8 +15,9 @@ test('one long hillside road yields within tessellation and bounded meshes retai
  const rows=[{a:[8000,0],b:[8400,20],w:8},{a:[8000,40],b:[8350,60],w:3,walk:true}];
  let emitted=0;
  const layout={'../tiranastreets/shared/streetLayout.mjs':{SIDEWALK_HEIGHT:.23}};
+ const fixture=await require('./tiranaRoadFixture.cjs')(load,T,roadCore);
  const {UrbanRoadCells}=load('tirana-neighbourhood/UrbanRoadCells.ts',{
-  '../tirana-environment/squarePavingContact':{},
+  ...fixture.dependencies,'../tirana-environment/squarePavingContact':{},
   ...layout,'../tirana-street-detail/sharedRoadDetails.mjs':{STREET_DETAILS:{decals:[]}},
   './sidewalkLevels':load('tirana-neighbourhood/sidewalkLevels.ts',{three:T,...layout}),
   './streetSampling':load('tirana-neighbourhood/streetSampling.ts',{three:T}),
@@ -28,7 +29,7 @@ test('one long hillside road yields within tessellation and bounded meshes retai
   '../tirana-east/drapeGeometry':{...drape,appendGroundTriangle(out,...args){const count=out.length;drape.appendGroundTriangle(out,...args);emitted+=(out.length-count)/3;}},
   './cellWorkQueue.mjs':{CellWorkQueue},'../tirana-environment/EnvironmentMaterials':{EnvironmentMaterials:Finish},
   '../tiranastreets/shared/world.mjs':{WORLD:{roads:rows}},'../tirana-environment/riverGeometry':{},
-  '../tirana-environment/roadSurfaceCore.mjs':roadCore,'../tirana-environment/roadSurfaceRegistry':{},
+  '../tirana-environment/roadSurfaceCore.mjs':roadCore,'../tirana-environment/roadSurfaceRegistry':{groundFootprints:fixture.groundFootprints},
   'three/examples/jsm/utils/BufferGeometryUtils.js':{}
  });
  const layer=new UrbanRoadCells(false),job=layer.buildDistrict({key:'long-hillside',roads:rows,bounds:[7990,-10,8410,70],used:0});

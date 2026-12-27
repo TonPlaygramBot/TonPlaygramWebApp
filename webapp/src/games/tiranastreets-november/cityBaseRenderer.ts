@@ -166,7 +166,7 @@ export class CityRenderer {
   private racingFleet = new ImportedAssetVisuals();
   readonly collectionFleet = new CollectionVehicleVisuals();
   readonly driverInterior = new DriverInterior();
- private urbanRoads=new UrbanRoadCells(true,true,squarePathContact(WORLD));
+ protected readonly urbanRoads=new UrbanRoadCells(true,true,squarePathContact(WORLD));
   private worldTextures = new Set<THREE.Texture>();
   private manualUntil = 0;
   private lastDriven?:{id:string;heading:number};
