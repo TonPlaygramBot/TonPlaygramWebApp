@@ -1,3 +1,4 @@
+import {byRoadStart} from './roadOrder.mjs';
 import {cityFleet} from '../../tirana-city-source/trafficFleet.mjs';
 import {trafficDiversions,openExits} from './trafficDiversions.mjs';
 import {clearStreetPoint} from './streetSafety.mjs';
@@ -40,6 +41,13 @@ export class TrafficGrid {
     this.cellPool.length=Math.min(this.cellPool.length,512);
     this.queryPool.length=Math.min(this.queryPool.length,512);
     return this;
+  }
+  add(actor){
+    const k=key(actor.x,actor.z);
+    let cell=this.cells.get(k);
+    if(!cell)this.cells.set(k,cell=this.cellPool.pop()||[]);
+    cell.push(actor);
+    this.queries.clear();
   }
   near(x,z,r=48){
     r+=this.padding;
@@ -157,20 +165,45 @@ export function trafficRouteCost(car,start,end,vehicles){
   }
   return cost;
 }
-export function populateTraffic(state,spawn){
+function lanePose(edge,p) {
+  const {nodes}=roadGraph(),a=nodes[edge.from],b=nodes[edge.to];
+  return {...p,heading:Math.atan2(a[0]-b[0],a[1]-b[1]),node:edge.from,next:edge.to,lane:edge.lane,edgeWidth:edge.w};
+}
+
+// Different emergency depots can snap to the same junction. Use a legal
+// outgoing lane near each requested position and reserve the full body.
+export function serviceLane(car,x,z,occupied,vehicleClear){
+  const graph=roadGraph();
+  let best,range=Infinity;
+  for(const edge of graph.edges){
+    const [ax,az]=graph.nodes[edge.from];
+    if(Math.abs(ax-x)>range+edge.len||Math.abs(az-z)>range+edge.len)continue;
+    const p=lanePoint(edge,.35),d=Math.hypot(p.x-x,p.z-z);
+    if(d>=range)continue;
+    if(occupied.near(p.x,p.z,18).some(c=>Math.hypot(c.x-p.x,c.z-p.z)<(vehicleSize(c).length+vehicleSize(car).length)/2+2))continue;
+    const pose=lanePose(edge,p);
+    if(vehicleClear&&!vehicleClear({...car,...pose}))continue;
+    best=pose;
+    range=d;
+  }
+  return best;
+}
+
+export function populateTraffic(state,spawn,vehicleClear){
   const fleet=cityFleet(CITY_POPULATION.vehicles-3,BIKE_TYPES);
-  const g=roadGraph(),occupied=new TrafficGrid([...state.cars,...state.traffic]);
-  const local=[...g.edges].sort((a,b)=>Math.hypot(g.nodes[a.from][0]-spawn.x,g.nodes[a.from][1]-spawn.z)-Math.hypot(g.nodes[b.from][0]-spawn.x,g.nodes[b.from][1]-spawn.z));
-  const ids=new Set([...state.traffic,...state.cars].map(c=>c.id));
+  const g=roadGraph(),existing=[...state.cars,...state.traffic,...(state.units||[])],occupied=new TrafficGrid(existing);
+  const local=byRoadStart(g.edges,spawn,e=>g.nodes[e.from]);
+  const ids=new Set(existing.map(c=>c.id));
   const busRoads=local.filter(e=>e.w>=7&&e.len>=28);
-  const free=p=>!occupied.near(p.x,p.z,25).some(c=>Math.hypot(c.x-p.x,c.z-p.z)<vehicleSize(c).length*.5+11);
+  const free=(p,heading)=>!occupied.near(p.x,p.z,25).some(c=>Math.hypot(c.x-p.x,c.z-p.z)<vehicleSize(c).length*.5+11)
+    &&(!vehicleClear||vehicleClear({...p,heading,model:'tirana-bus'}));
   const calls=transitStarts(busRoads,lanePoint,BUS_STOPS,free);
   // The extension records main roads at 6.2 m. Keep the original central
   // departures, then spread up to four fleet slots across through roads.
   // Start them in normal traffic so an occupied or missed berth can be skipped.
   const outerRoads=local.filter(e=>e.busLane&&e.w<6.5&&e.len>=28&&
     g.links[e.to].some(exit=>exit.to!==e.from&&exit.busLane));
-  const space=p=>free(p)&&calls.every(c=>Math.hypot(c.origin.x-p.x,c.origin.z-p.z)>38);
+  const space=(p,heading)=>free(p,heading)&&calls.every(c=>Math.hypot(c.origin.x-p.x,c.origin.z-p.z)>38);
   const regional=transitStarts(outerRoads,lanePoint,outerStops,space,4);
   const reserved=[...calls,...regional];
   const make=(i,bus)=>{
@@ -178,25 +211,28 @@ export function populateTraffic(state,spawn){
     if(ids.has(id))return;
     const pool=bus?busRoads:local;
     if(!pool.length)throw Error(`No eligible traffic roads for ${id}`);
-    const start=bus&&reserved[i];
-    let edge=start?.edge,p=start?.origin;
-    for(let attempt=0;!p&&attempt<Math.max(600,bus?pool.length*3:0);attempt++){
-      p=null;
-      const n=i<96&&!bus?(i*9+attempt*17)%Math.min(pool.length,500):bus?(i*37+attempt)%pool.length:(i*7919+attempt*193)%pool.length;
-      edge=pool[n];
-      p=lanePoint(edge,.2+((i*37+attempt*13)%60)/100);
-      if(reserved.some(s=>Math.hypot(s.berth.x-p.x,s.berth.z-p.z)<(bus?20:13.25))||occupied.near(p.x,p.z,22).some(c=>Math.hypot(c.x-p.x,c.z-p.z)<(vehicleSize(c).length+(bus?18:4.5))*.5+2)){p=null;continue;}break;
-    }
-    if(!p)throw Error(`No safe traffic spawn for ${id}`);
-    const heading=Math.atan2(g.nodes[edge.from][0]-g.nodes[edge.to][0],g.nodes[edge.from][1]-g.nodes[edge.to][1]);
     const {model,bike}=bus?{model:'tirana-bus'}:fleet[i];
-    const c={id,...p,heading,model,speed:0,vx:0,vz:0,steering:0,driver:null,npcDriver:true,node:edge.from,next:edge.to,seed:11+i*29,cruise:bus?7:5+(i%6),lane:edge.lane,edgeWidth:edge.w};
+    const c={id,model,speed:0,vx:0,vz:0,steering:0,driver:null,npcDriver:true,seed:11+i*29,cruise:bus?7:5+(i%6)};
     if(bike){c.bikeType=bike.id;c.cruise=bike.speed;c.w=bike.width;c.d=bike.length;}
     if(['sedan','sedan-sports','taxi'].includes(model)&&i%10===1)c.collectionVehicle=VEHICLE_COLLECTION[Math.floor(i/10)%VEHICLE_COLLECTION.length].id;
     if(model==='police'){c.forceVehicle=i%2?'traffic_bike':'patrol_sedan';c.forceCharacter=i%2?'traffic_officer':'patrol_officer';}
-    if(bus){c.passengers=Array.from({length:12+i%9},(_,seat)=>({seat,face:(i+seat*3)%8,shirt:(i+seat)%6}));c.routeName=['UNAZA','KOMBINAT – KINOSTUDIO','TIRANË – KAMËZ'][i%3];c.livery=i%3;c.busStopAt=20+i*3;c.trailerHeading=heading;}
+    const start=bus&&reserved[i];
+    let pose=start&&lanePose(start.edge,start.origin);
+    const length=Math.max(bus?18:4.5,vehicleSize(c).length);
+    for(let attempt=0;!pose&&attempt<Math.max(600,bus?pool.length*3:0);attempt++){
+      const n=i<96&&!bus?(i*9+attempt*17)%Math.min(pool.length,500):bus?(i*37+attempt)%pool.length:(i*7919+attempt*193)%pool.length;
+      const edge=pool[n],p=lanePoint(edge,.2+((i*37+attempt*13)%60)/100);
+      if(reserved.some(s=>Math.hypot(s.berth.x-p.x,s.berth.z-p.z)<(bus?20:13.25)))continue;
+      if(occupied.near(p.x,p.z,22).some(other=>Math.hypot(other.x-p.x,other.z-p.z)<(vehicleSize(other).length+length)*.5+2))continue;
+      const candidate=lanePose(edge,p);
+      if(vehicleClear&&!vehicleClear({...c,...candidate}))continue;
+      pose=candidate;
+    }
+    if(!pose)throw Error(`No safe traffic spawn for ${id}`);
+    Object.assign(c,pose);
+    if(bus){c.passengers=Array.from({length:12+i%9},(_,seat)=>({seat,face:(i+seat*3)%8,shirt:(i+seat)%6}));c.routeName=['UNAZA','KOMBINAT – KINOSTUDIO','TIRANË – KAMËZ'][i%3];c.livery=i%3;c.busStopAt=20+i*3;c.trailerHeading=c.heading;}
     if(start){c.busStopAt=0;if(calls[i])c.stopTarget=start.stop;}
-    state.traffic.push(c);ids.add(id);const k=key(c.x,c.z);if(!occupied.cells.has(k))occupied.cells.set(k,[]);occupied.cells.get(k).push(c);occupied.queries.clear();
+    state.traffic.push(c);ids.add(id);occupied.add(c);
   };
   // Reserve articulated-bus clearance before filling ordinary traffic lanes.
   for(let i=0;i<CITY_POPULATION.buses;i++)make(i,true);

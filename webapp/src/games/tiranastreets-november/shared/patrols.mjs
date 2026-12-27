@@ -1,10 +1,11 @@
+import {byRoadStart} from './roadOrder.mjs';
 import {roadsidePoint,clearRoadSegment} from './streetSafety.mjs';
 import {forceWeaponFor} from './uploadedWeapons.mjs';
 /** Fixed patrol routes, not officers teleported around the camera. */
 export function createFootPatrols(world,spawn,count=32,spread=false) {
   const routes=[];
-  const roads=world.roads.filter(r=>!r.walk&&!r.bridge&&!r.tunnel&&Math.hypot(r.b[0]-r.a[0],r.b[1]-r.a[1])>24)
-    .sort((a,b)=>Math.hypot(a.a[0]-spawn.x,a.a[1]-spawn.z)-Math.hypot(b.a[0]-spawn.x,b.a[1]-spawn.z));
+  const roads=byRoadStart(world.roads.filter(r=>!r.walk&&!r.bridge&&!r.tunnel&&
+    Math.hypot(r.b[0]-r.a[0],r.b[1]-r.a[1])>24),spawn);
   // Reserve a partner pair in each outer sector for local free roam.
   // Sample the already ordered roads once, without adding any patrols.
   const outer=new Map();
