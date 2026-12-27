@@ -162,7 +162,10 @@ export function poseForce(root:T.Object3D,anim:string,alive=true,dt=1/60,pitch=0
   }
   if(pump>.001){
    const sign=side==='R'?-1:1, phase=sign*swing;
-   desired.set(sign*(.27-.06*phase),1.18+.146*phase,.095+.33*phase);
+   // Let the elbow lead on the backswing. A wrist reaching behind the
+   // hip on a straight line would lock the elbow at the end of each step.
+   const back=Math.max(0,-phase);
+   desired.set(sign*(.27-.045*phase),1.18+.146*phase+.075*back,.095+.33*phase+.115*back);
    target.lerp(desired,pump/weight);
   }
   target.applyMatrix4(root.matrixWorld);
@@ -181,6 +184,19 @@ export function poseForce(root:T.Object3D,anim:string,alive=true,dt=1/60,pitch=0
    current.set((side==='R'?-1:1)*(1-k),k+.06,(1-k)*.45).transformDirection(root.matrixWorld);
    wrist.bone.getWorldPosition(target).add(current);
    point(wrist,finger,target,pose.signal+pose.direct);
+  }
+  // The MakeHuman uniform rigs use local +Y along the phalanges and
+  // mirrored Z hinges. A loose hand curls toward the palm without rotating
+  // the wrist, opposing the thumb or interfering with the weapon grip.
+  if(pump>.001&&pose.carry<=.001){
+   const curl=(side==='L'?1:-1)*pump;
+   for(let digit=2;digit<=5;digit++)for(let segment=1;segment<=3;segment++){
+    const phalanx=get(`finger${digit}-${segment}.${side}`);
+    if(!phalanx)continue;
+    remember(phalanx);
+    const angle=(segment===2?.48:segment===1?.26:.21)*(.78+.075*(digit-2));
+    phalanx.bone.rotateZ(angle*curl);
+   }
   }
   if(pose.carry>.001&&!['ride','spray','communicate','hold'].includes(anim))poseHumanoidHandGrip(root,get,remember,side as 'R'|'L',grip.pitch,pose.carry*(anim==='reload'&&side==='L'?.55:1));
  }

@@ -109,8 +109,16 @@ it('plants each police boot on the street, flexes a knee and pumps the opposite 
   stride.update(6,1/60,1.7);
   root.position.y=.06-stride.drop;
   const foot=get('foot.L'),base=foot.quaternion.clone();
+  const fingers=['L','R'].map(side=>get('finger3-2.'+side));
+  const open=fingers.map(b=>b.quaternion.clone());
   poseForce(root,'run',true,1/60,0,'',i/60,undefined,0,stride);
   if(i>=50){
+   for(const [j,bone] of fingers.entries()){
+    const bend=open[j].clone().invert().multiply(bone.quaternion);
+    expect(bend.z*(j===0?1:-1)).toBeGreaterThan(.14);
+    expect(bend.z*(j===0?1:-1)).toBeLessThan(.25);
+    expect(Math.hypot(bend.x,bend.y)).toBeLessThan(1e-6);
+   }
    const l=at('foot.L'),r=at('foot.R');
    high=Math.max(high,l.y+root.position.y);
    low=Math.min(low,at('toe1-2.L').y+root.position.y);
@@ -122,6 +130,7 @@ it('plants each police boot on the street, flexes a knee and pumps the opposite 
   }
   resetForcePose(root);
   expect(foot.quaternion.equals(base)).toBe(true);
+  fingers.forEach((bone,j)=>expect(bone.quaternion.equals(open[j])).toBe(true));
  }
  expect(left).toBeGreaterThan(4);
  expect(right).toBeGreaterThan(4);
