@@ -2,7 +2,8 @@ import * as T from 'three';
 import { BED, DISC, FINISHES, STEP, checkerPosition, fileX } from '../../../backgammon/layout.mjs';
 import { createGame } from '../../../backgammon/rules.mjs';
 import { buildArenaChair } from '../../../shared/arenaFurniture.js';
-import { createMurlanStyleTable } from '../../../../utils/murlanTable.js';
+import { boardOctagon, boardSeatDistance, SNAKE_SEATING } from '../../../shared/boardTableLayout.js';
+import { createMurlanStyleTable, TABLE_SHAPE_OPTIONS } from '../../../../utils/murlanTable.js';
 import {
   createLudoPremiumBoardCarrier,
   createLudoPremiumTileGeometry
@@ -215,10 +216,14 @@ export async function setTable(root: T.Group, slug: string, dirty: () => void, s
     }
     return;
   }
+  // Stay within the club's 2.55 m station, including the backs of all
+  // four full-size chairs. The octagon's long and short axes differ.
   const options = {
     arena: root,
-    tableRadius: 0.92,
-    tableHeight: 0.78,
+    tableRadius: 0.69,
+    tableHeight: SNAKE_SEATING.tableHeight,
+    topThicknessScale: 0.58,
+    shapeOption: boardOctagon(TABLE_SHAPE_OPTIONS, 0.93),
     flushPlayingSurface: true,
     textures: false
   };
@@ -228,13 +233,22 @@ export async function setTable(root: T.Group, slug: string, dirty: () => void, s
     table.materials.rimWoodMat.color.set(0x845c3d);
     table.materials.surfaceMat.color.set(0x185546);
     const play = new T.Group();
-    play.position.y = table.surfaceY + 0.003;
     root.add(play);
-    const { chairTemplate } = buildArenaChair({ width: 0.49, depth: 0.49, seatColor: '#234139' });
-    for (let i = 0; i < 4; i++) {
-      const angle = (i * Math.PI) / 2;
+    const { chairTemplate } = buildArenaChair({
+      width: SNAKE_SEATING.width,
+      depth: SNAKE_SEATING.depth,
+      seatY: SNAKE_SEATING.seatY,
+      backHeight: SNAKE_SEATING.backHeight,
+      seatColor: '#234139'
+    });
+    const seats = ['backgammon', 'chessbattleroyal', 'checkersbattleroyal', 'fourinrowroyale'].includes(slug)
+      ? 2
+      : 4;
+    for (let i = 0; i < seats; i++) {
+      const angle = (i * 2 * Math.PI) / seats;
       const chair = chairTemplate.clone();
-      chair.position.set(Math.sin(angle) * 1.09, 0, Math.cos(angle) * 1.09);
+      const direction = new T.Vector3(Math.sin(angle), 0, Math.cos(angle));
+      chair.position.copy(direction).multiplyScalar(boardSeatDistance(table, direction, i === 0));
       chair.rotation.y = angle + Math.PI;
       root.add(chair);
     }
@@ -261,6 +275,16 @@ export async function setTable(root: T.Group, slug: string, dirty: () => void, s
         batch(play, new T.CylinderGeometry(0.034, 0.034, 0.01, 24), chips);
       }
     } else board(play, slug);
+
+    // Fit each display once, in local space. The half-diagonal must stay
+    // inside the narrowest octagon face. Never enlarge cards or small pieces.
+    const box = new T.Box3().setFromObject(play);
+    const x = Math.max(Math.abs(box.min.x), Math.abs(box.max.x));
+    const z = Math.max(Math.abs(box.min.z), Math.abs(box.max.z));
+    const limit = table.feltRadius * Math.cos(Math.PI / 8) - 0.02;
+    const fit = Math.min(1, limit / Math.hypot(x, z));
+    play.scale.multiplyScalar(fit);
+    play.position.y = table.surfaceY - box.min.y * fit;
     return table.dispose;
   } catch (error) {
     table.dispose();
