@@ -9,6 +9,8 @@ const junctions=new WeakMap();
 // Keep this per-instance and transient: no new fields in saves or snapshots.
 const crossingConflictAt=new WeakMap();
 const CLEAR_INTERVAL=.24;
+// The crowd maintains a .78 m gap. Allow for a person up to .35 m off centre.
+const OCCUPIED_REACH=1.15;
 
 // Café guests face each other at fixed points beside the walking strip.
 // Remember the original spot separately from the public two-point route.
@@ -79,14 +81,25 @@ function walkJunctions(world){
 
 // Do not consume two closely spaced route points while standing still.
 // The movement integrator stops within 2 cm, so keep that minimum tolerance.
-function reachedJunction(n,goal,world){
+function reachedJunction(n,goal,world,beside=false){
   const remaining=distance(n,goal);
-  if(remaining>=.55)return null;
+  if(remaining>=(beside?OCCUPIED_REACH:.55))return null;
   const exits=walkJunctions(world).get(walkKey(goal.x,goal.z))||[];
   const from=n.path[1-n.pathIndex];
   let shortest=from?distance(goal,from):Infinity;
   for(const next of exits)shortest=Math.min(shortest,distance(goal,next));
-  return remaining<Math.max(.02,shortest*.25)?exits:null;
+  return remaining<Math.max(.02,shortest*(beside ? .45 : .25))?exits:null;
+}
+
+// A person standing on the waypoint keeps the walker outside the normal
+// arrival radius. Count passing alongside them only after crossing the
+// endpoint plane of the incoming path. Keep adjacent arrival areas disjoint.
+function passedOccupiedJunction(n,goal,neighbors,canSee){
+  if(!neighbors.length||distance(n,goal)>=OCCUPIED_REACH)return false;
+  const from=n.path[1-n.pathIndex];
+  if(!from||(n.x-goal.x)*(goal.x-from.x)+(n.z-goal.z)*(goal.z-from.z)<0)return false;
+  return neighbors.some(({actor})=>Math.abs(actor.speed??0)<.1&&distance(actor,goal)<.35)
+    &&canSee(n,goal);
 }
 /** Hearing an incident supplies its location even beyond visual range. */
 export function rememberPedestrianThreat(n,source,time,duration=10){
@@ -158,7 +171,10 @@ export function pedestrianIntent(n,state,nearVehicles,nearPeople,world,neighbors
       }
     }
   }else{
-    const junction=time<(n.restUntil||0)?null:reachedJunction(n,goal,world);
+    const resting=time<(n.restUntil||0);
+    const beside=!resting&&state.mode==='solo'&&(n.motion==='walk'||n.motion==='cycle')&&
+      passedOccupiedJunction(n,goal,neighbors,canSee);
+    const junction=resting?null:reachedJunction(n,goal,world,beside);
     if(junction){
       n.visits=(n.visits||0)+1;
       const from=n.path[1-n.pathIndex]||n;
@@ -167,7 +183,7 @@ export function pedestrianIntent(n,state,nearVehicles,nearPeople,world,neighbors
       else n.pathIndex=1-n.pathIndex;
       goal=n.path[n.pathIndex];
       // Rest away from a busy crossing so one idle person cannot dam the path.
-      if(n.motion!=='cycle'&&neighbors.length<3&&(hash(n)+n.visits)%4===0)n.restUntil=time+1.5+(hash(n)%30)/10;
+      if(!beside&&n.motion!=='cycle'&&neighbors.length<3&&(hash(n)+n.visits)%4===0)n.restUntil=time+1.5+(hash(n)%30)/10;
     }
     if(time<(n.restUntil||0)){n.behavior='rest';return {goal:n,speed:0,anim:'idle'};}
     n.behavior='walk';
