@@ -25,11 +25,12 @@ import {
 } from './camera';
 import {
   bindHuman,
-  firstPersonArmIndices,
   humanPose,
   applyHumanPose,
   type HumanSkeleton
 } from './animation';
+
+import { racketArmPart } from '../tennis/racketArms';
 
 type Actor = {
   root: THREE.Group;
@@ -43,11 +44,7 @@ type Actor = {
   lastX: number;
   lastZ: number;
   groundY: number;
-  parts: {
-    mesh: THREE.Mesh;
-    full: THREE.BufferGeometry;
-    arms: THREE.BufferGeometry | null;
-  }[];
+  parts: ReturnType<typeof racketArmPart>[];
 };
 export class TableTennisRenderer {
   renderer: THREE.WebGLRenderer | SoftwareRenderer;
@@ -249,10 +246,7 @@ export class TableTennisRenderer {
             this.disposeObject(template);
             return;
           }
-          for (const part of a.parts) {
-            part.mesh.geometry = part.full;
-            part.arms?.dispose();
-          }
+          for (const part of a.parts) part.dispose();
           a.parts = [];
           if (a.model) {
             a.root.remove(a.model);
@@ -346,14 +340,7 @@ export class TableTennisRenderer {
           model.traverse((o) => {
             const mesh = o as THREE.SkinnedMesh;
             if (!mesh.isMesh) return;
-            const full = mesh.geometry;
-            const indices = mesh.isSkinnedMesh ? firstPersonArmIndices(mesh) : [];
-            const arms = indices.length ? full.clone() : null;
-            if (arms) {
-              arms.setIndex(indices);
-              arms.clearGroups();
-            }
-            a.parts.push({ mesh, full, arms });
+            a.parts.push(racketArmPart(mesh, false));
           });
         } catch {
           if (!this.dead)
@@ -400,14 +387,10 @@ export class TableTennisRenderer {
         if (!mesh.isMesh) return;
         mesh.castShadow = true; mesh.receiveShadow = true;
         mesh.frustumCulled = false; mesh.renderOrder = 1;
-        const full = mesh.geometry;
-        const indices = (mesh as THREE.SkinnedMesh).isSkinnedMesh ? firstPersonArmIndices(mesh as THREE.SkinnedMesh, true) : [];
-        const arms = indices.length ? full.clone() : null;
-        if (arms) {arms.setIndex(indices); arms.clearGroups();}
-        parts.push({mesh, full, arms});
+        parts.push(racketArmPart(mesh, true));
       });
       if (!parts.some(part => part.arms)) throw Error('Detailed player first person arms unavailable');
-      for(const part of a.parts) {part.mesh.geometry = part.full; part.arms?.dispose();}
+      for (const part of a.parts) part.dispose();
       if (a.model) {
         a.root.remove(a.model);
         if(a.rig?.detailedAthlete) this.disposeDetailedObject(a.model);
@@ -417,7 +400,7 @@ export class TableTennisRenderer {
       a.parts = parts; parts = [];
       model.visible = true;
     } catch {
-      for(const part of parts) part.arms?.dispose();
+      for (const part of parts) part.dispose();
       if(model){model.removeFromParent(); this.disposeDetailedObject(model);}
       a.id = ''; // let existing Turi fallback flow run on the next appearance
       loader.cancel();
@@ -475,10 +458,7 @@ export class TableTennisRenderer {
     }
     this.actors.forEach((a, n) => {
       a.root.visible = true;
-      for (const part of a.parts) {
-        part.mesh.visible = n !== seat || Boolean(part.arms);
-        part.mesh.geometry = n === seat && part.arms ? part.arms : part.full;
-      }
+      for (const part of a.parts) part.show(n === seat);
       const p = s.players[n],
         sign = side(n as Seat, s),
         dt = clamp(s.time - a.lastTime, 0, 0.1);
@@ -573,10 +553,7 @@ export class TableTennisRenderer {
     this.detailedLoader?.cancel();
     this.resize.disconnect();
     for (const actor of this.actors)
-      for (const part of actor.parts) {
-        part.mesh.geometry = part.full;
-        part.arms?.dispose();
-      }
+      for (const part of actor.parts) part.dispose();
     // Dispose detailed bone textures exactly once before ordinary scene cleanup.
     for(const actor of this.actors) if(actor.rig?.detailedAthlete && actor.model) {
       actor.model.removeFromParent(); this.disposeDetailedObject(actor.model);

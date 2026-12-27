@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { racketArms } from './racketArms';
 import { createTennisRacket } from '../shared/racketEquipment';
 import { BULL, OUTER, type ServeChallenge } from './serveChallenge';
 import type { RallyPlayback } from './replay';
@@ -39,6 +40,7 @@ type Actor = {
   root: THREE.Group;
   model: THREE.Group | null;
   rig: ReturnType<typeof dressAthlete> | null;
+  arms?: ReturnType<typeof racketArms>;
   stride: number;
   lastX: number;
   lastZ: number;
@@ -55,7 +57,7 @@ export class TennisRenderer {
   private detailedLoader?:ReturnType<typeof createDetailedTennisLoader>;
   private detailedEpoch=0;
   private detailedInstalling=false;
-  private detailedOriginal?:{actor:Actor;model:THREE.Group;rig:NonNullable<Actor['rig']>;asset:string};
+  private detailedOriginal?:{actor:Actor;arms: Actor['arms'];model:THREE.Group;rig:NonNullable<Actor['rig']>;asset:string};
   onDetailedAppearanceReadinessChange?:()=>void;
   renderer: THREE.WebGLRenderer | SoftwareRenderer;
   root = new THREE.Group();
@@ -540,11 +542,14 @@ export class TennisRenderer {
     if (previous?.model && previous.rig && local &&
         previous.asset === athleteUrl(seat, seat)) {
       if (local.model) {
+        local.arms?.dispose();
         local.root.remove(local.model);
         disposeAthlete(local.model);
       }
       local.root.add(previous.model);
       local.model = previous.model;
+      local.arms = previous.arms;
+      previous.arms = undefined;
       local.rig = previous.rig;
       local.rig.contact = undefined;
       local.asset = previous.asset;
@@ -606,7 +611,8 @@ export class TennisRenderer {
     }
     // No await between validating ownership, detaching the fallback, and
     // installing the candidate, so the render loop cannot see both.
-    this.detailedOriginal={actor,model:original,rig:originalRig,asset:originalAsset};
+    this.detailedOriginal={actor,arms:actor.arms,model:original,rig:originalRig,asset:originalAsset};
+    actor.arms = target === 'player' ? racketArms(model) : undefined;
     actor.root.remove(original);
     actor.root.add(model);
     actor.model=model;actor.rig=rig;actor.asset=profile.id;
@@ -620,6 +626,8 @@ export class TennisRenderer {
     this.detailedOriginal=undefined;
     if(previous){
       const {actor,model,rig,asset}=previous;
+      actor.arms?.dispose();
+      actor.arms = previous.arms;
       if(actor.model&&actor.model!==model)discardDetailedTennisModel(actor.model);
       actor.root.add(model);actor.model=model;actor.rig=rig;actor.asset=asset;
       rig.contact=undefined;
@@ -665,9 +673,11 @@ export class TennisRenderer {
       }
       const rig = dressAthlete(model, seat, authored);
       if (actor.model) {
+        actor.arms?.dispose();
         actor.root.remove(actor.model);
         disposeAthlete(actor.model);
       }
+      actor.arms = authored && this.renderer instanceof THREE.WebGLRenderer ? racketArms(model) : undefined;
       actor.rig = rig;
       actor.root.add(model);
       actor.model = model;
@@ -793,10 +803,10 @@ export class TennisRenderer {
         p = s.players[i];
       if (!a) continue;
       a.root.visible = true;
-      // Keep the racket visible without clipping the local avatar into the view.
-      if (a.model)
-        a.model.visible = this.cameraView !== 'eyes' || i !== this.seat;
-      a.marker.visible = this.cameraView !== 'eyes' || i !== this.seat;
+      const first = this.cameraView === 'eyes' && i === this.seat;
+      if (a.model) a.model.visible = !first || !!a.arms;
+      a.arms?.show(first);
+      a.marker.visible = !first;
       if (smooth && s.phase === 'rally')
         a.root.position.lerp(
           this.renderPosition.set(p.x, 0, p.z),
@@ -880,6 +890,7 @@ export class TennisRenderer {
     this.disposed = true;
     this.syncHardSurroundDetail();
     this.clearDetailedLocalAppearance();
+    for (const actor of this.actors) actor?.arms?.dispose();
     this.ballEdge.remove();
     this.resize.disconnect();
     this.stadium.fans?.dispose();

@@ -684,53 +684,7 @@ export function humanPose(s: MatchState, seat: Seat, yaw: number) {
   const heldWeight = s.score.server !== seat ? 0 : s.phase === 'serve' ? 1 : s.phase === 'toss' ? 1 - THREE.MathUtils.smoothstep(s.time-s.phaseAt,0,.30) : 0;
   return { ...pose, action, alignment, transfer, stepTarget, heldWeight, sampleTime:s.time, heldBall:new THREE.Vector3(s.ball.x,s.ball.y,s.ball.z) };
 }
-/** Detailed sleeves need the upper arm through the elbow on a return.
- * The standard athletes keep their original forearm crop. */
-export function firstPersonArmIndices(mesh: THREE.SkinnedMesh, detailed = false) {
-  const { index, attributes } = mesh.geometry;
-  const { skinIndex, skinWeight } = attributes;
-  const indices: number[] = [];
-  if (!skinIndex || !skinWeight) return indices;
-  const arm = mesh.skeleton.bones.map(bone =>
-    /forearm|lowerarm|hand|finger|thumb|index|middle|ring|pinky/.test(
-      bone.name.toLowerCase().replace(/[_.\-\s]/g, '')
-    )
-  );
-  // Keep a short section above the elbow for a continuous sleeve on returns.
-  // Including the whole upper arm can put the shoulder in front of the camera.
-  const upper = detailed ? mesh.skeleton.bones.map(bone => {
-    if (!/(?:left|right)arm$/i.test(bone.name)) return;
-    const forearm = bone.children.find(b => /forearm$/i.test(b.name));
-    if (!forearm) return;
-    const elbow = getWorldPos(forearm);
-    const axis = getWorldPos(bone).sub(elbow);
-    return { elbow, axis, limit: .35 * axis.lengthSq() };
-  }) : undefined;
-  const point = new THREE.Vector3();
-  const visible = new Uint8Array(skinIndex.count);
-  for (let v = 0; v < skinIndex.count; v++) {
-    let weight = 0;
-    for (let k = 0; k < skinIndex.itemSize; k++) {
-      const index = skinIndex.getComponent(v, k);
-      const influence = skinWeight.getComponent(v, k);
-      if (arm[index]) weight += influence;
-      const segment = upper?.[index];
-      if (segment && influence > 0) {
-        mesh.getVertexPosition(v, point).applyMatrix4(mesh.matrixWorld);
-        if (point.sub(segment.elbow).dot(segment.axis) <= segment.limit) weight += influence;
-      }
-    }
-    if (weight > .16) visible[v] = 1;
-  }
-  const count = index?.count ?? skinIndex.count;
-  for (let i = 0; i + 2 < count; i += 3) {
-    const a = index ? index.getX(i) : i;
-    const b = index ? index.getX(i + 1) : i + 1;
-    const c = index ? index.getX(i + 2) : i + 2;
-    if (visible[a] && visible[b] && visible[c]) indices.push(a, b, c);
-  }
-  return indices;
-}
+export { firstPersonArmIndices } from '../tennis/racketArms';
 
 // Use each character's imported upper/lower leg lengths and original sole
 // angles. A partial rig can still play with just the arm animation.

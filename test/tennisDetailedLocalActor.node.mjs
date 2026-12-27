@@ -13,6 +13,7 @@ const {outputFiles}=await build({stdin:{contents:`
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {bindTuriAthlete} from './athlete';
+import {racketArms} from './racketArms';
 import {loadTennisMappedRig} from './mappedRig.mjs';
 import {createDetailedTennisLoader,discardDetailedTennisModel,detailedTennisProfile,DETAILED_TENNIS_ID,CASUAL_WOMAN_TENNIS_ID,CASUAL_CITIZEN_TENNIS_ID,dataSaverEnabled} from './detailedLocalActor.mjs';
 import {TURI_MODEL_URL} from '../../config/playerCharacter.js';
@@ -117,7 +118,54 @@ for (const {id, url} of admitted) {
   equal(player.actor.asset, id);
   ok(player.actor.rig.grip && player.actor.rig.boots);
   equal(player.opponent.model, player.opponentModel);
+  // The POV index and material may change, but the model, loaded buffers,
+  // grip vertices and bone palette stay shared. Recheck each exact GLB.
+  const surfaces=[];
+  player.actor.model.traverse(mesh=>{
+    if(mesh.isMesh) surfaces.push({mesh,geometry:mesh.geometry,material:mesh.material,visible:mesh.visible});
+  });
+  player.actor.arms.show(true);
+  let held=0, seam=0, expectedDisposals=0, disposedParts=0;
+  for(const {mesh,geometry,material} of surfaces) {
+    if(!mesh.visible) continue;
+    const cut=mesh.geometry;
+    equal(cut.attributes.position,geometry.attributes.position);
+    equal(cut.morphAttributes,geometry.morphAttributes);
+    equal(mesh.material.map,material.map);
+    const {skinWeight,skinIndex,sleeveEnd}=cut.attributes;
+    const hands=mesh.skeleton.bones.map(b=>/Hand/.test(b.name));
+    const points=new Set(cut.index.array);
+    for(const i of points) {
+      let weight=0;
+      for(let j=0;j<4;j++) if(hands[skinIndex.getComponent(i,j)]) weight+=skinWeight.getComponent(i,j);
+      if(weight>.5) {
+        assert.equal(sleeveEnd.getX(i),0,id+' hand grip');
+        held++;
+      }
+    }
+    const all=geometry.index;
+    for(let j=0;j<all.count;j+=3) {
+      const ids=[all.getX(j),all.getX(j+1),all.getX(j+2)];
+      if(ids.every(i=>points.has(i)))continue;
+      for(const i of ids) if(points.has(i)){
+        assert.equal(sleeveEnd.getX(i),1,id+' open seam');
+        seam++;
+      }
+    }
+    for(const resource of [cut,mesh.material]){
+      resource.addEventListener('dispose',()=>disposedParts++);
+      expectedDisposals++;
+    }
+  }
+  ok(held>0 && seam>0, id);
+  player.actor.arms.show(false);
+  for(const {mesh,geometry,material,visible} of surfaces) {
+    equal(mesh.geometry,geometry);equal(mesh.material,material);equal(mesh.visible,visible);
+  }
+  player.actor.arms.show(true);
   equal(player.view.clearDetailedLocalAppearance(), true);
+  equal(disposedParts,expectedDisposals);
+  equal(player.actor.arms,undefined);
   equal(player.actor.model, player.model);
   equal(player.actor.asset, TURI_MODEL_URL);
   const f=setup();let requests=0;
