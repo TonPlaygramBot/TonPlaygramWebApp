@@ -70,7 +70,7 @@ export function applyCityTraffic(state, events) {
     if (person.kind !== 'civilian' || person.motion !== 'walk') continue;
     const nearby = streetEvent(events, person, 40);
     if (nearby?.phase === 'riot' && person.health > 0 && !person.cityHost)
-      rememberPedestrianThreat(person, nearby, state.elapsed, 2);
+      rememberPedestrianThreat(person, nearestMarchPoint(nearby, person), state.elapsed, 2);
   }
 }
 
@@ -109,13 +109,25 @@ export function updateHosts(state, venues, now, events, contacts) {
   }
 }
 
+// Passers-by should turn away from the crowd beside them, even at the
+// end of the avenue farthest from the pin. The clamp matches marchDistance.
+const marchLength = 72;
+export function nearestMarchPoint(event, point) {
+  const frame = districts[event.district];
+  if (!frame) return event;
+  const s = Math.sin(frame.yaw), c = Math.cos(frame.yaw);
+  const along = (point.x - event.x)*s + (point.z - event.z)*c;
+  const at = Math.min(0, Math.max(-marchLength, along));
+  return {x:event.x + at*s, z:event.z + at*c};
+}
+
 // The map pin is one end of a street. Arrive from either end of the gathering.
 export function marchDistance(event, point) {
   const angle = districts[event.district].yaw;
   const x = point.x-event.x, z = point.z-event.z;
   const across = x*Math.cos(angle)-z*Math.sin(angle);
   const along = x*Math.sin(angle)+z*Math.cos(angle);
-  return Math.hypot(across,Math.max(0,along,-72-along));
+  return Math.hypot(across,Math.max(0,along,-marchLength-along));
 }
 
 export function streamedMarch(events, point, current) {

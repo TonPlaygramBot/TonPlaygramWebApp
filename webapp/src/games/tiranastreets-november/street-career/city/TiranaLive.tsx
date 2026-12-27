@@ -2,7 +2,7 @@ import {CityCheckout} from './CityCheckout';
 import { useState } from 'react';
 import { ArrowUpRight, ChevronRight, MapPin, MessagesSquare, Navigation, Trophy } from 'lucide-react';
 import { CITY_VENUES, nearbyVenue, type CityVenue } from './venues.mjs';
-import { openCityEvents, marchDistance, meters } from './events.mjs';
+import { openCityEvents, nearestMarchPoint, meters } from './events.mjs';
 import { contactAt, offer, periods } from './careerCity.mjs';
 import type { StreetCareerRuntime, StreetView } from '../StreetCareerRuntime';
 import { VenuePanel } from './VenuePanel';
@@ -26,9 +26,12 @@ export default function TiranaLive({game,onResume,onConnect,march,onEnter}:Props
   const [tab,setTab] = useState<typeof tabs[number]>(here&&!march?.joined&&!march?.canJoin?'Clubs':'Live');
   const [error,setError] = useState('');
   const now = Date.now();
-  const events = openCityEvents(now,city);
+  // Project the phone destinations once, without moving simulation anchors.
+  const events = openCityEvents(now,city)
+    .map(event=>({...event,...nearestMarchPoint(event,player)}))
+    .sort((a,b)=>meters(a,player)-meters(b,player));
   const active = events.find(e=>e.phase==='riot' && e.serial===march?.serial) ??
-    events.filter(e=>e.phase==='riot').sort((a,b)=>marchDistance(a,player)-marchDistance(b,player))[0];
+    events.find(e=>e.phase==='riot');
   const clubs = [...CITY_VENUES].sort((a,b)=>meters(player,a)-meters(player,b));
   const venue = (id:string) => CITY_VENUES.find(v=>v.id===id)!;
   const route = (v:Stop) => {
@@ -105,7 +108,7 @@ export default function TiranaLive({game,onResume,onConnect,march,onEnter}:Props
           <div className="tl-kicker">{calls[e.phase as keyof typeof calls]}</div>
           <strong>{e.name}</strong><p>{e.phase==='recovery'?'Traffic is returning. Nearby deliveries pay extra.':
             e.phase==='riot'?'Walk into the crowd to take part.':'A crowd is forming. Expect slower traffic.'}</p>
-          {navigate(e)}
+          {navigate(e, 'Route to '+e.name)}
         </div>)}
         <div className="tl-kicker">Your city · local news</div>
         {game.lastResult && <p>{game.lastResult.title} complete</p>}
