@@ -6,6 +6,7 @@ const point = (bone: THREE.Object3D) => bone.getWorldPosition(new THREE.Vector3(
 const clamp = THREE.MathUtils.clamp;
 const samples = new WeakMap<HumanRig, { mesh: THREE.SkinnedMesh; indices: number[] }[]>();
 const bridgeFits = new WeakMap<HumanRig, { key: string; shift: number }>();
+const padFits = new WeakMap<HumanRig, Map<string, Map<THREE.Bone, THREE.Quaternion>>>();
 
 export type BridgeCue = { back: THREE.Vector3; tip: THREE.Vector3; radius: number; bridgeRoll?: number };
 
@@ -106,7 +107,9 @@ function bridgeFingers(human: HumanRig, rotation: THREE.Quaternion,
   for (const [name, spread] of Object.entries(spreads)) {
     const chain = chainFor(name);
     for (let i = 0; i < Math.min(3, chain.length); i++) {
-      const slope = precise ? [0.13, 0.16, 0.08] : [0.10, 0.20, 0.04];
+      // Flex progressively toward the fingertip so the pad, rather than
+      // the middle joint, bears the weight of the planted hand.
+      const slope = precise ? [0.04, 0.16, 0.30] : [0.10, 0.20, 0.04];
       const direction = new THREE.Vector3(spread, 1, slope[i] ?? 0.01).normalize().applyQuaternion(rotation);
       aimBone(chain[i], chain[i + 1], point(chain[i]).add(direction));
     }
@@ -146,6 +149,70 @@ export function bridgeSkinBounds(human: HumanRig) {
     box.expandByPoint(vertex);
   }
   return box;
+}
+
+// The four supporting pads have different lengths. Pivot each finger at its
+// knuckle until its lowest skinned tip reaches the same plane as the palm.
+// A level hand only changes yaw and translation, so each spread needs one fit.
+function plantBridgePads(human: HumanRig, style: string) {
+  let fits = padFits.get(human);
+  if (!fits) padFits.set(human, fits = new Map());
+  const cached = fits.get(style);
+  if (cached) {
+    for (const [joint, rotation] of cached) joint.quaternion.copy(rotation);
+    return;
+  }
+  // Skin blends across neighbouring joints. With the fingers fanned around
+  // a ball, flexing one finger shifts the neighbouring pad. Settle those
+  // small changes before caching the final rotations for the whole stroke.
+  fitFingerFlexion(human, .62);
+  if (style === 'compact') {
+    for (let i = 0; i < 3; i++) fitFingerFlexion(human, .05);
+  }
+  fits.set(style, fitFingerFlexion(human, .08));
+}
+
+function fitFingerFlexion(human: HumanRig, limit: number) {
+  const thumb = human.model?.userData.playerCharacterId === 'turi' ? 'Index3' : 'Thumb3';
+  const pads = new Map<THREE.Bone, { joint: THREE.Bone; origin: THREE.Vector3; direction: THREE.Vector3; angle: number }>();
+  const floor = bridgeSkinBounds(human).min.y;
+  for (const bone of human.leftFingers) {
+    if (!bone.name.endsWith('3') || bone.name.endsWith(thumb)) continue;
+    const joint = bone.parent?.parent as THREE.Bone;
+    if (!joint?.isBone || joint.parent !== human.bones.leftHand) continue;
+    const origin = point(joint);
+    const direction = point(bone).sub(origin).setY(0).normalize();
+    pads.set(bone, { joint, origin, direction, angle: Infinity });
+  }
+  const vertex = new THREE.Vector3();
+  for (const { mesh, indices } of samples.get(human)!) {
+    const { skinIndex, skinWeight } = mesh.geometry.attributes;
+    for (const i of indices) {
+      let slot = 0;
+      for (let j = 1; j < 4; j++) {
+        if (skinWeight.getComponent(i, j) > skinWeight.getComponent(i, slot)) slot = j;
+      }
+      const pad = pads.get(mesh.skeleton.bones[skinIndex.getComponent(i, slot)]);
+      if (!pad) continue;
+      // The lowest vertex changes as the finger bends. Stop at the first
+      // point on the pad that would meet the cloth during that rotation.
+      mesh.getVertexPosition(i, vertex).applyMatrix4(mesh.matrixWorld).sub(pad.origin);
+      const along = vertex.dot(pad.direction);
+      if (along <= 0) continue;
+      const pitch = Math.atan2(vertex.y, along);
+      const target = Math.asin(clamp((floor - pad.origin.y) / Math.hypot(vertex.y, along), -1, 1));
+      pad.angle = Math.min(pad.angle, pitch - target);
+    }
+  }
+  const rotations = new Map<THREE.Bone, THREE.Quaternion>();
+  for (const { joint, direction, angle } of pads.values()) {
+    if (!Number.isFinite(angle)) continue;
+    const axis = new THREE.Vector3(direction.z, 0, -direction.x);
+    const turn = new THREE.Quaternion().setFromAxisAngle(axis, clamp(angle, 0, limit));
+    worldQuaternion(joint, turn.multiply(joint.getWorldQuaternion(new THREE.Quaternion())));
+    rotations.set(joint, joint.quaternion.clone());
+  }
+  return rotations;
 }
 
 /** The minimum distance from the shaft axis to the visible hand triangles.
@@ -205,6 +272,9 @@ function fitBridgeChannel(human: HumanRig, cue: BridgeCue, bridge: THREE.Vector3
     if (bridgeCueClearance(human, cue, blocked, sections) < gap) break;
     safe = blocked;
   }
+  // A high shaft can clear the entire sweep. Keep the hand centred instead
+  // of parking it at the far end of the search interval.
+  if (safe === blocked) return 0;
   for (let i = 0; i < 12; i++) {
     const middle = (safe + blocked) * 0.5;
     if (bridgeCueClearance(human, cue, middle, sections) >= gap) safe = middle;
@@ -253,6 +323,11 @@ export function refinePoolRoyalBridge(human: HumanRig, bridgeTarget: THREE.Vecto
     }
   }
   const bones = [b.leftUpperArm!, b.leftLowerArm!, b.leftHand!, ...human.leftFingers];
+  // Turi's wrist is thicker than the distal palm. Incline the palm toward
+  // the cloth before flexing the fingers, leaving the thumb channel raised.
+  if (turi && cue && !cue.bridgeRoll && style !== 'raised') {
+    rotation.premultiply(new THREE.Quaternion().setFromAxisAngle(side, .20));
+  }
   const previous = bones.map(bone => bone.quaternion.clone().normalize());
   // Start from the actual rendered cue axis rather than a fixed ball offset,
   // then place the palm slightly beside it so the thumb/index channel supports
@@ -286,10 +361,12 @@ export function refinePoolRoyalBridge(human: HumanRig, bridgeTarget: THREE.Vecto
     if (shoulderLift) relaxArmRoll(human, b.leftUpperArm!, b.leftLowerArm!, b.leftHand!);
   };
   place(); bridgeFingers(human, channel, style, Boolean(cue));
+  // A parallel cushion bridge deliberately raises the outside fingers.
+  if (cue && !cue.bridgeRoll && style !== 'raised') plantBridgePads(human, style);
   // Settle the skinned finger pads onto the cloth or cushion and resolve
   // the arm at its real length after each correction.
   for (let i = 0; i < 4; i++) {
-    const clearance = surfaceY + 0.002 * CFG.humanScale - bridgeSkinBounds(human).min.y;
+    const clearance = surfaceY + 0.0014 * CFG.humanScale - bridgeSkinBounds(human).min.y;
     if (Math.abs(clearance) < 0.0005) break;
     wrist.y += clearance;
     place();

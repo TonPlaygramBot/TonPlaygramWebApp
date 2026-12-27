@@ -1,6 +1,19 @@
 import * as THREE from 'three';
 import type { HumanRig } from './poolRoyalReferenceHuman.ts';
 
+/** Turi already has a detailed hand mesh and skin normal map. Let the table
+ * light pick out its creases in the close shot without changing the cue fit. */
+export function prepareTuriCueHands(human: HumanRig) {
+  human.model!.traverse(object => {
+    const material = (object as THREE.SkinnedMesh).material as THREE.MeshStandardMaterial;
+    if (material?.name !== 'Turi original hands' || !material.userData.humanSurfacePrepared) return;
+    if (material.normalMap) {
+      material.normalScale.set(Math.sign(material.normalScale.x) * .9, Math.sign(material.normalScale.y) * .9);
+    }
+    if (!material.roughnessMap) material.roughness = .68;
+  });
+}
+
 /** One load-time refinement of the existing hands. UVs and normalized skin
  * weights are interpolated; no extra avatar downloads or per-frame geometry. */
 export function addPoolRoyalHandDetails(human: HumanRig) {

@@ -70,7 +70,7 @@ for (const game of ['pool', 'snooker']) test(game + ' players bridge parallel to
   const m = pool ? await readPoolRoyalMetrics() : await readSnookerViewMetrics();
   const loader = new HumanModelLoader();
   t.after(() => loader.dispose());
-  loader.register(() => ({ name: 'PoseTestTextures', loadTexture: () => Promise.resolve(null) }));
+  loader.register(() => ({ name: 'EXT_texture_webp', loadTexture: () => Promise.resolve(null) }));
   const data = await readFile(new URL('../webapp/public' + TURI_MODEL_URL, import.meta.url));
   const turi = await loader.parseAsync(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), '');
   const model = await loadPoseModel();
