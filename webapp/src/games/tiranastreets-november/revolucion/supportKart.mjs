@@ -34,11 +34,16 @@ export function createSupportKart() {
   return {x:-7.48,z:home,speed:0,distance:0,signal:0,phase:'ready',supporting:0};
 }
 
+// Local -Z is forward. Preserve the existing fleet and avoidance anchors,
+// with the tandem saddle centred on the path shared by the four tyres.
+export const quadCentre = .33;
+export const rearShoulder = {x:quadCentre+.125,z:.255};
+
 /** @param {'gas'|'rubber'} kind */
 function patrolKart(kind,x,z) {
   return {kind,x,z,yaw:Math.PI,speed:0,distance:0,phase:'idle',
     aim:0,recoil:0,cooldown:0,age:0,targetId:/** @type {number|null} */ (null),
-    targetX:x-1.01,targetY:kind==='gas' ? capsuleRestY : 1.02,targetZ:z+6,
+    targetX:x-rearShoulder.x,targetY:kind==='gas' ? capsuleRestY : 1.02,targetZ:z+6,
     round:{active:false,x:0,y:0,z:0,vx:0,vy:0,vz:0,life:0}};
 }
 
@@ -51,11 +56,12 @@ export function createSupportKarts(z=-16, junction=false) {
 /** @param {{x:number,z:number}} [target] */
 export function supportMuzzle(k,out,target) {
   const c=Math.cos(k.yaw), sn=Math.sin(k.yaw);
-  const x=k.x+1.01*c-.13*sn, z=k.z-1.01*sn-.13*c;
+  const x=k.x+rearShoulder.x*c+rearShoulder.z*sn, z=k.z-rearShoulder.x*sn+rearShoulder.z*c;
   const dx=(target?.x??k.targetX)-x, dz=(target?.z??k.targetZ)-z;
   const scale=.39/Math.max(.01,Math.hypot(dx,dz));
   out.x=x+dx*scale;
-  out.y=k.kind==='gas' ? 1.34 : 1.24;
+  // The elevated rear seat gives the passenger clearance over the pilot.
+  out.y=k.kind==='gas' ? 1.84 : 1.78;
   out.z=z+dz*scale;
   return out;
 }
@@ -86,14 +92,14 @@ export function keepBySupportKarts(person,field) {
     clearVehicle(person,a.x,a.z-offset*a.direction,halfWidth+.34,halfDepth+.34);
   }
   if (field.supportKarts) for (const k of field.supportKarts) {
-    clearVehicle(person,k.x-.33,k.z,1.32,1.45);
+    clearVehicle(person,k.x-quadCentre,k.z,1.32,1.45);
   }
 }
 
 function occupied(s,k,z) {
   const dir = Math.sign(z-k.z);
-  // One short sweep ahead of the full width, including the side seat.
-  const x = k.x+(k.kind ? -.33 : .23);
+  // One short sweep ahead of the full width of the wheel track.
+  const x = k.x+(k.kind ? -quadCentre : .23);
   if (sweep(s,{x,z:k.z},{x,z:z+dir*.14},.995,null)) return true;
   function inPath(p,margin) {
     return !p.hidden && p.visible!==false && Math.abs(p.x-x)<1+margin &&
@@ -131,13 +137,14 @@ function drive(s,k,goal,dt) {
 // enough. Only the visible part of a committed attack opens a warning.
 function attacking(s,id) {
   const action=(id===-1 ? s.duel.player : s.duel.actors[id].duel).action;
-  return id===-1 && s.session.pushTime>.25 ||
-    action && action.kind!=='bloom' && (action.phase==='active' || action.phase==='follow' && action.spent);
+  if (id===-1 && s.session.pushTime>.25) return true;
+  if (!action?.spent || action.kind==='bloom' || action.variant==='feint') return false;
+  return action.phase==='active' || action.phase==='follow';
 }
 
 const roundRadius=.055;
 function visible(s,k,id,a) {
-  const dx=a.x-k.x+1.01, dz=a.z-k.z-.13, d2=dx*dx+dz*dz;
+  const dx=a.x-k.x+rearShoulder.x, dz=a.z-k.z+rearShoulder.z, d2=dx*dx+dz*dz;
   if (d2<3.2**2 || d2>18**2 || dz<.55*Math.sqrt(d2)) return false;
   const from=supportMuzzle(k,{},a), to={x:a.x,y:k.kind==='gas' ? 1.45 : k.targetY,z:a.z};
   if (!clearPath(s,from,to)) return false;
@@ -166,13 +173,13 @@ function warn(s,k,other) {
     if (i===other.targetId || !attacking(s,i)) continue;
     const a=exposed(s,i);
     if (!a) continue;
-    const distance=(a.x-k.x+1.01)**2+(a.z-k.z)**2;
+    const distance=(a.x-k.x+rearShoulder.x)**2+(a.z-k.z+rearShoulder.z)**2;
     if (distance>=best || !visible(s,k,i,a)) continue;
     if (k.kind==='gas' && !clearLanding(s,a.x,a.z)) continue;
     // When either passenger could respond, leave the right flank to
     // the closer kart. Never assign the same person to both at once.
     if (k.kind==='gas' && !other.cooldown && other.targetId===null &&
-        (a.x-other.x+1.01)**2+(a.z-other.z)**2<distance &&
+        (a.x-other.x+rearShoulder.x)**2+(a.z-other.z+rearShoulder.z)**2<distance &&
         visible(s,other,i,a)) continue;
     best=distance;
     k.targetId=i;

@@ -2,7 +2,7 @@ import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { solveHumanoidGrip } from '../street-career/humanoidHands.mjs';
-import { supportMuzzle, type createSupportKarts } from './supportKart.mjs';
+import { quadCentre, supportMuzzle, type createSupportKarts } from './supportKart.mjs';
 import { kartMistPitch } from './mistLight.mjs';
 
 type Unit=ReturnType<typeof createSupportKarts>[number];
@@ -76,11 +76,11 @@ function unitBadge(gas:boolean) {
   ctx.fillText(gas?'GAZ':'GOMË',128,89);
   const map=new T.CanvasTexture(canvas);
   map.colorSpace=T.SRGBColorSpace;
-  const front=new T.PlaneGeometry(.44,.165).rotateY(Math.PI).translate(.91,.405,-.738);
-  const side=new T.PlaneGeometry(.347,.13).rotateY(Math.PI/2).translate(1.211,.434,-.32);
-  const plate=new T.Mesh(mergeGeometries([front,side]),new T.MeshBasicMaterial({map}));
+  const front=new T.PlaneGeometry(.39,.146).rotateY(Math.PI).translate(quadCentre,.728,-1.028);
+  const rear=new T.PlaneGeometry(.38,.142).translate(quadCentre,.812,1.069);
+  const plate=new T.Mesh(mergeGeometries([front,rear]),new T.MeshBasicMaterial({map}));
   front.dispose();
-  side.dispose();
+  rear.dispose();
   return plate;
 }
 
@@ -107,7 +107,7 @@ export function createSupportLauncher(kart:T.Group,passenger:Passenger,driver:T.
   });
   const muzzle=new T.Vector3(), target=new T.Vector3(), along=new T.Vector3(), normal=new T.Vector3();
   const up=new T.Vector3(0,1,0);
-  const ready=new T.Vector3(1.03,1.045,-.516);
+  const ready=new T.Vector3(quadCentre+.279,1.421,-.132);
   const recoilAxis=new T.Vector3();
   let previousAim=-1, previousYaw=0, previousPitch=0, previousKick=0;
 
