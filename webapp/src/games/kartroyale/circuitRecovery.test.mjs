@@ -135,3 +135,72 @@ test('all mapped circuits have safe rejoin positions near the four timing lines'
   }
  }
 });
+
+const rivals={localTrackRivals:true,localSteeringPolish:true};
+function jammed(t,slot,start){
+ const r=createRacer(t,'ai-'+slot,'Rival',slot,true,start);
+ return Object.assign(r,{aiStuckTime:3.2,lap:1,gates:1,nextGate:1,progress:start.distance/t.length});
+}
+
+test('two jammed rivals cannot choose the same retreat on one tick',()=>{
+ const t={...track,id:'grid'};
+ // The ten-metre spacing cancels the stagger between slots one and five.
+ // Keep both far enough apart to avoid the short reverse manoeuvre.
+ const pack=[1,5].map(slot=>{
+  const z=45+(slot-1)*2.5;
+  return jammed(t,slot,{x:0,yaw:0,z,index:z,distance:z});
+ });
+ stepRace(pack,t,STEP,5,'street',rivals);
+ for(const r of pack){
+  assert.equal(r.recoveryAt,5);
+  assert.equal(r.z,38.5);
+  assert.ok(Math.abs(r.x+r.aiLane)<.001,'contact resolution must not separate the landings');
+  assert.deepEqual([r.lap,r.gates,r.nextGate],[1,1,1]);
+ }
+ assert.ok(Math.abs(pack[0].x-pack[1].x)>1.9);
+});
+
+test('a rival waits for a full-width approach to clear without spending a recovery',()=>{
+ const t={...circuit(5.8),id:'narrow'};
+ const stuck=()=>jammed(t,1,{x:0,z:45,yaw:0,index:45,distance:45});
+ const me=stuck(),fast=kart('you',0,20,44);
+ stepRace([me,fast],t,STEP,5,'pro',rivals);
+ assert.equal(me.recoveryAt,-10);
+ assert.equal(me.telemetry.valid,true);
+ stepRace([me],t,STEP,5+STEP,'pro',rivals);
+ assert.equal(me.recoveryAt,5+STEP);
+ assert.equal(me.telemetry.valid,false);
+ const online=stuck();
+ stepRace([online,kart('you',0,20,44)],t,STEP,5,'pro');
+ assert.equal(online.recoveryAt,5);
+});
+
+test('all five local rivals rejoin clear of a player approaching at speed on every start straight',async()=>{
+ const {TRACKS,makeTrack}=await import('./simulation.mjs');
+ const {sampleCircuitDistance}=await import('./circuitMetrics.mjs');
+ const {kartPassingRoom}=await import('./racingDimensions.mjs');
+ for(const {id} of TRACKS){
+  const t=makeTrack(id);
+  for(let slot=1;slot<=5;slot++){
+   const me=jammed(t,slot,sampleCircuitDistance(t,37));
+   const landing=sampleCircuitDistance(t,37-4-slot*2.5);
+   const lane=kartPassingRoom(t.points[landing.index].width,me.bodyWidth)*(slot%2?1:-1);
+   const {x,z,yaw}=landing,c=Math.cos(yaw),s=Math.sin(yaw);
+   // Follow the usual retreat lane. At 34 m/s the player crosses the
+   // landing between samples at the start and end of the safety window.
+   const driver=createRacer(t,'you','Driver',0,false,{
+    index:sampleCircuitDistance(t,landing.distance-12).index,
+    x:x-c*lane-s*12,z:z+s*lane-c*12,yaw
+   });
+   driver.speed=34;
+   const msg=id+' slot '+slot;
+   for(let tick=0;tick<36;tick++){
+    stepRace([me,driver],t,STEP,5+tick*STEP,'pro',rivals);
+    assert.ok(Math.hypot(me.x-driver.x,me.z-driver.z)>1.7,msg);
+   }
+   assert.equal(me.recoveryAt,5,msg);
+   assert.equal(me.impactId+driver.impactId,0,msg);
+   assert.equal(me.gates,1,msg);
+  }
+ }
+});

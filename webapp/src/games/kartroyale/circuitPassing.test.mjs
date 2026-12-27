@@ -295,3 +295,37 @@ test('a recently committed rival matches pace only when the tyres and the adjace
  me.velocityYaw=.04;
  assert.equal(choose([player]).brake,true,'the rival is drifting inward');
 });
+
+test('a paired launch holds its column but still brakes for a stopped kart',()=>{
+ const rival=driver('ai-1',25,15,-1.55),mate=driver('mate',25,15,1.55);
+ const choose=(field,time=.7,policy=options)=>aiInput(rival,course,time,'street',field,policy);
+ const solo=choose([rival]);
+ const paired=choose([rival,mate]);
+ assert.equal(paired.aiPassLane,1.55);
+ assert.equal(paired.throttle,true);
+ assert.equal(choose([rival,mate,driver('you',29,0,-1.55)]).brake,true);
+ assert.equal(choose([rival,mate],4).aiPassLane,solo.aiPassLane);
+ assert.equal(choose([rival,mate],.7,{}).aiPassLane,solo.aiPassLane);
+});
+
+test('all six karts get off the Street grid without a stop on each mapped straight',async()=>{
+ const {TRACKS,makeTrack}=await import('./simulation.mjs');
+ for(const {id} of TRACKS){
+  const track=makeTrack(id);
+  const pack=Array.from({length:6},(_,slot)=>
+    createRacer(track,slot?'ai-'+slot:'you','Driver',slot,slot>0));
+  pack[0].input={throttle:true,boost:true};
+  for(let tick=0;tick<150;tick++){
+   stepRace(pack,track,STEP,tick*STEP,'street',options);
+   for(const r of pack){
+    const msg=id+' slot '+r.slot;
+    if(tick>=60)assert.ok(r.speed>10,msg+' braked to a crawl');
+    assert.equal(r.impactId,0,msg);
+   }
+  }
+  for(const r of pack){
+   assert.equal(r.gates,1,id+' slot '+r.slot+' failed to reach the line');
+   assert.ok(r.recoveryAt<0);
+  }
+ }
+});
