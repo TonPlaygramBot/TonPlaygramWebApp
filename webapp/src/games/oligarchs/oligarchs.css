@@ -1,0 +1,453 @@
+.olg {
+  --gold: #edca82;
+  --line: #fff2c720;
+  --soft: #b6bec9;
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  font:
+    500 14px/1.4 system-ui,
+    sans-serif;
+  color: #faf5ea;
+  background: #080e16;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+  text-transform: none;
+  color-scheme: dark;
+}
+.olg * {
+  box-sizing: border-box;
+}
+.olg button,
+.olg select,
+.olg input {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  min-width: 0;
+  border-radius: 12px;
+  padding: 8px 12px;
+  color: inherit;
+  background: #ffffff09;
+  border: 1px solid var(--line);
+  font: 600 14px/1.2 system-ui;
+  text-transform: none;
+  touch-action: manipulation;
+  cursor: pointer;
+}
+.olg button:active {
+  transform: scale(0.98);
+}
+.olg button[disabled] {
+  opacity: 0.46;
+  cursor: default;
+}
+.olg button[aria-pressed='true'] {
+  color: var(--gold);
+  background: linear-gradient(#ffcf681a, #ffcf6809);
+  border-color: #dfb866be;
+}
+.olg select,
+.olg input {
+  display: block;
+  width: 100%;
+  font-size: 16px;
+}
+.olg option {
+  color: #fff;
+  background: #141d2a;
+}
+.olg button.olg-gold,
+.olg .olg-moves button:first-child {
+  background: linear-gradient(118deg, #ffdfa1, #e7b96b);
+  color: #291d0c;
+  border-color: #ffe3a2;
+  font-size: 15px;
+  font-weight: 750;
+}
+.olg .olg-gold {
+  min-height: 50px;
+  width: 100%;
+}
+.olg h2 {
+  font:
+    600 24px/1.25 Georgia,
+    serif;
+  color: var(--gold);
+  margin: 0;
+}
+.olg h3 {
+  font-weight: 700;
+  font-size: 15px;
+  margin: 0;
+}
+.olg p {
+  color: var(--soft);
+  font-size: 13px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.olg small {
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  color: var(--gold);
+}
+.olg svg {
+  flex-shrink: 0;
+}
+.olg .olg-icon,
+.olg-match header > .olg-row button {
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  min-height: 42px;
+  flex: none;
+  border-radius: 50%;
+  color: var(--gold);
+  gap: 1px;
+}
+.olg-row,
+.olg-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.olg-row > :last-child:not(button) {
+  margin-left: auto;
+}
+.olg-row b,
+.olg-line b {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+  max-width: 46%;
+}
+.olg-line {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  justify-content: space-between;
+}
+.olg-line b {
+  max-width: 170px;
+}
+.olg-line > div {
+  min-width: 0;
+}
+.olg-panel,
+.olg-detail {
+  border-radius: 20px;
+  border: 1px solid #e1bf782e;
+  padding: 17px;
+  background: linear-gradient(130deg, #172331, #0b111b);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 12px 38px #0005;
+}
+.olg-actions,
+.olg-choices {
+  display: flex;
+  gap: 8px;
+}
+.olg-actions button,
+.olg-choices button {
+  flex: 1;
+  padding: 8px 6px;
+}
+.olg-choices button {
+  min-height: 66px;
+  flex-direction: column;
+}
+.olg-lobby,
+.olg-wait {
+  overflow: auto;
+  background: radial-gradient(ellipse at 70% -12%, #57411e80, transparent 55%), #080d14;
+}
+.olg-lobby form {
+  width: min(100%, 520px);
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: max(14px, env(safe-area-inset-top)) 16px calc(22px + env(safe-area-inset-bottom));
+}
+.olg-lobby .olg-line {
+  border-block: 1px solid var(--line);
+  padding: 10px 2px;
+  color: var(--gold);
+}
+.olg-lobby .olg-line span {
+  font-size: 13px;
+  color: #f9edda;
+}
+.olg-lobby form > p {
+  text-align: center;
+  font-size: 12px;
+}
+.olg-lobby .olg-panel p {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+}
+.olg-hero > div {
+  border-color: #f2c98144;
+  background: #0c131c;
+  padding: 0;
+  overflow: hidden;
+  box-shadow: none;
+}
+.olg-hero > div > div > div {
+  display: block;
+}
+.olg-hero .h-48 {
+  height: clamp(140px, 23vh, 242px);
+  border: 0;
+  border-radius: 0;
+  width: 100%;
+}
+.olg-hero img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 52%;
+}
+.olg-hero .h-48 + div {
+  padding: 14px 18px;
+}
+.olg-hero p:first-child {
+  letter-spacing: 0.21em;
+  font-size: 11px;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+.olg-hero h2 {
+  color: #fff5dc;
+  font-size: 26px;
+  margin: 4px 0 7px;
+}
+.olg-wait {
+  display: grid;
+  place-items: center;
+  padding: 20px;
+}
+.olg-wait section {
+  width: min(100%, 382px);
+  text-align: center;
+  margin: auto;
+}
+.olg-wait section > svg {
+  margin: auto;
+  color: var(--gold);
+}
+.olg .olg-code {
+  user-select: text;
+  letter-spacing: 4px;
+  color: var(--gold);
+  font-size: 22px;
+}
+.olg-match {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  padding: max(6px, env(safe-area-inset-top)) env(safe-area-inset-right)
+    max(8px, env(safe-area-inset-bottom)) env(safe-area-inset-left);
+}
+.olg-match header,
+.olg-match footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 5px 12px 9px;
+  min-width: 0;
+}
+.olg-match header {
+  border-bottom: 1px solid var(--line);
+}
+.olg-match footer {
+  padding-top: 11px;
+  border-top: 1px solid #e6b04e63;
+  background: linear-gradient(#141f2d, #080e16);
+}
+.olg-brand {
+  flex: 1;
+  min-width: 0;
+}
+.olg-brand b {
+  font:
+    600 clamp(15px, 4.6vw, 20px) Georgia,
+    serif;
+  color: var(--gold);
+  letter-spacing: 1px;
+  max-width: 100%;
+}
+.olg-brand small {
+  color: #bac0cc;
+  display: block;
+  font-size: 10px;
+}
+.olg-seats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+.olg-seats button {
+  flex-direction: column;
+  align-items: start;
+  gap: 3px;
+  padding: 7px 8px;
+  font-size: 13px;
+  text-align: left;
+}
+.olg-seats span {
+  font-size: 11px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--player);
+}
+.olg-seats i {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  background: var(--player);
+  border-radius: 50%;
+  margin-right: 5px;
+}
+.olg-seats button[aria-current='true'] {
+  border-color: var(--player);
+  background: #ffffff12;
+}
+.olg-stage {
+  position: relative;
+  min-height: 0;
+  min-width: 0;
+}
+.olg-detail {
+  position: absolute;
+  inset: 8px 8px auto;
+  padding-right: 54px;
+  gap: 4px;
+}
+.olg .olg-close {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+}
+.olg footer .olg-row span {
+  font-size: 13px;
+  color: var(--gold);
+}
+.olg footer p {
+  min-height: 19px;
+}
+.olg-thinking,
+.olg-track {
+  display: grid;
+  place-items: center;
+  min-height: 45px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.olg-track {
+  background: linear-gradient(100deg, transparent 25%, #eac37025, transparent 75%) 0 0/200% 100%;
+  animation: olg-shine 1.2s linear infinite;
+}
+@keyframes olg-shine {
+  to {
+    background-position: -200% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .olg-track {
+    animation: none;
+  }
+}
+.olg-dim {
+  background: #0009;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  z-index: 5;
+}
+.olg-sheet {
+  position: relative;
+  width: min(100%, 420px);
+  max-height: 90%;
+  overflow: auto;
+  padding: 22px;
+}
+.olg-sheet > * {
+  flex: none;
+}
+.olg-sheet h2,
+.olg-sheet h3:first-of-type {
+  padding-right: 33px;
+  overflow-wrap: anywhere;
+}
+.olg-sheet details summary {
+  color: var(--gold);
+  cursor: pointer;
+}
+.olg-sheet details p {
+  margin-top: 9px;
+}
+.olg-sheet time {
+  font-size: 11px;
+}
+@media (orientation: landscape) and (min-width: 580px) {
+  .olg-match {
+    grid-template-columns: minmax(0, 1fr) clamp(252px, 34vw, 340px);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .olg-stage {
+    grid-row: 1/3;
+    grid-column: 1;
+  }
+  .olg-match footer,
+  .olg-match header {
+    grid-column: 2;
+    overflow: auto;
+    gap: 6px;
+  }
+  .olg-match header > .olg-row {
+    gap: 3px;
+  }
+  .olg-match header > .olg-row button {
+    width: 36px;
+    height: 38px;
+    min-height: 38px;
+  }
+  .olg-seats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .olg-seats button {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 36px;
+  }
+  .olg-match footer {
+    display: grid;
+    grid-auto-rows: max-content;
+    align-content: center;
+  }
+  .olg-brand b {
+    font-size: 14px;
+  }
+}
+.olg-match footer .olg-card {
+  border-inline-start: 3px solid #ac8332;
+  background: linear-gradient(120deg, #fcf1d9, #e6c995);
+  border-radius: 7px;
+  padding: 8px 12px;
+  font:
+    600 14px/1.35 Georgia,
+    serif;
+  color: #312619;
+}

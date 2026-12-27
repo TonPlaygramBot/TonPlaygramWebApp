@@ -18,3 +18,15 @@ test('Backgammon is discoverable again with free rooms only', () => {
     gameType: 'backgammon', maxPlayers: 2, stake: 100, matchMeta: { mode: 'online', token: 'TPG' }
   }).error, 'unsupported_game_type');
 });
+
+test('Oligarchs room codes cannot reserve generic TPG stake tables', () => {
+  assert.equal(games.find(game => game.slug === 'oligarchs')?.inviteFlow, 'room-code');
+  const result = validateSeatTableRequest({
+    gameType: 'oligarchs',
+    maxPlayers: 4,
+    stake: 100,
+    matchMeta: { mode: 'online', token: 'TPG' }
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.error, 'unsupported_game_type');
+});

@@ -22,6 +22,7 @@ export const gameThumbnails = {
   snookerroyale: '/assets/icons/game-covers/snookerroyale.webp',
   airhockey: '/assets/icons/game-covers/airhockey.webp',
   snake: '/assets/icons/game-covers/snake.webp',
+  oligarchs: '/assets/icons/game-covers/oligarchs.jpg',
   backgammon: '/assets/icons/game-covers/backgammon.jpg',
   murlanroyale: '/assets/icons/game-covers/murlanroyale.webp',
   chessbattleroyal: '/assets/icons/game-covers/chessbattleroyal.webp',
