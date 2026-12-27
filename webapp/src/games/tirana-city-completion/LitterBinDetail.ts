@@ -1,10 +1,11 @@
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const LITTER_BIN_URL='/assets/tirana-streets/city-realism/litter-bin-detail.glb';
 export const DUMPSTER_BIN_URL='/assets/tirana-streets/city-realism/dumpster-detail-blue-scan-v2.glb';
 type BinDetailOptions={url:string;name:string;capacity:number;radius:number;envelope?:readonly [number,number,number]};
-const SMALL:BinDetailOptions={url:LITTER_BIN_URL,name:'Tirana:mapped-litter-bins-detail',capacity:24,radius:48};
+export const SMALL:BinDetailOptions={url:LITTER_BIN_URL,name:'Tirana:mapped-litter-bins-detail',capacity:24,radius:48};
 export const DUMPSTER_DETAIL:BinDetailOptions={url:DUMPSTER_BIN_URL,name:'Tirana:mapped-waste-containers-detail',capacity:16,radius:42,envelope:[1.56,1.285,.99]};
 type BinPoint={x:number;z:number;y?:number;yaw?:number;scale?:number};
 export class LitterBinDetail {
@@ -16,6 +17,7 @@ export class LitterBinDetail {
  constructor(private readonly options:BinDetailOptions=SMALL){this.group.name=options.name;}
  private async load(){
   this.state='pending';
+  const parts=new Map<T.Material,T.BufferGeometry[]>();
   try{
    const {scene}=await new GLTFLoader().loadAsync(this.options.url);
    if(this.retired()){release(scene);return;}
@@ -31,7 +33,11 @@ export class LitterBinDetail {
    }
    scene.traverse(o=>{
     if(!(o instanceof T.Mesh))return;
+    if(Array.isArray(o.material))throw Error('Expected one material per bin primitive');
+    const list=parts.get(o.material)??[];
+    parts.set(o.material,list);
     const geometry=o.geometry.clone();
+    list.push(geometry);
     // Copy quantized channels to floats before baking world-space vertices:
     // writing metre coordinates into normalized integer channels clips them.
     for(const name of ['position','normal']){
@@ -44,12 +50,22 @@ export class LitterBinDetail {
      geometry.setAttribute(name,new T.BufferAttribute(data,3));
     }
     geometry.applyMatrix4(normalization.clone().multiply(o.matrixWorld));
-    const mesh=new T.InstancedMesh(geometry,o.material,this.options.capacity);
+   });
+   // The slatted basket has 26 primitives in three materials. Bake their
+   // transforms once, then submit one indexed batch per material.
+   for(const [material,list] of parts){
+    const geometry=list.length===1?list.pop():mergeGeometries(list);
+    if(!geometry)throw Error('Incompatible bin primitives');
+    const mesh=new T.InstancedMesh(geometry,material,this.options.capacity);
     mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.meshes.push(mesh);this.group.add(mesh);
-   });
+   }
    this.state=this.meshes.length?'ready':'unavailable';
-  }catch{if(!this.retired())this.state='unavailable';}
+  }catch{
+   if(!this.retired()){this.clearMeshes();this.state='unavailable';}
+  }finally{
+   for(const list of parts.values())for(const geometry of list)geometry.dispose();
+  }
  }
  private retired(){return this.state==='disposed';}
  update<P extends BinPoint>(points:readonly P[],viewer:{x:number;z:number},battery:boolean,bases?:ReadonlyMap<P,number>){
@@ -71,7 +87,10 @@ export class LitterBinDetail {
  }
  dispose(){
   if(this.retired())return;
-  this.state='disposed';this.group.removeFromParent();this.group.clear();
+  this.state='disposed';this.group.removeFromParent();this.clearMeshes();
+ }
+ private clearMeshes(){
+  this.group.clear();
   for(const mesh of this.meshes){mesh.geometry.dispose();mesh.dispose();}
   this.meshes.length=0;
   if(this.source)release(this.source);
