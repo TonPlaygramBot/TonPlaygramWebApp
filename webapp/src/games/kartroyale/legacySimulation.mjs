@@ -250,7 +250,7 @@ export function createRacer(track, id, name, slot = 0, ai = false, startPose = n
   racer.brakeHold=0;racer.reversing=false;
   return racer;
 }
-export function aiInput(r, track, time, difficulty = 'street', racers = [], options) {
+export function aiInput(r, track, time, difficulty = 'street', racers = [], options, reservations) {
   const n = nearestPoint(track, r.x, r.z, r.index);
   const look = clamp(5 + r.speed * 0.34, 6, 17);
   const p = pointAhead(track, n, look);
@@ -322,7 +322,8 @@ export function aiInput(r, track, time, difficulty = 'street', racers = [], opti
   // Coast before braking on the same speed budget as the rest of the field.
   // This limits pedal chatter and helps rivals carry pace out of a bend.
   const accelerating = !braking && r.speed < safeSpeed - .35;
-  const recovery=(r.aiStuckTime||0)>3 && time-(r.recoveryAt??-10)>6?aiRecoveryPose(r,n,track,racers):null;
+  const recovery=(r.aiStuckTime||0)>3 && time-(r.recoveryAt??-10)>6
+    ? aiRecoveryPose(r,n,track,racers,localCircuit&&role?reservations??[]:undefined) : null;
   // A boost pickup would undermine the same clearance check as nitro.
   const saveBoost=localCircuit&&role&&r.raceItem==='boost'&&!tactics.boostSafe;
   return {
@@ -526,7 +527,13 @@ export function stepRace(racers, track, dt, time, difficulty = 'street', options
   const localSteeringPolish=options?.localSteeringPolish===true;
   const previousPositions = racers.map(r => ({x:r.x,z:r.z}));
   // Decide from one shared frame before any racer advances.
-  const inputs = racers.map(r => r.ai ? aiInput(r, track, time, difficulty, racers, options) : r.input);
+  let reservations;
+  const inputs = racers.map(r => {
+    if(!r.ai)return r.input;
+    const input=aiInput(r,track,time,difficulty,racers,options,reservations);
+    if(input.aiRecovery&&options?.localTrackRivals)(reservations??=[]).push(input.aiRecovery);
+    return input;
+  });
   const landings=localSteeringPolish?planLocalRecoveries(racers,inputs,track,time):undefined;
   for (let i = 0; i < racers.length; i++) {
     const r = racers[i];

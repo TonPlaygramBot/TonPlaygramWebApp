@@ -82,3 +82,42 @@ it('matches the original Blender pivots after streaming and switches back to the
   for(const mesh of objects){mesh.geometry.dispose();mesh.dispose();}
   original.dispose();
 });
+
+it('projects the same frame profile before and after streaming, without touching the glazing',async()=>{
+  const bytes=await readFile('public/assets/tirana-streets/completion/city-completion-kit.glb');
+  const {scene}=await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer,'');
+  scene.updateMatrixWorld(true);
+  const layer=new FacadeHardware(),original=new T.MeshStandardMaterial();
+  const objects:T.InstancedMesh[]=[],frames:T.InstancedMesh[]=[];
+  for(const model of ['window_bay','entrance_bay']){
+    for(const part of bakedParts(model)){
+      if(part.material!=='frame'&&part.material!=='glass'){part.geometry.dispose();continue;}
+      const node=scene.getObjectByName(model+'__'+part.material) as T.Mesh;
+      for(const [geometry,local] of [[part.geometry,idMatrix],[node.geometry,node.matrixWorld]] as const){
+        const mesh=new T.InstancedMesh(geometry,original,2);
+        objects.push(mesh);
+        layer.bind(mesh,model,part.material,local);
+        if(part.material==='frame')frames.push(mesh);
+        else expect(geometry.hasAttribute('fittingPoint')).toBe(false);
+      }
+      if(part.material==='frame'){
+        const box=(g:T.BufferGeometry)=>new T.Box3().setFromBufferAttribute(g.getAttribute('fittingPoint') as T.BufferAttribute);
+        const a=box(part.geometry),b=box(node.geometry);
+        expect(a.min.distanceTo(b.min)+a.max.distanceTo(b.max)).toBeLessThan(.00002);
+      }
+    }
+  }
+  layer.update(false);
+  expect(frames).toHaveLength(4);
+  const finish=frames[0].material as T.Material;
+  expect(finish.name).toBe('Tirana:profiled-sash');
+  for(const object of objects)expect(object.material).toBe(frames.includes(object)?finish:original);
+  const release=vi.fn();
+  finish.addEventListener('dispose',release);
+  layer.update(true);
+  expect(objects.every(mesh=>mesh.material===original)).toBe(true);
+  layer.dispose();
+  expect(release).toHaveBeenCalledOnce();
+  for(const mesh of objects){mesh.geometry.dispose();mesh.dispose();}
+  original.dispose();
+});

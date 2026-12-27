@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {WORLD} from '../webapp/src/games/tiranastreets-november/shared/world.mjs';
-import {FREE_ROAM} from '../webapp/src/games/tiranastreets-november/shared/engine.mjs';
+import {FREE_ROAM,stepState} from '../webapp/src/games/tiranastreets-november/shared/engine.mjs';
 import {pedestrianIntent} from '../webapp/src/games/tiranastreets-november/shared/pedestrianBehavior.mjs';
 import {updateCityLife} from '../webapp/src/games/tiranastreets-november/shared/cityLife.mjs';
+import {onCarriageway} from '../webapp/src/games/tiranastreets-november/shared/streetLayout.mjs';
 
 const point=([x,z])=>({x,z});
 const walker=(from,to)=>({
@@ -54,6 +55,55 @@ test('short pavement links require actual progress and a rest cannot repeatedly 
   n.x=.4;
   assert.deepEqual(intent(n,world,resume+.6).goal,{x:.8,z:0});
   assert.equal(n.visits,2);
+});
+
+test('walkers and riders pass a player standing on a mapped junction and keep the connected exit',()=>{
+  // Approach the same bend from either side with the real movement, crowd
+  // separation, street collision and walking graph. citizen-4 would usually rest here.
+  const a=point([-6.84,354.2]),at=point([-18,348.1]),b=point([-27.87,340.93]);
+  const gap=(p,q)=>Math.hypot(p.x-q.x,p.z-q.z);
+  for(const hz of [30,60,120])for(const motion of ['walk','cycle'])for(const [from,to] of [[a,b],[b,a]]){
+    const t=4/gap(from,at);
+    const n={...walker(from,at),id:motion==='walk'?'citizen-4':'citizen-7',motion,
+      x:at.x+(from.x-at.x)*t,z:at.z+(from.z-at.z)*t,heading:Math.atan2(from.x-at.x,from.z-at.z),speed:0};
+    const local={...at,id:'local',health:100,wanted:0,inputAt:-10,lastCrime:-100};
+    const state={mode:'solo',phase:'active',missionId:FREE_ROAM.id,elapsed:0,players:{local},
+      npcs:[n],traffic:[],units:[],cars:[],effects:[],policeVersion:1,dispatchQueue:{}};
+    let closest=Infinity;
+    for(let frame=0;frame<10*hz&&gap(n,to)>gap(at,to)-3;frame++){
+      const before={x:n.x,z:n.z};
+      stepState(state,1/hz);
+      closest=Math.min(closest,gap(n,local));
+      // One ordinary stride plus the capped separation impulse when touching.
+      const correction=gap(n,local)<.78?1.8:0;
+      assert.ok(gap(before,n)<=(n.speed+correction)/hz+1e-7,'no snap across the player');
+      assert.equal(onCarriageway(n.x,n.z,.3),false);
+      assert.equal(n.anim,motion==='cycle'?'ride':'walk');
+    }
+    assert.ok(closest>.73&&closest<1,'the player keeps their personal space');
+    assert.ok(gap(n,to)<=gap(at,to)-3,'clears the bend without circling');
+    assert.equal(n.visits,1);
+    assert.deepEqual(n.path,[at,to]);
+    assert.equal(n.pathIndex,1);
+  }
+});
+
+test('passing alongside a waypoint needs a visible stationary occupant and forward progress in Career',()=>{
+  const at=point([0,0]);
+  function approach({mode='solo',speed=0,visible=true,x=0,offset=0,length=10,cars=[]}={}){
+    const n={...walker(point([-8,0]),at),x,z:.8};
+    const other={...at,id:'other',health:100,speed,x:offset};
+    const world={roads:[{walk:true,a:[-8,0],b:[0,0]},{walk:true,a:[0,0],b:[length,0]}]};
+    const result=pedestrianIntent(n,{mode,elapsed:1,players:{}},cars,[n,other],world,undefined,[],()=>visible);
+    return {n,result};
+  }
+  for(const options of [{mode:'coop'},{speed:1.2},{visible:false},{x:-.3},{offset:.6},{length:.4}]){
+    assert.equal(approach(options).n.visits,undefined,JSON.stringify(options));
+  }
+  const {n,result}=approach({cars:[{x:2,z:-4,vz:5,w:2,d:4,heading:Math.PI,npcDriver:true}]});
+  assert.equal(n.visits,1);
+  assert.equal(n.behavior,'yield','crossing traffic still has priority on the new exit');
+  assert.equal(result.speed,0);
 });
 
 function curb({heading=0,side=1.25,end=0,wall=false,occupied=false,into=false},hz=60){

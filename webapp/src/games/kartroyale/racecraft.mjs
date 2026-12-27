@@ -6,15 +6,26 @@ const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
 /** Recover a jammed AI behind its current position into unoccupied road space.
  * Never move it forward or award a checkpoint. Staggered distances avoid a pack
  * of recovering rivals all selecting the same centre-line position. */
-export function aiRecoveryPose(r,near,track,racers){
+export function aiRecoveryPose(r,near,track,racers,reservations){
+ // Only local circuit rivals share the player's moving-traffic check.
+ // Include the landings already chosen by other rivals in this tick.
+ const traffic=reservations&&racers.filter(o=>o!==r&&!o.finished&&!o.retired&&!o.disconnected).concat(reservations);
  const at=circuitDistance(track,near);
  for(const back of [4,10,18]){
   const point=sampleCircuitDistance(track,at-back-(r.slot%6)*2.5);
   const width=track.points[point.index].width??track.width,room=kartPassingRoom(width,r.bodyWidth);
-  for(const lane of [(r.slot%2?1:-1)*room,0,(r.slot%2?-1:1)*room]){
+  // If a column is busy, prefer the far side. Steering back towards
+  // the racing line can consume the gap left by a centre reset.
+  const side=(r.slot%2?1:-1)*room;
+  for(const lane of traffic?[side,-side,0]:[side,0,-side]){
    const x=point.x-Math.cos(point.yaw)*lane,z=point.z+Math.sin(point.yaw)*lane;
-   if(racers.some(o=>o!==r&&!o.finished&&!o.disconnected&&Math.hypot(o.x-x,o.z-z)<((r.bodyLength||KART_LENGTH)+(o.bodyLength||KART_LENGTH))*.5+1))continue;
-   return {x,z,yaw:point.yaw,index:point.index,lane};
+   if((traffic??racers).some(o=>o!==r&&!o.finished&&!o.disconnected&&Math.hypot(o.x-x,o.z-z)<((r.bodyLength||KART_LENGTH)+(o.bodyLength||KART_LENGTH))*.5+1))continue;
+   const slot={x,z,yaw:point.yaw,index:point.index,lane};
+   if(traffic){
+    slot.bodyWidth=r.bodyWidth;slot.bodyLength=r.bodyLength;
+    if(occupied(slot,traffic))continue;
+   }
+   return slot;
   }
  }
  return null;
@@ -230,7 +241,14 @@ export function planRacecraft(r,near,racers,time,defensiveSide=0,allowNewPass=tr
   }
   return cost;
  };
- let lane=clamp(preferredLane??(r.slot%2?1:-1)*Math.min(room,.65),-room,room),commit=r.aiPassUntil||0;
+ // The grid's two columns can both aim for the middle before either
+ // chassis has moved. Keep each driver's half of the straight while
+ // their row is level. Leave passing, hazards and braking in charge.
+ const paired=circuit&&time<3&&r.gates<=1&&Math.abs(near.lane)>.8&&
+   traffic.some(o=>Math.abs(o.ahead)<o.gap+2.5&&o.lane*near.lane<0&&Math.cos(o.other.yaw-near.yaw)>.98);
+ const line=paired?Math.sign(near.lane)*Math.min(1.65,near.width/4):
+   preferredLane??(r.slot%2?1:-1)*.65;
+ let lane=clamp(line,-room,room),commit=r.aiPassUntil||0;
  if(commit>time){
   lane=clamp(r.aiPassLane??current,-room,room);
   // Hysteresis must never make the AI insist on a pass after the gap closes.

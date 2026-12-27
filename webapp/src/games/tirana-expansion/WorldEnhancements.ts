@@ -138,7 +138,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.cityCompletion=new CityCompletionLayer(options, undefined, options.soloSignals, options.mapTree, this.perimeterWalls);
     this.junctionDetails=new UrbanJunctionDetails(options.track,WORLD);
     this.group.add(this.tabakeve.group,this.monuments.group,this.junctionDetails.group);
-    this.facadeCompletion=new FacadeCompletionLayer(undefined,groundWorld.buildings,raceRibbon,overlapsShop,options?.modeledGlass?options.streetGlassWeather:undefined);
+    this.facadeCompletion=new FacadeCompletionLayer(undefined,groundWorld.buildings,raceRibbon,overlapsShop,options?.modeledGlass?options.streetGlassWeather:undefined,this.housing.fittedHouses);
     this.lanaBanks=new LanaBanks(raceRibbon);
     this.squareGardens=new SquareGardenLayer(raceRibbon);
     this.transit=new NorthernTransitLayer(raceRibbon,options.paving);
@@ -255,7 +255,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.neighbourhood.update(seconds,viewer,battery);
     if(viewer)this.residents.update(seconds,viewer,battery,this.streetLife.seats,this.transit.seats,this.neighbourhood.publicSeats);
     this.cityCompletion.update(seconds,viewer,battery,this.cullFarTrees?camera:undefined);
-    this.facadeCompletion.update(seconds,viewer,battery);
+    this.facadeCompletion.update(seconds,viewer,battery,camera?this.panoramaViewer:undefined);
     this.tabakeve.update(seconds,viewer,battery);
     this.monuments.update(viewer,battery);
     this.junctionDetails.update(viewer,battery,seconds);

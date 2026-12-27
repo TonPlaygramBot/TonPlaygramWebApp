@@ -42,7 +42,7 @@ export function mappedFacadeStoreys(b){
 
 /** Match the streamed shell's window rhythm; never add floors or replace a
  * photo-specific landmark. Bay detail is architectural interpretation. */
-export function facadeModules(b,{allowEstimatedHeight=false,overlapsShop,partyWalls,publicShell=false}={}){
+export function facadeModules(b,{allowEstimatedHeight=false,overlapsShop,partyWalls,publicShell=false,onWall}={}){
  if(!b.p?.length||!Number.isFinite(b.h)||b.h<3||b.heightSource==='unknown'&&!b.levels&&!allowEstimatedHeight||b.tags?.building==='construction'||b.tags?.construction)return [];
  const modules=[],seed=hash(b.id),residential=['apartments','residential'].includes(b.tags?.building);
  const style=cityFacadeCharacter(b);
@@ -67,6 +67,11 @@ export function facadeModules(b,{allowEstimatedHeight=false,overlapsShop,partyWa
   const covered=other?coveredTo(other,aligned?datum:buildingGround(b)):-Infinity;
   if(covered>=b.h-.02)continue;
   const dedicated=eastOwnsWall(b,e);
+  // Keep the exact source face and its clearance while we still know the
+  // column. A mapped entrance at a split vertex has no single receiving plane.
+  const useWall=onWall&&!dedicated&&!publicShell;
+  const bottom=Math.max(covered,b.minHeight||0);
+  const top=b.h-(b.roofHeight||0);
   const fallback=(aligned?regionalWindowBayDimensions:windowBayDimensions)(e.length,style);
   const narrow=apartmentRows&&!fallback.columns&&e.length>=2.6;
   const columns=narrow?1:fallback.columns;
@@ -97,8 +102,13 @@ export function facadeModules(b,{allowEstimatedHeight=false,overlapsShop,partyWa
     window.glazing={style:style.id,column:j,row:floor+1};
    }
    modules.push(window);
+   if(useWall)onWall(window,offset,Math.min(u,e.length-u),row.y-bottom,top-row.y);
    if(dedicated)continue;
-   if(balcony)modules.push({...base,model:'balcony_bay'});
+   if(balcony){
+    const slab={...base,model:'balcony_bay'};
+    modules.push(slab);
+    if(useWall)onWall(slab,offset,Math.min(u,e.length-u),row.y-bottom,top-row.y);
+   }
    else if(residential&&(j+floor+seed)%5===0&&allowsFacadeAirConditioner(b,row.y-.61)){
     // The Blender casing is .8 m wide, with its bracket .015 m in front
     // of the pivot. Mount it on the wall, independently of the glass offset.
@@ -108,7 +118,9 @@ export function facadeModules(b,{allowEstimatedHeight=false,overlapsShop,partyWa
     const back=offset+.015;
     const cx=x+e.ux*side-e.nx*back,cz=z+e.uz*side-e.nz*back;
     if(overlapsShop?.upper?.(b.id,cx,cz,e.nx,e.nz,.8))continue;
-    modules.push({...base,x:cx,z:cz,y:y-.25,model:'air_conditioner'});
+    const unit={...base,x:cx,z:cz,y:y-.25,model:'air_conditioner'};
+    modules.push(unit);
+    if(useWall)onWall(unit,offset-back,Math.min(u+side,e.length-u-side),row.y-.25-bottom,top-row.y+.25);
    }
   }
   // The existing ground-height shells previously had no window tier at all.
@@ -121,15 +133,21 @@ export function facadeModules(b,{allowEstimatedHeight=false,overlapsShop,partyWa
       const d=(slot+.5)*bay;
       if(overlapsShop?.(b.id,e.a[0]+e.ux*d,e.a[1]+e.uz*d,e.nx,e.nz,1.76*scaleX))continue;
       if(e===front&&e.length>5&&Math.abs(d-e.length/2)<1.375+.88*scaleX+.18)continue;
-      modules.push({x:e.a[0]+e.ux*d+e.nx*.03,z:e.a[1]+e.uz*d+e.nz*.03,y:1.53,
-        yaw:Math.atan2(e.nx,e.nz),buildingId:b.id,model:'window_bay',scaleX});
+      const homeWindow={x:e.a[0]+e.ux*d+e.nx*.03,z:e.a[1]+e.uz*d+e.nz*.03,y:1.53,
+        yaw:Math.atan2(e.nx,e.nz),buildingId:b.id,model:'window_bay',scaleX};
+      modules.push(homeWindow);
+      if(useWall)onWall(homeWindow,.03,Math.min(d,e.length-d),1.53-bottom,top-1.53);
     }
   }
   // The generic longest-edge door falls in the Vjosa restaurant frontage.
   // Its threshold, glass doors and signage are owned by TabakeveQuarterLayer.
   const vjosa=String(b.id)==='651919189'&&Math.hypot(e.x-937.11,e.z-215.525)<.001;
   if(!entrance&&!vjosa&&covered<0&&(b.minHeight||0)<.2&&e===front&&e.length>5&&
-     !overlapsShop?.(b.id,e.x,e.z,e.nx,e.nz,2.75))modules.push({x:e.a[0]+e.ux*e.length/2,z:e.a[1]+e.uz*e.length/2,y:datum+1.25,yaw:Math.atan2(e.nx,e.nz),buildingId:b.id,model:'entrance_bay'});
+     !overlapsShop?.(b.id,e.x,e.z,e.nx,e.nz,2.75)){
+   const door={x:e.a[0]+e.ux*e.length/2,z:e.a[1]+e.uz*e.length/2,y:datum+1.25,yaw:Math.atan2(e.nx,e.nz),buildingId:b.id,model:'entrance_bay'};
+   modules.push(door);
+   if(useWall)onWall(door,0,e.length/2,1.25-bottom,top-1.25);
+  }
  }
  // Only one ground-level doorway. If a storefront owns this position,
  // leave it to the storefront instead of moving it back to another wall.
