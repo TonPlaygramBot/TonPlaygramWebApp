@@ -18,6 +18,7 @@ import {arcadeActionCue} from './arcadeActionCue.mjs';
 import {normalizeDispatch,type DispatchCommand} from './districtDispatch.mjs';
 import {operationTarget} from './operationRoute.mjs';
 import {StreetRouteRefresh} from './streetRouteRefresh.mjs';
+import {mountS65Display, S65Trip} from './S65Display';
 import {VehicleRadio, type RadioSnapshot} from '../radio/VehicleRadio';
 import {groundHeight} from '../../tirana-east/terrainCore.mjs';
 import {POLICE_STATION} from './ArrestSimulation.mjs';
@@ -127,6 +128,7 @@ export class StreetCareerRuntime {
   readonly input: StreetInput;
   readonly audio = new CityAudio();
   readonly radio: VehicleRadio;
+  private readonly s65Trip?: S65Trip;
   state: State;
   simulation: StreetSimulation;
   settings: StreetSettings;
@@ -257,7 +259,8 @@ export class StreetCareerRuntime {
     private storage?: StoragePort,
     private openPanel: (panel: 'journal' | 'arsenal' | 'economy') => void = () => {},
     private storyPreview = false,
-    private royalePreview = false
+    private royalePreview = false,
+    careerAppearance = false
   ) {
     this.state=createState([{id:'local',name:'You'}],FREE_ROAM.id,royalePreview?'royale-local-3d':'solo');
     this.radio = new VehicleRadio(royalePreview?undefined:storage);
@@ -271,7 +274,15 @@ export class StreetCareerRuntime {
     this.settings = loadSettings(storage);
     this.audio.volume = this.settings.volume;
     this.audio.enabled = this.settings.volume > 0;
-    this.renderer = new StreetRenderer(root);
+    const careerDetail = careerAppearance && !storyPreview && !royalePreview;
+    this.renderer = new StreetRenderer(root, {careerDetail});
+    if (careerDetail) {
+      const trip = this.s65Trip = new S65Trip();
+      this.renderer.driverInterior.mountS65Display = cabin => mountS65Display(cabin, () => ({
+        player: this.state.players.local, route: this.route, destination: this.destination,
+        radio: this.radio.snapshot(), trip: trip.snapshot(), night: this.renderer.atmosphere.current.night
+      }));
+    }
     // High graphics can reserve a source on the first active frame. Restore
     // the user's visual preference before that frame, without starting a load.
     if(!storyPreview&&!royalePreview){
@@ -414,6 +425,7 @@ export class StreetCareerRuntime {
     return new StreetSimulation(this.state,undefined,{civicWalk:!this.storyPreview&&!this.royalePreview});
   }
   private newRun(id: string, difficulty: string, restore = false) {
+    this.s65Trip?.reset();
     this.marches?.dispose();
     this.streetKit?.dispose();
     this.streetKit=undefined;
@@ -1000,6 +1012,7 @@ export class StreetCareerRuntime {
     const car = p.carId
       ? this.state.cars.find((c) => c.id === p.carId)
       : undefined;
+    this.s65Trip?.step(car, dt);
     if (!p.aircraftId && !car && collideDetailPosts(p,.34)) p.speed=0;
     for (const n of this.state.npcs)
       if (n.motion !== 'drive') collideDetailPosts(n, 0.34);

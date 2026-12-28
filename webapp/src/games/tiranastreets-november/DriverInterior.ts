@@ -9,6 +9,9 @@ type Driven=DriverCar&{id?:string;steering?:number;speed?:number};
  * deliberately not presented as scanned manufacturer dashboards. */
 export class DriverInterior {
  readonly group=new T.Group();
+ /** Only the live Career runtime opts into the original S65 centre display. */
+ mountS65Display?:(cabin:T.Group)=>(()=>void)|undefined;
+ private releaseDisplay?:()=>void;
  private model?:T.Group;
  private source?:T.Object3D;
  private key='';
@@ -21,10 +24,11 @@ export class DriverInterior {
  update(car:Driven|undefined,sample?:(x:number,z:number)=>number,exterior?:T.Object3D){
   this.group.visible=!!car&&!driverSocket(car).open;
   if(!car||!this.group.visible){if(!car)this.clear();return;}
-  const key=`${car.id||''}:${cabinAssetId(car)||car.forceVehicle||car.racingAsset||car.model}`;
+  const asset=cabinAssetId(car),key=`${car.id||''}:${asset||car.forceVehicle||car.racingAsset||car.model}`;
   if(key!==this.key||exterior!==this.source){
    this.clear();this.key=key;this.source=exterior;
    this.model=exterior&&hasAuthoredCabin(car)?this.original(car,exterior):undefined;
+   if(this.model&&asset==='benz')this.releaseDisplay=this.mountS65Display?.(this.model);
    this.group.userData.cabinSource=this.model?'original-vehicle-materials':'authored-basic-cabin';
    this.model??=this.basic(car);this.group.add(this.model);
   }
@@ -106,9 +110,10 @@ export class DriverInterior {
   group.userData.profile=bus?'bus':utility?'utility':sport?'sport':'road';return group;
  }
  private clear(){
+  this.releaseDisplay?.();this.releaseDisplay=undefined;
   this.model?.removeFromParent();this.model=undefined;this.source=undefined;this.key='';this.wheel=undefined;this.needle=undefined;
   for(const geometry of this.geometries)geometry.dispose();this.geometries.clear();
   for(const material of this.materials)material.dispose();this.materials.clear();
  }
- dispose(){this.clear();this.group.clear();this.group.removeFromParent();}
+ dispose(){this.clear();this.mountS65Display=undefined;this.group.clear();this.group.removeFromParent();}
 }
