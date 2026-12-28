@@ -31,6 +31,26 @@ describe('Lana promenade and river planting',()=>{
   expect(freed).toBe(5);
   expect(layer.group.children.length).toBe(0);
  });
+ it('moves the fade band without reallocating the batches or changing the planted roots',()=>{
+  const bank=new LanaBanks();
+  const [x,z]=LANA_PLANTS[23];
+  bank.update(1,{x,z});
+  const plants=bank.group.children.slice(3) as T.InstancedMesh<T.BufferGeometry,T.MeshStandardMaterial>[];
+  const shader={uniforms:{},vertexShader:T.ShaderLib.standard.vertexShader} as T.WebGLProgramParametersWithUniforms;
+  plants[0].material.onBeforeCompile(shader,{} as T.WebGLRenderer);
+  const band=shader.uniforms.lanaVergeBand;
+  expect(band.value.toArray()).toEqual([76,112]);
+  expect(shader.vertexShader).toContain('modelMatrix*instanceMatrix[3]');
+  const roots=plants.map(m=>m.instanceMatrix.array.slice(0,m.count*16));
+  bank.update(2,{x,z},true);
+  expect(band.value.toArray()).toEqual([32,49]);
+  expect(plants[0].count).toBeLessThanOrEqual(31);
+  expect(plants[1].count).toBeLessThanOrEqual(15);
+  plants.forEach((m,i)=>expect(m.instanceMatrix.array.slice(0,m.count*16)).toEqual(roots[i].slice(0,m.count*16)));
+  bank.update(3,{x,z});
+  expect(band.value.toArray()).toEqual([76,112]);
+  bank.dispose();
+ });
  it('seats mapped trunks on the slope without moving a source point into concrete',()=>{
   const sample=LANA_TREES[0];
   const id='node/4642389784';

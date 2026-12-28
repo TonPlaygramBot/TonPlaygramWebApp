@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {followVehicleSky} from '../tirana-environment/vehicleSky';
 /** Imported GLTF materials retain their UVs, maps, colors and roughness. Only
  * texture sampling and transparent depth behavior are normalized. No image
  * downloads, replacement skins or per-instance texture copies are introduced. */
@@ -42,6 +43,9 @@ export function prepareVehicleMaterials(root:T.Object3D,{collectionAssetId}:{col
  });
  for(const material of materials){
    if(!(material instanceof T.MeshStandardMaterial))continue;
+   // Avoid spending fragment work on fabric, tyres and unpainted trim.
+   if(material.metalness>.15 || material.metalnessMap || material.roughness<.55 ||
+      /glass|window|windshield|paint|carbody|bodywork/i.test(material.name))followVehicleSky(material);
    for(const key of ['map','emissiveMap'] as const){
     const texture=material[key];if(!texture||texture.colorSpace!==T.NoColorSpace)continue;
     // GLTF normally creates separate texture views for color/data semantics.

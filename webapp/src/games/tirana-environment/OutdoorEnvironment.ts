@@ -1,12 +1,14 @@
 import * as T from 'three';
+import {registerVehicleSky} from './vehicleSky';
 
 // The skyline visible to the player stays under the city weather renderer.
 // A small procedural sky and block silhouettes supply vehicle reflections.
 export class OutdoorEnvironment {
   private target?: T.WebGLRenderTarget;
   private previous: T.Texture | null;
+  private unlink?:()=>void;
   error = '';
-  constructor(private scene: T.Scene, renderer: T.WebGLRenderer) {
+  constructor(private scene: T.Scene, renderer: T.WebGLRenderer, skyUniforms?:Record<string,T.IUniform>) {
     this.previous = scene.environment;
     const sky = new T.Scene();
     const geometry = new T.SphereGeometry(40, 32, 18);
@@ -29,8 +31,8 @@ export class OutdoorEnvironment {
           float block = fract(sin(51.71*sector)*137.63);
           if (d.y < block*.29) col = vec3(.19,.21,.24) * (.64 + block);
           if (d.y < 0.) col = vec3(.115,.126,.135);
-          float sun = max(0.,dot(d,normalize(vec3(.4,.66,-.57))));
-          gl_FragColor = vec4(col + vec3(5.2,4.7,3.9)*pow(sun,86.),1.);
+          // The directional light and live sky own the moving solar highlight.
+          gl_FragColor = vec4(col,1.);
         }`
     });
     sky.add(new T.Mesh(geometry,material));
@@ -38,6 +40,7 @@ export class OutdoorEnvironment {
     try {
       this.target = pmrem.fromScene(sky,.018);
       scene.environment = this.target.texture;
+      if(skyUniforms)this.unlink=registerVehicleSky(renderer,skyUniforms);
     } catch (error) {
       this.error = String(error);
       console.warn('Tirana reflections unavailable',error);
@@ -48,6 +51,7 @@ export class OutdoorEnvironment {
     }
   }
   dispose() {
+    this.unlink?.();this.unlink=undefined;
     if(this.target && this.scene.environment===this.target.texture) this.scene.environment = this.previous;
     this.target?.dispose();
     this.target = undefined;

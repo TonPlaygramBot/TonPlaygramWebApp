@@ -30,6 +30,22 @@ export const LANA_TREES:BankTree[]=LANA_VERGE.filter(([k])=>k==='tree').map(([,x
 function makePool(){
   const painted=new T.MeshStandardMaterial({vertexColors:true,roughness:.77});
   const leaves=new T.MeshStandardMaterial({vertexColors:true,roughness:.94,side:T.DoubleSide});
+  // Fade the last band on the GPU between spatial-index refreshes. The
+  // local patch follows the bank slope. Collapse around the planted root
+  // without translating instances or sampling the terrain a second time.
+  const vergeBand={value:new T.Vector2(76,112)};
+  leaves.onBeforeCompile=shader=>{
+    shader.uniforms.lanaVergeBand=vergeBand;
+    shader.vertexShader='uniform vec2 lanaVergeBand;\n'+shader.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      #ifdef USE_INSTANCING
+        vec2 bankDelta=(modelMatrix*instanceMatrix[3]).xz-cameraPosition.xz;
+        float bankLOD=1.-smoothstep(lanaVergeBand.x,lanaVergeBand.y,length(bankDelta));
+        transformed*=bankLOD;
+      #endif
+    `);
+  };
+  leaves.customProgramCacheKey=()=>'lana-bank-band-v1';
   const lamp=new T.MeshStandardMaterial({color:0xfff2d6,emissive:0xffd296,emissiveIntensity:0,roughness:.35});
   const batch=(name:string,geo:T.BufferGeometry,material:T.MeshStandardMaterial,n:number)=>{
     const mesh=new T.InstancedMesh(geo,material,n);
@@ -84,12 +100,15 @@ function makePool(){
   const setShrubs=stream([shrubs],true),setGrass=stream([grass],true);
   const bushes:Feature[]=[],clumps:Feature[]=[];
   function update(benches:Feature[],lanterns:Feature[],plants:Feature[],battery:boolean){
+    if(battery)vergeBand.value.set(32,49);else vergeBand.value.set(76,112);
     setBenches(benches);
     setLamps(lanterns);
     bushes.length=clumps.length=0;
     for(const plant of plants){
-      if(plant.seed%5<2&&bushes.length<(battery?15:36))bushes.push(plant);
-      else if(clumps.length<60)clumps.push(plant);
+      // A shrub never changes species when the near ring fills.
+      if(plant.seed%5<2){
+        if(bushes.length<(battery?15:36))bushes.push(plant);
+      }else if(clumps.length<(battery?31:60))clumps.push(plant);
     }
     setShrubs(bushes);
     setGrass(clumps);
