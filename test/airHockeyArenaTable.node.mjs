@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from '../webapp/node_modules/three/build/three.module.js';
+import { fitArenaCamera } from '../webapp/src/components/airHockey/arenaCamera.mjs';
 import { buildAirHockeyArenaPieces, buildAirHockeyArenaTable, arenaTableMetrics, rinkDecalMetrics } from '../webapp/src/components/airHockey/arenaTable.mjs';
 import { bindAirHockeyPointer } from '../webapp/src/components/airHockey/pointer.mjs';
 import { AIR_HOCKEY_DIMENSIONS as D, SOURCE_FIELD as S } from '../webapp/src/components/airHockey/model.ts';
@@ -87,6 +88,43 @@ test('new mallets and puck sit on the deck with geometry matching exact hit radi
   assert.equal(disposed,1);
 });
 
+test('a moving puck has one visible surface through the hub and printed bands in both camera views', () => {
+  const m = field.w * .072, p = field.w * .0285;
+  const skin = new THREE.MeshStandardMaterial();
+  const pieces = buildAirHockeyArenaPieces(m, p, [new THREE.Group(), skin], [new THREE.Group(), skin], skin);
+  const puck = pieces.puckGroup;
+  const [body, ink] = puck.children;
+  const table = arenaTableMetrics(field);
+  const camera = new THREE.PerspectiveCamera(42, 1, .1, 1200);
+  const ray = new THREE.Raycaster();
+  const lidY = bounds(puck).max.y;
+  try {
+    for (const [width, height] of [[360, 800], [390, 844], [844, 390]]) {
+      for (const lift of [.45, 1, 1.85, null]) {
+        fitArenaCamera(camera, table, {
+          width, height, lift, topView: lift === null, surfaceY: D.surfaceY, centerZ: 0,
+          top: width > height ? 8 : 121, bottom: width > height ? 8 : lift === null ? 88 : 146
+        });
+        for (const side of [-1, 0, 1]) {
+          puck.position.set(side * (field.w / 2 - p), D.surfaceY + .015, side * field.h * .41);
+          puck.updateMatrixWorld();
+          for (const [r, piece] of [[.14, body], [.5, ink], [.63, ink], [.83, ink]]) {
+            // Sample between radial seams so a ray never hits a shared edge.
+            const sample = puck.localToWorld(new THREE.Vector3(r * p * Math.cos(.17), lidY, r * p * Math.sin(.17)));
+            ray.setFromCamera(sample.project(camera), camera);
+            const hits = ray.intersectObject(puck);
+            assert.equal(hits.length, 1, `double surface or hole at ${r}R, lift ${lift}, side ${side}`);
+            assert.equal(hits[0].object, piece);
+          }
+        }
+      }
+    }
+  } finally {
+    pieces.dispose();
+    skin.dispose();
+  }
+});
+
 test('touch drag holds one pointer across halfway, then stops and recovers after every cancellation path', () => {
   class Surface extends EventTarget {
     captured = null;
@@ -134,8 +172,7 @@ test('touch drag holds one pointer across halfway, then stops and recovers after
   assert.equal(moves.at(-1), 580);
 });
 
-test('the rail corners stay on screen and in the correct touch plane through both views and lift limits', async () => {
-  const { fitArenaCamera } = await import('../webapp/src/components/airHockey/arenaCamera.mjs');
+test('the rail corners stay on screen and in the correct touch plane through both views and lift limits', () => {
   const table = arenaTableMetrics(field);
   const camera = new THREE.PerspectiveCamera(42, 1, .1, 1200);
   const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -D.surfaceY);
