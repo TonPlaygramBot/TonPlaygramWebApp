@@ -1045,7 +1045,7 @@ export default function AirHockey3D({
     malletRefs.current = { player: you, ai: aiMallet };
     const playerMaterial = new THREE.MeshStandardMaterial({ color: 0xff5577, roughness: .2, metalness: .075 });
     const aiMaterial = new THREE.MeshStandardMaterial({ color: 0x66ddff, roughness: .2, metalness: .075 });
-    const puckMaterial = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: .2, metalness: .075 });
+    const puckMaterial = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: .39, metalness: .035 });
     materialsRef.current.playerMallet = playerMaterial;
     materialsRef.current.aiMallet = aiMaterial;
     materialsRef.current.puck = puckMaterial;
