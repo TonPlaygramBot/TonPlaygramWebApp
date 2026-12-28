@@ -25,7 +25,7 @@ export type StreetSettings = {
   bloodEffects: boolean;
 };
 export const DEFAULT_SETTINGS: StreetSettings = {
-  walkingView: 'shoulder',
+  walkingView: 'eyes',
   drivingView: 'chase',
   targetFps: 60,
   quality: 'auto',

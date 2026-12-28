@@ -14,6 +14,7 @@ import {equipmentZoom} from '../shared/equipment.mjs';
 import {streetOpticalBlend,streetOpticalView} from './streetOpticalView.mjs';
 import {traceShot} from './shotCore.mjs';
 import {WEAPON_BY_ID} from '../shared/weapons.mjs';
+import {DrivingCameraMotion} from './DrivingCameraMotion';
 import {FollowCamera, type DrivingView} from './FollowCamera';
 import {PocketVisuals} from '../PocketVisuals';
 import {beginCityFrame} from '../renderSettings';
@@ -137,6 +138,7 @@ export class StreetRenderer extends CityRenderer {
   }
 
   vehicleView:DrivingView='chase';
+  private driveMotion = new DrivingCameraMotion();
   private followCamera = new FollowCamera();
   royaleReplay?: import('../battle-royale/royaleReplay.mjs').RoyaleReplayFrame;
   private cameraInsidePlayer = false;
@@ -292,6 +294,7 @@ export class StreetRenderer extends CityRenderer {
     return true;
   }
   protected override presentFirstPerson(state: State, id: string, dt: number) {
+    if(this.royaleReplay || this.royaleInsertion) this.driveMotion?.reset();
     const replay=this.royaleReplay;
     if(replay){
       this.camera.up.set(0,1,0);
@@ -319,6 +322,13 @@ export class StreetRenderer extends CityRenderer {
     const aircraft=sim.flight.current,craft=sim.lanaSki?.current;
     const glide=isRoyaleCanopy(state.mode,sim.access.parachute.open);
     this.airMobility.pilotAircraftId=aircraft&&sim.flight.view==='pilot'?aircraft.id:null;
+    let drive: DrivingCameraMotion | undefined;
+    if(!car || craft || aircraft || glide || this.vehicleView==='cockpit' || car.model==='tirana-bus'){
+      this.driveMotion?.reset();
+    }else{
+      drive=this.driveMotion;
+      drive.sample(`car:${car.id}:${this.vehicleView}`,car,this.yaw,dt,this.settings.shake);
+    }
     if(craft){
       this.flightHeading=undefined;this.flightId=undefined;
       this.yaw=craft.heading;
@@ -372,7 +382,8 @@ export class StreetRenderer extends CityRenderer {
         this.followCamera.update(this.camera,{
           key:`car:${car.id}:${this.vehicleView}`,
           anchor:{x:car.x,y:groundHeight(car.x,car.z)+(car.model==='tirana-bus'?2.4:1.25),z:car.z},
-          yaw:this.yaw,pitch:this.pitch-.16,lookPitch:this.pitch,
+          yaw:this.yaw-(drive?.trail??0),lookYaw:this.yaw+(drive?.lead??0),
+          pitch:this.pitch-.16+(drive?.pitch??0),lookPitch:this.pitch,
           distance:(car.model==='tirana-bus'?15:this.vehicleView==='wide'?10:6.5)+speed*1.5,
           dt,cast:(origin,direction,distance)=>sim.world.cast(origin,direction,distance,cars,car.id).distance,
           ground:groundHeight
@@ -417,7 +428,7 @@ export class StreetRenderer extends CityRenderer {
     );
     const sight=streetOpticalView(p,b,sim.access,!!(car||aircraft||craft));
     const zoom=sight.zoom;
-    const baseFov=this.settings.fov-(sight.mode==='iron'?17:0)+(car&&this.vehicleView!=='cockpit'?Math.min(5,Math.abs(car.speed)*.14):0);
+    const baseFov=this.settings.fov-(sight.mode==='iron'?17:0)+(car&&this.vehicleView!=='cockpit'?Math.min(5,Math.abs(car.speed)*.14)+(drive?.extraFov??0):0);
     const fov=aircraft&&sim.flight.view==='pilot'?pilotView(aircraft,this.yaw,this.pitch,this.camera.aspect).fov:car&&this.vehicleView==='cockpit'?driverFov(this.camera.aspect):2*Math.atan(Math.tan(baseFov*Math.PI/360)/zoom)*180/Math.PI;
     const previousFov = this.camera.fov;
     this.camera.fov = Math.abs(fov - previousFov) < .01 ? fov : T.MathUtils.lerp(
