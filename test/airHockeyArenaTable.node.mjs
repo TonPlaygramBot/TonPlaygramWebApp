@@ -69,10 +69,22 @@ test('new mallets and puck sit on the deck with geometry matching exact hit radi
     near(bounds(mallet).max.x, m);
     near(bounds(mallet).max.y, pieces.gripHeight);
   }
+  const [body,mark]=pieces.puckGroup.children;
+  assert.equal(body.material,material);
+  assert.equal(pieces.puckGroup.children.length,2);
+  const rgb=mark.geometry.attributes.color;
+  assert.equal(rgb.count,mark.geometry.attributes.position.count);
+  assert.ok(mark.geometry.index.count / 3 <= 96);
+  const middle = rgb.getY(Math.floor(rgb.count / 2));
+  assert.ok(middle - Math.max(rgb.getY(0), rgb.getY(rgb.count - 1)) > .69);
+  assert.ok(mark.material.roughness>.45);
+  let disposed=0;
+  mark.material.addEventListener('dispose',()=>disposed++);
   near(bounds(pieces.puckGroup).min.y, 0);
   near(bounds(pieces.puckGroup).max.x, p);
   assert.ok(bounds(pieces.puckGroup).max.y < pieces.gripHeight * .3);
   pieces.dispose();
+  assert.equal(disposed,1);
 });
 
 test('touch drag holds one pointer across halfway, then stops and recovers after every cancellation path', () => {

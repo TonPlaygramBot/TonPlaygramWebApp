@@ -11,6 +11,7 @@ import React, {
   useState
 } from 'react';
 import * as THREE from 'three';
+import { createBilliardCueDust } from './shared/billiardCueDust.js';
 import { createReplayHighlights, prepareReplayTrail, prepareShotReplay, poseReplayCue } from './shared/billiardReplay.js';
 import BilliardReplaySlate from './shared/BilliardReplaySlate.jsx';
 import { createLiveBilliardPlayers } from './shared/liveBilliardPlayers.ts';
@@ -23,6 +24,7 @@ import { createShowoodTableGeometry, closestPointOnPoolCushion, raycastPoolCushi
 import { createShowoodTemplate } from './poolRoyaleShowoodTable.js';
 import {
   applyRoyalClothLook,
+  applyRoyalYarn,
   createRoyalClothMaps,
   refinePoolCloth,
   ROYAL_CLOTH_BUMP,
@@ -11386,6 +11388,7 @@ function applyPoolRoyaleShowoodClothLibraryMaterial(mat, control, option, finish
     assignTexture('roughnessMap', textures.roughness);
   }
   applyRoyalClothLook(mat, option);
+  if (mat.map?.userData?.weave) applyRoyalYarn(mat);
   mat.userData = {
     ...(mat.userData || {}),
     poolRoyaleMatchProceduralClothRepeat: true
@@ -12705,6 +12708,8 @@ function mountPoolRoyaleExternalTableModel({
           if (mat?.map?.userData?.weave) {
             mat.map.dispose();
             mat.bumpMap?.dispose();
+            mat.normalMap?.dispose();
+            mat.roughnessMap?.dispose();
           }
           mat?.dispose();
         }
@@ -16174,7 +16179,6 @@ function PoolRoyaleGame({
   const shotCameraHoldTimeoutRef = useRef(null);
   const cueStrokeStateRef = useRef(null);
   const lastCueIdlePoseRef = useRef(null);
-  const cueImpactDustRef = useRef([]);
   const [inHandPlacementMode, setInHandPlacementMode] = useState(false);
   useEffect(
     () => () => {
@@ -23601,6 +23605,8 @@ const shotPowerRef = useRef(0);
       // thin side already faces the cue ball so no extra rotation
       cueStick.visible = false;
       table.add(cueStick);
+      const cueDust = createBilliardCueDust(cue.mesh.parent, BALL_R);
+      const spawnCueImpactDust = cueDust.spawn;
       // An AI spectator view is render-only. Never mutate the player's orbit,
       // the camera used by input projections, or the saved replay camera.
       const aiSpectatorButt = new THREE.Vector3();
@@ -24419,81 +24425,6 @@ const shotPowerRef = useRef(0);
       const easeInOutCubic = (t) =>
         t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
       const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
-      const spawnCueImpactDust = ({
-        origin,
-        direction,
-        power
-      }) => {
-        if (!scene || !origin || !Number.isFinite(power) || power < 0.72) return;
-        const forward = direction?.clone?.() ?? new THREE.Vector3(0, 0, 1);
-        if (forward.lengthSq() < 1e-8) forward.set(0, 0, 1);
-        forward.normalize();
-        const lateral = new THREE.Vector3(-forward.z, 0, forward.x).normalize();
-        const burstCount = Math.max(8, Math.round(10 + power * 16));
-        for (let i = 0; i < burstCount; i += 1) {
-          const sprite = new THREE.Sprite(
-            new THREE.SpriteMaterial({
-              color: 0xd8e7ff,
-              transparent: true,
-              opacity: THREE.MathUtils.lerp(0.16, 0.34, power),
-              depthWrite: false
-            })
-          );
-          const spread = BALL_R * THREE.MathUtils.lerp(0.04, 0.18, Math.random());
-          const push = THREE.MathUtils.lerp(BALL_R * 2.8, BALL_R * 6.2, power);
-          const speed = THREE.MathUtils.lerp(BALL_R * 3.2, BALL_R * 8.8, power);
-          const upKick = THREE.MathUtils.lerp(BALL_R * 2.2, BALL_R * 5.4, power);
-          const sideJitter = (Math.random() - 0.5) * spread;
-          const localOrigin = origin
-            .clone()
-            .addScaledVector(lateral, sideJitter)
-            .addScaledVector(forward, BALL_R * 0.02)
-            .addScaledVector(new THREE.Vector3(0, 1, 0), BALL_R * 0.02);
-          const velocity = forward
-            .clone()
-            .multiplyScalar(speed + Math.random() * push)
-            .addScaledVector(lateral, (Math.random() - 0.5) * speed * 0.28)
-            .addScaledVector(new THREE.Vector3(0, 1, 0), upKick * (0.72 + Math.random() * 0.5));
-          sprite.position.copy(localOrigin);
-          const baseSize = BALL_R * THREE.MathUtils.lerp(0.22, 0.42, Math.random());
-          sprite.scale.set(baseSize, baseSize, baseSize);
-          scene.add(sprite);
-          cueImpactDustRef.current.push({
-            sprite,
-            velocity,
-            life: THREE.MathUtils.lerp(180, 330, Math.random()),
-            age: 0
-          });
-        }
-      };
-      const updateCueImpactDust = (dtMs) => {
-        const particles = cueImpactDustRef.current;
-        if (!Array.isArray(particles) || particles.length === 0) return;
-        const dt = Math.max(0.001, dtMs / 1000);
-        for (let i = particles.length - 1; i >= 0; i -= 1) {
-          const particle = particles[i];
-          if (!particle?.sprite) {
-            particles.splice(i, 1);
-            continue;
-          }
-          particle.age += dtMs;
-          const lifeT = THREE.MathUtils.clamp(particle.age / Math.max(1, particle.life), 0, 1);
-          particle.velocity.multiplyScalar(Math.pow(0.78, dt * 60));
-          particle.velocity.y -= BALL_R * 10.5 * dt;
-          particle.sprite.position.addScaledVector(particle.velocity, dt);
-          const scaleBoost = 1 + lifeT * 0.85;
-          particle.sprite.scale.multiplyScalar(1 + dt * 0.85);
-          particle.sprite.material.opacity = (1 - lifeT) * 0.34;
-          particle.sprite.scale.setScalar(
-            Math.max(BALL_R * 0.06, (particle.sprite.scale.x / scaleBoost) * (1 + lifeT * 0.15))
-          );
-          if (lifeT >= 1 || particle.sprite.material.opacity <= 0.01) {
-            if (particle.sprite.parent) particle.sprite.parent.remove(particle.sprite);
-            particle.sprite.material?.dispose?.();
-            particles.splice(i, 1);
-          }
-        }
-      };
       const applyShotAtImpact = (payload) => {
         if (!payload || payload.applied) return;
         payload.applied = true;
@@ -24541,11 +24472,7 @@ const shotPowerRef = useRef(0);
         cue.lift = 0;
         cue.liftVel = 0;
         playCueHit(clampedPower * 0.6);
-        spawnCueImpactDust({
-          origin: new THREE.Vector3(cue.pos.x, CUE_Y, cue.pos.y),
-          direction: new THREE.Vector3(aimDir.x, 0, aimDir.y),
-          power: clampedPower
-        });
+        spawnCueImpactDust(payload.tip, aimDir, clampedPower);
       };
 
         const cueClearanceCache = new Map();
@@ -25113,6 +25040,7 @@ const shotPowerRef = useRef(0);
             if (storedTarget) actionView.smoothedTarget = storedTarget;
           }
           const shotImpactPayload = {
+            tip: shotClearance.pose.tip,
             base: base.clone(),
             aimDir: shotAimDir.clone(),
             physicsSpin,
@@ -28013,6 +27941,7 @@ const shotPowerRef = useRef(0);
     try {
       if (shotPreparationRef.current) processPreparedShot();
       const playback = replayPlaybackRef.current;
+      cueDust.update(now, playback);
         if (playback) {
           physicalGuideMemo.clear();
           const frameTiming = frameTimingRef.current;
@@ -28142,7 +28071,6 @@ const shotPowerRef = useRef(0);
         const deltaMs = Math.min(rawDelta, maxFrameTime);
         const appliedDeltaMs = deltaMs;
         const deltaSeconds = appliedDeltaMs / 1000;
-        updateCueImpactDust(appliedDeltaMs);
         coinTicker.update(deltaSeconds);
         dynamicTextureEntries.forEach((entry) => {
           entry.accumulator += deltaSeconds;
@@ -30299,6 +30227,7 @@ const shotPowerRef = useRef(0);
 
       return () => {
         disposed = true;
+        cueDust.dispose();
         window.removeEventListener('blur', cancelAddress);
         document.removeEventListener('visibilitychange', cancelAddress);
         cancelAddress();

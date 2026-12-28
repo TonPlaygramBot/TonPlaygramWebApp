@@ -4,7 +4,8 @@ import type {RoadExposure} from '../tirana-environment/RoadExposure';
 import type {Track} from './simulation.mjs';
 import {circuitSides} from './trackEdges.mjs';
 import {ROAD_SURFACE_Y} from './roadFeel.mjs';
-import {ASPHALT_WEAR_GLSL,warpAsphaltUV} from '../tirana-environment/asphaltWear.mjs';
+import {warpAsphaltUV} from '../tirana-environment/asphaltWear.mjs';
+import {asphaltWearShader} from '../tirana-environment/asphaltMask';
 import {ASPHALT_SHOULDER_GLSL,STREET_MOTTLE_GLSL} from '../tirana-neighbourhood/asphaltShoulder';
 import {URBAN_ASPHALT} from '../tirana-environment/urbanDaylight.mjs';
 import {surfaceHeight} from './racingSurface.mjs';
@@ -78,7 +79,7 @@ export function applyRaceAsphalt(track:Track,material:T.MeshStandardMaterial,exp
           ${STREET_MOTTLE_GLSL}
           ${ASPHALT_SHOULDER_GLSL}
         #endif
-        ${ASPHALT_WEAR_GLSL}`)
+        ${asphaltWearShader(material,shader,renderer)}`)
       .replace('#include <color_fragment>',`#include <color_fragment>
         vec2 asphaltTilt;
         vec2 trafficWear=tiranaAsphaltWear(vRaceAsphalt.xy,vRaceAsphalt.z,vRaceAsphalt.w,asphaltTilt);

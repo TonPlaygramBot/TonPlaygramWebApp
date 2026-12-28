@@ -4,9 +4,9 @@ import { SNOOKER_TABLE_CLOTHS } from '../../config/snookerRoyalClothPresets.js';
 import { ROYAL_CLOTH_FINISH } from '../../config/poolRoyaleClothPresets.js';
 import {
   applyRoyalClothLook,
+  applyRoyalYarn,
   createRoyalClothMaps,
   refinePoolCloth,
-  ROYAL_CLOTH_BUMP,
   ROYAL_CLOTH_REPEAT
 } from './poolRoyaleClothDetail.js';
 
@@ -221,17 +221,15 @@ export function bindSnookerCloth(model, mapping, clothMat, cushionMat, quality, 
       ?? SNOOKER_TABLE_CLOTHS[0];
     if (current === preset) return;
     stop?.();
-    const { map, bump } = createRoyalClothMaps(preset, target, configure);
+    const { map } = createRoyalClothMaps(preset, target, configure);
     for (const material of [clothMat, cushionMat]) {
       material.map?.dispose();
-      material.bumpMap?.dispose();
       // Clone the sampler, sharing the same pixel sources for both surfaces.
       material.map = material === clothMat ? map : map?.clone() ?? null;
-      material.bumpMap = material === clothMat ? bump : bump?.clone() ?? null;
+      if (!current) applyRoyalYarn(material, true, Math.max(1, 2048 / target));
       applyRoyalClothLook(material, { ...ROYAL_CLOTH_FINISH, color: preset.baseColor });
       material.emissiveIntensity = preset.detail?.emissiveIntensity ?? 0.24;
-      material.bumpScale = ROYAL_CLOTH_BUMP * 0.48 * quality.bumpScaleMultiplier *
-        (preset.detail?.bumpMultiplier ?? 1);
+      material.normalScale.setScalar(0.75 * quality.bumpScaleMultiplier * (preset.detail?.bumpMultiplier ?? 1));
       material.needsUpdate = true;
     }
     const { r, g, b } = clothMat.color;

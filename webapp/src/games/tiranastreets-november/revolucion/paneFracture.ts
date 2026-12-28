@@ -174,11 +174,26 @@ function chips() {
 
 export function paneFractures(surface:T.BufferGeometry, label:string) {
   const {positions,index,components}=paneGroups(surface);
+  // Most windows are intact. Cache just the connected pane actually
+  // contacted, once across the three recent decals and their replay.
+  const panes=new Map<number,{faces:number[];vertices:number[]}>();
+  function region(id:number){
+    const known=panes.get(id);
+    if(known)return known;
+    const faces:number[]=[],vertices:number[]=[];
+    for(let i=0;i<index.length;i+=3)if(components[index[i]]===id)
+      faces.push(index[i],index[i+1],index[i+2]);
+    for(let i=0;i<components.length;i++)if(components[i]===id)vertices.push(i);
+    const entry={faces,vertices};
+    panes.set(id,entry);
+    return entry;
+  }
   const group=new T.Group();
   group.name=label+' · contact marks';
   function makePatch() {
     const map=stamp();
-    const uv=new T.BufferAttribute(new Float32Array(positions.count*2),2);
+    const uv=new T.BufferAttribute(new Float32Array(positions.count*2),2).setUsage(T.DynamicDrawUsage);
+    let assigned=-1;
     const faces=new T.BufferAttribute(positions.count>65535?new Uint32Array(index.length):new Uint16Array(index.length),1)
       .setUsage(T.DynamicDrawUsage);
     const geometry=new T.BufferGeometry().setAttribute('position',positions).setAttribute('uv',uv).setIndex(faces);
@@ -244,23 +259,34 @@ export function paneFractures(surface:T.BufferGeometry, label:string) {
       if(normal.dot(ray.direction)>0) normal.negate();
       u.set(normal.z,0,-normal.x).normalize();
       v.crossVectors(normal,u).normalize();
-      let count=0;
-      for(let i=0;i<index.length;i+=3) if (components[index[i]]===pane) {
-        for(let j=0;j<3;j++) faces.setX(count++,index[i+j]);
+      const zone=region(pane);
+      if(assigned!==pane){
+        faces.array.set(zone.faces);
+        geometry.setDrawRange(0,zone.faces.length);
+        faces.clearUpdateRanges();
+        faces.addUpdateRange(0,zone.faces.length);
+        faces.needsUpdate=true;
+        assigned=pane;
       }
-      geometry.setDrawRange(0,count);
-      faces.needsUpdate=true;
-      for(let i=0;i<positions.count;i++) if (components[i]===pane) {
+      for(const i of zone.vertices){
         point.fromBufferAttribute(positions,i).sub(hit);
         uv.setXY(i,.5+point.dot(u)/diameter,.5+point.dot(v)/diameter);
       }
+      const first=zone.vertices[0],end=zone.vertices[zone.vertices.length-1]+1;
+      uv.clearUpdateRanges();
+      uv.addUpdateRange(first*2,(end-first)*2);
       uv.needsUpdate=true;
       return true;
     }
 
     function update(h:GlassContact|undefined,time:number,calm:boolean) {
-      if (h && h!==last) matched=place(h);
-      last=h;
+      // A resynchronised event can have a new object identity. Conversely
+      // a pooled contact may change in place. Compare the authoritative data.
+      if(h&&(!last||last.at!==h.at||last.x!==h.x||last.y!==h.y||last.z!==h.z||last.flank!==h.flank)){
+        matched=place(h);
+        last={...h};
+      }
+      if(!h)last=undefined;
       mesh.visible=!!h && matched && time>=h.at;
       fragments.visible=false;
       if (!mesh.visible || !h) return;
@@ -286,7 +312,9 @@ export function paneFractures(surface:T.BufferGeometry, label:string) {
     for (let i=0;i<patches.length;i++) patches[i].update(hits[i],time,calm);
   },dispose(){
     group.removeFromParent();
+    panes.clear();
     for(const patch of patches)patch.dispose();
+    patches.length=0;group.clear();
     surface.dispose();
   }};
 }

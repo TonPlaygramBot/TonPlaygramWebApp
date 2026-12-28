@@ -1,0 +1,106 @@
+{
+  "name": "snooker_cloth",
+  "type": "graph",
+  "label": "Snooker cloth",
+  "parameters": {},
+  "node_position": {
+    "x": 0,
+    "y": 0
+  },
+  "nodes": [
+    {
+      "name": "snooker",
+      "node_position": {
+        "x": 0,
+        "y": 0
+      },
+      "type": "shader",
+      "parameters": {},
+      "seed_int": 0,
+      "shader_model": {
+        "name": "Snooker cloth",
+        "shortdesc": "Periodic cloth at 20.68 mm per tile",
+        "global": [
+          "float snooker_yarn(vec2 st) {",
+          "    vec2 p = st * (6.28318530718 * 7.0);",
+          "    float warp = p.x + p.y;",
+          "    float weft = p.x - p.y;",
+          "    float over = 0.5 + 0.5 * sin(p.x) * sin(p.y);",
+          "    float thread = mix(cos(warp), cos(weft), over);",
+          "    float fibre = cos(4.0 * p.x + 0.6 * sin(0.142857142857 * p.y));",
+          "    return 0.5 + 0.21 * thread + 0.18 * fibre;",
+          "}",
+          "vec3 snooker_yarn_normal(vec2 st) {",
+          "    vec2 du = vec2(1.0 / 128.0, 0.0);",
+          "    float x = snooker_yarn(st + du) - snooker_yarn(st - du);",
+          "    float y = snooker_yarn(st + du.yx) - snooker_yarn(st - du.yx);",
+          "    return normalize(vec3(x, -y, -1.0)) * 0.5 + 0.5;",
+          "}"
+        ],
+        "inputs": [],
+        "parameters": [],
+        "code": "",
+        "instance": "",
+        "outputs": [
+          {
+            "type": "rgb",
+            "rgb": "vec3(0.82 + 0.18 * snooker_yarn($uv))",
+            "shortdesc": "Neutral sRGB tint mask"
+          },
+          {
+            "type": "f",
+            "f": "0.98 - 0.12 * snooker_yarn($uv)",
+            "shortdesc": "Roughness"
+          },
+          {
+            "type": "rgb",
+            "rgb": "snooker_yarn_normal($uv)",
+            "shortdesc": "Tangent normal for GLTF/Plane"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Material",
+      "node_position": {
+        "x": 400,
+        "y": 0
+      },
+      "parameters": {
+        "albedo_color": {
+          "type": "Color",
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
+        },
+        "metallic": 0,
+        "normal": 1,
+        "roughness": 1,
+        "ao": 1,
+        "size": 7
+      },
+      "type": "material"
+    }
+  ],
+  "connections": [
+    {
+      "from_port": 0,
+      "to_port": 0,
+      "to": "Material",
+      "from": "snooker"
+    },
+    {
+      "from_port": 1,
+      "to_port": 2,
+      "to": "Material",
+      "from": "snooker"
+    },
+    {
+      "from_port": 2,
+      "to_port": 4,
+      "to": "Material",
+      "from": "snooker"
+    }
+  ]
+}

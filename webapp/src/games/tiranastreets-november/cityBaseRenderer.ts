@@ -212,7 +212,7 @@ export class CityRenderer {
     this.scene.add(this.landscape.group);
     this.atmosphere=new CinematicAtmosphere(this.scene,this.renderer,undefined,true);
     if(this.renderer.capabilities.maxTextures>=16)linkStreetSky(this.streetGlassWeather,this.atmosphere.skyUniforms);
-    this.outdoorEnvironment=new OutdoorEnvironment(this.scene,this.renderer);
+    this.outdoorEnvironment=new OutdoorEnvironment(this.scene,this.renderer,this.atmosphere.skyUniforms);
     this.forces.configure(this.renderer);
     this.racingFleet.configure(this.renderer);
     this.living = new LivingVisuals();

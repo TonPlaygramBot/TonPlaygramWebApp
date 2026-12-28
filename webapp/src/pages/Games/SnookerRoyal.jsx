@@ -11,6 +11,7 @@ import React, {
   useState
 } from 'react';
 import * as THREE from 'three';
+import { createBilliardCueDust } from './shared/billiardCueDust.js';
 import { createReplayHighlights, prepareReplayTrail, prepareShotReplay, poseReplayCue } from './shared/billiardReplay.js';
 import BilliardReplaySlate from './shared/BilliardReplaySlate.jsx';
 import { PoolRoyalPocketLights } from './shared/poolRoyalPocketLights.ts';
@@ -6850,7 +6851,7 @@ function UploadedTable3D(parent, renderer, isGameplayTable, finish) {
     configureUploadedSnookerTextures(model, renderer?.capabilities?.getMaxAnisotropy?.() ?? 1);
     cloth = bindSnookerCloth(model, mapping, clothMat, cushionMat, CLOTH_QUALITY, renderer?.capabilities);
     cloth.setFinish(finish);
-    if (result.omittedBaize && (!clothMat.map || !clothMat.bumpMap || !cushionMat.map || !cushionMat.bumpMap))
+    if (result.omittedBaize && (!clothMat.map || !clothMat.normalMap || !cushionMat.map || !cushionMat.normalMap))
       throw new Error('Replacement baize not ready');
     cloth.markings.position.y = clothY + mapping.ballRadius * 0.006;
     table.add(cloth.markings);
@@ -19463,6 +19464,8 @@ const shotPowerRef = useRef(0);
       // thin side already faces the cue ball so no extra rotation
       cueStick.visible = false;
       table.add(cueStick);
+      const cueDust = createBilliardCueDust(cue.mesh.parent, BALL_R);
+      const spawnCueImpactDust = cueDust.spawn;
       const { shadow: cueShadow, sync: syncCueShadow } = createBilliardCueShadow(
         cueStick, cueTipLocal, cueButtLocal, BALL_R, BALL_SHADOW_Y, PLAY_W, PLAY_H
       );
@@ -21035,6 +21038,7 @@ const shotPowerRef = useRef(0);
             cue.lift = 0;
             cue.liftVel = 0;
             playCueHit(clampedPower * 0.6);
+            spawnCueImpactDust(clearedShot.tip, aimDir, clampedPower);
           };
 
           if (cameraRef.current && sphRef.current && !topViewLockedRef.current) {
@@ -23562,6 +23566,7 @@ const shotPowerRef = useRef(0);
     try {
       if (pendingAddress) processAddress();
       const playback = replayPlaybackRef.current;
+      cueDust.update(now, playback);
         if (playback) {
           physicalGuideMemo.clear();
           const frameTiming = frameTimingRef.current;
@@ -25218,6 +25223,7 @@ const shotPowerRef = useRef(0);
         document.removeEventListener('visibilitychange', cancelAddress);
         pendingAddress = null;
         disposed = true;
+        cueDust.dispose();
         replayTrail.removeFromParent();
         replayTrail.geometry.dispose();
         replayTrail.material.dispose();

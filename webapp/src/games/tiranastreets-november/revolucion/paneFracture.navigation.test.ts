@@ -63,6 +63,12 @@ it('projects a local fracture onto only the selected van pane, with bounded repl
   const copy=fragment.geometry.attributes.position.array.slice();
   const uv=mesh.geometry.attributes.uv.array.slice();
   const version=mesh.material.map!.version;
+  const revision=mesh.geometry.index!.version;
+  glass.update(hits.map(h=>({...h})),1.13,false);
+  expect(mesh.geometry.index!.version).toBe(revision);
+  expect(mesh.material.map!.version).toBe(version);
+  expect(mesh.geometry.index!.updateRanges[0].count).toBe(mesh.geometry.drawRange.count);
+  expect(mesh.geometry.index!.updateRanges[0].count).toBeLessThan(mesh.geometry.index!.count);
   const cloud=()=>new T.Box3().setFromBufferAttribute(fragment.geometry.attributes.position as T.BufferAttribute);
   const first=cloud().getCenter(new T.Vector3());
   expect(fragment.geometry.attributes.color.itemSize).toBe(4);

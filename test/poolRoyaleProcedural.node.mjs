@@ -133,3 +133,26 @@ test('one cloth worker per table shares colours and ignores a late message on un
   assert.equal(firstMap.image.width, 512);
   assert.equal(requests.length, 2);
 });
+
+test('the yarn-lit cloth keeps the selected dye without baking a second highlight grid', () => {
+  const preview = new Uint8ClampedArray(128 * 128 * 4);
+  const yarn = { ...weave, yarnRelief: true };
+  const contrast = pixels => {
+    const green = pixels.filter((_, i) => i % 4 === 1);
+    const mean = green.reduce((s, x) => s + x, 0) / green.length;
+    const variance = green.reduce((s, x) => s + (x - mean) ** 2, 0) / green.length;
+    return { mean, deviation: Math.sqrt(variance) };
+  };
+  for (const step of [1, 8, 16]) {
+    fillPoolCloth(preview, 128, weave, step);
+    const old = contrast(preview);
+    fillPoolCloth(preview, 128, yarn, step);
+    const current = contrast(preview);
+    assert.ok(Math.abs(current.mean - old.mean) < 3, 'keep the average dye');
+    assert.ok(current.deviation > 1 && current.deviation < old.deviation / 3);
+    const rows = new Uint8ClampedArray(preview.length);
+    fillPoolCloth(rows, 128, yarn, step, 0, 43);
+    fillPoolCloth(rows, 128, yarn, step, 43);
+    assert.deepEqual(rows, preview);
+  }
+});

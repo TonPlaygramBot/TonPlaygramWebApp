@@ -39,7 +39,10 @@ test('Ludo starts all distinct avatars immediately, shares duplicate models and 
       return task.promise;
     }
   };
+  const prepared = [];
   const loadSeatedHumanTemplate = ludoFunction('loadSeatedHumanTemplate', {
+    TURI_CHARACTER: options[0],
+    prepareCareerTuri(model) { prepared.push(model); return model; },
     HUMAN_CHARACTER_OPTIONS: options, seatedHumanTemplatePromiseById: new Map(),
     createConfiguredGLTFLoader: () => loader, applyModelQualityToObject() {},
     fetchBuffer: async () => { throw Error('offline'); }
@@ -55,6 +58,7 @@ test('Ludo starts all distinct avatars immediately, shares duplicate models and 
   requests[0].resolve({ scene: local });
   const seats = await first;
   assert.deepEqual(seats, [local, guest, guest, local]);
+  assert.deepEqual(prepared, [local, local]);
   const retry = load({}, [2], () => true);
   assert.equal(requests.length, 4);
   requests[3].reject(Error('left scene'));

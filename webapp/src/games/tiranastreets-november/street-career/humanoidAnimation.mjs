@@ -15,6 +15,26 @@ const clamp=T.MathUtils.clamp;
 const alreadyReset=()=>{};
 const armPitch=new T.Vector3(1,0,0);
 const clipNames={idle:/^(idle|standingidle|breathingidle)$/,walk:/^(walk|walking|walkforward)$/,run:/^(run|running|jog|jogging|runforward)$/};
+// Correct the blended target before leg IK. Keep the support ankle still in
+// world XZ while the pelvis turns. Release its last correction through toe-off
+// so the swing never has to catch up a full stance in one frame.
+function supportFoot(foot,lock,phase,limit){
+  if(phase<.5){
+    if(!lock.down)lock.anchor.copy(foot);
+    lock.down=true;
+    const dx=lock.anchor.x-foot.x,dz=lock.anchor.z-foot.z;
+    // Allow the shoe to pivot instead of dragging the knee through a sharp turn.
+    const blend=Math.min(1,limit/(Math.hypot(dx,dz)||1));
+    lock.x=dx*blend;lock.z=dz*blend;
+    foot.x+=lock.x;foot.z+=lock.z;
+  }else{
+    lock.down=false;
+    const release=1-T.MathUtils.smoothstep(phase,.5,.7);
+    if(release>0){
+      foot.x+=lock.x*release;foot.z+=lock.z*release;
+    }else lock.x=lock.z=0;
+  }
+}
 export function locomotionClips(clips){
   const result={};
   for(const kind of ['idle','walk','run'])result[kind]=clips.find(c=>clipNames[kind].test(c.name.toLowerCase().split('|').at(-1).replace(/[^a-z]/g,'')));
@@ -39,9 +59,12 @@ export class HumanoidAnimation {
     root.updateMatrixWorld(true);
     this.rigs=humanoidBoneGroups(model).map(bones=>{
       const point=name=>{const bone=bones.get(name);return bone?root.worldToLocal(bone.getWorldPosition(new T.Vector3())):undefined;};
-      const hips=point('hips'),feet=new Map(),hands=new Map();
+      const hips=point('hips'),feet=new Map(),hands=new Map(),contacts=new Map();
       for(const side of ['left','right']){
-        const foot=point(side+'foot');if(foot)feet.set(side,foot);
+        const foot=point(side+'foot');if(foot){
+          feet.set(side,foot);
+          contacts.set(side,{anchor:new T.Vector3(),down:false,x:0,z:0});
+        }
         const shoulder=point(side+'arm'),elbow=point(side+'forearm'),hand=point(side+'hand');
         if(shoulder&&elbow&&hand)hands.set(side,{shoulder,length:shoulder.distanceTo(elbow)+elbow.distanceTo(hand)});
       }
@@ -61,7 +84,7 @@ export class HumanoidAnimation {
       const worldToChest=chest?.getWorldQuaternion(new T.Quaternion()).invert();
       const chestAxis=chest?new T.Vector3(0,1,0).applyQuaternion(rootRotation).applyQuaternion(worldToChest):undefined;
       const breathAxis=chest?new T.Vector3(1,0,0).applyQuaternion(rootRotation).applyQuaternion(worldToChest):undefined;
-      return {bones,hips,feet,hands,head,glanceAxis,nodAxis,chest,chestAxis,breathAxis,handTargets:new Map(),footTarget:new T.Vector3(),stanceOffset:new T.Vector3(),handTarget:new T.Vector3(),offset:new T.Vector3(),hipTarget:new T.Vector3(),gripJoint:name=>gripJoints.get(name)};
+      return {bones,hips,feet,contacts,hands,head,glanceAxis,nodAxis,chest,chestAxis,breathAxis,handTargets:new Map(),footTarget:new T.Vector3(),stanceOffset:new T.Vector3(),handTarget:new T.Vector3(),offset:new T.Vector3(),hipTarget:new T.Vector3(),gripJoint:name=>gripJoints.get(name)};
     });
   }
 
@@ -85,7 +108,7 @@ export class HumanoidAnimation {
     this.walkDistance=snap?0:(this.walkDistance??0)+distance/this.root.scale.x;
     this.calm=calm;
     if(snap){
-      this.walkBlend=0;this.walkYaw=undefined;this.turnLead=0;
+      this.walkBlend=0;this.walkYaw=undefined;this.turnLead=0;this.resetContacts=true;
       for(const rig of this.rigs)rig.handTargets.clear();
     }
   }
@@ -146,6 +169,15 @@ export class HumanoidAnimation {
     const low=moving?'crouch':'cover',authored=cover?low:upright;
     const walking=ambient&&!clip&&!running;
     const phase=walking?this.walkPhase:this.gait/(Math.PI*2);
+    const support=walking&&dt<=.12&&(this.hadSupport||this.walkBlend>.01);
+    if(this.resetContacts||(!support&&this.hadSupport)){
+      for(const rig of this.rigs)for(const lock of rig.contacts.values()){
+        lock.down=false;lock.x=lock.z=0;
+      }
+      this.resetContacts=false;
+    }
+    this.hadSupport=support;
+    const supportLimit=(.055+.065*this.walkBlend)*this.root.scale.x;
     const speaking=walking&&!this.calm?this.nodPitch*7:0;
     // Read the displayed turn, including the renderer's heading interpolation.
     // The eyes lead into a corner and settle once the body has caught up.
@@ -209,15 +241,16 @@ export class HumanoidAnimation {
           rig.royale.foot(presence,side,rest,foot,ROYALE_CROUCH_DEPTH*royaleCrouch);
           continue;
         }
+        let contactPhase;
         if(animatedFoot)this.root.worldToLocal(animatedFoot.getWorldPosition(foot));
         else if(walking){
           // Keep the captured heel lift and match fore/aft motion to the
           // distance covered. Fade the last step into a two-footed stop.
-          const local=(phase+(side==='left'?0:.5))%1;
+          contactPhase=(phase+(side==='left'?0:.5))%1;
           sampleHumanoidMotion('walk',phase,side+'foot',offset,true);
           foot.x+=offset.x*.35*this.walkBlend;
           foot.y+=Math.max(0,offset.y-.036)*.8*this.walkBlend;
-          foot.z+=groundedStep(local,.5)*this.walkStride*this.walkBlend;
+          foot.z+=groundedStep(contactPhase,.5)*this.walkStride*this.walkBlend;
         }
         else if(cycle){const pedal=this.gait+(side==='left'?0:Math.PI);foot.y+=.42+Math.cos(pedal)*.12;foot.z+=.25+Math.sin(pedal)*.14;}
         else if(moving||cover){
@@ -242,7 +275,9 @@ export class HumanoidAnimation {
         const shoe=walking&&rig.bones.get(side+'foot');
         const plant=shoe?1-T.MathUtils.smoothstep(foot.y-rest.y,0,.14):0;
         if(plant)shoe.getWorldQuaternion(this.shoeRotation);
-        solveHumanoidLimb(this.root,rig.bones,side,this.root.localToWorld(foot),true);
+        this.root.localToWorld(foot);
+        if(support&&contactPhase!==undefined)supportFoot(foot,rig.contacts.get(side),contactPhase,supportLimit);
+        solveHumanoidLimb(this.root,rig.bones,side,foot,true);
         if(plant){
           shoe.parent.getWorldQuaternion(this.shoeParent).invert();
           shoe.quaternion.slerp(this.shoeParent.multiply(this.shoeRotation),plant);

@@ -227,18 +227,23 @@ test('Royal cloth follows the slate and cushions, keeps the baulk D and spots, a
   cloth.setFinish();
   const starter = POOL_ROYALE_CLOTH_VARIANTS[0];
   for (const mesh of [slate, cushion]) {
-    const { map, bumpMap, color, roughness } = mesh.material;
+    const { map, normalMap, roughnessMap, color, roughness } = mesh.material;
     assert.equal(color.getHex(), starter.baseColor);
     assert.equal(roughness, 1);
     assert.equal(map.userData.tone, starter.id);
     assert.equal(map.colorSpace, THREE.SRGBColorSpace);
-    assert.equal(bumpMap.colorSpace, THREE.NoColorSpace);
+    assert.equal(normalMap.colorSpace, THREE.NoColorSpace);
+    assert.equal(roughnessMap.colorSpace, THREE.NoColorSpace);
     assert.equal(map.channel, 1);
-    assert.equal(bumpMap.channel, 1);
+    assert.equal(normalMap.channel, 1);
+    assert.equal(roughnessMap.channel, 1);
     assert.equal(map.anisotropy, 12);
     assert.deepEqual(map.repeat.toArray(), [1.52, 1.52]);
-    assert.equal(map.image.data, bumpMap.image.data);
-    assert.equal(map.flipY, bumpMap.flipY, 'bumps must follow the dyed fibres');
+    assert.equal(rail.normalMap.source, bed.normalMap.source);
+    assert.equal(rail.roughnessMap.source, bed.roughnessMap.source);
+    assert.equal(normalMap.repeat.x * 16, map.repeat.x * 8);
+    assert.deepEqual(normalMap.repeat, roughnessMap.repeat);
+    assert.equal(map.flipY, normalMap.flipY, 'normals must follow the dyed fibres');
     assert.equal(mesh.geometry.attributes.uv1.count, mesh.geometry.attributes.position.count);
   }
   const { position, uv1 } = slate.geometry.attributes;
@@ -270,6 +275,7 @@ test('Royal cloth follows the slate and cushions, keeps the baulk D and spots, a
   assert.equal(requests.length, 18);
   assert.ok(requests.every(url => !/table-1[234]\.jpg/.test(url)));
   const first = bed.map;
+  const relief = bed.normalMap;
   let disposed = 0;
   first.addEventListener('dispose', () => { disposed++; });
   cloth.setFinish({ clothTextureKey: starter.id });
@@ -277,6 +283,7 @@ test('Royal cloth follows the slate and cushions, keeps the baulk D and spots, a
   cloth.setFinish({ clothTextureKey: SNOOKER_ROYALE_CLOTH_VARIANTS[0].id });
   assert.equal(disposed, 1);
   assert.notEqual(bed.map, first);
+  assert.equal(bed.normalMap, relief);
   assert.equal(rail.map.source, bed.map.source);
   cloth.dispose();
   table.dispose();
@@ -404,9 +411,10 @@ test('a mobile colour swap cancels the old cloth and keeps shared samplers align
     assert.equal(bed.map.userData.tone, selected.id);
     assert.equal(bed.map.image.width, size);
     assert.equal(bed.map.source, rail.map.source);
-    assert.equal(bed.bumpMap.source, rail.bumpMap.source);
-    assert.equal(rail.map.flipY, bed.bumpMap.flipY);
-    assert.equal(rail.map.image.data, bed.bumpMap.image.data);
+    assert.equal(bed.normalMap.source, rail.normalMap.source);
+    assert.equal(rail.map.flipY, bed.normalMap.flipY);
+    assert.equal(bed.normalMap.image.width, 128);
+    assert.equal(bed.roughnessMap.source, rail.roughnessMap.source);
   }
   assert.equal(current.stopped, true);
   cloth.dispose();

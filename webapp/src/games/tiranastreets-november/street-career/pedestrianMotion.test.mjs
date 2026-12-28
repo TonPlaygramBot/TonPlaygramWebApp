@@ -29,7 +29,7 @@ async function citizen(seed=0){
     pose.pedestrianTravel(speed*dt,snap,calm);
     pose.update(actor,time,dt,speed);
   }
-  return {pose,frame,point,headYaw,npc};
+  return {root,scene,pose,frame,point,headYaw,npc};
 }
 
 test('ordinary citizens lead turns across the yaw seam, then steady their gaze',async()=>{
@@ -91,4 +91,43 @@ test('the real citizen shifts weight over stationary shoes and eases wrists thro
     assert.ok(peak<3.2*dt,'largest wrist jump was '+peak+' m');
     pose.dispose();
   }
+});
+
+for(const hz of [30,60,120])test(`stance drift during start, 90° turn and stop at ${hz} Hz`,async()=>{
+  const {root,scene,pose,npc}=await citizen(127);
+  const dt=1/hz, feet=['LeftFoot','RightFoot'].map(name=>scene.getObjectByName(name));
+  let prev=[],yaw=0,was=-1;
+  const slip=[0,0,0],peak=[0,0,0],counts=[0,0,0];
+  for(let i=0;i<=hz*3;i++){
+    const t=i*dt, section=Math.min(2,Math.floor(t));
+    const speed=1.4*Math.min(1,t/.45,Math.max(0,(2.45-t)/.45));
+    if(t>1&&t<=2)yaw+=.5*Math.PI*dt;
+    root.rotation.y=yaw;
+    root.position.x+=Math.sin(yaw)*speed*dt;
+    root.position.z+=Math.cos(yaw)*speed*dt;
+    pose.pedestrianTravel(speed*dt,!i,false);
+    pose.update(npc,t,dt,speed);
+    const next=feet.map(b=>b.getWorldPosition(new Vector3()));
+    const stance=pose.walkPhase<.5?0:1;
+    if(stance===was){
+      const a=next[stance],b=prev[stance],d=Math.hypot(a.x-b.x,a.z-b.z);
+      counts[section]++;slip[section]+=d;peak[section]=Math.max(peak[section],d);
+    }
+    was=stance;prev=next;
+  }
+  // Compare the horizontal movement of the supporting ankle only across
+  // consecutive stance frames. Never count the swing or transfer of support.
+  assert.ok(counts.every(n=>n>=hz-4));
+  assert.ok(slip[0]<.045&&slip[1]<.025&&slip[2]<.015,JSON.stringify({hz,slip}));
+  assert.ok(peak.every(n=>n*hz<.37),JSON.stringify({hz,peak}));
+  const phase=pose.walkPhase;
+  root.position.x+=20;pose.pedestrianTravel(0,true);
+  pose.update(npc,4,dt,0);
+  assert.equal(pose.walkPhase,phase);
+  for(const [i,foot] of feet.entries()){
+    const local=root.worldToLocal(foot.getWorldPosition(new Vector3()));
+    const rest=pose.rigs[0].feet.get(i?'right':'left');
+    assert.ok(Math.hypot(local.x-rest.x,local.z-rest.z)<.001);
+  }
+  pose.dispose();
 });

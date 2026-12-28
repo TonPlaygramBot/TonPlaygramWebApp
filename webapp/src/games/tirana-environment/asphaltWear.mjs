@@ -34,6 +34,8 @@ export function asphaltFinish(road,style,reviewStreetFinish=false) {
 export function streetWearBands(road,style) {
  if(road.walk || road.cycle || road.bridge || road.tunnel || Number(road.layer??road.tags?.layer??0)!==0 ||
     style===12 || style===13 || (style>=17 && style!==23)) return 0;
+ const cover=road.covered??road.tags?.covered;
+ if(cover===true||cover==='yes'||cover==='arcade'||cover==='colonnade')return 0;
  const w=road.w, surface=road.tags?.surface??road.surface;
  if(!Number.isFinite(w)||w<2.5||w>21)return 0;
  // The compact central map has no source tags. Its existing named asphalt
@@ -55,7 +57,11 @@ export function streetWearBands(road,style) {
 export const ASPHALT_WEAR_GLSL=`
 vec2 tiranaAsphaltWear(vec2 metres, float across, float bands, out vec2 tilt) {
  tilt=vec2(0.);
- vec2 footprint=fwidth(metres);
+ vec2 dx=dFdx(metres), dy=dFdy(metres);
+ #ifdef TIRANA_BINDER
+ vec2 lateralSlope=vec2(dFdx(across),dFdy(across));
+ #endif
+ vec2 footprint=abs(dx)+abs(dy);
  float pixel=max(footprint.x,footprint.y);
  if(bands<.5)return vec2(1.);
  // The diffuse scan and the base tint are both dark grey. Compensate
@@ -65,6 +71,12 @@ vec2 tiranaAsphaltWear(vec2 metres, float across, float bands, out vec2 tilt) {
   binder=1.78;
  #endif
  if(pixel>=.46)return vec2(binder,1.);
+ #ifdef TIRANA_BINDER
+ // One explicitly filtered sample. Rotate the 16 m field off the scan,
+ // street grid and saw cuts. All three projections use the same origin.
+ const mat2 maskAxes=mat2(.8,.6,-.6,.8)*.0625;
+ vec2 binderField=textureGrad(tiranaBinder,maskAxes*metres,maskAxes*dx,maskAxes*dy).rg-.5;
+ #endif
  vec2 wave=abs(fract(vec2(dot(metres,vec2(.067,.049)),
                           dot(metres,vec2(-.038,.12))))-.5);
  float mottling=wave.x+wave.y-.5;
@@ -76,6 +88,19 @@ vec2 tiranaAsphaltWear(vec2 metres, float across, float bands, out vec2 tilt) {
  float fade=1.-smoothstep(.09,.46,pixel);
  float diffuseGain=1.+.16*mottling-.205*polish;
  float gloss=.16*polish;
+ #ifdef TIRANA_BINDER
+ // Outside the wheel paths the exposed aggregate is lighter and rougher.
+ // Recover metres from the strip gradient, so the verge stays narrow
+ // on multi-lane boulevards. Actual rain film and paint are applied later.
+ float rate=length(lateralSlope.x*dy-lateralSlope.y*dx);
+ float halfSpan=abs(dx.x*dy.y-dx.y*dy.x)/max(rate,1.e-12);
+ float verge=(1.-smoothstep(.04,.42,(1.-abs(across))*halfSpan))*
+     step(1.1,halfSpan)*step(1.e-10,rate)*(.55-binderField.g);
+ float stone=(.28*binderField.r+.16*binderField.g)*(1.-.65*polish);
+ diffuseGain+=stone-.12*verge;
+ gloss-=.35*stone;
+ tiranaRunoff=fade*verge;
+ #endif
  // Broken stone sits proud in quiet areas. A polished tyre path is less
  // granular. Keep the details in metres and fade before the cell aliases.
  if(pixel<.028){
@@ -105,12 +130,18 @@ vec2 tiranaAsphaltWear(vec2 metres, float across, float bands, out vec2 tilt) {
    vec2 rip=abs(fract(local*vec2(1.59,2.64))-.5);
    float d=min(max(side.x,side.y),-.105)+length(corner)
     +.064*mottling+.067*(rip.x+rip.y-.5);
+   #ifdef TIRANA_BINDER
+   d+=.085*binderField.g;
+   #endif
    float fill=1.-smoothstep(-.025,.025+pixel,d);
    float seam=(1.-smoothstep(.012,.047+pixel,abs(d)))*(1.-smoothstep(.02,.085,pixel));
    float coverage=1.-smoothstep(.075,.2,pixel);
    float lip=(1.-smoothstep(.014,.046+pixel,abs(d-.062)))*(1.-smoothstep(.014,.08,pixel));
    diffuseGain-=coverage*(fill*(.21+.1*seed.y)+.43*seam-.19*lip);
    gloss+=coverage*(.045*fill+.09*seam);
+   #ifdef TIRANA_BINDER
+   tiranaRunoff=max(tiranaRunoff,coverage*(.36*fill+seam)*(.62-binderField.r));
+   #endif
    vec2 axis=side.x>side.y?vec2(sign(local.x),0.):vec2(0.,sign(local.y));
    tilt-=transpose(orientation)*axis*(.24*sign(d)*seam-.08*lip);
   }

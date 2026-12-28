@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 const read = name => readFileSync(new URL('../webapp/' + name, import.meta.url), 'utf8');
 
 test('Domino passes the venue to its separately versioned public runtime', () => {
-  assert.match(read('src/pages/Games/DominoRoyalArena.jsx'), /startDominoRoyal\(installTonPlayGramArena, createTablePlayers, fitSeatModel\)/);
+  assert.match(read('src/pages/Games/DominoRoyalArena.jsx'), /startDominoRoyal\(installTonPlayGramArena, createTablePlayers, fitSeatModel, buildArenaChair, arenaChairStyle, createTurnSeatFocus, setGiftTable, mountArenaPedestal, ARENA_BOARD_HUMAN_HEIGHT\)/);
   assert.match(read('public/domino-royal-game.js'), /installTonPlayGramArena\(scene, renderer, \{\s*three: THREE/);
 });
 

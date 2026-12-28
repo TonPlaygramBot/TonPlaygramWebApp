@@ -354,6 +354,22 @@ export function getBallMaterial({
     clearcoatRoughness: 0.13,
     envMapIntensity: 1.05
   });
+  if (variantKey === 'pool' && map && Number.isFinite(number)) {
+    // The two engraved badges have identical UV radii. Broaden the
+    // overhead highlight only on these inlays, leaving the resin glossy.
+    material.onBeforeCompile = shader => {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_fragment>', `
+        #include <lights_physical_fragment>
+        vec2 badgeUV = vec2(abs(vMapUv.x - 0.5) - 0.25, (vMapUv.y - 0.5) * 0.5);
+        float inlay = 1.0 - smoothstep(0.073, 0.082, length(badgeUV));
+        material.roughness = mix(material.roughness, 0.43, inlay);
+        #ifdef USE_CLEARCOAT
+          material.clearcoatRoughness = mix(material.clearcoatRoughness, 0.36, inlay);
+          material.clearcoat *= 1.0 - 0.65 * inlay;
+        #endif
+      `);
+    };
+  }
   material.needsUpdate = true;
   BALL_MATERIAL_CACHE.set(cacheKey, material);
   clampBallCache(BALL_MATERIAL_CACHE, MAX_BALL_CACHE_ENTRIES, (cachedMaterial) => {

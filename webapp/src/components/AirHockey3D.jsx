@@ -231,6 +231,16 @@ function selectPerformanceProfile(option = null) {
   };
 }
 
+function releaseMalletAvatar(avatars, key) {
+  const badge = avatars[key];
+  if (!badge) return;
+  avatars[key] = null;
+  badge.removeFromParent();
+  badge.material.map?.dispose();
+  badge.material.dispose();
+  badge.geometry.dispose();
+}
+
 /**
  * AIR HOCKEY 3D — Mobile Portrait
  * -------------------------------
@@ -1045,7 +1055,7 @@ export default function AirHockey3D({
     malletRefs.current = { player: you, ai: aiMallet };
     const playerMaterial = new THREE.MeshStandardMaterial({ color: 0xff5577, roughness: .2, metalness: .075 });
     const aiMaterial = new THREE.MeshStandardMaterial({ color: 0x66ddff, roughness: .2, metalness: .075 });
-    const puckMaterial = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: .2, metalness: .075 });
+    const puckMaterial = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: .39, metalness: .035 });
     materialsRef.current.playerMallet = playerMaterial;
     materialsRef.current.aiMallet = aiMaterial;
     materialsRef.current.puck = puckMaterial;
@@ -1428,6 +1438,10 @@ export default function AirHockey3D({
     return () => {
       tableSounds.stop();
       if (tableSoundsRef.current === tableSounds) tableSoundsRef.current = null;
+      // The badge effect cleans up later. Three clears the texture ownership
+      // records at renderer.dispose(), so release the badges before that.
+      releaseMalletAvatar(avatarSpritesRef.current, 'player');
+      releaseMalletAvatar(avatarSpritesRef.current, 'ai');
       arenaTable.dispose();
       pieces.dispose();
       drag.dispose();
@@ -1541,13 +1555,7 @@ export default function AirHockey3D({
 
     let avatarsCancelled = false;
     const setAvatar = (key, avatar) => {
-      const existing = avatarSpritesRef.current[key];
-      if (existing) {
-        existing.parent?.remove(existing);
-        existing.material.map?.dispose();
-        existing.material.dispose();
-        existing.geometry?.dispose();
-      }
+      releaseMalletAvatar(avatarSpritesRef.current, key);
       loadAvatarImage(key, avatar, (image, url) => {
         if (avatarsCancelled) return;
         const label = typeof avatar === 'string' ? avatar.slice(0, 2) : '?';
@@ -1575,16 +1583,8 @@ export default function AirHockey3D({
 
     return () => {
       avatarsCancelled = true;
-      ['player', 'ai'].forEach((key) => {
-        const sprite = avatarSpritesRef.current[key];
-        if (sprite) {
-          sprite.parent?.remove(sprite);
-          sprite.material.map?.dispose();
-          sprite.material.dispose();
-          sprite.geometry?.dispose();
-          avatarSpritesRef.current[key] = null;
-        }
-      });
+      releaseMalletAvatar(avatarSpritesRef.current, 'player');
+      releaseMalletAvatar(avatarSpritesRef.current, 'ai');
     };
   }, [tableReady, player.avatar, ai.avatar]);
 
