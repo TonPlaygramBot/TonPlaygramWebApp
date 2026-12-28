@@ -1,7 +1,7 @@
 import {frameIncomingRound} from './city/rubberRoundPresentation.mjs';
 import {VenueMediaGroup} from './city/VenueMediaGroup';
 import {NeutralVenueVisit} from './city/NeutralVenueGuest';
-import {guestAllowed,guestAnchors} from './city/venueGuestPolicy.mjs';
+import {guestAllowed,guestAnchors,peacefulCastSeed,nextPeacefulCast} from './city/venueGuestPolicy.mjs';
 import {PyramidCrown} from './PyramidCrown';
 import {PeerStream} from './city/PeerStream';
 import {royaleWeatherForRound,withRoyaleWeather,type RoyaleWeatherCondition} from '../battle-royale/royaleWeather.mjs';
@@ -56,6 +56,8 @@ export class StreetRenderer extends CityRenderer {
   private entrance?:CareerEntrance;
   private pyramidCrown?:PyramidCrown;
   private venueGuest?:NeutralVenueVisit;
+  private venueGuestPreference:string|null=null;
+  private peacefulCastCursor?:number;
   private mediaGroup?:VenueMediaGroup;
   private readonly reduceMotion=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   marchPose?:MarchPose;
@@ -607,7 +609,7 @@ export class StreetRenderer extends CityRenderer {
     // A user-approved cosmetic guest appears only at the recreational court,
     // with no simulation ID, and only in peaceful unarmed free roam.
     const guestDistance=p?Math.hypot(p.x-WEST_COURT.x,p.z-WEST_COURT.z):Infinity;
-    if(this.venueGuest&&guestDistance>48){this.venueGuest.dispose();this.venueGuest=undefined;this.mediaGroup?.dispose();this.mediaGroup=undefined;}
+    if(this.venueGuest&&(guestDistance>48||this.venueGuestPreference!==this.settings.peacefulCastPreference)){this.venueGuest.dispose();this.venueGuest=undefined;this.mediaGroup?.dispose();this.mediaGroup=undefined;}
     if(this.venueGuest||guestDistance<24){
       const sim=this.simulation;
       const calm=!!state&&!!p&&guestDistance<24&&!state.effects.some(e=>Math.hypot(e.x-WEST_COURT.x,e.z-WEST_COURT.z)<30)&&
@@ -618,7 +620,12 @@ export class StreetRenderer extends CityRenderer {
       const clear=(anchor:{x:number;y:number;z:number})=>!!state&&!state.npcs.some(n=>Math.hypot(n.x-anchor.x,n.z-anchor.z)<1.4)&&
         !state.traffic.some(c=>Math.hypot(c.x-anchor.x,c.z-anchor.z)<2.5)&&!!p&&Math.hypot(p.x-anchor.x,p.z-anchor.z)>.8;
       if(permitted&&!this.venueGuest){
-        this.venueGuest=new NeutralVenueVisit(crypto.getRandomValues(new Uint32Array(1))[0]);
+        this.venueGuestPreference=this.settings.peacefulCastPreference;
+        const randomSeed=crypto.getRandomValues(new Uint32Array(1))[0];
+        const next=nextPeacefulCast(this.peacefulCastCursor??randomSeed);
+        if(!this.venueGuestPreference)this.peacefulCastCursor=next.next;
+        const seed=this.venueGuestPreference?peacefulCastSeed(this.venueGuestPreference,randomSeed):next.seed;
+        this.venueGuest=new NeutralVenueVisit(seed);
         this.scene.add(this.venueGuest.group);
       }
       const anchors=permitted&&sim&&this.venueGuest?guestAnchors(sim.world,groundHeight,this.venueGuest.count,clear):null;

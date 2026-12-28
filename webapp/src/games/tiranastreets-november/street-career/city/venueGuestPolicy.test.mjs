@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import {VENUE_GUESTS} from './venueGuestCatalog.mjs';
-import {guestAllowed,guestAtVisit,guestAnchor,guestAnchors,guestVisit,GUEST_PAIRS,GUEST_ANCHORS} from './venueGuestPolicy.mjs';
+import {guestAllowed,guestAtVisit,guestAnchor,guestAnchors,guestVisit,GUEST_PAIRS,GUEST_ANCHORS,PEACEFUL_CAST,peacefulCastPreference,peacefulCastSeed,nextPeacefulCast} from './venueGuestPolicy.mjs';
 test('all sixteen exact assets are distinct and fit a one actor budget',()=>{
  assert.equal(VENUE_GUESTS.length,16);
  assert.equal(VENUE_GUESTS.find(a=>a.id==='venue-guest-12').height,1.55);
@@ -88,4 +88,27 @@ test('pair placement is atomic and checks both dynamic and ground clearance',()=
   assert.equal(guestAnchors(w,()=>0,1,p=>p.x!==rejected.x).length,1);
  }
  assert.equal(guestAnchors(w,()=>0,3),null);
+});
+
+
+test('explicit peaceful cast selection covers every identity with no duplicate groups',()=>{
+ const seen=new Set();assert.equal(PEACEFUL_CAST.length,13);
+ for(const {id} of PEACEFUL_CAST){
+  const visit=guestVisit(peacefulCastSeed(id,999));assert(visit.some(a=>a.id===id));assert.ok(visit.length<=2);
+  for(const a of visit){assert(!seen.has(a.id));seen.add(a.id);}
+ }
+ assert.equal(seen.size,16);assert.equal(peacefulCastPreference('unknown'),null);
+ assert.equal(peacefulCastSeed(null,42),42);assert.equal(peacefulCastSeed('',42),42);
+ assert.deepEqual(guestVisit(peacefulCastSeed('venue-guest-15',0)).map(x=>x.id),['venue-guest-15','venue-guest-16']);
+});
+
+test('automatic peaceful visits cover all groups before repeats',()=>{
+ for(const start of [0,1,12,65535,0xffffffff]){
+  let cursor=start,groups=new Set(),ids=new Set();
+  for(let i=0;i<13;i++){
+   const v=nextPeacefulCast(cursor);cursor=v.next;const members=guestVisit(v.seed);const group=members.map(x=>x.id).join('/');
+   assert(!groups.has(group));groups.add(group);for(const m of members)ids.add(m.id);
+  }
+  assert.equal(groups.size,13);assert.equal(ids.size,16);
+ }
 });

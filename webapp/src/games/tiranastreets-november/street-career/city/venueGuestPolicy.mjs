@@ -26,6 +26,75 @@ export function guestVisit(seed) {
  const solo=guestAtVisit(seed);
  return GUEST_PAIRS.find(pair=>pair.some(a=>a.id===solo.id))??[solo];
 }
+
+// Explicit visual-only cast selection. Preserve the existing bounded single/pair visit.
+export const PEACEFUL_CAST=Object.freeze([
+  {
+    "id": "venue-guest-1",
+    "label": "Agron Jemini"
+  },
+  {
+    "id": "venue-guest-2",
+    "label": "Ana Kodra · Arvina Lleshi"
+  },
+  {
+    "id": "venue-guest-3",
+    "label": "Arben Kola"
+  },
+  {
+    "id": "venue-guest-5",
+    "label": "Bora Mitrovica"
+  },
+  {
+    "id": "venue-guest-6",
+    "label": "Edison Lika"
+  },
+  {
+    "id": "venue-guest-7",
+    "label": "Iris Kola"
+  },
+  {
+    "id": "venue-guest-8",
+    "label": "Hekuran Golem"
+  },
+  {
+    "id": "venue-guest-9",
+    "label": "Baca"
+  },
+  {
+    "id": "venue-guest-10",
+    "label": "Ani Marku"
+  },
+  {
+    "id": "venue-guest-11",
+    "label": "Arbër Yzeiraj"
+  },
+  {
+    "id": "venue-guest-12",
+    "label": "Moku"
+  },
+  {
+    "id": "venue-guest-13",
+    "label": "Llani Dogjani · Andi Dogjani"
+  },
+  {
+    "id": "venue-guest-15",
+    "label": "Kristin Ndini · Artenisa Sakica"
+  }
+].map(Object.freeze));
+export function peacefulCastPreference(value){return typeof value==='string'&&PEACEFUL_CAST.some(p=>p.id===value)?value:null;}
+export function peacefulCastSeed(preference,randomSeed){
+ const selected=peacefulCastPreference(preference);
+ const index=selected?VENUE_GUESTS.findIndex(g=>g.id===selected):-1;
+ return index>=0?index:randomSeed>>>0;
+}
+// Round-robin when no explicit preference is selected. The first visit may
+// start at any position, then every group appears once before repeating.
+export function nextPeacefulCast(seed){
+ const index=(seed>>>0)%PEACEFUL_CAST.length;
+ const id=PEACEFUL_CAST[index].id;
+ return {seed:peacefulCastSeed(id,0),next:(index+1)%PEACEFUL_CAST.length};
+}
 export function guestAllowed({active,high,hidden,solo,paused,freeRoam,player,nearDist,calm}) {
  return active===true&&high===true&&hidden===false&&solo===true&&paused===false&&freeRoam===true&&calm===true&&
   player?.health>0&&!player.carId&&!player.aircraftId&&!player.arrest&&!player.wanted&&
