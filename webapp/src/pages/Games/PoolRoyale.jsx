@@ -16705,20 +16705,21 @@ const shotPowerRef = useRef(0);
   useEffect(() => {
     recomputeAiShotState();
   }, [recomputeAiShotState, hud.turn, shotActive]);
-  const shotPreparationRef = useRef(null);
+  const shotPreparationRef = useRef(null); // AI plans only, never a stored user release
+  const awaitingStanceRef = useRef(false);
   const applySliderLock = useCallback(() => {
     const slider = sliderInstanceRef.current;
     if (!slider) return;
     const hudState = hudRef.current;
     const shouldLock =
-      shotPreparationRef.current ||
-      breakRollState !== 'done' ||
+      shotPreparationRef.current || awaitingStanceRef.current ||
+      breakRollStateRef.current !== 'done' ||
       hudState?.turn !== 0 ||
       hudState?.over ||
       shootingRef.current;
     if (shouldLock) slider.lock();
     else slider.unlock();
-  }, [breakRollState]);
+  }, []);
   useEffect(() => {
     applySliderLock();
   }, [applySliderLock, breakRollState, hud.turn, hud.over, shotActive]);
@@ -24558,12 +24559,26 @@ const shotPowerRef = useRef(0);
       // Fire (slider triggers on release)
       // Only a loaded pair in free local play can delay the stroke.
       const referencePlayers = freeLocalTable ? livePlayers : null;
-      const isHumanReadyForShot = () => {
-        const actors = referencePlayers?.players;
-        if (!actors || actors.length !== 2) return true;
-        const seat = frameRef.current?.activePlayer;
-        return referencePlayers.readyToShoot &&
-          actors.some(player => player.seat === seat && player.state === 'dragging');
+      const isHumanReadyForShot = (aim = aimDirRef.current) =>
+        !referencePlayers?.actorsLoaded ||
+        referencePlayers.addressedFor(frameRef.current?.activePlayer, cue.pos, aim);
+      const keepLocalCueView = (nextFrame, inHand) => {
+        // The HUD can still name the previous shooter here. Don't start a
+        // 600 ms orbit over the incoming player's aim while they walk.
+        if (!humanPlayers.enabled.current || nextFrame?.activePlayer !== localSeatRef.current ||
+            nextFrame.frameOver) return false;
+        if (!cue?.active || inHand || !cameraRef.current || !sphRef.current || topViewRef.current ||
+            lookModeRef.current || cueGalleryStateRef.current?.active || inHandPlacementModeRef.current ||
+            replayPlaybackRef.current) return true;
+        cancelCameraBlendTween();
+        alignStandingCameraToAim(cue, aimDirRef.current);
+        applyCameraBlend(playerHeightRef.current);
+        return true;
+      };
+      const syncStanceLock = (waiting) => {
+        if (awaitingStanceRef.current === waiting) return;
+        awaitingStanceRef.current = waiting;
+        applySliderLock();
       };
       const setShotPreparing = (preparing, cancelled = false) => {
         if (preparing) sliderInstanceRef.current?.lock();
@@ -24578,15 +24593,21 @@ const shotPowerRef = useRef(0);
       const processPreparedShot = () => {
         const request = shotPreparationRef.current;
         if (!request) return;
-        const cancelled = disposed || !cue?.active || hudRef.current?.over ||
+        const cancelled = request.turn !== 1 || disposed || !cue?.active || hudRef.current?.over ||
           shootingRef.current || replayPlaybackRef.current || cueStrokeStateRef.current ||
           pendingImpactRef.current || frameRef.current?.activePlayer !== request.seat ||
           hudRef.current?.turn !== request.turn ||
           cue.pos.distanceTo(request.cuePosition) > BALL_R * 0.001 ||
           !allStopped(ballsRef.current?.length ? ballsRef.current : balls);
-        if (!cancelled && !isHumanReadyForShot()) {
+        if (!cancelled && !isHumanReadyForShot(request.aim)) {
           referencePlayers?.extendAddress?.(request);
           if (performance.now() < request.deadline) return;
+          // Never fire through a stalled stance. Let the AI choose a fresh
+          // line if it cannot reach this one, without consuming its turn.
+          shotPreparationRef.current = null;
+          setShotPreparing(false, true);
+          aiShoot.current();
+          return;
         }
         shotPreparationRef.current = null;
         if (cancelled) {
@@ -24609,6 +24630,8 @@ const shotPowerRef = useRef(0);
           return false;
         }
         if (shotPreparationRef.current) return false;
+        // Do not let a pointer-up from a previous turn impersonate the AI.
+        if (!prepared && committedPowerOverride !== null && hudRef.current?.turn !== 0) return false;
         const clampedPower = resolvePoolRoyalReleasePower({
           busy: Boolean(shootingRef.current || cueStrokeStateRef.current || pendingImpactRef.current),
           committedPower: committedPowerOverride, currentPower: powerRef.current,
@@ -24635,8 +24658,17 @@ const shotPowerRef = useRef(0);
         const aimDir = aimDirRef.current.clone();
         if (aimDir.lengthSq() < 1e-6) aimDir.set(0, 1);
         else aimDir.normalize();
-        if (!prepared && (committedPowerOverride !== null || currentHud?.turn === 1) &&
-          (!currentHud.inHand || cueBallPlacedFromHandRef.current) && !isHumanReadyForShot()) {
+        if (!isHumanReadyForShot(aimDir)) {
+          if (currentHud?.turn !== 1 || prepared) {
+            // Accepting the default ball-in-hand spot starts the approach.
+            // A fresh release is required once both feet and hands are set.
+            if (fullTableHandPlacement && currentHud?.inHand && !cueBallPlacedFromHandRef.current) {
+              cueBallPlacedFromHandRef.current = true;
+              inHandPlacementModeRef.current = false;
+              setInHandPlacementMode(false);
+            }
+            return false;
+          }
           shotPreparationRef.current = {
             turn: currentHud.turn, power: clampedPower, aim: aimDir.clone(), spin: { ...spinRequestRef.current },
             seat: frameSnapshot.activePlayer, cuePosition: cue.pos.clone(),
@@ -27895,7 +27927,7 @@ const shotPowerRef = useRef(0);
               startAiThinkingRef.current?.();
             }
           }, 0);
-          const shouldAutoRecenterAfterShot =
+          const shouldAutoRecenterAfterShot = !keepLocalCueView(safeState, nextInHand) &&
             !(hudRef.current?.turn === 0 && !hudRef.current?.over);
           if (shouldAutoRecenterAfterShot && cameraRef.current && sphRef.current) {
             const cuePos = cue?.pos
@@ -30112,6 +30144,8 @@ const shotPowerRef = useRef(0);
               }
             } else livePlayers.disable();
             ballRenderLod.render(renderer, scene, renderCamera, balls);
+            syncStanceLock(Boolean(isPlayerTurn && canShowCue && cueStick.visible &&
+              !shooting && !cueAnimating && !isHumanReadyForShot()));
             aiSpectatorWasRendered = renderCamera === aiSpectatorCamera;
             const errorState = renderLoopErrorRef.current;
             if (errorState.count > 0 || errorState.lastAt > 0) {
@@ -30231,6 +30265,7 @@ const shotPowerRef = useRef(0);
         window.removeEventListener('blur', cancelAddress);
         document.removeEventListener('visibilitychange', cancelAddress);
         cancelAddress();
+        awaitingStanceRef.current = false;
         livePlayers.dispose();
         resolveSpinDialRef.current = null;
         arena.dispose();

@@ -1,3 +1,5 @@
+import { maskHead } from './firstPersonShadow';
+export { maskHead };
 import {LANA_SKI_Y,type LanaCraft} from './lanaJetSki.mjs';
 import {pocketWeapon,isPocketWeapon} from '../PocketWeapons';
 import { weaponPose, weaponAnchors, weaponHandFrame } from './weaponPose.mjs';
@@ -28,7 +30,7 @@ import { direction3 } from './spatialCore.mjs';
 import { carPoint, vehicleAnchors, steeringWheelContacts, steeringWheelAngle, STEERING_WHEEL_AXIS } from './vehicleCore.mjs';
 import {driverUp,driverDirection} from '../shared/driverView.mjs';
 import {poseTuriHeldHand,blendTuriFreeHand,solveHumanoidGrip,humanoidPalmPoint,poseHumanoidFist,calibrateHumanoidFist,turiFistWeight,mapTuriHandAnatomy,correctTuriWalkFingers} from './humanoidHands.mjs';
-import {canonicalHumanoidBone, humanoidBones, headBoneIndices, solveHumanoidLimb, HumanoidLegPose} from './humanoidRig.mjs';
+import {canonicalHumanoidBone, humanoidBones, solveHumanoidLimb, HumanoidLegPose} from './humanoidRig.mjs';
 import {groundMotion,groundCadence,stridePhase,turiGroundCadence,type GroundMotion} from './groundMotion.mjs';
 import {TuriMotionFade} from './turiMotionFade';
 import {TuriLookImpact,usesTuriLookImpact} from './turiLookImpact.mjs';
@@ -42,85 +44,6 @@ import {easeTuriWristTarget,poseTuriMelee,sampleTuriPunch} from './turiMeleePres
 import type {TuriJumpPresentation} from './turiJumpPresentation.mjs';
 const v = new T.Vector3(),
   q = new T.Quaternion();
-/** Rig-specific head masking, without scaling bones or hiding an entire skin.
- * One body + one skeleton supplies BOTH legs and arms. Original full geometry
- * draws only into the shadow map, so there are no doubled arms or body shadows. */
-export function maskHead(root: T.Object3D) {
-  const owned: { mesh:T.SkinnedMesh; source:T.BufferGeometry; shadow:T.SkinnedMesh; geometry: T.BufferGeometry; materials: T.Material[] }[] = [];
-  const skins: T.SkinnedMesh[] = [];
-  root.traverse((o) => {
-    if (o instanceof T.SkinnedMesh && o.visible) skins.push(o);
-  });
-  for (const mesh of skins) {
-    const index = mesh.geometry.getIndex(),
-      skinIndex = mesh.geometry.getAttribute('skinIndex'),
-      weight = mesh.geometry.getAttribute('skinWeight');
-    if (!skinIndex || !weight) continue;
-    const headBones = headBoneIndices(mesh.skeleton);
-    const isHead = (i: number) => {
-      let total = 0;
-      for (let j = 0; j < 4; j++)
-        if (headBones.has(skinIndex.getComponent(i, j)))
-          total += weight.getComponent(i, j);
-      return total > 0.3;
-    };
-    const count = index?.count || mesh.geometry.getAttribute('position').count,
-      indices: number[] = [],
-      groups: {start:number;count:number;materialIndex:number}[] = [];
-    for (let i = 0; i < count; i += 3) {
-      const a = index ? index.getX(i) : i,
-        b = index ? index.getX(i + 1) : i + 1,
-        c = index ? index.getX(i + 2) : i + 2;
-      if (!isHead(a) && !isHead(b) && !isHead(c)) {
-        const materialIndex = mesh.geometry.groups.find(g => i >= g.start && i < g.start + g.count)?.materialIndex || 0;
-        const last = groups[groups.length - 1];
-        if (last && last.materialIndex === materialIndex) last.count += 3;
-        else groups.push({start:indices.length,count:3,materialIndex});
-        indices.push(a, b, c);
-      }
-    }
-    const source = mesh.geometry,
-      geometry = source.clone();
-    geometry.setIndex(indices);
-    geometry.clearGroups();
-    groups.forEach(g => geometry.addGroup(g.start,g.count,g.materialIndex));
-    mesh.geometry = geometry;
-    mesh.castShadow = false;
-    const materials = (
-      Array.isArray(mesh.material) ? mesh.material : [mesh.material]
-    ).map((m) => {
-      const copy = m.clone();
-      copy.colorWrite = false;
-      copy.depthWrite = false;
-      return copy;
-    });
-    const shadow = new T.SkinnedMesh(
-      source,
-      materials.length === 1 ? materials[0] : materials
-    );
-    shadow.name = 'full-body-shadow-only';
-    shadow.skeleton = mesh.skeleton;
-    shadow.bindMatrix.copy(mesh.bindMatrix);
-    shadow.bindMatrixInverse.copy(mesh.bindMatrixInverse);
-    shadow.position.copy(mesh.position);
-    shadow.quaternion.copy(mesh.quaternion);
-    shadow.scale.copy(mesh.scale);
-    shadow.castShadow = true;
-    shadow.frustumCulled = false;
-    mesh.frustumCulled = false;
-    mesh.parent?.add(shadow);
-    owned.push({ mesh, source, shadow, geometry, materials });
-  }
-  return () => {
-    for (const r of owned) {
-      r.mesh.geometry = r.source;
-      r.mesh.castShadow = true;
-      r.shadow.removeFromParent();
-      r.geometry.dispose();
-      r.materials.forEach((m) => m.dispose());
-    }
-  };
-}
 const armPose = solveHumanoidLimb;
 type Palm = {right:number;height:number;forward:number};
 export type MarchPose = {

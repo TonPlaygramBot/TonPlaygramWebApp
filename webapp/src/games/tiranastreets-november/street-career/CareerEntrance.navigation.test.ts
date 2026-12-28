@@ -5,6 +5,7 @@ import {describe,expect,it,vi} from 'vitest';
 import * as T from 'three';
 import {CityAssetLoader} from '../CityAssetLoader';
 import {cityAssetBytes} from '../cityAssetBytes.mjs';
+import {registerVehicleSky} from '../../tirana-environment/vehicleSky';
 import {CareerEntrance} from './CareerEntrance';
 import {internationalHotelExterior} from '../../tirana-city-source/InternationalHotelExterior';
 import {projectRegion} from '../../tirana-region/regionCore.mjs';
@@ -82,6 +83,32 @@ describe('Career square',()=>{
     entrance.dispose();
     expect(disposed).toHaveBeenCalledOnce();
     expect(owner.children).toHaveLength(base);
+  });
+  it('uses the actual lobby pane, existing weather and the existing reflection sample',async()=>{
+    const scene=await decode(),{root}=makeOwner(),renderer={} as T.WebGLRenderer;
+    const entrance=new CareerEntrance(root,async()=>scene);
+    const sky={night:{value:0},cloud:{value:.3}};
+    const unlink=registerVehicleSky(renderer,sky);
+    try{
+      const mesh=scene.getObjectByName('Lobby-glass') as T.Mesh;
+      const material=mesh.material as T.MeshStandardMaterial;
+      const before=mesh.geometry;
+      const materialKey=material.customProgramCacheKey();
+      entrance.update(near,true,0);
+      await flush();
+      const shader={...T.ShaderLib.standard,uniforms:{}} as T.WebGLProgramParametersWithUniforms;
+      material.onBeforeCompile(shader,renderer);
+      expect(mesh.geometry).toBe(before);
+      expect(mesh.material).toBe(material);
+      expect(material.transparent).toBe(false);
+      expect(material.customProgramCacheKey()).not.toBe(materialKey);
+      expect(shader.vertexShader).toContain('vLobby=vec2');
+      expect(shader.fragmentShader).toContain('totalEmissiveRadiance*=reveal');
+      expect(shader.uniforms.cityNight).toBe(sky.night);
+      expect(shader.uniforms.cityCloud).toBe(sky.cloud);
+      expect(shader.fragmentShader.match(/textureCubeUV\(/g)?.length)
+        .toBe(T.ShaderChunk.envmap_physical_pars_fragment.match(/textureCubeUV\(/g)?.length);
+    }finally{unlink();entrance.dispose();}
   });
   it('keeps the base shell after failure, retries only on re-entry and discards late arrivals',async()=>{
     const {root,owner}=makeOwner(),scene=await decode();

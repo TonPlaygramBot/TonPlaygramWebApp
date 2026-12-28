@@ -1,3 +1,4 @@
+import {StaticCityView} from './street-career/StaticCityView';
 import {installSamiLana,markSamiLana,samiLanaPalette} from './samiLanaFinish';
 import {COKO_FRONTAGE_PALETTE,installCokoFrontage,markCokoFrontage} from './cokoFrontageFinish';
 import {BLLOKU_FRONTAGE_PALETTE,installBllokuFrontage,markBllokuFrontage} from './bllokuFrontageFinish';
@@ -27,7 +28,7 @@ import {renderPixelRatio} from './renderSettings';
 import {nearestActors} from './shared/frameBudget.mjs';
 import {SkanderbegBuildingLayer} from '../tirana-landmarks/SkanderbegBuildingLayer';
 import {ROCK_REPLACEMENT_IDS} from '../tirana-landmarks/skanderbegBuilding.mjs';
-import {AutomaticGraphics, DynamicResolution, GRAPHICS_PROFILES, graphicsSetting, type GraphicsPreset, type GraphicsSetting} from './graphicsQuality';
+import {AutomaticGraphics, CareerFrameBudget, DynamicResolution, GRAPHICS_PROFILES, graphicsSetting, type GraphicsPreset, type GraphicsSetting} from './graphicsQuality';
 import {BikeVisuals} from './BikeVisuals';
 import {createGramenoMemorial} from './GramenoMemorial';
 import {prepareModelWheels,prepareLegacyWheels,collectRollingWheels,rollWheels,type RollingWheel} from './rollingWheels';
@@ -72,7 +73,7 @@ import { CityFacades, DETAIL_IDS } from "./cityVisuals";
 import { LivingVisuals } from "./livingVisuals";
 import { AlbanianForcesVisuals } from "./AlbanianForcesVisuals";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import {CityAssetLoader,prepareCityAssetTextures} from './CityAssetLoader';
+import {CityAssetLoader,applyCityShellMaps,prepareCityAssetTextures} from './CityAssetLoader';
 import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {
@@ -132,6 +133,7 @@ export class CityRenderer {
   qualitySetting: GraphicsSetting = 'auto';
   private automaticGraphics = new AutomaticGraphics();
   private dynamicResolution = new DynamicResolution();
+  private readonly careerBudget = new CareerFrameBudget();
   private viewportWidth = 0;
   private viewportHeight = 0;
   targetFps = 60;
@@ -141,6 +143,7 @@ export class CityRenderer {
   readonly atmosphere: CinematicAtmosphere;
   protected readonly streetGlassWeather={value:new THREE.Vector2()};
   private surfaceMaterials=new EnvironmentMaterials(true, true);
+  private readonly staticView?:StaticCityView;
   private readonly centralReliefQuality={value:0,careerDetail:false};
   private readonly baseParkMeshes:{mesh:THREE.Mesh;outline:number[][]}[]=[];
   private root: HTMLDivElement;
@@ -160,7 +163,7 @@ export class CityRenderer {
   private sunlight = new THREE.DirectionalLight(0xffe3a4, 3.4);
   private routeLine: THREE.Line | null = null;
   private beacon = new THREE.Group();
-  private shellMaterials: THREE.MeshStandardMaterial[] = [];
+  private shellMaterials: (THREE.MeshStandardMaterial | null)[] = [];
   private soloBackgroundMaterials: THREE.MeshStandardMaterial[] = [];
   private facades: CityFacades | null = null;
   private skanderbegBuilding=new SkanderbegBuildingLayer();
@@ -218,6 +221,10 @@ export class CityRenderer {
     this.landscape=new LandscapeVisuals();
     this.landscape.lighting.paving=this.urbanRoads;
     this.scene.add(this.landscape.group);
+    if(careerDetail){
+      this.staticView=new StaticCityView();
+      for(const mesh of this.landscape.channelBatches)this.staticView.add(mesh);
+    }
     this.atmosphere=new CinematicAtmosphere(this.scene,this.renderer,undefined,true);
     if(this.renderer.capabilities.maxTextures>=16)linkStreetSky(this.streetGlassWeather,this.atmosphere.skyUniforms);
     this.outdoorEnvironment=new OutdoorEnvironment(this.scene,this.renderer,this.atmosphere.skyUniforms);
@@ -532,6 +539,9 @@ export class CityRenderer {
     }
     for (const [key, bucket] of buckets) {
       bucket.geos.forEach((geos, i) => {
+        // Preserve the facade cycle even for empty slots on single-building
+        // groups, without creating or texturing an unused material.
+        if (!geos.length) { this.shellMaterials.push(null); return; }
         const material = this.material(colors[i], {vertexColors: true});
         if(i===BLLOKU_FRONTAGE_PALETTE)installBllokuFrontage(material);
         if(i===COKO_FRONTAGE_PALETTE)installCokoFrontage(material);
@@ -559,10 +569,11 @@ export class CityRenderer {
       const roofs=this.surfaceMaterials.create('rough_concrete',0xb9b7af);
       const mesh=this.merged(anonymousRoofGeos,roofs);if(mesh)mesh.castShadow=true;
     }
-    this.merged(
+    const panes=this.merged(
       windowGeos,
       upperGlass(),
     );
+    if(panes)this.staticView?.add(panes);
     this.treePoints = MAPPED_TREES.filter(t=>!MATURE_TREE_IDS.has(t.id)&&keepSquareTree(t));
   }
   private async loadStreetFurniture(loader: GLTFLoader) {
@@ -971,21 +982,7 @@ export class CityRenderer {
       });
       this.shellMaterials.forEach((material, i) => {
         const surface = surfaces[i % surfaces.length];
-        if (!surface) return;
-        for (const key of ["map", "normalMap", "roughnessMap"] as const) {
-          const original = surface[key];
-          if (!original) continue;
-          const texture = original.clone();
-          texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-          texture.repeat.set(1, 1);
-          texture.anisotropy = Math.min(8,this.renderer.capabilities.getMaxAnisotropy());
-          texture.needsUpdate = true;
-          material[key] = texture;
-          this.worldTextures.add(texture);
-        }
-        material.normalScale.set(0.45, 0.45);
-        material.roughness = 0.85;
-        material.needsUpdate = true;
+        if (material && surface) applyCityShellMaps(material, surface, this.worldTextures);
       });
       // Commit staged images only after the base GLB fallback is installed.
       releaseFacadeStage(true);
@@ -1119,6 +1116,7 @@ export class CityRenderer {
   setQuality(quality: GraphicsSetting) {
     const wasHigh = this.qualitySetting === 'high';
     this.qualitySetting = graphicsSetting(quality);
+    this.suspendCareerBudget();
     this.automaticGraphics.reset();
     this.dynamicResolution.reset();
     this.applyGraphics(this.qualitySetting === 'auto' ? this.automaticGraphics.preset : this.qualitySetting);
@@ -1147,14 +1145,18 @@ export class CityRenderer {
     this.urbanRoads.setSurfaceDetail(this.sceneryOnly ? 'battery' : preset);
     this.resize();
   }
+  private nativeDpr(preset: GraphicsPreset, w: number, h: number) {
+    // Manual High can use the same native budget as the sharp street view.
+    const requested = this.qualitySetting === 'high' ? 2.5 : GRAPHICS_PROFILES[preset].pixelRatio;
+    return renderPixelRatio(w, h, window.devicePixelRatio || 1, requested);
+  }
   private resize() {
     const w = this.root.clientWidth || 390,
       h = this.root.clientHeight || 800;
-    // Manual High can use the same native budget as the sharp street view.
-    // Auto retains its reversible, device-specific ceiling and battery fallback.
-    const requested=this.qualitySetting==='high'?2.5:GRAPHICS_PROFILES[this.quality].pixelRatio;
-    const ratio=renderPixelRatio(w,h,window.devicePixelRatio||1,requested)
-      * (this.qualitySetting === 'auto' ? this.dynamicResolution.scale : 1);
+    const scale = this.qualitySetting === 'auto' ? this.dynamicResolution.scale : 1;
+    const ratio = this.nativeDpr(this.quality, w, h) * scale;
+    // A preset change can preserve the buffer size but change its scale.
+    this.scene.userData.resolutionScale = scale;
     if(w===this.viewportWidth && h===this.viewportHeight && Math.abs(ratio-this.dpr)<.001)return;
     this.viewportWidth=w;this.viewportHeight=h;this.dpr=ratio;
     this.camera.aspect = w / h;
@@ -1162,12 +1164,27 @@ export class CityRenderer {
     // setDrawingBufferSize performs one buffer allocation; setPixelRatio followed
     // by setSize allocated twice when the adaptive resolution changed.
     this.renderer.setDrawingBufferSize(w,h,ratio);
-    this.scene.userData.resolutionScale = this.qualitySetting === 'auto' ? this.dynamicResolution.scale : 1;
   }
-  render(state: State | null, playerId: string, dt: number, lobby: boolean, view?: CityView) {
-    if (this.disposed || this.renderer.getContext().isContextLost()) return;
-    this.clock += dt;
-    const stamp = performance.now();
+  protected suspendCareerBudget() {
+    if (this.careerDetail) this.careerBudget.suspend(this.dynamicResolution, this.automaticGraphics);
+  }
+  private sampleGraphics(stamp: number, state: State | null, dt: number, lobby: boolean) {
+    if (this.careerDetail && this.qualitySetting === 'auto') {
+      if (!this.ready || !state || state.phase !== 'active' || dt <= 0 || lobby || document.hidden) {
+        this.suspendCareerBudget();
+        return;
+      }
+      const sample = this.careerBudget.record(stamp, this.targetFps, this.dynamicResolution, this.automaticGraphics);
+      if (!sample) return;
+      this.fps = Math.round(sample.fps);
+      if (sample.resized) this.resize();
+      if (sample.changed) {
+        const next = this.automaticGraphics.preset;
+        this.dynamicResolution.rebase(this.dpr, this.nativeDpr(next, this.viewportWidth, this.viewportHeight));
+        this.applyGraphics(next);
+      }
+      return;
+    }
     const frameSeconds = Math.max(0, (stamp - this.sampleStamp) / 1000);
     if (frameSeconds > .5 || dt<=0 || !state || lobby || document.hidden) { this.sampleTime = 0; this.frames = 0; }
     else { this.sampleTime += frameSeconds; this.frames++; }
@@ -1188,6 +1205,12 @@ export class CityRenderer {
       this.frames = 0;
       this.sampleTime = 0;
     }
+  }
+  render(state: State | null, playerId: string, dt: number, lobby: boolean, view?: CityView) {
+    if (this.disposed || this.renderer.getContext().isContextLost()) return;
+    this.clock += dt;
+    const stamp = performance.now();
+    this.sampleGraphics(stamp, state, dt, lobby);
     let target = new THREE.Vector3(SPAWN.x, 1, SPAWN.z);
     const p = state?.players[playerId];
     const drivenCar=p?.carId?state?.cars.find(c=>c.id===p.carId):undefined;
@@ -1493,8 +1516,13 @@ export class CityRenderer {
     this.driverInterior.update(cockpit?drivenCar:undefined,undefined,exterior);
     const visible=exterior?.visible;
     if(exterior&&cockpit)exterior.visible=false;
-    try{this.relief.draw(this.renderer,this.scene,this.camera,this.landscape.lighting.localLights);}
-    finally{if(exterior)exterior.visible=visible!;}
+    try{
+      this.staticView?.select(this.camera);
+      this.relief.draw(this.renderer,this.scene,this.camera,this.landscape.lighting.localLights);
+    }finally{
+      this.staticView?.restore();
+      if(exterior)exterior.visible=visible!;
+    }
 
   }
   private mergeCarSurfaces(root: THREE.Group) {

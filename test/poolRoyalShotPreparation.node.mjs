@@ -12,7 +12,7 @@ const nodes = new Map();
 function visit(node) {
   if (!node || typeof node !== 'object') return;
   if ((node.type === 'VariableDeclarator' || node.type === 'FunctionDeclaration') &&
-      ['isHumanReadyForShot', 'processPreparedShot', 'fire', 'displayedPower', 'liveClearance'].includes(node.id?.name)) {
+      ['keepLocalCueView', 'isHumanReadyForShot', 'processPreparedShot', 'fire', 'displayedPower', 'liveClearance'].includes(node.id?.name)) {
     nodes.set(node.id.name, node.type === 'VariableDeclarator' ? node.init : node);
   }
   for (const value of Object.values(node)) {
@@ -30,6 +30,11 @@ const load = (name, scope) => {
 function harness({ players = { readyToShoot: false, players: [
   { seat: 'A', state: 'walking' }, { seat: 'B', state: 'idle' }
 ] }, disposed = false } = {}) {
+  if (players) {
+    players.actorsLoaded = players.players.length === 2;
+    players.addressedFor = seat => players.readyToShoot &&
+      players.players.some(player => player.seat === seat && player.state === 'dragging');
+  }
   const preparationStates = [];
   const fireCalls = [];
   const timerClears = [];
@@ -43,7 +48,7 @@ function harness({ players = { readyToShoot: false, players: [
     ballsRef: { current: balls },
     frameRef: { current: { activePlayer: 'A', meta: { state: {} } } },
     frameState: { activePlayer: 'A' },
-    hudRef: { current: { turn: 0, inHand: false, over: false } },
+    hudRef: { current: { turn: 1, inHand: false, over: false } },
     shootingRef: { current: false }, cueStrokeStateRef: { current: null },
     pendingImpactRef: { current: null }, shotPreparationRef: { current: null },
     replayPlaybackRef: { current: null },
@@ -51,7 +56,7 @@ function harness({ players = { readyToShoot: false, players: [
     spinRequestRef: { current: { x: 0.2, y: -0.4 } },
     spinRef: { current: { x: 0, y: 0 } },
     powerRef: { current: 0.08 },
-    cueBallPlacedFromHandRef: { current: true },
+    cueBallPlacedFromHandRef: { current: true }, inHandPlacementModeRef: { current: false },
     breakRollStateRef: { current: 'done' }, timerRef: { current: 123 },
     allowFullTableInHand: () => true,
     allStopped: list => list.every(ball => !ball.active || ball.vel.lengthSq() === 0),
@@ -71,7 +76,7 @@ function harness({ players = { readyToShoot: false, players: [
   const prepare = (power = 0.74) => {
     scope.shotPreparationRef.current = {
       power, aim: new THREE.Vector2(0.6, 0.8), spin: { x: 0.2, y: -0.4 },
-      seat: 'A', turn: 0, cuePosition: cue.pos.clone()
+      seat: 'A', turn: 1, cuePosition: cue.pos.clone()
     };
     return scope.shotPreparationRef.current;
   };
@@ -99,9 +104,49 @@ test('live readiness waits for the active player to finish walking and settle in
   assert.equal(game.scope.isHumanReadyForShot(), false);
 });
 
-test('live release captures power, direction and spin before the player is ready, once only', () => {
+test('a local release while walking is rejected, never stored, and leaves the timer and aim alone', () => {
   const game = harness();
-  game.request(0.74);
+  const {scope} = game;
+  scope.hudRef.current.turn = 0;
+  for (const power of [.74, .2, null]) {
+    assert.equal(game.request(power), false);
+    assert.equal(scope.shotPreparationRef.current, null);
+  }
+  game.ready();
+  game.process();
+  assert.deepEqual(game.fireCalls, []);
+  assert.deepEqual(game.timerClears, []);
+  assert.deepEqual(game.preparationStates, []);
+  assert.deepEqual(scope.aimDirRef.current.toArray(), [.6, .8]);
+  assert.deepEqual(scope.spinRequestRef.current, { x: .2, y: -.4 });
+});
+
+test('a stale slider release cannot schedule a shot for the AI', () => {
+  const game = harness();
+  assert.equal(game.request(.74), false);
+  assert.equal(game.scope.shotPreparationRef.current, null);
+});
+
+test('a full-table default placement starts the approach but needs a fresh stroke', () => {
+  const game = harness();
+  const {scope} = game;
+  scope.hudRef.current = { turn: 0, inHand: true };
+  scope.frameRef.current.meta.state.ballInHand = true;
+  scope.cueBallPlacedFromHandRef.current = false;
+  scope.inHandPlacementModeRef.current = true;
+  assert.equal(game.request(.7), false);
+  assert.equal(scope.cueBallPlacedFromHandRef.current, true);
+  assert.equal(scope.inHandPlacementModeRef.current, false);
+  assert.equal(scope.shotPreparationRef.current, null);
+  game.ready();
+  game.process();
+  assert.deepEqual(game.fireCalls, []);
+});
+
+test('AI preparation captures the plan once before the player is ready', () => {
+  const game = harness();
+  game.scope.powerRef.current = .74;
+  game.request();
   const captured = game.scope.shotPreparationRef.current;
   assert.ok(captured);
   assert.equal(captured.power, 0.74);
@@ -113,8 +158,8 @@ test('live release captures power, direction and spin before the player is ready
   assert.deepEqual(game.timerClears, [123]);
   game.scope.aimDirRef.current.set(-1, 0);
   game.scope.spinRequestRef.current.x = -0.3;
-  game.scope.powerRef.current = 0.05;
-  game.request(0.9);
+  game.scope.powerRef.current = .9;
+  game.request();
   assert.equal(game.scope.shotPreparationRef.current, captured);
   assert.equal(captured.power, 0.74);
   assert.deepEqual(captured.aim.toArray(), [0.6, 0.8]);
@@ -124,7 +169,8 @@ test('live release captures power, direction and spin before the player is ready
 
 test('a returning slider cannot unwind the preview before the queued stroke', () => {
   const game = harness();
-  game.request(.74);
+  game.scope.powerRef.current = .74;
+  game.request();
   for (const slider of [.74, .3, .14, 0]) {
     game.scope.powerRef.current = slider;
     game.process();
@@ -145,7 +191,8 @@ test('a returning slider cannot unwind the preview before the queued stroke', ()
 
 test('a blocked deferred strike releases its captured power for the retry', () => {
   const game = harness();
-  game.request(.74);
+  game.scope.powerRef.current = .74;
+  game.request();
   game.scope.powerRef.current = 0;
   game.ready();
   const process = load('processPreparedShot', { ...game.scope, fire: () => false });
@@ -157,7 +204,8 @@ test('a blocked deferred strike releases its captured power for the retry', () =
 
 test('prepared shot waits, restores captured controls and fires exactly once when the human is ready', () => {
   const game = harness();
-  game.request(0.74);
+  game.scope.powerRef.current = .74;
+  game.request();
   game.scope.aimDirRef.current.set(-1, 0);
   game.scope.spinRequestRef.current = { x: -0.1, y: 0.3 };
   game.scope.spinRef.current = { x: 0, y: 0 };
@@ -183,7 +231,7 @@ test('prepared shot waits, restores captured controls and fires exactly once whe
 
 for (const [reason, invalidate] of [
   ['turn changed', game => { game.scope.frameRef.current.activePlayer = 'B'; }],
-  ['HUD ownership changed', game => { game.scope.hudRef.current.turn = 1; }],
+  ['HUD ownership changed', game => { game.scope.hudRef.current.turn = 0; }],
   ['cue position changed', game => { game.scope.cue.pos.x += 0.01; }],
   ['another ball started moving', game => { game.objectBall.vel.x = 0.1; }],
   ['another shot started', game => { game.scope.shootingRef.current = true; }],
@@ -238,29 +286,30 @@ for (const [label, players] of [
   });
 }
 
-test('a stalled stance cannot postpone a confirmed local shot indefinitely', () => {
+test('a stalled AI stance requests another plan without forcing a stroke', () => {
   const game = harness();
   const before = performance.now();
-  assert.equal(game.request(0.6), true);
+  game.scope.powerRef.current = .6;
+  assert.equal(game.request(), true);
   const request = game.scope.shotPreparationRef.current;
   assert.ok(request.deadline >= before + 650);
   assert.ok(request.deadline <= performance.now() + 650);
   request.deadline = 0;
   game.process();
   game.process();
-  assert.equal(game.fireCalls.length, 1);
-  assert.equal(game.fireCalls[0].power, 0.6);
+  assert.equal(game.fireCalls.length, 0);
+  assert.equal(game.scope.retries, 1);
   assert.equal(game.scope.shotPreparationRef.current, null);
 });
 
-for (const turn of [0, 1]) test(`placed cue and a long approach wait for seat ${turn} without losing the release`, () => {
+test('the AI can wait through a long approach without losing its plan', () => {
   const game = harness();
   const { scope } = game;
-  scope.hudRef.current = { turn, inHand: turn === 0 };
-  scope.frameRef.current.activePlayer = turn ? 'B' : 'A';
+  scope.hudRef.current = { turn: 1, inHand: false };
+  scope.frameRef.current.activePlayer = 'B';
   scope.referencePlayers.extendAddress = request => { request.deadline = performance.now() + 650; };
   scope.powerRef.current = .5;
-  assert.equal(game.request(turn ? null : .5), true);
+  assert.equal(game.request(), true);
   scope.shotPreparationRef.current.deadline = 0;
   game.process();
   assert.equal(game.fireCalls.length, 0);
@@ -282,4 +331,35 @@ test('a replay during an AI walk requests a fresh visit instead of losing the tu
   game.process();
   assert.equal(scope.retries, 1);
   assert.equal(game.fireCalls.length, 0);
+});
+
+
+test('local handoff aligns to the new white immediately at the selected height and preserves manual views', () => {
+  const calls = [];
+  const ref = current => ({ current });
+  const scope = {
+    humanPlayers: { enabled: ref(true) }, localSeatRef: ref('B'),
+    cue: { active: true }, cameraRef: ref({}), sphRef: ref({}),
+    topViewRef: ref(false), lookModeRef: ref(false), cueGalleryStateRef: ref(null),
+    inHandPlacementModeRef: ref(false), replayPlaybackRef: ref(null),
+    aimDirRef: ref(new THREE.Vector2(0, 1)), playerHeightRef: ref(.35),
+    cancelCameraBlendTween: () => calls.push('stop'),
+    alignStandingCameraToAim: (ball, direction) => calls.push(ball, direction),
+    applyCameraBlend: height => calls.push(height)
+  };
+  const handoff = load('keepLocalCueView', scope);
+  const visit = { activePlayer: 'B' };
+  assert.equal(handoff(visit, false), true);
+  assert.deepEqual(calls, ['stop', scope.cue, scope.aimDirRef.current, .35]);
+  calls.length = 0;
+  assert.equal(handoff({ activePlayer: 'A' }, false), false);
+  assert.equal(handoff(visit, true), true);
+  for (const manual of [scope.topViewRef, scope.lookModeRef, scope.replayPlaybackRef, scope.inHandPlacementModeRef]) {
+    manual.current = true;
+    assert.equal(handoff(visit, false), true);
+    manual.current = false;
+  }
+  scope.humanPlayers.enabled.current = false;
+  assert.equal(handoff(visit, false), false);
+  assert.deepEqual(calls, []);
 });

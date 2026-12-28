@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CFG, type HumanMotionFrame, type HumanRig } from './poolRoyalReferenceHuman.ts';
 import { relaxArmRoll, solveArm, type BridgeMotion } from './poolRoyalPlayerPose.ts';
 
+export const LIVE_BILLIARD_WALK_PACE = 1.95;
 const UP = new THREE.Vector3(0, 1, 0);
 const clamp = THREE.MathUtils.clamp;
 export const shortestPoolRoyalTurn = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));

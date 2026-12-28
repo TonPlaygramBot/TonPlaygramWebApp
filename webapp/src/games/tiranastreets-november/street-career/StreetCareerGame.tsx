@@ -575,7 +575,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
           </div>
           <footer>
             {!driving && !flying && <meter min={0} max={100} value={participating?.stamina ?? view.body.stamina} aria-label="Stamina"/>}
-            {view.settings.showPerformance ? <output className="tsc-performance" aria-label="Performance statistics">{view.fps} FPS · p95 {view.metrics.p95} ms · {view.metrics.drawCalls} draws · {Math.round(view.metrics.triangles/1000)}k tris</output> : flying ? `${aircraft?.kind === 'jet' ? 'Fighter jet' : 'Helicopter'} · ${Math.round(aircraft?.y || 0)} m · ${Math.round(p.speed * 3.6)} km/h` : driving
+            {view.settings.showPerformance ? <output className="tsc-performance" aria-label="Performance statistics">{view.fps} FPS · p95 {view.metrics.p95} ms{view.metrics.gpuMs != null && ` · GPU ${view.metrics.gpuMs.toFixed(1)} ms`} · {view.metrics.drawCalls} draws · {Math.round(view.metrics.triangles/1000)}k tris</output> : flying ? `${aircraft?.kind === 'jet' ? 'Fighter jet' : 'Helicopter'} · ${Math.round(aircraft?.y || 0)} m · ${Math.round(p.speed * 3.6)} km/h` : driving
               ? `Steer: ${view.settings.leftHanded?'right':'left'} stick · Pedals: ${view.settings.leftHanded?'left':'right'}`
               : `Move: ${view.settings.leftHanded?'right':'left'} stick · Look: drag the view`}
             {storyPreview && !carried && !driving && !flying && p.weapon && (

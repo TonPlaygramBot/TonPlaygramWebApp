@@ -198,3 +198,35 @@ test('Snooker 3D button exits Look and overhead modes immediately', () => {
   assert.equal(lookModeRef.current, false);
   assert.deepEqual(state, { look: false, rail: false, top: false, updates: 1 });
 });
+
+test('Snooker returns to the cue line immediately at the selected height without moving manual views', () => {
+  const node = callbacks.get('restoreNextShotCamera');
+  const ref = current => ({current});
+  for (const seat of ['A', 'B']) {
+    const calls = [];
+    const c = {
+      cameraRef: ref({}), sphRef: ref({}), topViewRef: ref(false), lookModeRef: ref(false),
+      cueGalleryStateRef: ref(null), inHandPlacementModeRef: ref(false), replayPlaybackRef: ref(null),
+      localSeatRef: ref(seat), humanPlayers: {enabled: ref(true)}, cue: {active: true, pos: new THREE.Vector2(2, 4)},
+      playerHeightRef: ref(.32), aimDirRef: ref(new THREE.Vector2(0, 1)),
+      cancelCameraBlendTween: () => calls.push('cancel'),
+      alignStandingCameraToAim: (cue, aim) => calls.push([cue, aim]),
+      applyCameraBlend: height => calls.push(height),
+      animateCamera: () => calls.push('tween'),
+      THREE, cameraBoundsRef: ref(null), CAMERA: {minPhi: .1, maxPhi: 1.3},
+      BREAK_VIEW: {radius: 30}, clampOrbitRadius: a => a, clamp: THREE.MathUtils.clamp
+    };
+    const restore = vm.runInNewContext(source.slice(node.start, node.end), c);
+    restore({activePlayer: seat}, false);
+    assert.deepEqual(calls, ['cancel', [c.cue, c.aimDirRef.current], .32]);
+    calls.length = 0;
+    for (const flag of ['topViewRef','lookModeRef','cueGalleryStateRef','inHandPlacementModeRef','replayPlaybackRef']) {
+      c[flag].current = flag === 'cueGalleryStateRef' ? {active: true} : true;
+      restore({activePlayer: seat}, false);
+      c[flag].current = false;
+      assert.deepEqual(calls, [], flag);
+    }
+    restore({activePlayer: seat === 'A' ? 'B' : 'A'}, false);
+    assert.deepEqual(calls, [1, 'tween'], 'standard opponent camera is unaffected');
+  }
+});

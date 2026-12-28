@@ -595,6 +595,7 @@ export class StreetCareerRuntime {
     if (!this.storyPreview&&!this.royalePreview&&Object.hasOwn(patch,'neutralDetailPreference'))
       this.renderer.humans.setNeutralDetailPreference(this.settings.neutralDetailPreference);
     if (patch.quality) this.renderer.setQuality(this.settings.quality);
+    if (patch.showPerformance === false) this.renderer.stopGpuTiming();
     this.renderer.targetFps = this.settings.targetFps;
     this.renderer.settings = this.settings;
     this.renderer.vehicleView = this.settings.drivingView;

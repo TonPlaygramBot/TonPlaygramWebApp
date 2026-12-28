@@ -82,3 +82,32 @@ export function prepareCityAssetTextures(
     texture.needsUpdate = true;
   }
 }
+
+/** The city GLB stays attached for the lifetime of the scene. Borrow its
+ * prepared samplers directly whenever they already match the shell UVs.
+ * Only independent UV overrides belong to the replaceable facade palette.
+ * Retain the prepared anisotropy: changing it on a roughness clone would
+ * make WebGLTextures upload another copy of the same mip chain. */
+export function applyCityShellMaps(
+  material: T.MeshStandardMaterial,
+  surface: T.MeshStandardMaterial,
+  worldTextures: Set<T.Texture>,
+) {
+  for (const key of ['map', 'normalMap', 'roughnessMap'] as const) {
+    const original = surface[key];
+    if (!original) continue;
+    if (original.wrapS === T.RepeatWrapping && original.wrapT === T.RepeatWrapping &&
+        original.repeat.x === 1 && original.repeat.y === 1) {
+      material[key] = original;
+      continue;
+    }
+    const texture = original.clone();
+    texture.wrapS = texture.wrapT = T.RepeatWrapping;
+    texture.repeat.set(1, 1);
+    material[key] = texture;
+    worldTextures.add(texture);
+  }
+  material.normalScale.set(0.45, 0.45);
+  material.roughness = 0.85;
+  material.needsUpdate = true;
+}

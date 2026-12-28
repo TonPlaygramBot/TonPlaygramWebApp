@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import { parse } from '@babel/parser';
 import * as THREE from '../webapp/node_modules/three/build/three.cjs';
 import { PowerSlider } from '../power-slider.js';
-import { deliverOrQueueSnookerShot } from '../webapp/src/pages/Games/snookerShotRelease.js';
+import { releaseSnookerShot } from '../webapp/src/pages/Games/snookerShotRelease.js';
 import { resolvePoolRoyalReleasePower, resolveSnookerRoyalShotPowerScale } from '../webapp/src/pages/Games/poolRoyaleShotState.js';
 import { inspectSnookerDirectContact } from '../webapp/src/utils/snookerVisibility.js';
 import {
@@ -301,10 +301,9 @@ function rig() {
     _playShotAnimation: () => {},
     animateToMin: () => {},
     onCommit: (p) =>
-      deliverOrQueueSnookerShot({
+      releaseSnookerShot({
         fire: context.fire,
-        power: p / 100,
-        pendingRef: { current: null }
+        power: p / 100
       })
   });
   return {

@@ -11,7 +11,7 @@ Weapons use independent world transforms and palm/foregrip contact targets. Each
 - Editable source: `assets-source/ludo-presentation.blend`, organized into named collections (truck visible initially).
 - Rebuild geometry with Blender 4.0: `blender --background --factory-startup --python tools/blender/ludo_presentation.py`.
 - Rebuild sounds: `python tools/blender/ludo_audio.py`.
-- Exports: `webapp/public/assets/ludo/presentation/*.glb` and `webapp/src/assets/ludo-presentation.json`.
+- Exports: `webapp/public/assets/ludo/presentation/*.glb` `webapp/src/assets/ludo-presentation.json` (Ludo-only meshes) and `webapp/src/assets/ludo-shared.json` (material palette and missile shared with Tirana). Regenerate both JSON files together.
 - Mesh data is indexed and grouped by material for Three.js; factory instances dispose their own resources.
 - 23 mesh variants cover projectiles, open casings, 6x6 truck, missile, delta-wing drone, and separate propeller. Existing weapon profiles supply the per-weapon dimensions and caliber metadata.
 

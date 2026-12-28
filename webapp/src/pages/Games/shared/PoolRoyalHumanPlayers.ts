@@ -27,7 +27,7 @@ import {
 } from './cueReachEquipment.ts';
 import { resolveSafeBridgeAnchor, type BridgeBounds, type BridgeObstacle } from './poolRoyalBridgeSafety.ts';
 import {
-  advancePoolRoyalMovement, createPoolRoyalMovement, createPoolRoyalFeet, shortestPoolRoyalTurn,
+  LIVE_BILLIARD_WALK_PACE, advancePoolRoyalMovement, createPoolRoyalMovement, createPoolRoyalFeet, shortestPoolRoyalTurn,
   plantPoolRoyalFeet, settlePoolRoyalRearGrip, relaxPoolRoyalFreeArm,
   type PoolRoyalMovement, type PoolRoyalFeet
 } from './poolRoyalHumanMovement.ts';
@@ -496,7 +496,7 @@ export class PoolRoyalHumanPlayers {
       // Both live seats walk at a brisk pace. The gait follows distance so
       // accelerating between shots doesn't speed up the stroke or pickup.
       const motion = player.movement ? advancePoolRoyalMovement(player.movement, rootTarget, yaw,
-        tableW, tableL, dt, human.poseT, state === 'striking' || pickingUp, this.options.liveEquipment ? 1.6 : 1) : undefined;
+        tableW, tableL, dt, human.poseT, state === 'striking' || pickingUp, this.options.liveEquipment ? LIVE_BILLIARD_WALK_PACE : 1) : undefined;
       if (player.movement && state === 'dragging' && !player.movement.settled && !adjusting) state = 'idle';
       // The 52-joint rigs need the usual knee bend on both tables to keep
       // their soles planted. Preserve Snooker's original player and camera.
