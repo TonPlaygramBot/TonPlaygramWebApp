@@ -257,7 +257,7 @@ export function arenaFloorResolution(renderer,game,preset,device=globalThis.navi
     Number.isFinite(device?.deviceMemory) && device.deviceMemory>=8 &&
     device.connection?.saveData!==true ? 2048 : 1024;
 }
-const scannedBoardFloorGames=new Set(['Chess Battle Royal','Domino Royal','OLIGARCHS','Backgammon','Snake & Ladder','Four in Row Royal','Murlan Royale','Texas Hold’em','Checkers Battle Royal','Ludo Battle Royal']);
+const scannedBoardFloorGames=new Set(['Chess Battle Royal','Domino Royal','Backgammon','Snake & Ladder','Four in Row Royal','Murlan Royale','Texas Hold’em','Checkers Battle Royal','Ludo Battle Royal']);
 // Keep the spectator seats independent of the host's render resolution.
 // Their packed fabric adds one 512px sampler per hall, never per chair.
 export function detailedTableArena(renderer, game, preset, device=globalThis.navigator) {

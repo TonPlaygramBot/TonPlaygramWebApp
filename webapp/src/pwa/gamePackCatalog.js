@@ -6,7 +6,7 @@ export const GAME_PACK_COMPLETE_PATH = '/pwa/game-packs/.complete';
 const GAME_PACK_METADATA_CACHE = `${GAME_PACK_CACHE_PREFIX}metadata-v1`;
 // Old offline metadata must not offer games removed from the app. Keep their
 // downloaded asset caches intact because Racing can reuse the shared city files.
-const RETIRED_GAME_PACK_IDS = new Set(['tirana-streets', 'jetski-royal']);
+const RETIRED_GAME_PACK_IDS = new Set(['tirana-streets', 'jetski-royal', 'oligarchs']);
 export const FALLBACK_GAME_PACK_CATALOG = Object.freeze({
   schemaVersion: 1, source: 'runtime-fallback',
   packs: GAME_PACK_DEFINITIONS.map(definition => ({

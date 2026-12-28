@@ -24,7 +24,6 @@ import { createKartStakeService } from './services/kartStake.js';
 import KartMatch from './models/KartMatch.js';
 import { createAirHockeyElimination } from './services/airHockeyElimination.js';
 import { createBackgammon } from './services/backgammon.js';
-import { createOligarchs } from './services/oligarchs.js';
 import { createTennisRoyal } from './services/tennisRoyal.js';
 import { LudoBattleGame } from './logic/ludoBattleGame.js';
 import { GameRoomManager } from './gameEngine.js';
@@ -755,12 +754,6 @@ const airElimination = createAirHockeyElimination();
 const backgammon = createBackgammon({
   onInactive(tableId) {
     const raw = `live-backgammon-${tableId}`;
-    pruneBilliardLiveMembers(raw, normalizeLiveChatRoomId(raw), parseBilliardLiveRoom(raw));
-  }
-});
-const oligarchs = createOligarchs({
-  onInactive(tableId) {
-    const raw = `live-oligarchs-${tableId}`;
     pruneBilliardLiveMembers(raw, normalizeLiveChatRoomId(raw), parseBilliardLiveRoom(raw));
   }
 });
@@ -2375,13 +2368,12 @@ function normalizeLiveChatRoomId(roomId) {
 }
 
 function parseBilliardLiveRoom(raw) {
-  const match = /^live-(poolroyale|snookerroyale|backgammon|oligarchs)(?:-(.*))?$/.exec(raw);
+  const match = /^live-(poolroyale|snookerroyale|backgammon)(?:-(.*))?$/.exec(raw);
   return match ? { gameType: match[1], tableId: match[2] || '' } : null;
 }
 function billiardLiveAccount(socket, room, tableMap, now = Date.now()) {
   if (!socket?.connected || !room?.tableId) return null;
   if (room.gameType === 'backgammon') return backgammon.liveAccount(socket, room.tableId, now);
-  if (room.gameType === 'oligarchs') return oligarchs.liveAccount(socket, room.tableId, now);
   const auth = socket.data?.socialAuth;
   const accountId = String(auth?.auth?.accountId || '');
   const table = tableMap.get(room.tableId);
@@ -2474,7 +2466,6 @@ io.on('connection', (socket) => {
   racingExplore.attach(socket);
   airElimination.attach(socket);
   backgammon.attach(socket);
-  oligarchs.attach(socket);
   tennisRoyal.attach(socket);
   tabletennisRoyal.attach(socket);
   const authAccountId = resolveTpcIdentity(socket.handshake?.auth || {});
@@ -3752,6 +3743,11 @@ io.on('connection', (socket) => {
     const normalizedRoomId = normalizeLiveChatRoomId(roomId);
     if (!normalizedRoomId) return;
 
+    // Stale clients must not turn a retired private table into a public room.
+    if (/^live-oligarchs(?:-|$)/i.test(String(roomId).trim())) {
+      socket.emit('liveChat:room-full', { roomId: String(roomId), message: 'This game is no longer available.' });
+      return;
+    }
     let privateUser = null;
     if (String(roomId).trim().startsWith('friend-call-')) {
       try {
@@ -3785,11 +3781,10 @@ io.on('connection', (socket) => {
       socket.emit('liveChat:room-full', { roomId: String(roomId), message: 'This call is already open on another device.' });
       return;
     }
-    const twoPlayerMatch = billiardRoom && billiardRoom.gameType !== 'oligarchs';
-    if (!room.has(socket.id) && room.size >= (privateUser || twoPlayerMatch ? 2 : 4)) {
+    if (!room.has(socket.id) && room.size >= (privateUser || billiardRoom ? 2 : 4)) {
       socket.emit('liveChat:room-full', {
         roomId: String(roomId),
-        message: twoPlayerMatch ? 'This match call already has two players.' : 'This live video room already has four players.'
+        message: billiardRoom ? 'This match call already has two players.' : 'This live video room already has four players.'
       });
       return;
     }

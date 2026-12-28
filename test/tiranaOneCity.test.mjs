@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {CITY_VENUES} from '../webapp/src/games/tiranastreets-november/street-career/city/venues.mjs';
+import {CITY_VENUES, careerReturnRoute, returningTable} from '../webapp/src/games/tiranastreets-november/street-career/city/venues.mjs';
 import {cityEvents, localEvent, applyCityTraffic, updateHosts} from '../webapp/src/games/tiranastreets-november/street-career/city/events.mjs';
 import {hosts, normalizeCity, actInCity, resolveEvent, contactAt, periods} from '../webapp/src/games/tiranastreets-november/street-career/city/careerCity.mjs';
 import {createCampaign,CHAPTER_IDS} from '../webapp/src/games/tiranastreets-november/street-career/campaignCore.mjs';
@@ -49,8 +49,8 @@ test('New halls use the live catalogue without duplicating contact NPCs or reope
   const player={health:100};
   assert.equal(CITY_VENUES.length,29);
   const games=new Set(CITY_VENUES.flatMap(v=>v.games.map(g=>g.slug)));
-  assert.equal(games.size,16);
-  assert.equal(club('pazari').games.find(g=>g.slug==='oligarchs')?.route,'/games/oligarchs/lobby');
+  assert.equal(games.size,15);
+  assert.equal(games.has('oligarchs'),false);
   assert.equal(club('pazari').games.find(g=>g.slug==='backgammon')?.route,'/games/backgammon/lobby');
   assert.equal([...games].some(id=>/golf|bowling/i.test(id)),false);
   for(const branch of CITY_VENUES.filter(v=>v.home)){
@@ -59,6 +59,16 @@ test('New halls use the live catalogue without duplicating contact NPCs or reope
     assert.equal(visit(city,player,branch.id,'meet'),false);
   }
   assert.equal(city.xp,0);
+});
+
+test('Returning to Pazari after retirement never opens another table at a stale index',()=>{
+  const player=walk({},club('pazari'));
+  const stale=new URLSearchParams('returnVenue=pazari&returnGame=oligarchs');
+  assert.equal(returningTable(player,stale),null);
+  assert.equal(careerReturnRoute('pazari','oligarchs').includes('returnGame'),false);
+  const active=new URLSearchParams(careerReturnRoute('pazari','backgammon').split('?')[1]);
+  const {place,index}=returningTable(player,active);
+  assert.equal(place.games[index].slug,'backgammon');
 });
 
 test('Club jobs require two on-foot visits, persist across sessions and grant only XP',()=>{

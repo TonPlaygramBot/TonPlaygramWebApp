@@ -4,11 +4,9 @@ import * as T from '../webapp/node_modules/three/build/three.module.js';
 import { GLTFLoader } from '../webapp/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
 import { createArena as backgammon } from '../webapp/src/games/backgammon/arena.js';
 import { BOARD_SCALE } from '../webapp/src/games/backgammon/perspective.mjs';
-import { createArena as oligarchs } from '../webapp/src/games/oligarchs/arena.js';
 
 for (const [name, createArena, width, depth, count] of [
-  ['Backgammon', backgammon, 1.4 * BOARD_SCALE, 1.12 * BOARD_SCALE, 2],
-  ['OLIGARCHS', oligarchs, 1.38, 1.38, 4]
+  ['Backgammon', backgammon, 1.4 * BOARD_SCALE, 1.12 * BOARD_SCALE, 2]
 ]) {
   test(name + ' supports the whole case on cloth and clears every Snake-size chair', (t) => {
     // Furniture is in place before the first GLB is available. The arena

@@ -72,7 +72,7 @@ const localRoles = new Map([
   ['kartroyale','sport-local-opponent'],
   ['poolroyale','sport-local-opponent'], ['snookerroyale','sport-local-opponent'],
   ...['texasholdem','snake','fourinrowroyale','checkersbattleroyal','chessbattleroyal',
-      'domino-royal','murlanroyale','ludobattleroyal','backgammon','oligarchs'].map(slug=>[slug,'board-local-opponent'])
+      'domino-royal','murlanroyale','ludobattleroyal','backgammon'].map(slug=>[slug,'board-local-opponent'])
 ]);
 function admitted(slug,role,c){
   if(!slugs.has(slug) || !withinBudget(c) || byId.get(c.id)!==c) return false;

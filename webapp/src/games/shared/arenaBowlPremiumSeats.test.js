@@ -109,7 +109,7 @@ test('table halls opt into the same scanned grandstand without extra render obje
   const { detailedTableArena } = await import('./arenaGraphics.js');
   const renderer = { isWebGLRenderer: true, capabilities: { isWebGL2:true, maxTextureSize: 4096 } };
   const T = { ...THREE, TextureLoader:class{load(_url,done){const t=new THREE.Texture();done(t);return t;}} };
-  for (const game of ['Chess Battle Royal','Checkers Battle Royal','Backgammon','OLIGARCHS',
+  for (const game of ['Chess Battle Royal','Checkers Battle Royal','Backgammon',
     'Domino Royal','Murlan Royale','Texas Hold’em','Four in Row Royal','Ludo Battle Royal','Snake & Ladder']) {
     const detailed = detailedTableArena(renderer,game,'fhd60',{deviceMemory:4});
     assert.equal(detailed,true,game);

@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 const server = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
 const hook = readFileSync(new URL('../../webapp/src/hooks/useLiveVideoChat.js', import.meta.url), 'utf8');
-function serverHarness(oligarchs) {
+function serverHarness(backgammon) {
   const helper = server.slice(server.indexOf('function normalizeLiveChatRoomId('), server.indexOf('const billiardLiveSweep'));
   const handlers = server.slice(server.indexOf("  socket.on('liveChat:join'"), server.indexOf("  socket.on('friendCall:invite'"));
-  return new Function('oligarchs',`
+  return new Function('backgammon',`
     const liveChatRooms=new Map(), tableMap=new Map(), io={sockets:{sockets:new Map()}};
     const sendLiveChatPeers=(room,excluded,e,p)=>{for(const sid of liveChatRooms.get(room)?.keys()||[])if(sid!==excluded)io.sockets.sockets.get(sid)?.emit(e,p)};
     const emitDirectSocket=(io,sid,e,p)=>io.sockets.sockets.get(sid)?.emit(e,p);
@@ -21,7 +21,7 @@ function serverHarness(oligarchs) {
       return {socket,h,events};
     }
     return {socketFor,tableMap,liveChatRooms,removeSocketFromLiveChat,pruneSocketBilliardLiveMembership};
-  `)(oligarchs);
+  `)(backgammon);
 }
 test('billiard room requires strict proof, canonical game/table seat, room, and no duplicate device; signal and cleanup follow verified members', async()=>{
   const h=serverHarness(), roomId='live-snookerroyale-t', key='livechat:'+roomId;
@@ -91,30 +91,46 @@ test('secured call hook ignores wrong-room events and releases local resources f
   r=clientHarness();r.handleSocketDisconnect();assert.equal(r.state.stopped,1);
   r=clientHarness(false);r.handleRoomFull(wrong);assert.equal(r.state.stopped,0);assert(r.state.err);
 });
-test('OLIGARCHS call holds four verified seats, excludes outsiders and revokes expired members', async () => {
-  const roomId = 'live-oligarchs-TABLE2';
+test('retired Oligarchs rooms reject legacy clients instead of opening a public call', async () => {
+  const h = serverHarness();
+  for (const roomId of ['live-oligarchs', 'live-oligarchs-TABLE2', ' live-OLIGARCHS-TABLE2 ']) {
+    for (const id of ['guest', 'verified']) {
+      const player = h.socketFor(id, id === 'verified' ? id : null);
+      await player.h['liveChat:join']({ roomId });
+      assert.equal(player.events.at(-1)[0], 'liveChat:room-full');
+      assert.equal(player.socket.rooms.size, 0);
+    }
+    assert.equal(h.liveChatRooms.size, 0);
+  }
+});
+
+test('Backgammon call holds two verified seats, excludes outsiders and revokes expired members', async () => {
+  const roomId = 'live-backgammon-TABLE2';
   const key = 'livechat:' + roomId;
-  const active = new Set(['a', 'b', 'c', 'd']);
+  const active = new Set(['a', 'b', 'c']);
   const h = serverHarness({
     liveAccount(socket, code) {
       return code === 'TABLE2' && active.has(socket.id) ? socket.data.playerId : null;
     }
   });
-  const [a, b, c, d, x] = ['a', 'b', 'c', 'd', 'x'].map(id => h.socketFor(id, id));
+  const [a, b, c, x] = ['a', 'b', 'c', 'x'].map(id => h.socketFor(id, id));
   const join = p => p.h['liveChat:join']({ roomId });
   await join(x);
   assert.equal(x.events.at(-1)[0], 'liveChat:room-full');
-  for (const p of [a, b, c, d]) await join(p);
-  assert.equal(h.liveChatRooms.get(key).size, 4);
+  await join(a);
+  await join(b);
+  await join(c);
+  assert.equal(c.events.at(-1)[0], 'liveChat:room-full');
+  assert.equal(h.liveChatRooms.get(key).size, 2);
   assert(!a.socket.rooms.has(key));
-  assert.equal(d.events.at(-1)[1].participants.length, 3);
-  assert(d.events.at(-1)[1].participants.every(p => !p.accountId));
+  assert.equal(b.events.at(-1)[1].participants.length, 1);
+  assert(b.events.at(-1)[1].participants.every(p => !p.accountId));
   const signal = { roomId, targetSocketId: 'a', data: { type: 'offer' } };
-  d.h['liveChat:signal'](signal);
+  b.h['liveChat:signal'](signal);
   assert.equal(a.events.at(-1)[0], 'liveChat:signal');
-  active.delete('d');
-  d.h['liveChat:signal'](signal);
+  active.delete('b');
+  b.h['liveChat:signal'](signal);
   assert.equal(a.events.at(-1)[0], 'liveChat:peer-left');
-  assert.equal(d.events.at(-1)[0], 'liveChat:room-full');
-  assert.equal(h.liveChatRooms.get(key).size, 3);
+  assert.equal(b.events.at(-1)[0], 'liveChat:room-full');
+  assert.equal(h.liveChatRooms.get(key).size, 1);
 });

@@ -6,7 +6,7 @@ import gamesCatalog, { inviteGamesCatalog } from '../config/gamesCatalog.js';
 import { GAME_PACK_DEFINITIONS } from './gamePackDefinitions.js';
 import { generateGamePackManifests } from '../../scripts/generate-game-pack-manifests.mjs';
 
-const retiredSlugs = ['jetskiroyal', 'blackwater', 'bowling-royale', 'snow-sled'];
+const retiredSlugs = ['jetskiroyal', 'blackwater', 'bowling-royale', 'snow-sled', 'oligarchs'];
 const LOCAL_TIRANA_SLUG = 'tiranastreets';
 
 afterEach(() => {
@@ -20,7 +20,7 @@ describe('retired games and the retained Racing city', () => {
       expect(catalog.some(game => retiredSlugs.includes(game.slug))).toBe(false);
       expect(catalog.some(game => game.slug === 'kartroyale')).toBe(true);
     }
-    expect(GAME_PACK_DEFINITIONS.some(pack => ['tirana-streets', 'jetski-royal'].includes(pack.id))).toBe(false);
+    expect(GAME_PACK_DEFINITIONS.some(pack => ['tirana-streets', 'jetski-royal', 'oligarchs'].includes(pack.id))).toBe(false);
     expect(GAME_PACK_DEFINITIONS.some(pack => pack.gameSlugs.some(slug => retiredSlugs.includes(slug)))).toBe(false);
   });
 
