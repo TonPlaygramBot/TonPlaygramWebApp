@@ -4,7 +4,9 @@ import {INTERNATIONAL_HOTEL_WAY} from '../../tirana-city-source/internationalHot
 
 const asset='/assets/tirana-streets/career-square/hotel-entrance.glb';
 const loadEntrance=async (signal:AbortSignal)=>{
-  const loader=new CityAssetLoader(signal);
+  // Only requested after entry and within the hotel's approach band. Use the
+  // next free lane before distant props, without cancelling in-flight models.
+  const loader=new CityAssetLoader(signal,'nearby');
   // Texture-free Meshopt GLB. No KTX2 transcoder or material ownership shared with the shell.
   try{return (await loader.loadAsync(asset)).scene;}
   finally{loader.dispose();}

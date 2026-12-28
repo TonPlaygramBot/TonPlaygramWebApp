@@ -76,8 +76,31 @@ export function internationalHotelExterior(p:number[][],add:Add,weather?:StreetG
     const f=face(e),wide=front||e.nz>.9||e.nx<-.94;
     const w=e.length-.18,bays=Math.max(1,Math.round(w/3.0));
     for(const [y,h] of [[2.68,3.16],[7.0,2.62],[10.0,1.35]]){
-      o.pane(f,y>9?dark:glassSide,0,y,w,h,.027);
-      for(let j=1;j<bays;j++)o.pane(f,frame,(j/bays-.5)*w,y,.12,h,.043);
+      const lobby=front&&weather&&y===2.68;
+      if(lobby){
+        // Six bays match export_career_square.py. Cut the ribbon instead of
+        // stacking a second face on it. All tiles share the 27 mm plane, behind
+        // the near GLB's opaque backing (56 mm). Reuse existing colour batches.
+        const half=4.425, jamb=4.026;
+        for(const side of [-1,1]){
+          const width=w/2-half;
+          o.pane(f,glassSide,side*(half+width/2),y,width,h,.027);
+          o.pane(f,slab,side*(half+jamb)/2,2.02,half-jamb,3.7,.027);
+        }
+        o.pane(f,slab,0,4.065,2*half,.39,.027);
+        o.pane(f,stone,0,.2175,2*jamb,.095,.027);
+        o.pane(f,stone,0,2.93,2*jamb,.08,.027);
+        for(const [mid,height] of [[1.5775,2.625],[3.42,.9]]){
+          for(let i=-3;i<=3;i++){
+            o.pane(f,stone,i*1.33,mid,.072,height,.027);
+            if(i<3)o.pane(f,dark,(i+.5)*1.33,mid,1.258,height,.027);
+          }
+        }
+      }else o.pane(f,y>9?dark:glassSide,0,y,w,h,.027);
+      for(let j=1;j<bays;j++){
+        const u=(j/bays-.5)*w;
+        if(!lobby||Math.abs(u)>4.485)o.pane(f,frame,u,y,.12,h,.043);
+      }
     }
     o.ledge(f,stone,0,11.5,w+.14,.48,wide?.82:.19,.01);
     o.ledge(f,slab,0,8.72,w+.16,.39,wide?.61:.12,.01);
