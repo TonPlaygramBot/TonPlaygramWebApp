@@ -39,4 +39,16 @@ export function festivalCharm(kind:Charm,add:(g:T.BufferGeometry,hue:number,x:nu
     }
     add(new T.OctahedronGeometry(.035),gold,0,.114,0);
   }
+  if (kind==='Violet comet' || kind==='Ruby lantern') {
+    // A raised firework pictogram, baked into the enamel draw. It travels
+    // with the skin, never as an extra simulation or projectile.
+    const outline=new T.Shape();
+    outline.moveTo(0,.083);
+    for(const [x,y] of [[.027,.045],[.015,.045],[.015,-.025],[.027,-.052],
+      [0,-.04],[-.027,-.052],[-.015,-.025],[-.015,.045],[-.027,.045]]) outline.lineTo(x,y);
+    outline.closePath();
+    const badge=new T.ExtrudeGeometry(outline,{depth:.012,bevelSize:.002,bevelThickness:.002,bevelSegments:1});
+    add(badge.rotateY(Math.PI*.32),gold,.056,.007,.031);
+    add(new T.OctahedronGeometry(.014).scale(1,2,1),kind==='Violet comet'?0x39e6ff:cream,.071,.019,.04);
+  }
 }
