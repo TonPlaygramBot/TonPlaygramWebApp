@@ -112,28 +112,37 @@ function layout({street,mx,mz,edges},graph,lanePoint,clearStreetPoint) {
     posts.push(post);
     if (posts.length===2) break;
   }
-  // Trace through survey points to the last real turn. Cars must choose
-  // an open branch there, before they enter a one-way approach with no exit.
-  const avoid=new Set(blocked.keys());
+  return {blocked,posts,avoid:approaches(graph,incoming,blocked,false),
+    busAvoid:approaches(graph,incoming,blocked,true)};
+}
+
+// Trace the closure to the last usable turn for each vehicle class. A narrow
+// side street can let a car escape while leaving a bus stuck at the cordon.
+function approaches(graph,incoming,blocked,bus) {
+  const avoid=new Set();
+  for (const edge of blocked.keys()) if (!bus || edge.busLane) avoid.add(edge);
   for (const edge of avoid) {
     if (blocked.get(edge)===0) continue;
     const exits=graph.links[edge.from];
     for (const previous of incoming.get(edge.from) || []) {
-      if (!exits.some(e=>e.to!==previous.from && !avoid.has(e))) avoid.add(previous);
+      if (bus && !previous.busLane) continue;
+      if (!exits.some(e=>e.to!==previous.from && (!bus || e.busLane) && !avoid.has(e)))
+        avoid.add(previous);
     }
   }
-  return {blocked,posts,avoid};
+  return avoid;
 }
 
 export function trafficDiversions(state,graph,lanePoint,clearStreetPoint) {
   const calendar=calendars.get(state);
   if (!calendar || calendar.plan) return calendar?.plan;
-  const blocked=new Map(), avoid=new Set();
+  const blocked=new Map(), avoid=new Set(), busAvoid=new Set();
   const sites=streetLayouts(calendar.streets,graph,lanePoint,clearStreetPoint);
   for (const street of calendar.streets) {
     const site=sites.get(street.district);
     for (const [edge,t] of site.blocked) blocked.set(edge,Math.min(t,blocked.get(edge)??1));
     for (const edge of site.avoid) avoid.add(edge);
+    for (const edge of site.busAvoid) busAvoid.add(edge);
     for (const [i,post] of site.posts.entries()) {
       const id='march-traffic-'+street.district+'-'+i;
       if (state.npcs.some(n=>n.id===id)) continue;
@@ -141,7 +150,7 @@ export function trafficDiversions(state,graph,lanePoint,clearStreetPoint) {
         motion:'idle',anim:'signal-stop',speed:0,health:100,weapon:null,downUntil:0});
     }
   }
-  calendar.plan={blocked,avoid};
+  calendar.plan={blocked,avoid,busAvoid};
   return calendar.plan;
 }
 
@@ -149,7 +158,7 @@ export function trafficDiversions(state,graph,lanePoint,clearStreetPoint) {
 // a new closure still need to clear it. The normal bus restrictions apply.
 export function openExits(plan, exits, from, bus) {
   const legal=exits.filter(edge=>!bus || edge.busLane);
-  for (const restricted of [plan.avoid,plan.blocked]) {
+  for (const restricted of [bus ? plan.busAvoid : plan.avoid,plan.blocked]) {
     const open=legal.filter(edge=>!restricted.has(edge));
     if (open.length) {
       const onward=open.filter(edge=>edge.to!==from);

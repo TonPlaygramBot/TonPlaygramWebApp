@@ -25,7 +25,8 @@ export class FollowCamera {
 
   update(camera: T.PerspectiveCamera, options: {
     key: string; anchor: Point; yaw: number; pitch: number; distance: number;
-    shoulder?: number; lookPitch?: number; lookYaw?: number; aimTarget?: Point; dt: number; cast: Cast; ground: (x: number, z: number) => number;
+    shoulder?: number; lookPitch?: number; lookYaw?: number; aimTarget?: Point; focusDistance?: number;
+    dt: number; cast: Cast; ground: (x: number, z: number) => number;
   }) {
     const o = options;
     const dt = Math.max(0, Math.min(.15, o.dt));
@@ -71,7 +72,9 @@ export class FollowCamera {
     const lookPitch = o.lookPitch ?? pitch;
     const lookYaw = o.lookYaw ?? o.yaw;
     this.desired.set(-Math.sin(lookYaw) * Math.cos(lookPitch), Math.sin(lookPitch), -Math.cos(lookYaw) * Math.cos(lookPitch));
-    const focus = o.aimTarget ? 1 : Math.max(.5, Math.min(60, o.cast(o.anchor, this.desired, 60)));
+    // Driving can focus down the road without pitching at each passing car.
+    // This changes only the look target, after the five boom clearance casts.
+    const focus = o.aimTarget ? 1 : o.focusDistance ?? Math.max(.5, Math.min(60, o.cast(o.anchor, this.desired, 60)));
     this.desired.multiplyScalar(focus).add(o.anchor);
     if (o.aimTarget) this.desired.copy(o.aimTarget);
     camera.lookAt(this.desired);

@@ -28,7 +28,9 @@ function release(root) {
 // The existing players remain responsive while we decode one GLB at a
 // time. Hosts take a replacement only between actions.
 export function loadLocalRivals(slug, seats, {
-  device = globalThis.navigator, random = Math.random, fetcher,
+  device = /** @type {{deviceMemory?:number, hardwareConcurrency?:number, connection?:{saveData?:boolean, effectiveType?:string}} | undefined} */ (globalThis.navigator),
+  random = Math.random,
+  fetcher = /** @type {((url:string, init?:RequestInit)=>Promise<Response>) | undefined} */ (undefined),
   parse = async bytes => (await new GLTFLoader().parseAsync(bytes, '')).scene,
   resize = typeof globalThis.createImageBitmap === 'function'
 } = {}) {

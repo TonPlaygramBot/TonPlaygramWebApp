@@ -57,6 +57,41 @@ describe('race drivetrain', () => {
     expect([flight.water,flight.grit,flight.rolling,flight.tire]).toEqual([0,0,0,0]);
   });
 
+  it('follows the fitted wet tyre, speed, slip and engine load independently',()=>{
+    const through=racer({x:10.5,z:1.5});
+    const wet=frame({wetRoad:true,wetDepth:[0,1]});
+    const left=driveMix(wet,through);
+    const right=driveMix({...wet,wetDepth:[1,0]},through);
+    expect(left.splashPan).toBeLessThan(0);
+    expect(right.splashPan).toBeGreaterThan(0);
+    expect(right.splash).toBe(left.splash);
+    expect(driveMix({...wet,wetDepth:[0,0]},through).splash).toBe(0);
+    expect(driveMix({...wet,wetDepth:[1,1]},through).splash).toBeGreaterThan(left.splash);
+    expect(driveMix({...wet,wetDepth:[0,.5]},through).splash).toBeLessThan(left.splash);
+    expect(driveMix({...wet,speed:8},{...through,speed:8}).splash).toBeLessThan(left.splash);
+    expect(driveMix(wet,{...through,drifting:true,velocityYaw:.3}).splash).toBeGreaterThan(left.splash);
+    expect(driveMix(wet,{...through,acceleration:17}).intake).toBeGreaterThan(left.intake);
+    for(const patch of [{hop:.12},{rollTime:.1},{itemHitImmunity:1.3},{airborne:true}]){
+      const airborne=driveMix(wet,{...through,...patch});
+      expect([airborne.splash,airborne.grit,airborne.tire,airborne.rolling]).toEqual([0,0,0,0]);
+      expect(airborne.wind).toBeGreaterThan(0);
+    }
+  });
+
+  it('moves a slower rival to the right as we pass on the left, then fades behind',()=>{
+    for(const yaw of [0,Math.PI/2,Math.PI,-Math.PI/3]){
+      const player=racer({speed:36,yaw});
+      const at=(d:number)=>rivalMix(player,racer({yaw,speed:20,
+        x:d*Math.sin(yaw)-2*Math.cos(yaw),z:d*Math.cos(yaw)+2*Math.sin(yaw)}));
+      expect(at(0).pan).toBeGreaterThan(.65);
+      expect(at(7).pan).toBeGreaterThan(0);
+      expect(at(-7).pan).toBeGreaterThan(0);
+      expect(at(-7).volume).toBeLessThan(at(7).volume);
+      expect(at(-12).volume).toBeLessThan(at(-7).volume);
+      expect(at(-40).volume).toBe(0);
+    }
+  });
+
   it('pans towards the on-screen side and lowers pitch as a rival recedes', () => {
     const player = racer();
     const approach = rivalMix(player,racer({speed:32,x:-1,z:-6}));
@@ -161,10 +196,16 @@ describe('Web Audio lifecycle', () => {
     for(let i=-5;i<7;i++){
       sound.update(frame({time:2+i/10,racers:[racer(),{...left,z:i},{...right,z:-i*.5}]}),true);
     }
-    expect(pans).toHaveLength(2);
+    expect(pans).toHaveLength(3); // two rivals, one shared road noise band
     expect(ctx.sources).toHaveLength(loops);
     expect(pans[0].setTargetAtTime.mock.calls.every(([pan])=>pan>0)).toBe(true);
     expect(pans[1].setTargetAtTime.mock.calls.every(([pan])=>pan<0)).toBe(true);
+    // A whole puddle can pass between two HUD frames.
+    sound.updateWetContact(racer(),[0,1]);
+    sound.updateWetContact(racer(),[1,0]);
+    sound.updateWetContact(racer(),[0,0]);
+    expect(pans[2].setTargetAtTime.mock.calls.map(([pan])=>Math.sign(pan))).toEqual([-1,1,0]);
+    expect(ctx.sources).toHaveLength(loops);
     sound.destroy();
     expect(ctx.sources.every(source=>source.stop.mock.calls.length)).toBe(true);
   });

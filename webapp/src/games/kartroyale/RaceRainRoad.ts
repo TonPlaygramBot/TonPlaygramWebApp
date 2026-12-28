@@ -1,10 +1,15 @@
 import {RACING_PUDDLE_HASH,RACING_PUDDLE_MASK,racingPuddleWater} from './raceWetContact.mjs';
+import {trackSurface} from './tyreBarrierCore.mjs';
+import type {Track} from './simulation.mjs';
 import type { MeshStandardMaterial } from 'three';
 
 /** Wet film and shallow puddles on the actual racing road, not floating
  * rectangles. This reuses the road draw, textures and existing PMREM sky.
  * Gameplay, slope, barriers and collision are not touched. */
-export function attachRaceRainRoad(material:MeshStandardMaterial) {
+export function attachRaceRainRoad(material:MeshStandardMaterial,track?:Track) {
+ // Reuse the kerb layer's cached road triangles. The procedural mask alone
+ // extends beyond the rendered asphalt onto dry shoulders and grass.
+ const road=track && trackSurface(track);
  const clock={value:0};
  const phase={
   tint:'#afb3b2',
@@ -46,7 +51,11 @@ normal=normalize(mix(normal,rrWaterNormal,rrWater*.88));
  material.customProgramCacheKey=()=> 'racing-asphalt-rain-v2';
  material.needsUpdate=true;
  return {
-  phase, sampleWater:racingPuddleWater,
+  phase,
+  sampleWater(x:number,z:number) {
+   const depth=racingPuddleWater(x,z);
+   return depth>0 && road && road.clearance(x,z,.01)>0 ? 0 : depth;
+  },
   update(seconds:number,animate:boolean) {
    clock.value=animate&&Number.isFinite(seconds)?seconds:0;
   }

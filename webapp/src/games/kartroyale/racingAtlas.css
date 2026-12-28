@@ -1,1 +1,49 @@
-.kr-atlas-launch{position:fixed;right:12px;top:150px;z-index:35;min-height:42px;padding:9px 12px;border:1px solid #849f9b;border-radius:9px;color:#edf4d8;background:#193b40;font:700 11px system-ui}.kr-atlas-dialog{width:min(94vw,660px);height:88dvh;max-height:88dvh;overflow:auto;padding:15px;border:1px solid #6d8b87;border-radius:14px;background:#122b35;color:#d9e8df;font-family:system-ui}.kr-atlas-dialog::backdrop{background:#07191fc7}.kr-atlas-dialog header{display:flex;justify-content:space-between;align-items:center;gap:10px}.kr-atlas-dialog h2{font-size:17px}.kr-atlas-dialog header button{min-height:44px;color:#e5efd0;background:#25434a;border:1px solid #6c8a90;border-radius:8px;padding:8px 12px}.kr-atlas-dialog p{font-size:12px;line-height:1.5}
+.rr-remake .kr-track-selector .kr-atlas-launch {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  justify-items: center;
+  gap: 2px;
+  padding: 5px;
+  border-color: #b8fa4366;
+  font: 800 9px/1 system-ui;
+  letter-spacing: .06em;
+}
+.kr-atlas-launch span { color: #ecf5f8; }
+.kr-atlas-dialog {
+  box-sizing: border-box;
+  width: min(96vw, 660px);
+  max-width: 96vw;
+  max-height: 92dvh;
+  padding: 0 12px 12px;
+  overscroll-behavior: contain;
+  border: 1px solid #425966;
+  border-radius: 16px;
+  background: #101a24;
+  color: #edf4fa;
+  color-scheme: dark;
+  font-family: system-ui, sans-serif;
+}
+.kr-atlas-dialog::backdrop { background: #050c15cd; }
+.kr-atlas-dialog header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 0;
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: #101a24;
+}
+.kr-atlas-dialog header span { color: #b8fa43; font: 800 10px/1.2 system-ui; letter-spacing: .12em; }
+.kr-atlas-dialog h2 { font-size: 16px; line-height: 1.2; margin: 2px 0; }
+.kr-atlas-dialog header button {
+  min-height: 44px;
+  color: #ecf5f8;
+  background: #223342;
+  border: 1px solid #516a7a;
+  border-radius: 10px;
+  padding: 8px 14px;
+  font: 700 14px system-ui;
+}
+.kr-atlas-dialog > p { font-size: 13px; line-height: 1.5; }

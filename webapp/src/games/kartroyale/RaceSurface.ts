@@ -1,4 +1,6 @@
+import type {RaceHeadlights} from './RaceHeadlights';
 import * as T from 'three';
+import type {RoadExposure} from '../tirana-environment/RoadExposure';
 import type {Track} from './simulation.mjs';
 import {circuitSides} from './trackEdges.mjs';
 import {ROAD_SURFACE_Y} from './roadFeel.mjs';
@@ -53,7 +55,7 @@ export function createRaceSurfaceGeometry(track:Track) {
 
 /** The event ribbon sits above the city asphalt. Apply the same finish there,
  * composing it before the rain film so puddle roughness remains authoritative. */
-export function applyRaceAsphalt(track:Track,material:T.MeshStandardMaterial){
+export function applyRaceAsphalt(track:Track,material:T.MeshStandardMaterial,exposure?:RoadExposure, lamps?:RaceHeadlights){
   if(!urbanAsphalt(track))return;
   const compile=material.onBeforeCompile;
   const key=material.customProgramCacheKey();
@@ -116,6 +118,8 @@ export function applyRaceAsphalt(track:Track,material:T.MeshStandardMaterial){
         roughnessFactor=max(roughnessFactor,roughness*.74);
         if(raceSediment>0.)roughnessFactor=min(roughness,roughnessFactor+roughness*.14*raceSediment);`);
     shader.fragmentShader=warpAsphaltUV(shader.fragmentShader,T.ShaderChunk,'vRaceAsphalt.xy','vRaceAsphalt.w');
+    exposure?.bind(shader);
+    lamps?.bind(shader);
   };
-  material.customProgramCacheKey=()=>key+'-tirana-traffic-v4';
+  material.customProgramCacheKey=()=>key+'-tirana-traffic-v4'+(exposure?'-exposure':'')+(lamps?'-headlights':'');
 }

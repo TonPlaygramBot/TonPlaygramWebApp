@@ -138,6 +138,7 @@ export class StreetRenderer extends CityRenderer {
   }
 
   vehicleView:DrivingView='chase';
+  private previousDrivingView?: DrivingView;
   private driveMotion = new DrivingCameraMotion();
   private followCamera = new FollowCamera();
   royaleReplay?: import('../battle-royale/royaleReplay.mjs').RoyaleReplayFrame;
@@ -322,8 +323,12 @@ export class StreetRenderer extends CityRenderer {
     const aircraft=sim.flight.current,craft=sim.lanaSki?.current;
     const glide=isRoyaleCanopy(state.mode,sim.access.parachute.open);
     this.airMobility.pilotAircraftId=aircraft&&sim.flight.view==='pilot'?aircraft.id:null;
+    const drivingView=car&&!craft&&!aircraft&&!glide ? this.vehicleView : undefined;
+    const changedView=this.previousDrivingView!==undefined&&this.previousDrivingView!==drivingView;
+    this.previousDrivingView=drivingView;
+    const calmDriving=this.reduceMotion?.matches||this.settings.shake===0;
     let drive: DrivingCameraMotion | undefined;
-    if(!car || craft || aircraft || glide || this.vehicleView==='cockpit' || car.model==='tirana-bus'){
+    if(!car || !drivingView || drivingView==='cockpit' || calmDriving || this.manualLookActive){
       this.driveMotion?.reset();
     }else{
       drive=this.driveMotion;
@@ -378,13 +383,14 @@ export class StreetRenderer extends CityRenderer {
         this.camera.position.set(eye.x, eye.y, eye.z);
       }else{
         const cars=sim.cars();
-        const speed=Math.min(1,Math.abs(car.speed)/36);
+        const speed=calmDriving?0:Math.min(1,Math.abs(car.speed)/36);
         this.followCamera.update(this.camera,{
           key:`car:${car.id}:${this.vehicleView}`,
           anchor:{x:car.x,y:groundHeight(car.x,car.z)+(car.model==='tirana-bus'?2.4:1.25),z:car.z},
           yaw:this.yaw-(drive?.trail??0),lookYaw:this.yaw+(drive?.lead??0),
           pitch:this.pitch-.16+(drive?.pitch??0),lookPitch:this.pitch,
-          distance:(car.model==='tirana-bus'?15:this.vehicleView==='wide'?10:6.5)+speed*1.5,
+          focusDistance:this.manualLookActive?undefined:36,
+          distance:(car.model==='tirana-bus'?15:this.vehicleView==='wide'?10:6.5)+speed*1.5+(drive?.surge??0),
           dt,cast:(origin,direction,distance)=>sim.world.cast(origin,direction,distance,cars,car.id).distance,
           ground:groundHeight
         });
@@ -428,10 +434,13 @@ export class StreetRenderer extends CityRenderer {
     );
     const sight=streetOpticalView(p,b,sim.access,!!(car||aircraft||craft));
     const zoom=sight.zoom;
-    const baseFov=this.settings.fov-(sight.mode==='iron'?17:0)+(car&&this.vehicleView!=='cockpit'?Math.min(5,Math.abs(car.speed)*.14)+(drive?.extraFov??0):0);
+    const speedFov=car&&drivingView&&drivingView!=='cockpit'&&!calmDriving
+      ? Math.min(5,Math.abs(car.speed)*.14)+(drive?.extraFov??0) : 0;
+    const baseFov=this.settings.fov-(sight.mode==='iron'?17:0)+speedFov;
     const fov=aircraft&&sim.flight.view==='pilot'?pilotView(aircraft,this.yaw,this.pitch,this.camera.aspect).fov:car&&this.vehicleView==='cockpit'?driverFov(this.camera.aspect):2*Math.atan(Math.tan(baseFov*Math.PI/360)/zoom)*180/Math.PI;
     const previousFov = this.camera.fov;
-    this.camera.fov = Math.abs(fov - previousFov) < .01 ? fov : T.MathUtils.lerp(
+    // An exterior speed boost must not bleed into the cockpit or the first foot frame.
+    this.camera.fov = changedView || (drivingView&&calmDriving) || Math.abs(fov - previousFov) < .01 ? fov : T.MathUtils.lerp(
       previousFov,
       fov,
       streetOpticalBlend(dt,state.mode==='royale-local-3d'&&!car&&!aircraft&&!craft&&!glide)
@@ -543,6 +552,12 @@ export class StreetRenderer extends CityRenderer {
     const autoActive=!!state&&!!p&&state.phase==='active'&&dt>0&&!lobby&&!replay&&!this.royaleInsertion;
     const autoVisible=!document.hidden;
     const autoContext=!this.renderer.getContext().isContextLost();
+    // Only the car actually occupied by the local Career player drives the
+    // asphalt exposure. Drop it immediately on foot or in another mode.
+    const roadCar=autoActive && autoVisible && autoContext && state?.mode==='solo' && p?.carId &&
+      !this.reduceMotion?.matches && this.settings.shake!==0 && this.quality!=='battery' ? state.cars.find(c=>c.id===p.carId) : undefined;
+    if(roadCar)this.urbanRoads.exposure.sample(roadCar.speed,roadCar.heading,this.renderer.getPixelRatio(),true);
+    else this.urbanRoads.exposure.reset();
     const autoObserve=this.qualitySetting==='auto'&&this.quality==='balanced'&&state?.mode==='solo'&&autoActive&&autoVisible&&autoContext&&this.targetFps>=60&&Number(autoNav.deviceMemory)>=8&&autoNav.hardwareConcurrency>=6&&!autoNav.connection?.saveData&&!this.humans.neutralAutoHasPair&&this.scene.userData.resolutionScale>=.99;
     if(!autoObserve){this.autoNeutralStats.suspend();this.autoNeutralReceipt=null;}
     const autoState=this.autoNeutralPolicy.update({setting:this.qualitySetting,effective:this.quality,solo:state?.mode==='solo',active:autoActive,visible:autoVisible,contextReady:autoContext,targetFps:this.targetFps,

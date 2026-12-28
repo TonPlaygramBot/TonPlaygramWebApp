@@ -1,5 +1,6 @@
+import { friendsTable, rememberFriendSeat } from '../../utils/friendsTable.js';
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import FlagPickerModal from '../../components/FlagPickerModal.jsx';
 import RoomSelector from '../../components/RoomSelector.jsx';
 import TableSelector from '../../components/TableSelector.jsx';
@@ -53,8 +54,11 @@ export default function LudoBattleRoyalLobby() {
   const navigate = useNavigate();
 
   const [stake, setStake] = useState({ token: 'TPG', amount: 100 });
-  const [table, setTable] = useState(TABLES[0]);
-  const [mode, setMode] = useState('local');
+  const group = friendsTable(useLocation().search, 'ludobattleroyal');
+  const [localTable, setTable] = useState(TABLES[0]);
+  const [mode, setMode] = useState(group ? 'online' : 'local');
+  const privateMatch = mode === 'online' && group;
+  const table = privateMatch ? TABLES.find(t => t.capacity === group.capacity) : localTable;
   const [avatar, setAvatar] = useState('');
   const [playerFlagIndex, setPlayerFlagIndex] = useState(null);
   const [flags, setFlags] = useState([]);
@@ -196,7 +200,8 @@ export default function LudoBattleRoyalLobby() {
         maxPlayers: table.capacity || 2,
         avatar,
         playerName: 'Player',
-        quickMatch: true,
+        quickMatch: !privateMatch,
+        tableId: privateMatch ? group.tableId : undefined,
         matchMeta: { requestedCapacity: table.capacity || 2 },
         state: {
           setMatching,
@@ -216,6 +221,7 @@ export default function LudoBattleRoyalLobby() {
           } catch {}
           params.set('tableId', match.tableId);
           params.set('capacity', String(match.maxPlayers || table.capacity || 2));
+          rememberFriendSeat(params);
           navigate(`/games/ludobattleroyal?${params.toString()}`);
         }
       });
@@ -350,14 +356,14 @@ export default function LudoBattleRoyalLobby() {
             <span className="text-[11px] uppercase tracking-[0.3em] text-white/40">Players</span>
           </div>
           <div className="rounded-2xl border border-white/10 bg-white/5 p-4 shadow">
-            <TableSelector tables={TABLES} selected={table} onSelect={setTable} />
+            <TableSelector tables={privateMatch ? [table] : TABLES} selected={table} onSelect={setTable} />
           </div>
         </div>
 
         {mode === 'online' ? (
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="font-semibold text-white">Select Stake</h3>
+              <h3 className="font-semibold text-white">{group ? 'Private group · Select stake' : 'Select Stake'}</h3>
               <span className="text-[11px] uppercase tracking-[0.3em] text-white/40">TPG</span>
             </div>
             <div className="rounded-2xl border border-white/10 bg-white/5 p-4 shadow">

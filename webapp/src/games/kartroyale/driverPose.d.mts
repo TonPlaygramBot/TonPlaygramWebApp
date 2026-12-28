@@ -10,6 +10,6 @@ export function passingSide(racer:Racer,field:readonly Racer[]):number;
 export class DriverDynamics {
  reset():void;
  sample(racer:Racer,time:number,reduced?:boolean,motion?:KartMotion,nearby?:number):ReturnType<typeof driverPose> & {
-   headRoll:number;torsoPitch:number;torsoYaw:number;torsoRoll:number;
+   shoulderBrace:number;headRoll:number;torsoPitch:number;torsoYaw:number;torsoRoll:number;
  };
 }

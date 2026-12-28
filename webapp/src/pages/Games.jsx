@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Search, Star, X } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import useTelegramBackButton from '../hooks/useTelegramBackButton.js';
+import GameClub from '../components/GameClub.jsx';
 import GameTransactionsCard from '../components/GameTransactionsCard.jsx';
 import LeaderboardCard from '../components/LeaderboardCard.jsx';
 import useAppDownload from '../hooks/useAppDownload.js';
@@ -100,6 +101,7 @@ export default function Games() {
         <span style={catalogText} className="block font-semibold text-primary">{appReady ? 'TonPlayGram downloaded · Manage on Home' : 'Download TonPlayGram on Home'}</span>
         <span>One download includes all bundled games and app assets.</span>
       </Link>
+      <GameClub key={JSON.stringify([scope, key])} {...{ favourites, scope, appReady }} packRequired={REQUIRE_GAME_PACKS && !appReady} />
       <form
         role="search"
         className="mx-auto flex max-w-xl items-center gap-3 rounded-2xl border border-slate-600 bg-slate-950/70 pl-4 pr-2 text-slate-100 focus-within:ring-2 focus-within:ring-cyan-300"

@@ -42,3 +42,17 @@ test('switching view does not carry the previous camera collision distance',()=>
   approx(frame(r,c,()=>2),1.8);
   approx(frame(r,c,(_o,_d,n)=>n,'car:compact:wide'),6);
 });
+test('road focus ignores passing traffic ahead and still retracts behind the car',()=>{
+  const rig=new FollowCamera(), c=camera();
+  const anchor={x:0,y:1.25,z:0};
+  const options={key:'car:van:wide',anchor,yaw:0,pitch:-.16,lookPitch:0,
+    focusDistance:36,distance:10.4,dt:1/60,ground:()=>0};
+  rig.update(c,{...options,cast:(_o,_d,s)=>s});
+  const clear=c.quaternion.clone();
+  let rays=0;
+  rig.update(c,{...options,cast:(_o,d,s)=>{rays++;return d.z<0?1:s;}});
+  assert.equal(rays,5);
+  approx(c.quaternion.angleTo(clear),0);
+  rig.update(c,{...options,cast:()=>2});
+  approx(c.position.distanceTo(anchor),1.8);
+});

@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {RoomEnvironment} from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {cloudMap, skyFragment} from '../tirana-environment/skyDome';
 import {matchAcesHorizonFog} from '../tirana-environment/horizonFog';
 import {shadowAnchor} from '../tirana-environment/shadowAnchor';
@@ -11,6 +12,34 @@ const weather = {
   night: {top:0x081023, horizon:0x27364a, cloud:.26, bounce:0x191921}
 };
 const sunOffset = new T.Vector3(14,25,12);
+
+// Three filters both the showroom and outdoor captures into RGBA16F targets.
+// Some mobile contexts can sample these textures but cannot draw into them.
+function canFilter(renderer:T.WebGLRenderer) {
+  return renderer.extensions?.has('EXT_color_buffer_float') ||
+    renderer.extensions?.has('EXT_color_buffer_half_float');
+}
+
+export function garageProbe(renderer:T.WebGLRenderer) {
+  if(!canFilter(renderer))return;
+  const target=renderer.getRenderTarget(),face=renderer.getActiveCubeFace(),level=renderer.getActiveMipmapLevel();
+  const xr=renderer.xr.enabled,clear=renderer.autoClear,tone=renderer.toneMapping;
+  const room=new RoomEnvironment();
+  let filter:T.PMREMGenerator|undefined;
+  try{
+    filter=new T.PMREMGenerator(renderer);
+    return filter.fromScene(room,.04);
+  }catch(error){
+    console.warn('Garage reflections unavailable',error);
+  }finally{
+    renderer.setRenderTarget(target,face,level);
+    renderer.xr.enabled=xr;
+    renderer.autoClear=clear;
+    renderer.toneMapping=tone;
+    room.dispose();
+    filter?.dispose();
+  }
+}
 
 // Keep the dome behind the skyline, including the distant Dajti silhouettes
 // that render without depth writes. Camera translation never moves the clouds.
@@ -39,19 +68,20 @@ function skyMaterial(capture:boolean) {
 }
 
 /** One sky draw. A small, filtered capture of that same sky is shared by
- * every reflective surface. Only a weather change or context reset bakes it. */
+ * every reflective surface. Performance mode retains the visible sky alone. */
 export class RaceSky {
   readonly dome = new T.Mesh(new T.SphereGeometry(1,24,12),skyMaterial(false));
   private readonly clouds = cloudMap();
   private probe?:T.WebGLRenderTarget;
   private profile?:RaceWeather;
   private weather:RaceWeather='dry';
+  private quality:Quality='auto';
   constructor(){
     this.dome.name='Tirana Racing · outdoor sky';
     this.dome.frustumCulled=false;
     this.dome.renderOrder=-1000;
   }
-  enter(scene:T.Scene,renderer:T.WebGLRenderer,mode:RaceWeather){
+  enter(scene:T.Scene,renderer:T.WebGLRenderer,mode:RaceWeather,quality:Quality=this.quality){
     this.weather=mode;
     const u=this.dome.material.uniforms,p=weather[mode];
     u.top.value.set(p.top);
@@ -65,9 +95,20 @@ export class RaceSky {
     u.sunDirection.value.copy(sunOffset).normalize().multiplyScalar(mode==='night'?-1:1);
     if(scene.fog)matchAcesHorizonFog(scene.fog.color,u.horizon.value,renderer.toneMapping,renderer.toneMappingExposure);
     scene.add(this.dome);
-    if(mode!==this.profile){
+    this.setQuality(scene,renderer,quality);
+  }
+  setQuality(scene:T.Scene,renderer:T.WebGLRenderer,quality:Quality){
+    this.quality=quality;
+    const active=this.dome.parent===scene;
+    if(quality==='performance'||!canFilter(renderer)){
       this.reset(scene);
-      this.profile=mode;
+      if(active)scene.environment=null;
+      return;
+    }
+    if(!active)return;
+    if(this.weather!==this.profile){
+      this.reset(scene);
+      this.profile=this.weather;
       try { this.probe=this.bake(renderer); }
       catch(error){ console.warn('Racing sky reflections unavailable',error); }
     }
@@ -76,20 +117,23 @@ export class RaceSky {
   private bake(renderer:T.WebGLRenderer) {
     const capture=new T.Scene();
     const sky=skyMaterial(true);
-    sky.uniforms=this.dome.material.uniforms;
+    // Re-enabling quality mid-race must not rewind the visible cloud clock
+    // or capture the previous race's battery-saving cloud layer.
+    sky.uniforms={...this.dome.material.uniforms,time:{value:0},economy:{value:false}};
     capture.add(new T.Mesh(this.dome.geometry,sky));
     const cube=new T.WebGLCubeRenderTarget(64,{type:T.HalfFloatType,depthBuffer:false});
     const camera=new T.CubeCamera(.1,5,cube);
     const old=renderer.getRenderTarget(),face=renderer.getActiveCubeFace(),level=renderer.getActiveMipmapLevel();
     const xr=renderer.xr.enabled;
-    const filter=new T.PMREMGenerator(renderer);
+    let filter:T.PMREMGenerator|undefined;
     try {
+      filter=new T.PMREMGenerator(renderer);
       camera.update(renderer,capture);
       return filter.fromCubemap(cube.texture);
     } finally {
       renderer.setRenderTarget(old,face,level);
       renderer.xr.enabled=xr;
-      filter.dispose();
+      filter?.dispose();
       cube.dispose();
       sky.dispose();
     }
@@ -105,8 +149,8 @@ export class RaceSky {
     this.probe=undefined;
     this.profile=undefined;
   }
-  restore(scene:T.Scene,renderer:T.WebGLRenderer){
-    if(this.dome.parent===scene)this.enter(scene,renderer,this.weather);
+  restore(scene:T.Scene,renderer:T.WebGLRenderer,quality:Quality=this.quality){
+    if(this.dome.parent===scene)this.enter(scene,renderer,this.weather,quality);
   }
   dispose(scene:T.Scene){
     this.dome.removeFromParent();

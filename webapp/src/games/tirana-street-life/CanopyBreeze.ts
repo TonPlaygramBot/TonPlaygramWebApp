@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {sunlitLeafEdges} from './leafCardShape';
 
 // Instanced leaf meshes are rooted in the same city frame, with a random yaw
 // and a model-specific Y and XZ scale. Pull the street-space wind direction
@@ -36,11 +37,18 @@ const shading=`
 #endif`;
 
 export class CanopyBreeze {
+  private battery=false;
+  private edgeMaterials=new Set<T.MeshStandardMaterial>();
   private wind={value:new T.Vector4(0,0,0,0)};
   private reduced=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   private shadows=new Map<T.MeshStandardMaterial,T.MeshDepthMaterial>();
 
   update(seconds:number,battery:boolean,viewer:{x:number;z:number}){
+    if(this.battery!==battery){
+      this.battery=battery;
+      // Keep the original battery program, without an extra per-pixel branch.
+      for(const material of this.edgeMaterials)material.needsUpdate=true;
+    }
     // Both frequencies repeat at 100 s. Limit the magnitude of the uniform
     // for long rides and respect the simulation clock on pause and restart.
     const active=!battery&&!this.reduced?.matches&&Number.isFinite(seconds);
@@ -50,6 +58,10 @@ export class CanopyBreeze {
   private patch(material:T.Material,scale:T.IUniform<T.Vector2>,depth:boolean){
     const compile=material.onBeforeCompile,key=material.customProgramCacheKey();
     const wind=this.wind;
+    const leaves=!depth && material instanceof T.MeshStandardMaterial &&
+      !!material.map && material.alphaTest>0 && !material.transparent;
+    if(leaves)this.edgeMaterials.add(material);
+    const rim=()=>leaves && !this.battery;
     material.onBeforeCompile=function(shader,renderer){
       compile.call(this,shader,renderer);
       shader.uniforms.canopyWind=wind;
@@ -57,9 +69,10 @@ export class CanopyBreeze {
       shader.vertexShader=shader.vertexShader
         .replace('#include <common>','#include <common>\nuniform vec4 canopyWind; uniform vec2 canopyScale;')
         .replace('#include <begin_vertex>','#include <begin_vertex>\n'+movement);
+      if(rim())shader.fragmentShader=shader.fragmentShader.replace('#include <lights_fragment_begin>',sunlitLeafEdges);
       if(!depth)shader.vertexShader=shader.vertexShader.replace('#include <color_vertex>','#include <color_vertex>\n'+shading);
     };
-    material.customProgramCacheKey=()=>key+':tirana-leaf-flex-v1';
+    material.customProgramCacheKey=()=>key+':tirana-leaf-flex-v1'+(rim()?':sunlit-leaf-edge-v1':'');
   }
 
   // The supplementary sprays deliberately do not cast a second shadow.
@@ -86,5 +99,6 @@ export class CanopyBreeze {
   dispose(){
     for(const depth of this.shadows.values())depth.dispose();
     this.shadows.clear();
+    this.edgeMaterials.clear();
   }
 }

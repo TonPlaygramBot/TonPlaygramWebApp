@@ -31,6 +31,7 @@ import {
   WifiOff
 } from 'lucide-react';
 import {createHeldRaceInput,readSteeringProfile,steeringProfileKey,type SteeringProfile} from './heldRaceInput.mjs';
+import {RacingAtlas} from './RacingAtlas';
 import {MapNeedle,RouteReadout} from './RouteReadout';
 import {recoveryWait} from './raceNavigation.mjs';
 import { KartControls } from './KartControls';
@@ -392,6 +393,10 @@ export default function KartRoyale({
             if (screenRef.current === 'race' && !sessionRef.current) setModal('pause');
           }
           setError(current => !message && current !== RACE_GRAPHICS_PAUSED ? current : message);
+        },
+        (player,depth) => {
+          if (active && screenRef.current === 'race' && !modalRef.current)
+            audio.current?.updateWetContact(player,depth);
         }
       );
       engine.current = view;
@@ -1064,9 +1069,9 @@ export default function KartRoyale({
               {mode === 'ai' && selectedFormat !== 'championship' && (
                 <div className="kr-options">
                   <div className="kr-track-selector">
-                    <div className="kr-track-mini">
+                    <RacingAtlas track={makeTrack(trackId)}>
                       <CircuitMap id={trackId} />
-                    </div>
+                    </RacingAtlas>
                     <div>
                       <span className="kr-label">CIRCUIT {String(TRACKS.indexOf(track)+1).padStart(2,'0')} · {(track.surface||'Asphalt').toUpperCase()}</span>
                       <h3>{track.name}</h3>
@@ -1815,6 +1820,7 @@ export default function KartRoyale({
                 <button className="kr-start" onClick={() => setModal(null)}>
                   <Play size={20} /> BACK TO RACING
                 </button>
+                {hud && <RacingAtlas track={hud.track} frame={hud}/>}
                 {!session&&<SteeringSetup mode={steering} select={selectSteering}/>}
                 {!session&&(regular.current||sprintActive||stage||hud?.rush)&&!practice&&<DrivingLineControl mode={lineMode} select={selectLine}/>}
                 {practice&&<>

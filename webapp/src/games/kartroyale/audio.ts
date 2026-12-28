@@ -1,7 +1,7 @@
 import type { Frame } from './renderer';
 import type { Racer } from './simulation.mjs';
 import { kartArcadeCueFrame, type CueFrame } from './kartSoundMix.mjs';
-import { driveMix, motorWave, rivalMix, type Motor } from './kartDriveAudio';
+import { driveMix, motorWave, rivalMix, wetTyreMix, type Motor } from './kartDriveAudio';
 
 const masterLevel = .69;
 const maxEffects = 12;
@@ -95,11 +95,14 @@ function buildRig(c: AudioContext, muted: boolean) {
     const rush = band(900, .72, i ? .68 : .26, pan);
     return {osc, level: output(eq, pan), cutoff: eq.frequency, rush, pan, id: ''};
   });
+  // Wet asphalt reuses the grit band. Mono-only browsers skip panning.
+  const gritPan=c.createStereoPanner?.();
+  gritPan?.connect(master);
   const tire = band(1750, 2.8, 0), wind = band(380, .7, .18),
-    intake = band(210, .8, .37), road = band(620, .45, .58), grit = band(1600, 1.25, .81);
+    intake = band(210, .8, .37), road = band(620, .45, .58), grit = band(1600, 1.25, .81, gritPan);
 
   return {master, limiter, loops, gains, noise, engine, engineLevel, filter, vibration,
-    whine, whineLevel, rivals, tire, wind, intake, road, grit};
+    whine, whineLevel, rivals, tire, wind, intake, road, grit, gritPan};
 }
 
 type Rig = ReturnType<typeof buildRig>;
@@ -112,6 +115,7 @@ export class KartAudio {
   private waves = new Map<Motor, PeriodicWave>();
   private transients = new Map<AudioScheduledSourceNode, GainNode>();
   private cueFrame: CueFrame | null = null;
+  private spraying = false;
   private lastShift = 0;
   private lastGear = 1;
   private lastLap = 0;
@@ -150,6 +154,21 @@ export class KartAudio {
     }
   }
 
+  private setRoadNoise(level:number,hz:number,pan:number,water:number) {
+    const r=this.rig!, now=this.context!.currentTime;
+    r.grit.level.setTargetAtTime(level,now,water ? .009 : this.spraying ? .04 : .075);
+    r.grit.hz.setTargetAtTime(hz,now,water ? .015 : .08);
+    if(water || this.spraying)r.gritPan?.pan.setTargetAtTime(pan,now,water ? .012 : .045);
+    this.spraying=water>0;
+  }
+
+  // Catch short crossings between HUD snapshots, on the existing noise loop.
+  updateWetContact(player:Racer,depth:NonNullable<Frame['wetDepth']>) {
+    if(!this.context || !this.rig || (!this.spraying && !depth[0] && !depth[1]))return;
+    const wet=wetTyreMix(player,depth);
+    this.setRoadNoise(wet.film+wet.splash,wet.gritHz,wet.splashPan,wet.water);
+  }
+
   update(frame: Frame, active: boolean) {
     const c = this.context, r = this.rig;
     if (!c || !r) return;
@@ -186,8 +205,7 @@ export class KartAudio {
     r.tire.q.setTargetAtTime(mix.tireQ, now, .12);
     r.road.level.setTargetAtTime(mix.rolling, now, .065);
     r.road.hz.setTargetAtTime(mix.roadHz, now, .06);
-    r.grit.level.setTargetAtTime(mix.grit, now, mix.water > .2 ? .013 : .075);
-    r.grit.hz.setTargetAtTime(mix.gritHz, now, .08);
+    this.setRoadNoise(mix.grit,mix.gritHz,mix.splashPan,mix.water);
     r.wind.level.setTargetAtTime(mix.wind, now, .095);
     r.wind.hz.setTargetAtTime(mix.windHz, now, .12);
 
@@ -395,6 +413,7 @@ export class KartAudio {
         s.disconnect();
       }
       for (const rival of this.rig.rivals) rival.pan?.disconnect();
+      this.rig.gritPan?.disconnect();
       this.rig.master.disconnect();
       this.rig.limiter.disconnect();
     }

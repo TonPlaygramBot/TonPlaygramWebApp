@@ -1,4 +1,6 @@
+import type {RaceHeadlights} from './RaceHeadlights';
 import * as T from 'three';
+import type { ContactMap } from './raceWetContact.mjs';
 import { TyreSmoke } from './tyreSmoke';
 import type { Racer } from './simulation.mjs';
 const MAX = 192;
@@ -10,8 +12,8 @@ export class RaceEffects {
   private transform = new T.Object3D();
   private materialColors = {tree:new T.Color('#94704b'),wood:new T.Color('#b89160'),concrete:new T.Color('#c8c8bd'),metal:new T.Color('#ffd985'),water:new T.Color('#b5bec0'),kart:new T.Color('#ffbe43')};
   private impacts = new Map<string,{x:number;y:number;z:number;nx:number;nz:number;strength:number;age:number;material:keyof RaceEffects['materialColors']}>();
-  constructor(_camera: T.PerspectiveCamera, reducedMotion = false) {
-    this.smoke = new TyreSmoke(reducedMotion);
+  constructor(_camera: T.PerspectiveCamera, reducedMotion = false, lamps?:RaceHeadlights) {
+    this.smoke = new TyreSmoke(reducedMotion, lamps);
     this.sparks.count=0;this.sparks.frustumCulled=false;this.sparks.instanceMatrix.setUsage(T.DynamicDrawUsage);
     this.group.add(this.smoke.mesh,this.sparks);
   }
@@ -23,9 +25,9 @@ export class RaceEffects {
     // Emit from the bumper's contact point, not underneath the driver's seat.
     this.impacts.set(racer.id,{x:racer.x+nx*radius,y:(racer.groundY||0)+(racer.jumpHeight||0),z:racer.z+nz*radius,nx,nz,strength:racer.impact,age:0,material:racer.impactMaterial||'kart'});
   }
-  update(dt:number,racers:Racer[],_visuals:Map<string,T.Group>,_me:string,_driver:boolean,wetSurface?:(x:number,z:number)=>number){
+  update(dt:number,racers:Racer[],_visuals:Map<string,T.Group>,_me:string,_driver:boolean,wetSurface?:(x:number,z:number)=>number,patches?:ContactMap){
     if(dt<=0)return;
-    this.smoke.update(dt,racers,wetSurface);
+    this.smoke.update(dt,racers,wetSurface,patches);
     let n=0;
     const put=(x:number,y:number,z:number,size:number,color:T.Color)=>{
       if(n>=MAX)return;

@@ -1,0 +1,12 @@
+.game-club { font: 400 .9rem/1.45 system-ui,sans-serif; color: #eef5fd; }
+.game-club-menu { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.25rem; background:#0d1a2b; padding:.25rem; border:1px solid #344359; border-radius:1rem; }
+.game-club-menu button { display:grid; justify-items:center; align-content:center; gap:.26rem; min-height:3.9rem; border-radius:.75rem; color:#ccdae9; font:600 clamp(.68rem,3vw,.84rem)/1.2 system-ui,sans-serif; }
+.game-club-menu svg { color:#78dce5; }
+.game-club-menu button[aria-expanded=true] { background:#174453; color:#fff; }
+.game-club button:focus-visible { outline:2px solid #a5f3fc; outline-offset:1px; }
+.friends-table { display:grid; gap:.7rem; background:#102132; padding:1rem; border-radius:1rem; }
+.friends-table p { color:#c1d4e5; }
+.friends-table div { display:flex; gap:.5rem; flex-wrap:wrap; }
+.friends-table input { min-width:0; flex:1; background:#081725; border-radius:.6rem; padding:.5rem; }
+.friends-table button,.friends-table a { min-height:44px; padding:.6rem .75rem; border:1px solid #477085; border-radius:.75rem; font-weight:600; }
+.friends-table a { background:#8aeade; color:#113438; text-align:center; }

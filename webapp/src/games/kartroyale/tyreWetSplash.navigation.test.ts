@@ -24,6 +24,28 @@ describe('local wet tyre splash',()=>{
   smoke.clear();expect(getSplash(smoke)).toEqual([]);
   smoke.dispose();
  });
+ it('changes the fan, count and lifetime with depth, speed and real slip',()=>{
+  function sample(speed:number,depth:number,velocityYaw=0){
+   const fx=new TyreSmoke();
+   try{
+    const r={...kart,speed,velocityYaw,drifting:velocityYaw>0};
+    for(let i=0;i<10;i++)fx.update(1/60,[r],x=>x<0?depth:0);
+    const drops=getSplash(fx);
+    let life=0;
+    while(getSplash(fx).length && life<60){fx.update(1/60,[]);life++;}
+    return {n:drops.length,reach:Math.abs(drops[0].x),life};
+   }finally{fx.dispose();}
+  }
+  const cruise=sample(22,1),slide=sample(22,1,.38);
+  for(const lower of [sample(8,1),sample(22,.5)]){
+   expect(lower.reach).toBeLessThan(cruise.reach);
+   expect(lower.n).toBeLessThan(cruise.n);
+   expect(lower.life).toBeLessThan(cruise.life);
+  }
+  expect(slide.reach).toBeGreaterThan(cruise.reach);
+  expect(slide.n).toBeGreaterThan(cruise.n);
+  expect(slide.life).toBeGreaterThan(cruise.life);
+ });
  it('does not emit airborne and scales down for reduced motion',()=>{
   const smoke=new TyreSmoke(),reduced=new TyreSmoke(true);
   smoke.update(1/60,[{...kart,airborne:true}],()=>1);

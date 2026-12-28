@@ -2,6 +2,7 @@ import {it,expect,vi} from 'vitest';
 import * as T from 'three';
 import {KartRenderer} from './renderer';
 import {RacePresentation} from './RacePresentation';
+import {RoadExposure} from '../tirana-environment/RoadExposure';
 import {makeTrack,TRACKS,createRacer} from './simulation.mjs';
 import {circuitDistance} from './circuitMetrics.mjs';
 import {ROAD_SURFACE_Y} from './roadFeel.mjs';
@@ -22,7 +23,7 @@ it('reuses the loaded circuit, isolates the grid and releases both meshes before
   const entry={lap:1,ghost:{version:1,time,samples,sectors:gates.slice(1).map((end,i)=>end-gates[i])}};
   const visuals=new Map(grid.map(r=>[r.id,new T.Group()]));
   const view=Object.assign(Object.create(KartRenderer.prototype),{
-    presentation:new RacePresentation(),state:'finished',world:new T.Group(),track,me:'me',racers:grid,time:140,
+    presentation:new RacePresentation(),roadExposure:new RoadExposure(),state:'finished',world:new T.Group(),track,me:'me',racers:grid,time:140,
     visuals,ghostRecorder:{review:[entry]},clearInput:vi.fn(),snapCamera:vi.fn()
   });
   const done=vi.fn();
@@ -42,8 +43,10 @@ it('reuses the loaded circuit, isolates the grid and releases both meshes before
   const beam=vi.spyOn(arch.children[0].material,'dispose');
   expect(view.startSectorPractice(entry,2,done)).toBe(false);
   const reset=vi.spyOn(view.presentation,'resetWindow');
+  view.roadExposure.sample(36,0,1,true);
   view.pause(true);
   expect(reset).toHaveBeenCalledOnce();
+  expect(view.roadExposure.flow.value.length()).toBe(0);
   expect(view.startSectorPractice(entry,2,done)).toBe(true);
   expect(geo).toHaveBeenCalledOnce();
   expect(beam).toHaveBeenCalledOnce();

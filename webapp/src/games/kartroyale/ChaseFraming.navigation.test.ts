@@ -41,6 +41,51 @@ test.each([-1,1])('spots bend %i before input, across the start line and from ei
   }
 });
 
+test.each([360/800,390/844])('holds portrait kart scale through acceleration and turbo at aspect %f',aspect=>{
+  const kart=new Vector3(),target=new Vector3(),wheel=new Vector3();
+  for(const fps of [30,60,120]){
+    const rig=new RaceChase(),camera=new PerspectiveCamera(60,aspect,.15,700);
+    let rest=0,min=1,max=0;
+    for(let i=0;i<=2*fps;i++){
+      const t=i/fps, speed=Math.min(45,t*45),boost=Math.min(1,Math.max(0,t-1)*4);
+      const r=racer({speed,acceleration:t>0&&t<1?32:0});
+      rig.pose(camera.position,target,kart,0,r,1/fps,boost,false,true);
+      camera.fov=60+rig.fovExtra;
+      camera.updateProjectionMatrix();
+      camera.lookAt(target);
+      camera.updateMatrixWorld();
+      const width=Math.abs(wheel.set(.79,0,-1).project(camera).x);
+      if(!i)rest=width;
+      min=Math.min(min,width);
+      max=Math.max(max,width);
+    }
+    expect(camera.fov).toBeGreaterThan(63);
+    expect(camera.fov).toBeLessThanOrEqual(64.25);
+    expect(camera.position.y).toBeLessThan(2.4);
+    expect(min).toBeGreaterThan(rest*.95);
+    expect(max).toBeLessThan(rest*1.05);
+  }
+});
+
+test.each([-1,1])('looks between nose and travel during slide %i and cuts cleanly on reset',sign=>{
+  const drift=racer({drifting:true,velocityYaw:sign*.55});
+  const {eye,target}=view(drift);
+  const boom=Math.atan2(-eye.x,-eye.z)*sign;
+  const look=Math.atan2(target.x,target.z)*sign;
+  expect(boom).toBeGreaterThan(0);
+  expect(look).toBeGreaterThan(boom);
+  expect(look).toBeLessThan(.55);
+  const rig=new RaceChase(),kart=new Vector3();
+  rig.pose(eye,target,kart,0,racer({...drift,yawRate:sign}),1/30,1,false,true);
+  rig.reset();
+  expect([rig.fovExtra,rig.bank]).toEqual([0,0]);
+  rig.pose(eye,target,kart,0,racer(),0,0,false,true);
+  const fresh=view(racer());
+  expect(eye).toEqual(fresh.eye);
+  expect(target).toEqual(fresh.target);
+  expect(rig.fovExtra).toBe(fresh.fov);
+});
+
 test('portrait at maximum slide, boost and braking keeps all four wheels inside the frame',()=>{
   const pose=new Vector3(), target=new Vector3(), projected=new Vector3();
   for(const fps of [30,60,120]){

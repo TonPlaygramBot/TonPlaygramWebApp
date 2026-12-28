@@ -84,6 +84,21 @@ afterEach(()=>{
   delete globalThis.IS_REACT_ACT_ENVIRONMENT;
 });
 
+it('opens a garage preview on the circuit and keeps manual zoom after the initial fit',()=>{
+ const loop=[...route,route[0]];
+ const render=()=>act(()=>root.render(<Original large fitRouteOnOpen state={null} route={loop}/>));
+ render();
+ expect(button('Return to player')).toBeNull();
+ const initial=frame();
+ press('Show full route');
+ expect(frame()).toEqual(initial);
+ press('Zoom in');
+ const zoom=frame()[2];
+ expect(zoom).toBeLessThan(initial[2]);
+ render();
+ expect(frame()[2]).toBeCloseTo(zoom);
+});
+
 describe.each([['original',Original],['Career',Career]])('%s map',(_,MapComponent)=>{
   function mount(props={}){
     act(()=>root.render(<MapComponent large player={player} state={null} route={[]} {...props}/>));

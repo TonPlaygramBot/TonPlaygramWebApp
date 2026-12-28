@@ -1,3 +1,4 @@
+import { friendsTable, rememberFriendSeat } from '../../utils/friendsTable.js';
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import RoomSelector from '../../components/RoomSelector.jsx';
@@ -24,10 +25,11 @@ const PLAYER_FLAG_STORAGE_KEY = 'airHockeyPlayerFlag';
 export default function AirHockeyLobby() {
   const navigate = useNavigate();
   const { search } = useLocation();
+  const group = friendsTable(search, 'airhockey');
   useTelegramBackButton();
 
   const [stake, setStake] = useState({ token: 'TPG', amount: 100 });
-  const [mode, setMode] = useState('ai');
+  const [mode, setMode] = useState(group ? 'online' : 'ai');
   const [goal, setGoal] = useState(11);
   const [playType, setPlayType] = useState('regular');
   const [avatar, setAvatar] = useState('');
@@ -88,6 +90,7 @@ export default function AirHockeyLobby() {
     if (shouldStake) {
       await runSimpleOnlineFlow({
         gameType: 'airhockey',
+        ...(group && { tableId: group.tableId, quickMatch: false }),
         stake,
         maxPlayers: 2,
         avatar,
@@ -118,6 +121,7 @@ export default function AirHockeyLobby() {
           if (selectedAiFlag) params.set('aiFlag', selectedAiFlag);
           const name = getTelegramFirstName();
           if (name) params.set('name', name);
+          rememberFriendSeat(params);
           navigate(`/games/airhockey?${params.toString()}`);
         },
       });
@@ -327,7 +331,7 @@ export default function AirHockeyLobby() {
               </div>
               <div>
                 <h3 className="font-semibold text-white">Stake</h3>
-                <p className="text-xs text-white/60">Stake your TPG for ranked play.</p>
+                <p className="text-xs text-white/60">{group ? 'Private group · Match your friends’ settings.' : 'Stake your TPG for ranked play.'}</p>
               </div>
             </div>
             <div className="mt-3">

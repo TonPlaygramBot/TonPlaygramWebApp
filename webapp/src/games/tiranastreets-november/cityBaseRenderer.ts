@@ -169,6 +169,7 @@ export class CityRenderer {
  protected readonly urbanRoads=new UrbanRoadCells(true,true,squarePathContact(WORLD));
   private worldTextures = new Set<THREE.Texture>();
   private manualUntil = 0;
+  protected get manualLookActive() { return this.clock <= this.manualUntil; }
   private lastDriven?:{id:string;heading:number};
   private lastTarget = new THREE.Vector3(SPAWN.x, 0, SPAWN.z);
   private landmarkText: THREE.Sprite[] = [];
@@ -1358,7 +1359,7 @@ export class CityRenderer {
       this.living.update(state, p);
       if (p) {
         target.set(p.x, p.carId ? 1.1 : 1.3, p.z);
-        if (p.carId && !this.cockpitCamera && this.clock > this.manualUntil)
+        if (p.carId && !this.cockpitCamera && !this.manualLookActive)
           this.yaw = smoothAngle(this.yaw, p.heading, 1-Math.exp(-dt * 3));
       }
     }
@@ -1380,7 +1381,7 @@ export class CityRenderer {
     } else if (this.firstPerson && p) {
       const eye=drivenCar?driverEye(drivenCar):{x:p.x,y:1.68,z:p.z};
       this.lastTarget.set(eye.x,eye.y,eye.z);
-      if (p.carId && !this.cockpitCamera && this.clock > this.manualUntil) this.yaw = smoothAngle(this.yaw, p.heading, Math.min(1, dt * 4));
+      if (p.carId && !this.cockpitCamera && !this.manualLookActive) this.yaw = smoothAngle(this.yaw, p.heading, Math.min(1, dt * 4));
       // Seat and cabin share a transform; independent position smoothing caused
       // the eye to leave the cabin on acceleration, tight turns and entry.
       if(drivenCar)this.camera.position.copy(this.lastTarget);

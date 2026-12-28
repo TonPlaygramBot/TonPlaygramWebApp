@@ -60,5 +60,44 @@ test('driving preview leads the turn through the regular collision rig and relea
   present.call(rig,state,'local',1/60);
   expect(driveMotion.trail).toBe(0);
   expect(driveMotion.extraFov).toBe(0);
+  expect(camera.fov).toBeCloseTo(74);
   expect(camera.position.y).toBeCloseTo(1.7);
+});
+
+test('wide respects a small manual drag, motion preferences and a cut to the driver seat',()=>{
+  const camera=new T.PerspectiveCamera(74,390/844,.15,600);
+  const car={id:'van',model:'van',x:0,z:0,speed:18,heading:0};
+  const state={players:{local:{x:0,z:0,carId:car.id}},cars:[car]};
+  const driveMotion=new DrivingCameraMotion(),update=vi.fn();
+  const rig={camera,driveMotion,vehicleView:'wide',manualLookActive:false,reduceMotion:{matches:false},
+    yaw:0,pitch:0,settings:{fov:74,shake:.35},
+    simulation:{body:{y:0,eye:1.7},flight:{},cars:()=>[car],access:{parachute:{open:false}}},
+    airMobility:{},followCamera:{reset(){},update},bodyRig:{setEyeView(){}}};
+  const frame=()=>{
+    car.heading+=.01;
+    car.speed+=.06;
+    rig.yaw=car.heading+.01;
+    present.call(rig,state,'local',1/60);
+    return update.mock.lastCall?.[1];
+  };
+  frame();
+  expect(frame().distance).toBeGreaterThan(10+1.5*car.speed/36);
+  rig.manualLookActive=true;
+  expect(frame()).toMatchObject({yaw:rig.yaw,lookYaw:rig.yaw,pitch:-.16});
+  expect(driveMotion.surge).toBe(0);
+  rig.manualLookActive=false;
+  for (const reduced of [true,false]){
+    rig.reduceMotion.matches=reduced;
+    rig.settings.shake=reduced?.35:0;
+    expect(frame()).toMatchObject({yaw:rig.yaw,lookYaw:rig.yaw,distance:10});
+    expect(camera.fov).toBeCloseTo(74);
+  }
+  rig.settings.shake=.35;
+  frame(); frame();
+  expect(driveMotion.surge).toBeGreaterThan(0);
+  rig.vehicleView='cockpit';
+  frame();
+  expect(camera.fov).toBe(78);
+  expect(driveMotion.surge).toBe(0);
+  expect(driveMotion.trail).toBe(0);
 });

@@ -1,3 +1,4 @@
+import { createFriendsTables } from './services/friendsTable.js';
 import { createPoolOnlineTournaments } from './services/poolOnlineTournaments.js';
 import { createInitialChessBoard, normalizeChessBoard, chessBoardToFen, validateAndApplyChessMove, adjudicateChessTimeout } from './chessRules.js';
 import './loadEnv.js';
@@ -48,6 +49,8 @@ import adsRoutes from './routes/ads.js';
 import influencerRoutes from './routes/influencer.js';
 import onlineRoutes from './routes/online.js';
 import poolRoyaleRoutes from './routes/poolRoyale.js';
+import districtCupRoutes from './routes/districtCup.js';
+import { CupBoard, CupMember } from './models/DistrictCup.js';
 import snookerRoyaleRoutes from './routes/snookerRoyal.js';
 import { authorizeSnookerActor, isValidSnookerAim, isValidSnookerLayout, validateSnookerShotState } from './utils/snookerRealtimeValidation.js';
 import exchangeRoutes from './routes/exchange.js';
@@ -151,6 +154,8 @@ process.on('uncaughtException', (err) => {
 });
 
 const models = [
+  CupMember,
+  CupBoard,
   KartMatch,
   AdView,
   Airdrop,
@@ -386,6 +391,7 @@ app.use('/api/airdrop', airdropRoutes);
 app.use('/api/presale', presaleRoutes);
 app.use('/api/checkin', checkinRoutes);
 app.use('/api/range-challenge', requireDatabase, rangeChallengeRoutes);
+app.use('/api/district-cup', requireDatabase, districtCupRoutes);
 app.use('/api/social', socialRoutes);
 app.use('/api/admin/social', socialAdminRoutes);
 app.use('/api/broadcast', broadcastRoutes);
@@ -1273,6 +1279,16 @@ async function seatTableSocket(
   forcedTableId = null
 ) {
   if (!accountId) return null;
+  if (String(forcedTableId || '').includes('-host-crew-')) {
+    if (!socket) return null;
+    const caller = await requireSocialSocket(socket).catch(() => null);
+    if (!socket.connected || !caller || String(caller.accountId) !== String(accountId)) return null;
+    // A transport may have dropped after seat acknowledgement and before
+    // gameStart. Replay its existing snapshot without re-seating anyone.
+    if (!friendTables.maySeat(forcedTableId, accountId, gameType, maxPlayers)) {
+      return friendTables.restore(forcedTableId, accountId, gameType, maxPlayers, stake);
+    }
+  }
   console.log(
     `Seating player ${playerName || accountId} at ${gameType}-${maxPlayers} (stake ${stake})`
   );
@@ -1720,6 +1736,7 @@ function maybeStartGame(table) {
       // same match instead of remaining forever on the lobby screen.
       table.started = true;
       table.gameStartPayload = gameStartPayload;
+      friendTables.started(table);
       // Older game clients subscribe to `gameStarted`, while current lobbies
       // subscribe to both names. Broadcasting the compatibility event as part
       // of the same authoritative transition prevents one phone remaining on
@@ -2441,12 +2458,22 @@ const billiardLiveSweep = setInterval(() => {
 }, 5000);
 billiardLiveSweep.unref();
 
+const friendTables = createFriendsTables({ tables: tableMap });
+setInterval(friendTables.sweep, 60000).unref();
+
 const poolTournaments = createPoolOnlineTournaments({ io, tableMap, poolStates });
 const poolTournamentCleanup = setInterval(() => poolTournaments.sweep(), 60000);
 poolTournamentCleanup.unref();
 
 io.on('connection', (socket) => {
   poolTournaments.attach(socket);
+  socket.on('friends:table', async (request, reply) => {
+    if (typeof reply !== 'function') return;
+    if (isRateLimited(socket, request?.action === 'read' ? 'friendsTableRead' : 'friendsTable', 200)) return reply({ error: 'busy' });
+    const caller = await requireSocialSocket(socket).catch(() => null);
+    if (!socket.connected || !caller?.accountId) return reply({ error: 'sign_in' });
+    reply(friendTables.act(caller.accountId, request));
+  });
   authenticateSocialSocket(socket).catch(() => {});
   socket.on('social:authenticate', async (credentials = {}, cb) => {
     try {
@@ -3123,6 +3150,7 @@ io.on('connection', (socket) => {
     });
     if (table.players.every((player) => rematchReady.has(String(player.id)))) {
       airHockeyStates.set(tableId, { state: null, inputs: {}, ts: Date.now(), revision: 0, rematchReady: new Set() });
+      friendTables.started(table, true);
       io.to(tableId).emit('airHockeyRematchStart', { tableId });
     }
   });
