@@ -502,7 +502,8 @@ export class KartRenderer {
       const ctx = sample.getContext('2d')!;
       ctx.fillStyle = fallback[i];
       ctx.fillRect(0,0,1,1);
-      const texture = textures.load('/assets/kart-royale/asphalt-' + name + '.jpg');
+      const texture: T.Texture<HTMLCanvasElement | HTMLImageElement> =
+        textures.load('/assets/kart-royale/asphalt-' + name + '.jpg');
       texture.image = sample;
       texture.wrapS = texture.wrapT = T.RepeatWrapping;
       texture.anisotropy = Math.min(8,this.renderer.capabilities.getMaxAnisotropy());
