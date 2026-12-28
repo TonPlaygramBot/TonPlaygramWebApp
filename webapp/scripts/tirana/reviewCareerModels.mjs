@@ -33,7 +33,7 @@ try {
   page.on('pageerror',e=>errors.push(e.message));
   const images=new Set();
   await page.exposeFunction('saveFrame',async(name,data,calls,triangles)=>{
-    if(!/^(?:(?:hotel|lobby)-(?:base|new)|s65-texture)$/.test(name))throw Error('Unexpected asset');
+    if(!/^(?:(?:hotel|lobby)-(?:base|new)|lobby-wait|s65-texture)$/.test(name))throw Error('Unexpected asset');
     const file=name+(name.endsWith('texture')?'.png':'.jpg');
     await writeFile(resolve(target,file),Buffer.from(data.split(',')[1],'base64'));
     images.add(file);
@@ -46,7 +46,7 @@ try {
     const result=await page.evaluate(()=>window.playerReport);
     if(!result?.meshes||!result.clips)throw Error('Missing skinned player or clips');
     console.log(result);
-  }else if(images.size!==5)throw Error('Missing frames');
+  }else if(images.size!==6)throw Error('Missing frames');
 } finally {
   await browser?.close();
   server.close();

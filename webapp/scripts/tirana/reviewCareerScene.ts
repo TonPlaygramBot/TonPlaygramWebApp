@@ -75,6 +75,12 @@ async function reviewAssets(){
       cam.aspect=w/h;
       cam.updateProjectionMatrix();
       renderer.setSize(w,h);
+      if(active&&name==='lobby'){
+        if(prep.scene.visible&&prep.scene.parent)throw Error('Close model already visible');
+        renderer.render(scene,cam);
+        const {calls,triangles}=renderer.info.render;
+        await window.saveFrame('lobby-wait',renderer.domElement.toDataURL('image/jpeg',.96),calls,triangles);
+      }
       layer?.update(cam.position,true,0);
       await Promise.resolve();
       layer?.update(cam.position,true,0);

@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto';
 import {describe,expect,it,vi} from 'vitest';
 import * as T from 'three';
 import {CityAssetLoader} from '../CityAssetLoader';
+import {cityAssetBytes} from '../cityAssetBytes.mjs';
 import {CareerEntrance} from './CareerEntrance';
 import {internationalHotelExterior} from '../../tirana-city-source/InternationalHotelExterior';
 import {projectRegion} from '../../tirana-region/regionCore.mjs';
@@ -98,6 +99,61 @@ describe('Career square',()=>{
     expect(disposed).toHaveBeenCalledOnce();
     expect(owner.children).toHaveLength(base);
     expect(owner.visible).toBe(true);
+  });
+  it('keeps all six door bays readable before streaming and on a failed request, with no extra draw batch',async()=>{
+    const {root,owner}=makeOwner(),legacy=makeOwner(false);
+    const load=vi.fn(async()=>{throw new Error('offline')});
+    const entrance=new CareerEntrance(root,load);
+    const {x,z,nx,nz}=review.south;
+    function depth(group:T.Group,u:number,y:number){
+      const outside=new T.Vector3(x+nz*u+nx,y,z-nx*u+nz);
+      const hit=new T.Raycaster(outside,new T.Vector3(-nx,0,-nz)).intersectObject(group)[0];
+      return 1-hit.distance;
+    }
+    expect(depth(legacy.owner,0,.7)).toBeCloseTo(0,4);
+    for(const phase of ['pending','offline']){
+      entrance.update(near,true,0);
+      if(phase==='offline')await flush();
+      expect(owner.children.length).toBe(legacy.owner.children.length);
+      for(let i=0;i<6;i++){
+        const u=(i-2.5)*1.33;
+        // Below the original window sill, inside the GLB shadow panel at 56 mm.
+        expect(depth(owner,u,.7)).toBeCloseTo(.027,4);
+        expect(depth(owner,u,3.4)).toBeCloseTo(.027,4);
+      }
+      expect(depth(owner,0,1.3)).toBeCloseTo(.027,4);
+    }
+    expect(load).toHaveBeenCalledTimes(1);
+    entrance.dispose();
+  });
+  it('streams the small entrance ahead of the pending scenery backlog without adding a fourth transfer',async()=>{
+    const {root}=makeOwner();
+    const entrance=new CareerEntrance(root);
+    const starts:string[]=[];
+    let unlock!:()=>void;
+    const hold=new Promise<void>(done=>{unlock=done;});
+    vi.stubGlobal('fetch',async(url:string)=>{
+      starts.push(url);
+      if(url.startsWith('busy-'))await hold;
+      return new Response(Uint8Array.from(bytes));
+    });
+    const scenery=['busy-1','busy-2','busy-3','background.glb'].map(url=>cityAssetBytes.load(url));
+    try{
+      entrance.update(near,true,0);
+      expect(starts).toHaveLength(3);
+      unlock();
+      await Promise.all(scenery);
+      expect(starts[3]).toMatch(/\/career-square\/hotel-entrance\.glb$/);
+      await vi.waitFor(()=>expect(root.getObjectByName('Career-hotel-entrance')).toBeDefined(),{timeout:15000});
+      entrance.update(near,true,0);
+      expect(root.getObjectByName('Career-hotel-entrance')?.visible).toBe(true);
+    }finally{
+      unlock();
+      await Promise.allSettled(scenery);
+      entrance.dispose();
+      cityAssetBytes.clear();
+      vi.unstubAllGlobals();
+    }
   });
   it('reserves the new glazing for Career and keeps relief data linear',()=>{
     for(const career of [false,true]){
