@@ -93,7 +93,8 @@ test('the real citizen shifts weight over stationary shoes and eases wrists thro
   }
 });
 
-for(const hz of [30,60,120])test(`stance drift during start, 90° turn and stop at ${hz} Hz`,async()=>{
+for(const ramp of [false,true])for(const hz of [30,60,120])test(`stance drift during start, 90° turn and stop at ${hz} Hz, ramp=${ramp}`,async t=>{
+  const height=ramp?((x,z)=>Math.min(.23,Math.max(.115,.115+z*.09))):undefined;
   const {root,scene,pose,npc}=await citizen(127);
   const dt=1/hz, feet=['LeftFoot','RightFoot'].map(name=>scene.getObjectByName(name));
   let prev=[],yaw=0,was=-1;
@@ -106,7 +107,7 @@ for(const hz of [30,60,120])test(`stance drift during start, 90° turn and stop 
     root.position.x+=Math.sin(yaw)*speed*dt;
     root.position.z+=Math.cos(yaw)*speed*dt;
     pose.pedestrianTravel(speed*dt,!i,false);
-    pose.update(npc,t,dt,speed);
+    pose.update(npc,t,dt,speed,undefined,undefined,height);
     const next=feet.map(b=>b.getWorldPosition(new Vector3()));
     const stance=pose.walkPhase<.5?0:1;
     if(stance===was){
@@ -120,6 +121,7 @@ for(const hz of [30,60,120])test(`stance drift during start, 90° turn and stop 
   assert.ok(counts.every(n=>n>=hz-4));
   assert.ok(slip[0]<.045&&slip[1]<.025&&slip[2]<.015,JSON.stringify({hz,slip}));
   assert.ok(peak.every(n=>n*hz<.37),JSON.stringify({hz,peak}));
+  t.diagnostic('Total supporting ankle drift in mm, start / turn / stop: '+slip.map(x=>(x*1000).toFixed(1)).join(' / '));
   const phase=pose.walkPhase;
   root.position.x+=20;pose.pedestrianTravel(0,true);
   pose.update(npc,4,dt,0);
@@ -129,5 +131,80 @@ for(const hz of [30,60,120])test(`stance drift during start, 90° turn and stop 
     const rest=pose.rigs[0].feet.get(i?'right':'left');
     assert.ok(Math.hypot(local.x-rest.x,local.z-rest.z)<.001);
   }
+  pose.dispose();
+});
+
+// Fit the same sloping pavement triangles that the renderer exposes. The
+// ankle is the sole datum plus the rig's measured bind height.
+test('both shoes follow the heel-to-toe grade in either direction and across the slope',async()=>{
+  const {root,scene,pose,npc}=await citizen(127);
+  const {topAt}=await import('../../tirana-neighbourhood/raisedPaving.ts');
+  const {BufferGeometry,Float32BufferAttribute,Uint8BufferAttribute}=await import('three');
+  const pavement=new BufferGeometry();
+  pavement.setAttribute('position',new Float32BufferAttribute([
+    -.5,.12,-.5, -.5,.12,.5, .5,.22,-.5, .5,.22,-.5, -.5,.12,.5, .5,.22,.5
+  ],3));
+  pavement.setAttribute('corridorMaterial',new Uint8BufferAttribute([32,32,32,32,32,32],1));
+  const feet=['LeftFoot','RightFoot'].map(name=>scene.getObjectByName(name));
+  const bind=feet.map(foot=>foot.getWorldQuaternion(new Quaternion()).invert());
+  const rest=feet.map(foot=>foot.getWorldPosition(new Vector3()).y);
+  let probes=0;
+  const height=(x,z)=>{probes++;return topAt(pavement,x,z);};
+  for(const yaw of [0,Math.PI/2,-Math.PI/2]){
+    root.rotation.y=yaw;
+    pose.pedestrianTravel(0,true);
+    pose.update(npc,0,1/60,0,undefined,undefined,height);
+    for(const [i,foot] of feet.entries()){
+      const p=foot.getWorldPosition(new Vector3());
+      const rotation=foot.getWorldQuaternion(new Quaternion()).multiply(bind[i]);
+      const forward=new Vector3(0,0,1).applyQuaternion(rotation);
+      assert.ok(Math.abs(p.y-rest[i]-topAt(pavement,p.x,p.z))<.001);
+      assert.ok(Math.abs(Math.asin(forward.y)-Math.atan(.1*Math.sin(yaw)))<.001);
+    }
+  }
+  assert.equal(probes,12);
+  const level=()=>feet[0].getWorldPosition(new Vector3()).y-rest[0];
+  // The sampled surface never owns a hit, ride, long frame or non-Career pose.
+  for(const anim of ['hit','ride','run','crouch']){
+    pose.update({...npc,anim},1,.016,0,undefined,undefined,height);
+    assert.equal(probes,12);
+  }
+  pose.update(npc,2,.3,0,undefined,undefined,height);
+  assert.equal(probes,12);
+  assert.ok(Math.abs(level())<.001);
+  pose.update(npc,3,.016,0,undefined,undefined,height);
+  assert.ok(level()>.15);
+  pose.update(npc,4,.016,0);
+  assert.ok(Math.abs(level())<.001);
+  pavement.dispose();
+  pose.dispose();
+});
+
+for(const hz of [30,60,120])test(`streamed steps, pause and relocation at ${hz} Hz`,async()=>{
+  const {root,scene,pose,npc}=await citizen(127);
+  const dt=1/hz,foot=scene.getObjectByName('LeftFoot'),ankle=()=>foot.getWorldPosition(new Vector3());
+  const rest=ankle().y;
+  let t=0;
+  function update(height,seconds=dt,snap=false){
+    pose.pedestrianTravel(0,snap);
+    pose.update(npc,t+=seconds,seconds,0,undefined,undefined,()=>height);
+    return ankle();
+  }
+  let previous=update(0,dt,true);
+  for(const height of [.23,0,.115]){
+    let slip=0,peak=0;
+    for(let i=0;i<hz;i++){
+      const p=update(height);
+      slip+=Math.hypot(p.x-previous.x,p.z-previous.z);
+      peak=Math.max(peak,Math.abs(p.y-previous.y));
+      previous=p;
+    }
+    assert.ok(peak<=2*dt+.0001,`step jump ${peak}`);
+    assert.ok(slip<.001,`support drift ${slip}`);
+    assert.ok(Math.abs(previous.y-rest-height)<.001);
+  }
+  assert.ok(update(.23,0).distanceTo(previous)<1e-6);
+  root.position.x+=20;
+  assert.ok(Math.abs(update(0,dt,true).y-rest)<.001);
   pose.dispose();
 });

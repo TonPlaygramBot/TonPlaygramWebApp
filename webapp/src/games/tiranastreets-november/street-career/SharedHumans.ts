@@ -2,6 +2,7 @@ import {finishCitizenSurfaces} from '../../shared/tableHumanSurfaces.mjs';
 import {correctCasualWomanDepth} from '../../shared/casualWomanMaterialDepth.mjs';
 import {fitRoyaleWardrobe} from '../battle-royale/royaleWardrobe.mjs';
 import {HumanModelLoader} from '../HumanModelLoader';
+import {topAt,type PavingSource} from '../../tirana-neighbourhood/raisedPaving';
 import {groundHeight} from '../../tirana-east/terrainCore.mjs';
 import * as T from 'three';
 import type {GLTF} from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -273,13 +274,28 @@ export class SharedHumans {
     }
     this.actors.set(n.id,actor);this.group.add(root);return actor;
   }
-  private pose(a:Actor,n:NPC,time:number,dt:number,held?:HeldDisplayPose){
+  // Reuse the renderer’s streamed triangle index. Poses are evaluated
+  // synchronously, so one sampler covers the near civilian budget.
+  private paving?:PavingSource;
+  private pavingFloor=0;
+  private pavingWeight=0;
+  private readonly measurePaving=(x:number,z:number)=>{
+    const geometry=this.paving?.raisedPavingAt(x,z);
+    if(!geometry)return 0;
+    const height=topAt(geometry,x,z)-this.pavingFloor;
+    return height>0&&height<=.24?height*this.pavingWeight:0;
+  };
+  private pose(a:Actor,n:NPC,time:number,dt:number,held?:HeldDisplayPose,pavingWeight=0){
     a.neutralDetail?.begin(dt);
-    a.animation.update(n,time,dt,a.gaitSpeed,n.kind==='royale-opponent'?a.royaleCrouch:undefined,held);
+    this.pavingWeight=pavingWeight;
+    if(pavingWeight)this.pavingFloor=a.root.position.y-.009;
+    a.animation.update(n,time,dt,a.gaitSpeed,n.kind==='royale-opponent'?a.royaleCrouch:undefined,held,
+      pavingWeight?this.measurePaving:undefined);
     a.neutralDetail?.apply(n,a.gaitSpeed,dt,a.animation);
   }
-  update(npcs:readonly NPC[],viewer:Point,time:number,dt:number,battery=false,camera?:T.Camera,neutralManualHigh=false,neutralSoloScope=true,neutralPairQuality=true,neutralAuto:AutoNeutralState='off'){
+  update(npcs:readonly NPC[],viewer:Point,time:number,dt:number,battery=false,camera?:T.Camera,neutralManualHigh=false,neutralSoloScope=true,neutralPairQuality=true,neutralAuto:AutoNeutralState='off',paving?:PavingSource){
     if(this.dead)return;
+    this.paving=neutralSoloScope?paving:undefined;
     // Pausing at High is not a quality downgrade. The explicit renderer
     // budget is independent of the active-frame admission gate.
     this.syncAutoPrimary(neutralAuto,neutralPairQuality&&!battery);
@@ -378,7 +394,10 @@ export class SharedHumans {
       const floorTarget=floor+(royale?0:offset);
       a.root.position.y=floorStart+(floorTarget-floorStart)*(discontinuity?1:1-Math.exp(-elapsed*18))+(royale?offset:0);
       if(royale)a.royaleStanceOffset=offset;
-      if(n.health<=0)a.glance?.restore();
+      if(n.health<=0){
+        a.glance?.restore();
+        if(this.paving&&citizen&&a.deathAt===undefined)a.animation.pedestrianTravel(0,true);
+      }
       if(!royale&&n.health<=0)a.deathAt??=time;else a.deathAt=undefined;
       const fall=a.deathAt===undefined?0:Math.min(1,(time-a.deathAt)/.6);
       // The Royale simulation uses atan2(dx, dz) and the normalized models
@@ -423,10 +442,15 @@ export class SharedHumans {
           a.heldAim=undefined;a.heldId=undefined;
         }
         a.glance?.restore();
-        this.pose(a,n,time,a.poseTime,held);
+        const radius=battery?12:28;
+        const fitPaving=!!this.paving&&citizen&&n.role!=='visitor'&&!a.neutralDetail&&
+          distance<radius&&onScreen&&
+          (n.y===undefined||Math.abs(n.y-groundHeight(n.x,n.z))<=.12);
+        const weight=fitPaving?1-T.MathUtils.smoothstep(distance,radius-4,radius):0;
+        this.pose(a,n,time,a.poseTime,held,weight);
         a.glance?.sample(viewer.x-a.root.position.x,viewer.z-a.root.position.z,yaw,a.poseTime,
           discontinuity,!battery&&!this.calm?.matches&&onScreen&&neutralCivilianPose(n,a.gaitSpeed),
-          n.behavior==='yield' ? n.lookYaw??0 : undefined);
+          n.behavior==='yield'||(this.paving&&n.behavior==='wait'&&n.lookYaw) ? n.lookYaw??0 : undefined);
         a.poseTime=0;
         this.held.pose(`shared-${n.id}`,a.root,n,time,held);
       }else if(first||onScreen&&(!royale||n.health<=0))this.held.pose(`shared-${n.id}`,a.root,n,time);
@@ -457,7 +481,7 @@ export class SharedHumans {
     a.root.removeFromParent();this.actors.delete(id);
   }
   dispose(){
-    if(this.dead)return;this.dead=true;this.queue=[];for(const abort of this.aborts)abort.abort();this.aborts.clear();
+    if(this.dead)return;this.dead=true;this.paving=undefined;this.queue=[];for(const abort of this.aborts)abort.abort();this.aborts.clear();
     for(const id of [...this.actors.keys()])this.remove(id);
     this.neutralDetailOwner.clear();this.neutralSourceEpoch.clear();this.neutralSourceAbort.clear();
     this.held.dispose();this.sourceMaterials.forEach(release=>release());this.sourceMaterials.clear();
