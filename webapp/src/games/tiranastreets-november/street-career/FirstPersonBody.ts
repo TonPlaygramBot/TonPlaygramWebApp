@@ -1,4 +1,4 @@
-import { maskHead } from './firstPersonShadow.ts';
+import { maskHead } from './firstPersonShadow';
 export { maskHead };
 import {LANA_SKI_Y,type LanaCraft} from './lanaJetSki.mjs';
 import {pocketWeapon,isPocketWeapon} from '../PocketWeapons';
