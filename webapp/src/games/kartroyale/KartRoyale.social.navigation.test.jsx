@@ -13,7 +13,6 @@ vi.mock('./StreetCareerGame', () => ({ StreetCareerGame: function Career({ onExi
   useEffect(() => () => lifecycle.careerLeave(), []);
   return <section aria-label="Career jobs"><button onClick={onExit}>GARAGE</button>{onExplore && <button onClick={onExplore}>RETURN TO CITY</button>}</section>;
 } }));
-vi.mock('./RacingAtlas', () => ({ RacingAtlas: () => null }));
 import KartRoyale from './KartRoyale';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;

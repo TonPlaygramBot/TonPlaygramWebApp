@@ -28,7 +28,7 @@ import {atlasPin} from './atlasExtent.mjs';
 import {civicSites,referenceLinks,unproject,REFERENCES,project} from '../../tirana-expansion/geography.mjs';
 export type Place = Point & {bus?:boolean;group?:string;id?:string; name:string; available?:boolean;category?:'weapon'|'bank'|'property'|'atm'|'finance'|'central'|'facility';atm?:boolean};
 export type MapJob = {id:string;name:string;detail:string;available:boolean;completed:boolean;active:boolean;point?:Point};
-type Props = {jobs?:MapJob[];onStartJob?:(id:string)=>void;task?:{name:string;detail:string;point?:Point};player?:Point & {heading:number};state:State|null;route:Point[];large?:boolean;destination?:Place|null;onDestination?:(p:Place|null)=>void;routeNotice?:string};
+type Props = {jobs?:MapJob[];onStartJob?:(id:string)=>void;task?:{name:string;detail:string;point?:Point};player?:Point & {heading:number};state:State|null;route:Point[];large?:boolean;fitRouteOnOpen?:boolean;destination?:Place|null;onDestination?:(p:Place|null)=>void;routeNotice?:string};
 // The explorer, route targets and playable city share one urban boundary.
 const ATLAS_BOUNDS = WORLD.bounds;
 const TOPTANI_PARKING = toptaniParkingPlace(WORLD);

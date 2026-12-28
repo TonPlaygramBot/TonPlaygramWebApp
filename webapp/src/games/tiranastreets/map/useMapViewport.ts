@@ -4,7 +4,7 @@ import {constrainView, fitView, inBounds, panView, screenPoint, zoomView, type P
 import type {BusJourney} from './busConnections';
 import {mapDirections, type RouteStep} from './navigationGuidance.mjs';
 
-type Trip = {player?:Point & {speed?:number;carId?:string|null;aircraftId?:string|null}; destination?:Point|null; route:Point[]};
+type Trip = {fitRouteOnOpen?:boolean; player?:Point & {speed?:number;carId?:string|null;aircraftId?:string|null}; destination?:Point|null; route:Point[]};
 type Pixel = {x:number; y:number};
 type Browse = {view:View; mode:'local'|'city'|'route'|'follow'};
 type BusFrame={view:View; mode:'bus'; journey:BusJourney; index:number; previous:Browse};
@@ -67,9 +67,13 @@ export function useMapViewport(bounds:readonly number[],trip:Trip){
   const {guidance,steps}=useMemo(()=>mapDirections(route,player,player?.aircraftId?null:destination,player?.carId?'drive':'walk'),
     [route,player?.x,player?.z,player?.speed,player?.aircraftId,player?.carId,destination?.x,destination?.z]);
   const svg=useRef<SVGSVGElement>(null);
-  const [frame,setFrame]=useState<Frame>(()=>player
-    ? {mode:'local',view:{x:player.x-450,z:player.z-450,w:900,h:900}}
-    : {mode:'city',view:fitView(bounds,1)});
+  const [frame,setFrame]=useState<Frame>(()=>{
+    const preview=trip.fitRouteOnOpen && routeView(trip,{width:390,height:390},bounds);
+    if(preview)return {mode:'route',view:preview};
+    return player
+      ? {mode:'local',view:{x:player.x-450,z:player.z-450,w:900,h:900}}
+      : {mode:'city',view:fitView(bounds,1)};
+  });
   const live=useRef(frame);
   const [width,setWidth]=useState(390);
   const size=useRef<Size>({width:390,height:390});

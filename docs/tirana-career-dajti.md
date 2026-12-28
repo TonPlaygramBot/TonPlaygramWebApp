@@ -6,7 +6,7 @@ This review branch builds on merged PR #25763 (`194117e5810cadb951bcb9e8bb0905bb
 
 Tirana Streets uses `blackwater/ui.tsx`, not the retired driving sandbox. Its existing operation and map UI is preserved byte-for-byte as `operationUi.tsx`. A solo CAREER / CITY STORIES entry switches to `CareerGame` and unmounts the operation engine first. `?activity=career` selects it directly. Online always retains the existing operation runtime and ignores local career selection. There is never an intentionally simultaneous operation and career camera/loop.
 
-Racing Royal preserves its previous UI as `BaseKartRoyale.tsx`. The public wrapper adds `RacingAtlas`. The atlas displays the full stored track centreline, player travel direction, underlying Tirana roads/building footprints, search and saved favourites. **It does not pause a race**; the dialog warns that racing continues. No lake or Dajti racing circuit has been invented. `tiranaScenery.ts` mounts the same civic and mountain visuals as the FPS city adapter.
+Racing Royal preserves its previous UI as `BaseKartRoyale.tsx`. Tap the circuit thumbnail in the VS AI garage to load `RacingAtlas` framed on the selected course. From the pause menu the atlas uses the current race frame for the kart position and orientation, alongside Tirana roads, building footprints, search and saved favourites. Closing the atlas returns to the menu. Local races stay paused and online races continue with a visible warning. No lake or Dajti racing circuit has been invented. `tiranaScenery.ts` mounts the same civic and mountain visuals as the FPS city adapter.
 
 ## Original solo career
 

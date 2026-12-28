@@ -2,6 +2,11 @@ import React,{act} from 'react';
 import {createRoot} from 'react-dom/client';
 import {expect,it,vi} from 'vitest';
 const harness=vi.hoisted(()=>({makeTrack:vi.fn(),game:null}));
+const atlas=vi.hoisted(()=>({load:vi.fn(),render:vi.fn(()=>null)}));
+vi.mock('../tiranastreets/map/CityMap',()=>{
+ atlas.load();
+ return {CityMap:atlas.render};
+});
 vi.mock('./simulation.mjs',async importOriginal=>{
  const actual=await importOriginal();harness.makeTrack.mockImplementation(actual.makeTrack);
  return {...actual,makeTrack:harness.makeTrack};
@@ -41,6 +46,61 @@ it('opens the real garage, prepares only the shown circuit and starts an AI race
   expect(host.querySelector('.kart-item')).not.toBeNull();
  }finally{await act(async()=>root.unmount());host.remove();}
  expect(harness.game.destroy).toHaveBeenCalledOnce();
+});
+
+it('opens the selected circuit on demand and keeps the kart and pause menu intact on dismissal',async()=>{
+ localStorage.clear();
+ const host=document.body.appendChild(document.createElement('div')),root=createRoot(host);
+ const prototype=HTMLDialogElement.prototype;
+ const original={showModal:prototype.showModal,close:prototype.close};
+ prototype.showModal=function(){this.open=true;};
+ prototype.close=function(){this.open=false;};
+ const click=selector=>act(async()=>host.querySelector(selector).click());
+ const dialog=()=>document.querySelector('dialog.kr-atlas-dialog');
+ const map=()=>atlas.render.mock.lastCall[0];
+ try {
+  await act(async()=>root.render(<BaseKartRoyale/>));
+  await click('[aria-label="Next circuit"]');
+  const track=harness.makeTrack(TRACKS[1].id);
+  expect(atlas.load).not.toHaveBeenCalled();
+  await click('button.kr-track-mini');
+  expect(dialog().open).toBe(true);
+  expect(dialog().querySelector('h2').textContent).toBe(track.name);
+  expect(map().fitRouteOnOpen).toBe(true);
+  expect(map().player).toBeUndefined();
+  expect(map().route).toEqual([...track.points,track.points[0]]);
+  await act(async()=>dialog().querySelector('header button').click());
+  expect(dialog()).toBeNull();
+  atlas.render.mockClear();
+  await click('button.kr-start');
+  expect(harness.game.startLocal).toHaveBeenCalledWith(track.id,'pro',false);
+  const me={id:'me',x:22,z:35,index:0,lap:1,nextGate:1,speed:0,yaw:Math.PI};
+  const frame={track,playerId:me.id,racers:[{...me,id:'rival',x:0},me],time:1,
+    lap:1,position:2,lapTime:1,speed:0,boost:24,slipstream:0,driftCharge:0};
+  await act(async()=>harness.game.onFrame(frame));
+  await click('[aria-label="Pause menu"]');
+  expect(harness.game.pause).toHaveBeenLastCalledWith(true);
+  expect(atlas.render).not.toHaveBeenCalled();
+  await click('[aria-label="Open city atlas"]');
+  expect(map().player).toEqual({x:22,z:35,heading:0});
+  const route=map().route;
+  await act(async()=>harness.game.onFrame({...frame,racers:[{...me,x:42,yaw:Math.PI/2}]}));
+  expect(map().route).toBe(route);
+  expect(map().player).toEqual({x:42,z:35,heading:-Math.PI/2});
+  await act(async()=>{
+    dialog().dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+    dialog().dispatchEvent(new Event('cancel',{cancelable:true}));
+  });
+  expect(dialog()).toBeNull();
+  expect(host.querySelector('[aria-label="Pause menu"][role="dialog"]')).toBeTruthy();
+  expect(harness.game.pause).toHaveBeenLastCalledWith(true);
+  await click('.kr-modal .kr-start');
+  expect(harness.game.pause).toHaveBeenLastCalledWith(false);
+  expect(atlas.load).toHaveBeenCalledOnce();
+ }finally{
+  await act(async()=>root.unmount());host.remove();localStorage.clear();
+  Object.assign(prototype,original);
+ }
 });
 
 async function clickText(host,text) {
