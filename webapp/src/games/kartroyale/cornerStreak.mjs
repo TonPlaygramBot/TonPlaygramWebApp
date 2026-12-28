@@ -5,16 +5,17 @@ import {sampleCircuitDistance} from './circuitMetrics.mjs';
 // Sample in simulation metres so turning off the racing line or changing
 // display refresh rate cannot change when the kart qualifies.
 const APPROACH=11, EXIT=10, RESERVE_TIME=3;
-export function createCornerStreak(track) {
+export function createCornerStreak(track,exitBoost=false) {
   const bends=circuitNotes(track).turns.filter(turn=>
     turn.at>APPROACH && turn.at+EXIT<track.length);
   let previous, lastYaw, lastImpact, lastRecovery, active;
   let next=0, lap=0, count=0, best=0, total=0;
   let bonus=0, reserve=0, expires=0;
+  let exits=0, ready=0, released=0;
   function breakStreak(){
     count=0;
     active=undefined;
-    reserve=expires=0;
+    reserve=expires=ready=released=0;
   }
   return {
     step(r,dt){
@@ -56,6 +57,11 @@ export function createCornerStreak(track) {
           breakStreak();
           return;
         }
+        // Braking must occur on approach. Only a clean turn can bank
+        // the recovered energy, so a skid or a straight-line tap pays nothing.
+        if(exitBoost&&!active.apex&&r.braking&&r.acceleration<-8){
+          active.braking=(active.braking||0)+dt;
+        }
         active.rotation+=Math.atan2(Math.sin(rotation),Math.cos(rotation));
         // The centre or inside lane counts. Leave room for touchscreen
         // steering and for the racing line to blend two adjacent turns.
@@ -69,6 +75,7 @@ export function createCornerStreak(track) {
             breakStreak();
             return;
           }
+          if(active.braking>=.1)ready=1.2;
           active=undefined;
           best=Math.max(best,++count);
           total++;
@@ -78,7 +85,20 @@ export function createCornerStreak(track) {
           r.boostEvent++;
         }
       }
-      // Refill energy, never force acceleration as the driver exits a bend.
+      // Keep the exit under pedal control. A driver may finish braking
+      // before applying power. Never spend the charge mid-jump or stack
+      // it on an existing turbo, and cancel the window on a new contact.
+      if(ready>0){
+        if(r.airborne||r.drifting||r.speed<5||r.turbo>0||r.boosting)ready=0;
+        else if(r.input?.throttle&&!r.braking&&Math.abs(r.steering)<.46){
+          r.turbo=.72;
+          exits++;
+          ready=0;
+          released=1.25;
+        }else ready=Math.max(0,ready-dt);
+      }
+      released=Math.max(0,released-dt);
+      // Refill the standard corner bonus regardless of exit technique.
       // A full tank can use the bonus by pressing BOOST in the next 3 s.
       if(expires>0){
         const refill=Math.min(reserve,Math.max(0,100-r.boost));
@@ -88,9 +108,12 @@ export function createCornerStreak(track) {
       }
     },
     cue(){
+      if(released>0)return {count,bonus,exit:'boost'};
+      if(ready>0)return {count,bonus,exit:'ready'};
+      if(active?.braking>=.1)return {count,bonus:0,exit:'charging'};
       if(expires>1.4)return {count,bonus};
       if(active)return {count,bonus:0};
     },
-    report(){return {best,total};}
+    report(){return exitBoost?{best,total,exits}:{best,total};}
   };
 }

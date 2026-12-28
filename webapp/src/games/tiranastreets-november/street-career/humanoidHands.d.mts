@@ -14,3 +14,5 @@ export function mapTuriHandAnatomy(bones:Map<string,Bone>):Map<string,Bone>;
 export function correctTuriWalkFingers(bones:Map<string,Bone>,weight?:number):void;
 export function turiFistWeight(guard:boolean,punchPhase:number|null,selected:boolean):number;
 export function blendTuriFreeHand(bones:Map<string,Bone>,side:'left'|'right',closure:number,weight:number):boolean;
+
+export function poseTuriHeldHand(bones:Map<string,Bone>,side:'left'|'right',rest:ReadonlyMap<Bone,Quaternion>,grip:number,release:number,indexRelease:number,shotAge:number):boolean;

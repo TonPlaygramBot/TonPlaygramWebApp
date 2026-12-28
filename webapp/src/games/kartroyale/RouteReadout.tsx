@@ -31,7 +31,7 @@ export function RouteReadout({frame}:{frame:Frame|null}){
     cue.rotation!==undefined?ArrowUp:cue.kind==='finish'?Flag:cue.kind==='fork'?Split:
     Milestone;
   const action=cue.kind==='rejoin'||cue.kind==='wrong'||cue.kind==='off'||cue.kind==='finish'?undefined:
-    frame?.drivingCue??(cue.lift?'lift':undefined);
+    cue.brake?'brake':frame?.drivingCue??(cue.lift?'lift':undefined);
   const distance=cue.metres;
   const text=distance===undefined?'':distance>=1000?(distance/1000).toFixed(1)+' km':
     distance<=4&&cue.kind==='corner'?'Now':Math.round(distance)+' m';

@@ -6,7 +6,7 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/addons/libs/meshopt_decoder.module.js';
 import {selectedPlayerUrl} from '../playerCatalog.mjs';
 import {humanoidBones} from './humanoidRig.mjs';
-import {calibrateHumanoidFist,poseHumanoidFist,mapTuriHandAnatomy,turiFistWeight,solveHumanoidGrip,humanoidPalmPoint,correctTuriWalkFingers,curlHumanoidFingers} from './humanoidHands.mjs';
+import {poseTuriHeldHand,calibrateHumanoidFist,poseHumanoidFist,mapTuriHandAnatomy,turiFistWeight,solveHumanoidGrip,humanoidPalmPoint,correctTuriWalkFingers,curlHumanoidFingers} from './humanoidHands.mjs';
 
 const fingers=['index','middle','ring','pinky'];
 function turiBind(url='/assets/tirana-streets/players/turi.glb'){
@@ -186,4 +186,36 @@ for (const side of ['left','right']) test('first-person '+side+' finger pose is 
  for (const [i,joint] of joints.entries()) assert.ok(joint.quaternion.angleTo(expected[i])<1e-6);
  poseHumanoidFist(root,bones,side,0,rest);
  for (const joint of joints) assert.ok(joint.quaternion.angleTo(rest.get(joint))<1e-6);
+});
+
+test('held hands release in order, respond to one shot and return to the calibrated bind without drift',()=>{
+ const {bones:raw}=turiBind(selectedPlayerUrl()),bones=mapTuriHandAnatomy(raw);
+ const rest=new Map([...bones.values()].map(b=>[b,b.quaternion.clone()]));
+ for(const side of ['left','right']){
+  assert.ok(calibrateHumanoidFist(bones,side));
+  const angle=name=>{
+   const b=bones.get(side+'hand'+name);
+   return b.quaternion.angleTo(rest.get(b));
+  };
+  const pose=(release,age)=>assert.ok(poseTuriHeldHand(bones,side,rest,.7,release,release,age));
+  pose(0,1);
+  const index=angle('index1'),pinky=angle('pinky3');
+  assert.ok(index>0 && pinky>0);
+  if(side==='left'){
+   pose(.4,1);
+   assert.ok(angle('index1')/index<angle('pinky3')/pinky);
+   pose(1,1);
+   for(const name of fingers)for(let i=1;i<=3;i++)assert.ok(angle(name+i)<1e-6);
+  }else{
+   pose(0,.04);
+   assert.ok(angle('index1')>index);
+   assert.equal(angle('pinky3'),pinky);
+   pose(1,1);
+   assert.ok(angle('index1')<index*.2);
+  }
+  for(let i=0;i<90;i++)pose(0,.16);
+  assert.equal(angle('index1'),index);
+  assert.equal(angle('pinky3'),pinky);
+  assert.ok(angle('')<1e-6);
+ }
 });

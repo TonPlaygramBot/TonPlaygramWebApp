@@ -231,7 +231,7 @@ function createElbowClearance(bones, side, calibratedPads) {
   const upperWorld = new THREE.Quaternion();
   const parentWorld = new THREE.Quaternion();
   const swivel = new THREE.Quaternion();
-  return (arena, chair, surfaceY) => {
+  return (arena, chair, surfaceY, sleeveLift) => {
     upper.getWorldPosition(shoulder);
     elbow.getWorldPosition(localElbow);
     arena.worldToLocal(localElbow);
@@ -239,7 +239,7 @@ function createElbowClearance(bones, side, calibratedPads) {
     // Include the length of a forearm and the wider suit cuff.
     const reach = TABLE_RADIUS + .60 - Math.hypot(localElbow.x, localElbow.z);
     const rim = THREE.MathUtils.clamp(reach / .18, 0, 1);
-    const lift = (surfaceY + (calibratedPads ? .19 : .25) - localElbow.y) * rim;
+    const lift = (surfaceY + (calibratedPads ? .19 : .25) + sleeveLift - localElbow.y) * rim;
     if (lift <= 0) return;
     wrist.getWorldPosition(axis).sub(shoulder).normalize();
     elbow.getWorldPosition(bend).sub(shoulder);
@@ -307,6 +307,9 @@ function createReferenceContactHand(root, bones, side, calibratedPads) {
   const contactWorld = new THREE.Quaternion();
   const pitch = new THREE.Quaternion();
   const wager = root.userData.citizenContact ? {...TURI_WAGER,rise:.0048} : calibratedPads ? TURI_WAGER : OPPONENT_WAGER;
+  // Turi's right sleeve hangs about .25 arena units below the elbow
+  // during the forward push. Give its usual .19 clearance an extra .10.
+  const wagerSleeveLift = calibratedPads && !root.userData.citizenContact && side === 'right' ? .10 : 0;
   const acrossTable = new THREE.Vector3(1, 0, 0);
   const alongTable = new THREE.Vector3(0, 0, 1);
   const parentWorld = new THREE.Quaternion();
@@ -339,12 +342,12 @@ function createReferenceContactHand(root, bones, side, calibratedPads) {
     .multiply(facing);
   wrist.quaternion.copy(wrist.parent.getWorldQuaternion(parentWorld).invert().multiply(restWorld)).normalize();
 
-  function placeWrist(chair, seat) {
+  function placeWrist(chair, seat, sleeveLift = 0) {
     wrist.getWorldScale(scale);
     wrist.worldToLocal(tip.getWorldPosition(offset)).multiply(scale).applyQuaternion(goalWorld);
     chair.localToWorld(worldTarget).sub(offset);
     solveHumanoidLimb(root,bones,side,worldTarget);
-    clearElbow(seat.group.parent, chair, seat.cardAnchor.y);
+    clearElbow(seat.group.parent, chair, seat.cardAnchor.y, sleeveLift);
     wrist.parent.getWorldQuaternion(parentWorld).invert();
     wrist.quaternion.copy(parentWorld.multiply(goalWorld)).normalize();
   }
@@ -510,7 +513,9 @@ function createReferenceContactHand(root, bones, side, calibratedPads) {
     goalWorld.slerp(contactWorld.multiply(facing),press);
     worldTarget.copy(rest).lerp(edge,press);
     worldTarget.y += (support ? .01 : check ? .025 : .085) * 4 * press * (1-press);
-    placeWrist(chair,seat);
+    // Follow the reach through handoff, then ease out on the return.
+    // Leave a held card's pose intact until it finishes lowering.
+    placeWrist(chair,seat,chip ? wagerSleeveLift * press * (1 - held) : 0);
     if (cardPinch && thumb && thumbTip) {
       // Seat-specific correction after IK. Bring the thumb under the
       // near edge once there is space and keep its pad off the felt.

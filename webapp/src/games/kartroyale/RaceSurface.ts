@@ -29,12 +29,21 @@ export function createRaceSurfaceGeometry(track:Track) {
     // Match each mitered pair, including the loop seam. Width changes blend
     // across the existing triangles. No extra ribbon or changes to its UVs.
     const paths=new Int8Array((count+1)*4);
+    // Distance down the centreline stays continuous across mitered bends.
+    // Keep both edges on the same station as the road changes width.
+    const markings=new Float32Array((count+1)*4);
+    let station=0;
     for(let i=0;i<=count;i++){
-      const width=track.points[i%count].width??track.width;
+      const point=track.points[i%count],previous=track.points[(i+count-1)%count];
+      if(i)station+=Math.hypot(point.x-previous.x,point.z-previous.z);
+      const width=point.width??track.width;
+      markings[4*i]=markings[4*i+2]=station;
+      markings[4*i+1]=markings[4*i+3]=width*.5;
       const bands=Math.max(1,Math.min(6,Math.round(width/3.1)));
       paths[4*i]=-1; paths[4*i+1]=bands;
       paths[4*i+2]=1; paths[4*i+3]=bands;
     }
+    geometry.setAttribute('roadMarkings',new T.BufferAttribute(markings,2));
     geometry.setAttribute('raceWear',new T.BufferAttribute(paths,2));
   }
   if(track.terrainMode)geometry.computeVertexNormals();
@@ -53,12 +62,16 @@ export function applyRaceAsphalt(track:Track,material:T.MeshStandardMaterial){
     shader.vertexShader=shader.vertexShader
       .replace('#include <common>',`#include <common>
         attribute vec2 raceWear;
-        varying vec4 vRaceAsphalt;`)
+        attribute vec2 roadMarkings;
+        varying vec4 vRaceAsphalt;
+        varying vec2 vRoadMarkings;`)
       .replace('#include <begin_vertex>',`#include <begin_vertex>
-        vRaceAsphalt=vec4(position.xz,raceWear);`);
+        vRaceAsphalt=vec4(position.xz,raceWear);
+        vRoadMarkings=roadMarkings;`);
     shader.fragmentShader=shader.fragmentShader
       .replace('#include <common>',`#include <common>
         varying vec4 vRaceAsphalt;
+        varying vec2 vRoadMarkings;
         #if defined(USE_MAP) && defined(HIGH_PRECISION)
           ${STREET_MOTTLE_GLSL}
           ${ASPHALT_SHOULDER_GLSL}
@@ -68,9 +81,23 @@ export function applyRaceAsphalt(track:Track,material:T.MeshStandardMaterial){
         vec2 asphaltTilt;
         vec2 trafficWear=tiranaAsphaltWear(vRaceAsphalt.xy,vRaceAsphalt.z,vRaceAsphalt.w,asphaltTilt);
         diffuseColor.rgb*=trafficWear.x;
+        // Road paint follows the physical kerbs. Integrate its footprint
+        // before it becomes subpixel and let exposed stone break up the paint.
+        float halfWidth=vRoadMarkings.y;
+        float across=abs(vRaceAsphalt.z)*halfWidth;
+        float edge=halfWidth-across;
+        float aa=clamp(fwidth(edge)*.55,.008,.18);
+        float whiteLine=1.-smoothstep(.056-aa,.056+aa,abs(edge-.37));
+        float along=vRoadMarkings.x;
+        float longitudinal=clamp(fwidth(along),.02,2.);
+        float dash=1.-smoothstep(1.4-longitudinal,1.4+longitudinal,abs(mod(along,9.)-4.5));
+        float midLine=(1.-smoothstep(.055-aa,.055+aa,across))*dash*smoothstep(3.3,4.3,halfWidth);
+        float paint=max(whiteLine,midLine)*(1.-smoothstep(.06,.18,aa))*
+          (1.-smoothstep(.45,2.,longitudinal));
         float raceSediment=0.;
         #if defined(USE_MAP) && defined(HIGH_PRECISION)
           vec3 roadDx=dFdx(vRaceAsphalt.xyz),roadDy=dFdy(vRaceAsphalt.xyz);
+          paint*=clamp(1.23-abs(sampledDiffuseColor.g-.11)*5.,.14,1.);
           if(abs(vRaceAsphalt.z)>.70){
             float pixel=max(length(roadDx.xy),length(roadDy.xy));
             float fade=1.-smoothstep(.006,.034,pixel);
@@ -81,12 +108,14 @@ export function applyRaceAsphalt(track:Track,material:T.MeshStandardMaterial){
                 vRaceAsphalt.z,vec2(roadDx.z,roadDy.z),grain,fade,diffuseColor.rgb);
             }
           }
-        #endif`)
+        #endif
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.52,.49,.40),paint*.74);`)
       .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
         roughnessFactor*=trafficWear.y;
+        roughnessFactor=mix(roughnessFactor,.82,paint);
         roughnessFactor=max(roughnessFactor,roughness*.74);
         if(raceSediment>0.)roughnessFactor=min(roughness,roughnessFactor+roughness*.14*raceSediment);`);
     shader.fragmentShader=warpAsphaltUV(shader.fragmentShader,T.ShaderChunk,'vRaceAsphalt.xy','vRaceAsphalt.w');
   };
-  material.customProgramCacheKey=()=>key+'-tirana-traffic-v3';
+  material.customProgramCacheKey=()=>key+'-tirana-traffic-v4';
 }

@@ -23,6 +23,7 @@ import { createMalletMotion, resolveAirHockeyRails } from './airHockey/collision
 import { createMatchRelay } from './airHockey/matchRelay.mjs';
 import { createAirHockeyTableSounds } from './airHockey/tableSounds.mjs';
 import { buildAirHockeyArenaTable, buildAirHockeyArenaPieces } from './airHockey/arenaTable.mjs';
+import { fitArenaCamera } from './airHockey/arenaCamera.mjs';
 import { bindAirHockeyPointer } from './airHockey/pointer.mjs';
 import { createLocalPlayClock } from './airHockey/localPlayClock.mjs';
 import {
@@ -32,15 +33,7 @@ import {
 } from '../utils/airHockeyInventory.js';
 import { refreshSocketAuthIdentity, socket } from '../utils/socket.js';
 
-const CUSTOMIZATION_KEYS = Object.freeze([
-  'field',
-  'cushionCloth',
-  'table',
-  'tableBase',
-  'puck',
-  'mallet',
-  'goals'
-]);
+const CUSTOMIZATION_KEYS = Object.keys(AIR_HOCKEY_CUSTOMIZATION);
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const resolveNumber = (...values) => values.find((value) => typeof value === 'number' && !Number.isNaN(value));
@@ -62,7 +55,7 @@ const GRAPHICS_OPTIONS = Object.freeze([
     pixelRatioCap: 1.4,
     pixelRatioScale: 1,
     resolution: 'HD render • DPR 1.4 cap',
-    description: 'Lower power use for everyday play.'
+    description: 'Lower power use. Skips arena reflections on the next match.'
   },
   {
     id: 'fhd60',
@@ -180,7 +173,6 @@ const AIR_HOCKEY_COMMENTARY_PRESETS = Object.freeze([
   }
 ]);
 const DEFAULT_COMMENTARY_PRESET_ID = AIR_HOCKEY_COMMENTARY_PRESETS[0]?.id || 'english';
-const AIR_HOCKEY_TOP_VIEW_CAMERA_DISTANCE_SCALE = 0.9;
 const CAMERA_LIFT_STEP = 0.2;
 const CAMERA_LIFT_MIN = 0.45;
 const CAMERA_LIFT_MAX = 1.85;
@@ -605,8 +597,7 @@ export default function AirHockey3D({
 
   useEffect(() => {
     isTopDownViewRef.current = isTopDownView;
-    cameraLiftRef.current = DEFAULT_CAMERA_LIFT;
-    cameraViewRef.current.applyCurrent?.(isTopDownView, DEFAULT_CAMERA_LIFT);
+    cameraViewRef.current.applyCurrent?.();
   }, [isTopDownView]);
 
   useEffect(() => {
@@ -999,17 +990,9 @@ export default function AirHockey3D({
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x050505);
 
-    const TABLE_SCALE = 1;
-    const TABLE = {
-      w: AIR_HOCKEY_DIMENSIONS.tableWidth * TABLE_SCALE,
-      h: AIR_HOCKEY_DIMENSIONS.tableLength * TABLE_SCALE,
-      thickness: AIR_HOCKEY_DIMENSIONS.tableThickness * TABLE_SCALE,
-      topExtension: 0
-    };
-    const TABLE_WALL = AIR_HOCKEY_DIMENSIONS.tableWall * TABLE_SCALE;
     const PLAYFIELD = {
-      w: AIR_HOCKEY_DIMENSIONS.playfieldWidth * TABLE_SCALE,
-      h: AIR_HOCKEY_DIMENSIONS.playfieldHeight * TABLE_SCALE,
+      w: AIR_HOCKEY_DIMENSIONS.playfieldWidth,
+      h: AIR_HOCKEY_DIMENSIONS.playfieldHeight,
       goalW: AIR_HOCKEY_DIMENSIONS.playfieldWidth * SOURCE_FIELD.goalHalfWidth / SOURCE_FIELD.halfWidth,
       inset: 0
     };
@@ -1029,7 +1012,7 @@ export default function AirHockey3D({
     const PUCK_RADIUS = PLAYFIELD.w * 0.0285;
     const PUCK_HEIGHT = PUCK_RADIUS * 1.05;
     const camera = new THREE.PerspectiveCamera(
-      56,
+      42,
       host.clientWidth / host.clientHeight,
       0.1,
       1200
@@ -1042,10 +1025,8 @@ export default function AirHockey3D({
     const elevatedTableSurfaceY = AIR_HOCKEY_DIMENSIONS.surfaceY;
     const tableGroup = new THREE.Group();
     tableGroup.position.y = elevatedTableSurfaceY;
-    tableGroup.position.z = -TABLE.topExtension / 2;
     const tableCenterZ = tableGroup.position.z;
     world.add(tableGroup);
-    const railThickness = TABLE_WALL * 0.6;
 
     scene.add(new THREE.HemisphereLight(0xd6f5ff, 0x202634, 1.35));
     const keyLight = new THREE.DirectionalLight(0xffffff, 1.8);
@@ -1062,13 +1043,15 @@ export default function AirHockey3D({
     puck.name = 'air-hockey-puck';
     tableGroup.add(you, aiMallet, puck);
     malletRefs.current = { player: you, ai: aiMallet };
-    const playerMaterial = new THREE.MeshStandardMaterial({ color: 0xff5577, roughness: 0.3, metalness: 0.2 });
-    const aiMaterial = new THREE.MeshStandardMaterial({ color: 0x66ddff, roughness: 0.3, metalness: 0.2 });
-    const puckMaterial = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.3, metalness: 0.2 });
+    const playerMaterial = new THREE.MeshStandardMaterial({ color: 0xff5577, roughness: .2, metalness: .075 });
+    const aiMaterial = new THREE.MeshStandardMaterial({ color: 0x66ddff, roughness: .2, metalness: .075 });
+    const puckMaterial = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: .2, metalness: .075 });
     materialsRef.current.playerMallet = playerMaterial;
     materialsRef.current.aiMallet = aiMaterial;
     materialsRef.current.puck = puckMaterial;
-    const arenaTable = buildAirHockeyArenaTable(PLAYFIELD, goalMaterial);
+    const arenaTable = buildAirHockeyArenaTable(PLAYFIELD, goalMaterial, {
+      player: you, opponent: aiMallet, puck, malletRadius: MALLET_RADIUS, puckRadius: PUCK_RADIUS
+    });
     tableGroup.add(arenaTable.group);
     const pieces = buildAirHockeyArenaPieces(MALLET_RADIUS, PUCK_RADIUS,
       [you, playerMaterial], [aiMallet, aiMaterial], puckMaterial);
@@ -1083,6 +1066,9 @@ export default function AirHockey3D({
     venue = installTonPlayGramArena(scene, renderer, {
       focusObject: () => puck,
       game: 'Air Hockey',
+      // The environment map is baked synchronously once per venue. On
+      // the performance profile, light the same rink directly instead.
+      reflections: graphicsId !== 'hd50',
       readout(show) {
         const { left, right } = scoreRef.current;
         const done = gameOverRef.current;
@@ -1096,87 +1082,27 @@ export default function AirHockey3D({
       z: tableCenterZ
     });
 
-    const playerRailZ = PLAYFIELD.h / 2 + railThickness / 2;
-    const cameraFocus = new THREE.Vector3(
-      0,
-      elevatedTableSurfaceY + TABLE.thickness * 0.06,
-      tableCenterZ
-    );
-    const standingCameraAnchor = new THREE.Vector3(
-      0,
-      elevatedTableSurfaceY + TABLE.h * 0.31,
-      tableCenterZ + playerRailZ + TABLE.w * 0.12
-    );
-    const resolveCameraAnchor = () => {
-      const anchor = standingCameraAnchor.clone();
-      anchor.y += (cameraLiftRef.current - DEFAULT_CAMERA_LIFT) * SCALE_WIDTH * 0.38;
-      return anchor;
-    };
-    const getCameraDirection = (anchor) =>
-      new THREE.Vector3().subVectors(anchor, cameraFocus).normalize();
-    const TOP_VIEW_MARGIN = 1.12;
-    const defaultCameraUp = new THREE.Vector3(0, 1, 0);
-    const topViewUp = new THREE.Vector3(0, 0, -1);
-    const topViewTarget = cameraFocus.clone();
-
-    const updateTopViewCamera = () => {
-      camera.aspect = host.clientWidth / host.clientHeight;
-      const verticalFov = THREE.MathUtils.degToRad(camera.fov);
-      const verticalTan = Math.tan(Math.max(verticalFov / 2, 1e-3));
-      const horizontalTan = Math.max(verticalTan * camera.aspect, 1e-3);
-      const halfWidth = (TABLE.w * TOP_VIEW_MARGIN) / 2;
-      const halfLength = (TABLE.h * TOP_VIEW_MARGIN) / 2;
-      const distance =
-        Math.max(halfLength / verticalTan, halfWidth / horizontalTan) *
-        AIR_HOCKEY_TOP_VIEW_CAMERA_DISTANCE_SCALE;
-      camera.up.copy(topViewUp);
-      camera.position.set(0, topViewTarget.y + distance, tableCenterZ);
-      camera.lookAt(topViewTarget);
-      camera.updateProjectionMatrix();
-      updateRendererSettings();
-    };
-
-    const tableCorners = [
-      new THREE.Vector3(-TABLE.w / 2, elevatedTableSurfaceY, -TABLE.h / 2 + tableCenterZ),
-      new THREE.Vector3(TABLE.w / 2, elevatedTableSurfaceY, -TABLE.h / 2 + tableCenterZ),
-      new THREE.Vector3(-TABLE.w / 2, elevatedTableSurfaceY, TABLE.h / 2 + tableCenterZ),
-      new THREE.Vector3(TABLE.w / 2, elevatedTableSurfaceY, TABLE.h / 2 + tableCenterZ)
-    ];
-
     const fitCameraToTable = () => {
-      if (isTopDownViewRef.current) {
-        updateTopViewCamera();
-        return;
-      }
-      const anchor = resolveCameraAnchor();
-      const direction = getCameraDirection(anchor);
-      camera.aspect = host.clientWidth / host.clientHeight;
-      camera.up.copy(defaultCameraUp);
-      camera.position.copy(anchor);
-      camera.lookAt(cameraFocus);
-      camera.updateProjectionMatrix();
+      const width = host.clientWidth, height = host.clientHeight;
+      if (!width || !height) return;
+      const topView = isTopDownViewRef.current;
+      const hud = host.querySelector('.ah-scoreboard');
+      const controls = host.querySelector('.ah-controls');
+      const lift = topView ? null : host.querySelector('.ah-camera-lift');
+      const sideControls = controls && controls.offsetWidth < 140;
+      fitArenaCamera(camera, arenaTable, {
+        width, height, topView, lift: cameraLiftRef.current,
+        surfaceY: elevatedTableSurfaceY, centerZ: tableCenterZ,
+        top: sideControls ? 8 : hud.offsetTop + hud.offsetHeight + 42,
+        bottom: sideControls ? 8 : height - (lift || controls).offsetTop + 8
+      });
       updateRendererSettings();
-      for (let i = 0; i < 20; i++) {
-        const needsRetreat = tableCorners.some((corner) => {
-          const sample = corner.clone();
-          const ndc = sample.project(camera);
-          return Math.abs(ndc.x) > 0.95 || ndc.y < -1.05 || ndc.y > 1.05;
-        });
-        if (!needsRetreat) break;
-        camera.position.addScaledVector(direction, 2.4);
-        camera.lookAt(cameraFocus);
-        camera.updateProjectionMatrix();
-      }
     };
 
     cameraViewRef.current = {
-      applyCurrent: (useTopView, lift = cameraLiftRef.current) => {
+      applyCurrent: (lift = cameraLiftRef.current) => {
         cameraLiftRef.current = clamp(lift, CAMERA_LIFT_MIN, CAMERA_LIFT_MAX);
-        if (useTopView) {
-          updateTopViewCamera();
-        } else {
-          fitCameraToTable();
-        }
+        fitCameraToTable();
       }
     };
 
@@ -1757,7 +1683,7 @@ export default function AirHockey3D({
         onLift={(direction) => {
           const nextLift = clamp(cameraLiftUi + direction * CAMERA_LIFT_STEP, CAMERA_LIFT_MIN, CAMERA_LIFT_MAX);
           setCameraLiftUi(nextLift);
-          cameraViewRef.current.applyCurrent?.(false, nextLift);
+          cameraViewRef.current.applyCurrent?.(nextLift);
         }} />
       {tableReady && !hasMovedMallet && !gameOver && !showCustomizer && !goalPopup &&
         <p className="ah-drag-hint">Drag on your half to move the mallet</p>}

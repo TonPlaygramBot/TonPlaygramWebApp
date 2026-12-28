@@ -138,6 +138,15 @@ function buildSign(kind:string,slot:number){
   for(const y of [-.17,.17]){
     const width=kind==='give_way'&&y<0?.14:.51;
     finish(new T.BoxGeometry(width,.042,.04).translate(0,centre+y,.045),0x687679);
+    // Seat a steel saddle on the back of each collar. Both studs end
+    // at the channel. Even the short lower triangle retains a clear rim.
+    finish(new T.BoxGeometry(.138,.029,.007).translate(0,centre+y,-.0625),0x869194);
+    for(const x of [-.061,.061]){
+      finish(new T.CylinderGeometry(.004,.004,.091,5,1,true)
+        .rotateX(Math.PI/2).translate(x,centre+y,-.0205),0x596265);
+      finish(new T.CylinderGeometry(.008,.008,.009,6)
+        .rotateX(Math.PI/2).translate(x,centre+y,-.0705),0xbac3c5);
+    }
   }
   const result=mergeGeometries(pieces,false)!;
   pieces.forEach(piece=>piece.dispose());

@@ -27,7 +27,7 @@ import {
 import { direction3 } from './spatialCore.mjs';
 import { carPoint, vehicleAnchors, steeringWheelContacts, steeringWheelAngle, STEERING_WHEEL_AXIS } from './vehicleCore.mjs';
 import {driverUp,driverDirection} from '../shared/driverView.mjs';
-import {blendTuriFreeHand,solveHumanoidGrip,humanoidPalmPoint,poseHumanoidFist,calibrateHumanoidFist,turiFistWeight,mapTuriHandAnatomy,correctTuriWalkFingers} from './humanoidHands.mjs';
+import {poseTuriHeldHand,blendTuriFreeHand,solveHumanoidGrip,humanoidPalmPoint,poseHumanoidFist,calibrateHumanoidFist,turiFistWeight,mapTuriHandAnatomy,correctTuriWalkFingers} from './humanoidHands.mjs';
 import {canonicalHumanoidBone, humanoidBones, headBoneIndices, solveHumanoidLimb, HumanoidLegPose} from './humanoidRig.mjs';
 import {groundMotion,groundCadence,stridePhase,turiGroundCadence,type GroundMotion} from './groundMotion.mjs';
 import {TuriMotionFade} from './turiMotionFade';
@@ -1004,10 +1004,15 @@ export class FirstPersonBody {
           ? { inward:this.supportInward.set(0,0,-1).applyQuaternion(weaponRotation),
               meters:Math.min(.25,pose.anchors.length*.28)*(1-releaseSupport) }
           : undefined;
-        const strength=frame.curl*(side==='left'?1-Math.max(solveProp?(carry?.fingers??releaseSupport):0,pickup?.release??0):1);
+        const open=Math.max(solveProp?(carry?.fingers??releaseSupport):0,pickup?.release??0);
+        const strength=frame.curl*(side==='left'?1-open:1);
         const useRestPose=viewBlend && this.turiLookImpact;
         solved=solveHumanoidGrip(root,this.bones,side,target,along,normal,useRestPose?0:strength,visualReach);
-        if (solved && useRestPose) poseHumanoidFist(root,this.bones,side,strength,this.rests);
+        if (solved && useRestPose) {
+          const age=b.gripShotItem===p.weapon && b.gripShotAt!==undefined ? time-b.gripShotAt : -1;
+          if (!poseTuriHeldHand(this.bones,side,this.rests,frame.curl,open,carry?.fingers??0,age))
+            poseHumanoidFist(root,this.bones,side,strength,this.rests);
+        }
         if(solved && relaxWrists)this.turiWrists?.fit(root,side,dt);
         if(solveProp&&solved&&side==='right'){
           humanoidPalmPoint(this.bones,side,this.contactPalm);

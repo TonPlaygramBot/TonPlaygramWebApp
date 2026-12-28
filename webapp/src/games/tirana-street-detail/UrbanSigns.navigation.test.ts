@@ -114,3 +114,20 @@ it('caps nearby posts, avoids repainting and disposes shared resources once',()=
  expect(near).toHaveBeenCalledTimes(4);
  for(const release of releases)expect(release).toHaveBeenCalledTimes(1);
 });
+
+it('fastens both rear channels inside the existing regulatory plate batches',()=>{
+ const {signs,batches}=setup();
+ for(const {geometry} of batches){
+  const p=geometry.getAttribute('position'),uv=geometry.getAttribute('uv');
+  const fasteners=new Set<string>();
+  for(let i=0;i<p.count;i++){
+   if(p.getZ(i)>-.074)continue;
+   expect(uv.getX(i)).toBe(.5);
+   expect(Math.abs(p.getX(i))).toBeLessThan(.07);
+   fasteners.add([Math.sign(p.getX(i)),Math.sign(p.getY(i)-2.69)].join(','));
+  }
+  expect(fasteners.size).toBe(4);
+  expect(geometry.groups).toHaveLength(0);
+ }
+ signs.dispose();
+});

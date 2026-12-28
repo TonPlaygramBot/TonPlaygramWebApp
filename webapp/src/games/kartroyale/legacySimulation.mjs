@@ -5,6 +5,7 @@ import {KART_LENGTH, kartBodyWidth, kartPassingRoom} from './racingDimensions.mj
 import { stepDrift, stepBoostPads, stepSlipstream } from './arcadeRules.mjs';
 import {KARTS,defaultKartForSlot} from './vehicleCatalog.mjs';
 import {localBattleRival,localTrackRival,rivalRampApproach,rivalDefensiveSide,rivalAllowsBoost,rivalMayStartPass,rivalCornerCorrection} from './localRaceRivals.mjs';
+import {CIRCUIT_PACE,circuitPower,circuitSteering} from './circuitDrive.mjs';
 import {rivalPace} from './rivalPace.mjs';
 import {PASS_SECONDS,planRacecraft,aiRecoveryPose,planLocalRecoveries} from './racecraft.mjs';
 import {createRaceTelemetry,recordTimingGate,stepRaceTelemetry} from './raceTelemetry.mjs';
@@ -258,6 +259,7 @@ export function aiInput(r, track, time, difficulty = 'street', racers = [], opti
   const role=options?.localTrackRivals===true&&!options?.localBattleRivals
     ? localTrackRival(r,track.id) : localBattleRival(r,options?.localBattleRivals);
   const localCircuit=options?.localTrackRivals===true&&!options?.localBattleRivals;
+  const express=localCircuit&&role&&options?.localCircuitDrive===true;
   const pace=role&&localCircuit&&difficulty==='pro'?rivalPace(track,n,r,role):null;
   // A fresh pass needs room to shift across and straighten before the
   // tyres lose grip. Let an existing pass finish its turn-in.
@@ -322,6 +324,14 @@ export function aiInput(r, track, time, difficulty = 'street', racers = [], opti
   // Once released, coast through the remaining gap. A tighter limit
   // from traffic or a bump still owns the normal pedal thresholds.
   const approaching = pace?.approaching && safeSpeed === pace.speed;
+  // At the new top speed, look through the next fraction of a second
+  // before spending nitro. Let a sprinter take a shorter opening and an
+  // inside driver bank the boost for the exit. Traffic still vetoes both.
+  const boostWindow=!express||!pace||(
+    !approaching && !r.airborne && ramp>r.speed*.85 &&
+    pace.runway>Math.max(21,r.speed*(role==='sprinter'?.78:.91)) &&
+    (r.speed>9 || role==='sprinter')
+  );
   const brakeAt = approaching && r.braking ? safeSpeed - 1.2 : safeSpeed + .55;
   const braking = blocked || (tightTurn && r.speed > 8) || cornerCorrection || r.speed > brakeAt;
   // The full-lock cap is below the slowest planned corner. Avoid
@@ -342,7 +352,7 @@ export function aiInput(r, track, time, difficulty = 'street', racers = [], opti
     drift: difficulty === 'pro' && !aligning && !braking && safeSpeed > 28 && (n.width ?? track.width) > 12 &&
       r.speed > 12 && r.speed < 27 && Math.abs(turn) > .06 && Math.abs(turn) < .16,
     boost:
-      !braking && tactics.boostSafe && !(r.turbo > .2) && Math.abs(turn) < 0.11 &&
+      boostWindow && !braking && tactics.boostSafe && !(r.turbo > .2) && Math.abs(turn) < 0.11 &&
       safeSpeed > 31 &&
       r.boost > (difficulty === 'pro' ? 12 : 28) &&
       difficulty !== 'rookie' && rivalAllowsBoost(role,track,n,r) &&
@@ -353,7 +363,7 @@ export function aiInput(r, track, time, difficulty = 'street', racers = [], opti
 }
 // Positive input steers visually RIGHT in a chase camera looking along +Z.
 // Both clients and server use this fixed-step simulation; scores are never accepted.
-export function stepRacer(r, raw, track, dt, time, difficulty = 'street', drivingWorld = null, localSteeringPolish = false, landing = undefined) {
+export function stepRacer(r, raw, track, dt, time, difficulty = 'street', drivingWorld = null, localSteeringPolish = false, landing = undefined, circuitDrive = false) {
   if (r.finished || r.retired || r.disconnected) return;
   if (!Number.isFinite(dt) || dt <= 0) return;
   dt = Math.min(dt, STEP * 3);
@@ -428,6 +438,7 @@ export function stepRacer(r, raw, track, dt, time, difficulty = 'street', drivin
   r.steering =
     previousSteering +
     (steer - previousSteering) * (1 - Math.exp(-dt * rackResponse));
+  const responsive = circuitDrive && !r.ai && r.speed >= 0 && !input.reverse;
   const drift = stepDrift(r, r.airborne?{...input,drift:false}:input, dt),
     boost = throttle && input.boost === true && r.boost > 1 && !input.brake && !input.reverse && r.speed >= 0;
   r.boosting = throttle && !input.brake && !input.reverse && (boost || r.turbo > 0);
@@ -437,11 +448,13 @@ export function stepRacer(r, raw, track, dt, time, difficulty = 'street', drivin
         r.slot * 0.006
       : 1,
     damageFactor = 1,
-    // Keep the mobile race readable: trim both cruise and turbo top speeds
-    // slightly without changing acceleration, braking, or kart-to-kart balance.
-    max = (boost || r.turbo > 0 ? RACING_PACE.turbo : RACING_PACE.cruise) * kart.speed * factor * damageFactor * ((r.tireDamage || 0) > 0 ? .78 : 1);
+    pace = circuitDrive ? CIRCUIT_PACE : RACING_PACE,
+    max = (boost || r.turbo > 0 ? pace.turbo : pace.cruise) * kart.speed * factor * damageFactor * ((r.tireDamage || 0) > 0 ? .78 : 1);
   const drag = .9 + .17 * Math.abs(r.speed) + .006 * r.speed * r.speed;
-  const drive = (boost || r.turbo > 0 ? 31 : (kart.id === 'oopi' || kart.id === 'aegis' ? 23 : 21)) * kart.speed * factor;
+  const sprinter = kart.id === 'oopi' || kart.id === 'aegis';
+  const power = circuitDrive ? circuitPower(r.speed, boost || r.turbo > 0, sprinter)
+    : boost || r.turbo > 0 ? 31 : sprinter ? 23 : 21;
+  const drive = power * kart.speed * factor;
   const acceleration = input.reverse === true ? (r.speed > 0 ? -36 * kart.brake : -7)
     : input.brake ? -Math.sign(r.speed) * 36 * kart.brake
     : throttle ? drive - drag : -Math.sign(r.speed) * drag;
@@ -463,10 +476,13 @@ export function stepRacer(r, raw, track, dt, time, difficulty = 'street', drivin
   // Resist winding up the full ground steering rate in the air; otherwise
   // grip returns before the stored yaw can settle and snaps on first contact.
   const steadyTurn=localSteeringPolish&&!r.ai&&!drift?1-.12*cruising:1;
-  const turnTarget = turn * (r.airborne ? .40 : 1) * steadyTurn;
+  const turnTarget = (responsive ? circuitSteering(r,kart.handling,drift) : turn * steadyTurn)
+    * (r.airborne ? .40 : 1);
+  const yawResponse = r.airborne ? 15 : drift ? 7 : responsive
+    ? (correcting || !steer ? 28 : 16) : !steer ? (r.ai ? 18 : 23) : 12;
   r.yawRate =
     (r.yawRate || 0) +
-    (turnTarget - (r.yawRate || 0)) * (1 - Math.exp(-dt * (r.airborne ? 15 : drift ? 7 : !steer ? (r.ai ? 18 : 23) : 12)));
+    (turnTarget - (r.yawRate || 0)) * (1 - Math.exp(-dt * yawResponse));
   r.collisionSpin = (r.collisionSpin || 0) * Math.exp(-dt * (localSteeringPolish?9:5));
   r.yaw += (r.yawRate * grip + r.collisionSpin) * dt;
   // Gentle edge assistance preserves screen-relative steering and never teleports.
@@ -479,9 +495,14 @@ export function stepRacer(r, raw, track, dt, time, difficulty = 'street', drivin
   }
   // Tire scrub sheds speed in sustained corners; braking restores grip sooner.
   r.speed *= Math.max(0, 1 - Math.abs(r.yawRate) * (drift ? 0.022 : 0.014) * dt);
+  // Catch the slide progressively when the driver countersteers. Brake
+  // and release restore tyre bite without snapping to the chassis angle.
+  const traction = responsive && !r.airborne
+    ? drift ? (correcting ? 6.5 : 4) : input.brake ? 19 : 15
+    : drift ? 3.1 : input.brake ? 14 : 11;
   r.velocityYaw +=
     wrapAngle(r.yaw - r.velocityYaw) *
-    (1 - Math.exp(-dt * (drift ? 3.1 : input.brake ? 14 : 11) * grip));
+    (1 - Math.exp(-dt * traction * grip));
   r.x += Math.sin(r.velocityYaw) * r.speed * dt;
   r.z += Math.cos(r.velocityYaw) * r.speed * dt;
   const near = drivingWorld ? null : nearestPoint(track, r.x, r.z, r.index);
@@ -555,7 +576,8 @@ export function stepRace(racers, track, dt, time, difficulty = 'street', options
       difficulty,
       null,
       localSteeringPolish,
-      landings?.get(r)
+      landings?.get(r),
+      localSteeringPolish && options.localTrackRivals===true && options.localCircuitDrive===true
     );
     // Recovery is a discontinuity. Only the landing pose can touch
     // a track hazard, never the space between the two poses.

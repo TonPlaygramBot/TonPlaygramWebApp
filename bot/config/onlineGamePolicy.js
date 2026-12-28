@@ -198,6 +198,9 @@ export function validateSeatTableRequest({
     return { ok: false, error: 'invalid_game_mode' };
   }
 
+  if (normalizedGameType === 'airhockey' && matchMeta.arena && matchMeta.arena !== 'regular') {
+    return { ok: false, error: 'invalid_airhockey_arena' };
+  }
   if (normalizedGameType === 'tabletennisroyal' && (!['quick','set','full'].includes(matchMeta.format) || !['dancingHall','colorfulStudio','neonPhotostudio'].includes(matchMeta.arena))) return {ok:false,error:'invalid_tabletennis_options'};
   if (normalizedGameType === 'tennisroyal' &&
       (!['hard','clay','grass'].includes(matchMeta.surface) ||

@@ -94,3 +94,20 @@ test('missing or collapsed finger joints preserve the authored axes and never bo
   createTableFingerBend(bones, 'left')(1);
   assert.ok(thumb.quaternion.equals(current), 'one knuckle cannot define a palm');
 });
+
+test('knock flexion starts at the knuckle and the thumb clears the other fingers before release',async()=>{
+  for(const url of [TURI_MODEL_URL,ARENA_BOARD_HUMAN_URL]){
+    const root=await actor(url);
+    const bones=tableHandBones(humanoidBones(root));
+    const flex=createTableFingerBend(bones,'right',true);
+    const snapshot=weight=>{
+      flex(.47,{knock:weight});
+      return ['index1','index3','thumb3'].map(name=>bones.get('righthand'+name).quaternion.clone());
+    };
+    const start=snapshot(0),mid=snapshot(.5),end=snapshot(1);
+    const fraction=mid.map((q,i)=>q.angleTo(start[i])/end[i].angleTo(start[i]));
+    assert.ok(fraction[0]>fraction[1] && fraction[1]>fraction[2]);
+    assert.ok(snapshot(.5).every((q,i)=>q.angleTo(mid[i])<1e-6));
+    assert.ok(snapshot(0).every((q,i)=>q.angleTo(start[i])<1e-6));
+  }
+});

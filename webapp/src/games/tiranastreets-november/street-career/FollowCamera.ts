@@ -25,7 +25,7 @@ export class FollowCamera {
 
   update(camera: T.PerspectiveCamera, options: {
     key: string; anchor: Point; yaw: number; pitch: number; distance: number;
-    shoulder?: number; lookPitch?: number; aimTarget?: Point; dt: number; cast: Cast; ground: (x: number, z: number) => number;
+    shoulder?: number; lookPitch?: number; lookYaw?: number; aimTarget?: Point; dt: number; cast: Cast; ground: (x: number, z: number) => number;
   }) {
     const o = options;
     const dt = Math.max(0, Math.min(.15, o.dt));
@@ -69,7 +69,8 @@ export class FollowCamera {
     camera.up.set(0, 1, 0);
     // Look along the player's actual aim line; aiming itself uses the eye view.
     const lookPitch = o.lookPitch ?? pitch;
-    this.desired.set(-Math.sin(o.yaw) * Math.cos(lookPitch), Math.sin(lookPitch), -Math.cos(o.yaw) * Math.cos(lookPitch));
+    const lookYaw = o.lookYaw ?? o.yaw;
+    this.desired.set(-Math.sin(lookYaw) * Math.cos(lookPitch), Math.sin(lookPitch), -Math.cos(lookYaw) * Math.cos(lookPitch));
     const focus = o.aimTarget ? 1 : Math.max(.5, Math.min(60, o.cast(o.anchor, this.desired, 60)));
     this.desired.multiplyScalar(focus).add(o.anchor);
     if (o.aimTarget) this.desired.copy(o.aimTarget);

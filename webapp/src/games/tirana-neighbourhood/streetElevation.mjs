@@ -1,6 +1,7 @@
 // Visual approximations of the street-facing upper storeys only. Edge indices
 // are bound to the checked footprints. See docs/tirana-reviewed-street-fronts.md,
-// docs/tirana-reviewed-corner-port.md and docs/tirana-west-lake-fronts.md.
+// docs/tirana-reviewed-corner-port.md, docs/tirana-west-lake-fronts.md
+// and docs/tirana-corridor-fronts.md.
 // All parts share the existing cell trim batch. No additional textures.
 export function streetElevation(building, length, rows, start) {
  const parts=[];
@@ -445,6 +446,142 @@ export function streetElevation(building, length, rows, start) {
     }
    });
    cap(0x874f40);
+   break;
+  }
+  case '1313225222':{ // The retained facets trace the curved clinic at the junction.
+   upper((y,i)=>{
+    const open=i===3||i===5;
+    if(open){
+     pane(length/2,y,length-.32,2.57,wall,shade);
+     terrace(length/2,y,length-.08,wall,i===5?light:wall,i===5);
+     if(i===3&&start>=3)shutter(length*.62,y,1.14,1.61,light);
+    }else{
+     const n=Math.ceil(length/1.32),step=(length-.2)/n;
+     for(let j=0;j<n;j++)pane(.1+(j+.5)*step,y,step-.018,i===1?2.65:1.91,light);
+     if(i===2&&start===4)awning(length/2,y,length-.39,0xd9d2c3);
+    }
+    band(y-1.39,.17,.2,.35,wall);
+   });
+   cap(0x81776b);
+   break;
+  }
+  case '1115505114':{ // Brick-red base and shaded top on the Muhamed Deliu return.
+   const red=0xa55b53,trim=0xeee6d9;
+   upper((y,i)=>{
+    if(i===1||i===5)band(y-.064,.016,3.12,.03,red);
+    if(i===5){
+     for(let j=0;j<6;j++)pane((j+.5)*length/6,y+.21,length/6-.12,1.91,red,shade);
+    }else if(start===0){
+     pane(length*.41,y,1.12,1.78,trim);
+     pane(length*.55,y,1.94,1.78,trim);
+     if(i===1)pane(length*.78,y,2.36,1.87,trim);
+     else shutter(length*.55,y,1.77,i===2?.79:1.12,0xb5ab9a);
+     if(i===3)condenser(length*.55,y-.99,true);
+    }else{
+     for(const f of [.13,.85]){
+      const x=f*length;
+      pane(x,y,3.3,2.19,trim,shade);
+      terrace(x,y,3.91,trim,0x767475);
+      if(i===2)awning(x,y,3.44,f<.5?0xdacbad:0x829482);
+     }
+     for(const f of [.42,.61])pane(length*f,y,1.69,1.89,trim);
+    }
+   });
+   cap(0x675451);
+   break;
+  }
+  case '725886387':{ // Recessed parking levels stay unlit, including after dark.
+   const n=5,step=length/n;
+   upper(y=>{
+    for(let j=0;j<n;j++){
+     const u=(j+.5)*step;
+     add(u,y+.15,.09,step-.45,2.4,.17,0x343637);
+     add(u,y-.99,.15,step,.17,.25,wall);
+     add(u,y-.22,.17,step,.14,.28,light);
+     for(let k=0;k<14;k++)add(u+((k+.5)/14-.5)*(step-.45),y-.61,.165,.13,.71,.16,wall);
+    }
+    band(y-1.3,.18,.45,.36,wall);
+   });
+   band(h-.31,.24,.26,.51,light);
+   cap(wall);
+   break;
+  }
+  case '725694958':{ // The awning stacks turn onto the short chamfer at the bend.
+   const chamfer=start===5;
+   upper((y,i)=>{
+    const centers=chamfer?[.5]:[.19,.52,.825];
+    for(const f of centers){
+     const x=length*f,w=chamfer?3.71:3.93;
+     pane(x,y,w,2.23,light,shade);
+     if(i!==1&&!(chamfer&&i===3))terrace(x,y,w+.25,wall,0x777477);
+     if(i===2||i===4)awning(x,y+.14,w,i===4&&chamfer?0xac8270:0x827e78);
+     if(i===1||i===4)condenser(x+w/2+.56,y-.83,false);
+    }
+    if(!chamfer)for(const f of [.368,.685])pane(length*f,y,1.2,1.78);
+    band(y-1.39,.053,.084,.09,0xedd6cc);
+   });
+   cap(wall);
+   break;
+  }
+  case '1313105622':{ // Cream corner. The enclosed balcony breaks the stack.
+   const face=start===5,ivory=0xe6dfd3;
+   upper((y,i)=>{
+    if(face){
+     for(const f of [.31,.47,.61]){
+      const x=f*length;
+      pane(x,y,1.8,1.83,ivory);
+      if(f===.61&&i<5)shutter(x,y,1.65,i===1?1.7:.99,0xcabfae);
+      if(f===.47&&i<5)terrace(x,y,2.46,ivory,ivory,true);
+     }
+    }else{
+     pane(length*.385,y,1.92,1.69,ivory);
+     pane(length*.75,y,1.82,1.68,ivory);
+     if(i===2||i===4)condenser(length*.51,y-.25,i===2);
+    }
+    const x=length*(face?.9:.152),w=4.11;
+    pane(x,y,w,2.36,ivory,shade);
+    terrace(x,y,w+.21,ivory,0x958f81);
+    if(i===3&&!face)awning(x,y+.12,w,0x4e6253);
+   });
+   band(h-.21,.29,.37,.58,wall);
+   break;
+  }
+  case '725919733':{ // Off-white panels, inset salmon reveals and stepped upper balconies.
+   const salmon=0xd99587,concrete=0x868986;
+   band(h-3.2,.015,6.32,.028,salmon);
+   for(const j of [2,6]){
+    const x=(j+.5)*length/9;
+    add(x,bottom+4.76,.023,3.4,9.52,.04,salmon);
+    for(const side of [-1,1])add(x+side*1.63,bottom+4.76,.18,.15,9.52,.36,concrete);
+   }
+   upper((y,i)=>{
+    if(i<4)for(const dy of [-1.14,-.31,.52,1.35])band(y+dy,.012,.028,.022,0xc7c3be);
+    for(let j=0;j<9;j++){
+     const x=(j+.5)*length/9;
+     pane(x,y,2.22,1.87,i<4?light:salmon);
+     if(i<4&&(j===1||j===4||j===7))condenser(x+1.53,y-.54,i===1);
+     if(i===5&&j%2===0){
+      terrace(x,y,3.48,0xb3b1aa,concrete);
+      add(x,y+1.32,.32,3.68,.13,.66,concrete);
+     }
+    }
+   });
+   break;
+  }
+  case '1313105632':{ // Pale stair-step trim on red, with green shutters and yellow slabs.
+   const gold=0xedc487,green=0x354847,n=start===16?4:start===20?3:2;
+   if(start===18)band(bottom+skinHeight/2,.018,skinHeight,.03,gold);
+   upper((y,i)=>{
+    if(i%2===0)band(y-1.41,.105,.14,.2,light);
+    for(let j=0;j<n;j++){
+     const x=(j+.5)*length/n;
+     pane(x,y,2.14,2.1,dark);
+     if((start===20&&j===1)||(start===16&&j===2)||(start===18&&j===0)){
+      terrace(x,y,2.92,start===20?gold:wall,green,true);
+      if(i===3)awning(x,y,2.87,0xb6ab88);
+     }else if((i+j+start)%3!==0)shutter(x,y,1.99,i===1?.94:1.87,green);
+    }
+   });
    break;
   }
   case '1312988322':{ // Solid tiled return. Keep the street-level entrances untouched.

@@ -130,7 +130,13 @@ export function routeCue(frame){
     const direction=bend.change<0?'Right':'Left';
     const tight=Math.abs(bend.change)>1.12;
     const hairpin=Math.abs(bend.change)>2.35;
-    return {kind:'corner',label:hairpin?'Hairpin '+direction.toLowerCase():tight?'Sharp '+direction.toLowerCase():direction,metres:ahead,
+    // Show the harder pedal only in the faster local format. Reserve
+    // 350 ms for the thumb to move plus the run from turn-in to apex.
+    // Ease back to a lift cue as soon as entry speed is under control.
+    const target=hairpin?9:tight?13:20;
+    const brakeDistance=(speed*speed-target*target)/(2*34)+speed*.35+6;
+    const brake=frame.circuitDrive&&!racer.airborne&&speed>target+2&&ahead>1&&ahead<brakeDistance;
+    return {kind:'corner',...(brake?{brake:true}:{}),label:hairpin?'Hairpin '+direction.toLowerCase():tight?'Sharp '+direction.toLowerCase():direction,metres:ahead,
       direction:direction.toLowerCase(),lift:speed>10&&ahead>3&&speed>cornerSpeedLimit(track,near,ahead+12,Infinity)+1.5};
   }
   if(!Number.isFinite(remaining))return null;

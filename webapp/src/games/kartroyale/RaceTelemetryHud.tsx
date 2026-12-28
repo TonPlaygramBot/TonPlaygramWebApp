@@ -28,7 +28,10 @@ export function RaceTelemetryHud({frame,benchmark}:{frame:Frame|null;benchmark?:
   const cooldown=timing?.draftCooldown??0;
   const corner=!frame.online&&!frame.timeTrial&&!frame.rivalRun?frame.cornerCue:undefined;
   const cornerMessage=corner&&<small className="rr-corner-cue" role="status" data-earned={corner.bonus>0}>
-    {corner.bonus?`CLEAN ×${corner.count} · +${corner.bonus} BOOST`:'HOLD THE INSIDE LINE'}
+    {corner.exit==='charging'?'HOLD THE LINE · EXIT CHARGED':
+      corner.exit==='ready'?'STRAIGHTEN + GAS FOR BOOST':
+      corner.exit==='boost'?`EXIT BOOST · CLEAN ×${corner.count}`:
+      corner.bonus?`CLEAN ×${corner.count} · +${corner.bonus} BOOST`:'HOLD THE INSIDE LINE'}
   </small>;
   const sectorStyle=(i:number)=>{
     const size=timing?.sectors.length??0;
@@ -79,7 +82,8 @@ export function RaceDebrief({result}:{result:Result}){
     <div><span>DRAFT BOOSTS</span><b>{timing.draftBoosts??0}</b></div>
     <div><span>CONTACT-FREE DRIVING</span><b>{timing.drivingSeconds>0?Math.round(100*timing.cleanSeconds/timing.drivingSeconds)+'%':'—'}</b></div>
     {result.cleanGridLaunch&&<p className="rr-ghost-report">CLEAN LAUNCH · Timed throttle off the grid</p>}
-    {result.corners&&!result.online&&<p>{result.corners.total} clean corners · Best streak ×{result.corners.best}</p>}
+    {result.corners&&!result.online&&<p>{result.corners.total} clean corners · Best streak ×{result.corners.best}
+      {!!result.corners.exits&&` · ${result.corners.exits} exit boosts`}</p>}
     {result.lapGhost&&!result.online&&<p className="rr-ghost-report">
       {result.personalBest
         ? `${result.newBest?'NEW LAP GHOST':'LAP GHOST'} · ${formatTime(result.personalBest)}`

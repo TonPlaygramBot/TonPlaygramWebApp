@@ -49,6 +49,7 @@ export class RaceChase {
   private turn = 0;
   private push = 0;
   private pace = 0;
+  private tow = 0;
   private bend = 0;
   private airborne = 0;
   private primed = false;
@@ -76,6 +77,10 @@ export class RaceChase {
     const land=this.touchdown.sample(r,step,reduced);
 
     this.pace += (speed-this.pace)*smooth;
+    // Draw closer as the wake builds, then pull away with the powertrain
+    // when the draft pays out. No shake or discontinuity on releasing gas.
+    const tow=reduced ? 0 : clamp((r.slipstream||0)/1.5,0,1)*speed;
+    this.tow += (tow-this.tow)*smooth;
     this.turn += (turn-this.turn)*smooth;
     this.push += (acceleration-this.push)*smooth;
     this.bend += (bend-this.bend)*smooth;
@@ -93,8 +98,10 @@ export class RaceChase {
     // Drop slightly on a fast straight. Lift over the driver's shoulder for
     // tight exits, so the leading kart and road markings stay visible.
     const corner=clamp(Math.abs(this.bend)*1.4+Math.abs(this.turn)*.45,0,1);
-    const boom=(portrait?7.45:6.8)+.16*this.pace+.34*surge+.24*this.push;
-    const height=(portrait?3.36:3.1)-.18*this.pace-.12*this.push+.55*corner
+    const straight=this.pace*(1-corner);
+    const braking=Math.max(0,-this.push);
+    const boom=(portrait?6.85:6.35)+.72*corner+.52*surge+.29*this.push-.38*this.tow;
+    const height=(portrait?3.05:2.9)-.51*straight-.12*this.push+.66*corner+.13*braking
       -.54*this.airborne-.19*land;
     eye.set(kart.x-Math.sin(this.heading)*boom,kart.y+height,kart.z-Math.cos(this.heading)*boom);
 
@@ -102,10 +109,10 @@ export class RaceChase {
       portrait?-.12:-.21,portrait?.12:.21);
     // The lens rides less of the jump than the kart. Keep the horizon
     // stable and the landing patch in frame while the chassis pitches over.
-    const reach=5.4+this.pace*2.4;
+    const reach=5.6+this.pace*3.3-2.25*corner;
     target.set(kart.x+Math.sin(look)*reach,kart.y+1.02-.68*this.airborne-.06*land,
       kart.z+Math.cos(look)*reach);
     this.bank=this.turn*.013;
-    this.fovExtra=surge*2.6+corner*(portrait?3:1.5);
+    this.fovExtra=surge*4.1+straight*1.7+corner*(portrait?3:1.5)-this.tow*1.6;
   }
 }

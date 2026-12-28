@@ -148,7 +148,10 @@ function measureTuriDigits(bones,side,wrist,inward){
    // The physical index uses the source Thumb channel in Walk. Its
    // middle and distal folds are authored in the opposite direction.
    if(finger==='index'&&i>0)index.push({bone,next});
-   joints.push({bone,hinge,rest:bone.quaternion.clone(),bend:bends[i]});
+   // A staggered release follows the index and rolls to the little
+   // finger. Proximal joints begin to move before the fingertip.
+   const lag=({thumb:.08,index:0,middle:.06,ring:.12,pinky:.17})[finger]+i*.028;
+   joints.push({bone,hinge,rest:bone.quaternion.clone(),bend:bends[i],lag,finger});
   }
  }
  return {joints,index,inward:inward.clone().applyQuaternion(wrist.getWorldQuaternion(jointWorld).invert())};
@@ -189,6 +192,33 @@ export function blendTuriFreeHand(bones,side,closure,weight){
   turn.setFromAxisAngle(hinge,bend*2.36*closure).premultiply(rest);
   bone.quaternion.slerp(turn,weight);
  }
+ return true;
+}
+
+/** Close each joint from its calibrated local rest. No aim or grip socket
+ * is moved. The input is the displayed hand release, including interruption
+ * easing, and the age of a shot accepted by the simulation, in seconds. */
+export function poseTuriHeldHand(bones,side,rest,grip,release,indexRelease,shotAge){
+ const wrist=bones.get(side+'hand'),digits=fistNormalCache.get(wrist)?.digits;
+ if(!digits)return false;
+ const {turn}=gripScratch(wrist);
+ const open=T.MathUtils.clamp(release,0,1);
+ const pressure=shotAge>=0&&shotAge<.16 ?
+  T.MathUtils.smoothstep(shotAge,0,.033)*(1-T.MathUtils.smoothstep(shotAge,.04,.16)):0;
+ for(const joint of digits.joints){
+  const {bone,hinge,bend,lag,finger}=joint;
+  let closure=grip;
+  if(side==='left'){
+   // Reach the open pose before the palm leaves the prop. On return
+   // the outside fingers wrap first, finishing with the index finger.
+   closure*=1-T.MathUtils.smoothstep(open,lag,.76+lag);
+  }else if(finger==='index'){
+   closure*= (.78+.22*pressure)*(1-.84*indexRelease);
+  }
+  bone.quaternion.copy(rest.get(bone)??joint.rest).multiply(
+   turn.setFromAxisAngle(hinge,bend*1.8*T.MathUtils.clamp(closure,0,1))).normalize();
+ }
+ wrist.updateWorldMatrix(true,true);
  return true;
 }
 

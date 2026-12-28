@@ -113,3 +113,18 @@ test('Turi tucks into a draft, lifts on exit and keeps looking through a counter
     expect(pose.wheelAngle*sign).toBeGreaterThan(.8);
   }
 });
+
+test('the chase camera closes up in the wake and widens on draft release',()=>{
+  const rig=new RaceChase(),eye=new Vector3(),target=new Vector3(),kart=new Vector3();
+  const sample=(slipstream:number,boost:number,reduced=false)=>{
+    const driver=racer({speed:36,slipstream});
+    for(let i=0;i<60;i++)rig.pose(eye,target,kart,0,driver,1/60,boost,reduced,true);
+    return {distance:eye.distanceTo(kart),angle:rig.fovExtra};
+  };
+  const cruise=sample(0,0),tow=sample(1.4,0),release=sample(0,1);
+  expect(tow.distance).toBeLessThan(cruise.distance);
+  expect(tow.angle).toBeLessThan(cruise.angle);
+  expect(release.distance).toBeGreaterThan(cruise.distance);
+  expect(release.angle).toBeGreaterThan(cruise.angle);
+  expect(sample(1.4,0,true)).toEqual(sample(0,1,true));
+});

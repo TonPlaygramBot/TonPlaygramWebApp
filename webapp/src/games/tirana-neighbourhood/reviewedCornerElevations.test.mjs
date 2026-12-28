@@ -1,9 +1,32 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
+import clipping from 'polygon-clipping';
+import {footprintIndex} from '../tirana-city-source/footprintIndex.mjs';
 import {NEIGHBOURHOOD} from './data.mjs';
 import {reviewedFrontage} from './reviewedFrontage.mjs';
 import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
 import {reviewedBuildingHeight} from '../tirana-city-source/reviewedBuildingHeights.mjs';
+
+// Check the entire projected strip, including the space between the balconies.
+// Sample the wall every 4 m or less. A 4 m index margin covers the distance
+// to the nearest sample (2 m) plus the maximum allowed projection (1.4 m).
+const nearby=footprintIndex(NEIGHBOURHOOD.buildings,80,4);
+function checkNeighbours(source,edge,parts){
+ const {a,b,nx,nz,length,ux,uz}=edge;
+ const depth=Math.max(...parts.map(p=>p.z+p.d/2));
+ const offset=([x,z])=>[x+nx*depth,z+nz*depth];
+ const strip=[[a,b,offset(b),offset(a)]];
+ const steps=Math.ceil(length/4),others=new Set();
+ for(let i=0;i<=steps;i++){
+  const u=length*i/steps;
+  for(const neighbour of nearby(a[0]+ux*u,a[1]+uz*u))others.add(neighbour);
+ }
+ for(const other of others){
+  if(source===other)continue;
+  const footprint=[other.p,...(other.holes??[])];
+  assert.deepEqual(clipping.intersection(strip,footprint),[],source.id+' wall intersects '+other.id);
+ }
+}
 
 const examples=[
  {id:'173614256',edges:[5],levels:2,limit:160},
@@ -15,6 +38,13 @@ const examples=[
  {id:'1175486093',edges:[0,1],levels:5,limit:470},
  {id:'713118668',edges:[9,13],levels:5,limit:175},
  {id:'713118669',edges:[9,11,15,17],levels:5,limit:235},
+ {id:'1313225222',edges:[2,3,4,5],levels:6,limit:310},
+ {id:'1115505114',edges:[0,1],levels:6,limit:255},
+ {id:'725886387',edges:[0],levels:3,limit:230},
+ {id:'725694958',edges:[4,5],levels:8,limit:480},
+ {id:'1313105622',edges:[5,6],levels:7,limit:355},
+ {id:'725919733',edges:[0],levels:6,limit:290},
+ {id:'1313105632',edges:[16,18,19,20],levels:7,limit:540},
  {id:'1222377840',edges:[1],levels:5,limit:420},
  {id:'1222377843',edges:[12],levels:8,limit:440},
  {id:'1290356267',edges:[1],levels:6,limit:330},
@@ -55,11 +85,15 @@ for(const {id,edges,levels,limit} of examples){
    const parts=reviewedFrontage(feature,edge,rows);
    assert.equal(parts.length>0,selected);
    if(!selected)continue;
-   const blindEnd=id==='1312988322'&&edge.a===feature.p[0];
-   assert.equal(parts.some(p=>p.bay),!blindEnd);
+   const unglazed=id==='725886387'||id==='1312988322'&&edge.a===feature.p[0];
+   assert.equal(parts.some(p=>p.bay),!unglazed);
    const visibleRows=new Set(parts.filter(p=>p.bay).map(p=>Math.floor(p.y/3.2)));
-   if(blindEnd){
+   if(unglazed){
     assert.equal(visibleRows.size,0);
+    if(id==='725886387'){
+     const bays=parts.filter(p=>p.color===0x343637);
+     for(const row of [1,2])assert.equal(bays.filter(p=>Math.floor(p.y/3.2)===row).length,5);
+    }
    }else if(id==='479939690'){
     // The nine upper panels on the Sauk frontage are opaque during both day and night.
     assert.deepEqual([...visibleRows],[1]);
@@ -71,6 +105,7 @@ for(const {id,edges,levels,limit} of examples){
     assert.ok(p.y-p.h/2>=3.24-1e-8&&p.y+p.h/2<=feature.h+1e-8);
     assert.ok(p.z+p.d/2<1.4);
    }
+   checkNeighbours(source,edge,parts);
    count+=parts.length;
    assert.deepEqual(reviewedFrontage(feature,edge,rows.slice(1)),[]);
   }

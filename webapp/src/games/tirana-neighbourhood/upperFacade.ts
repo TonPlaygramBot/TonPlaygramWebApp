@@ -238,7 +238,7 @@ export function installUpperGlass(material: MeshStandardMaterial, lightUpperOnly
   if (lightUpperOnly) material.userData.environmentWindow = true;
   const modeledGlass = material.userData.tiranaStreetGlass === true;
   const previous = material.onBeforeCompile, key = material.customProgramCacheKey();
-  material.customProgramCacheKey = () => key + (modeledGlass ? ':tirana-upper-glass-v10:' : ':tirana-upper-glass-v8:') + lightUpperOnly + ':' + modeledGlass + (modeledGlass ? streetSkyKey(streetGlassWeatherUniform(material)) : '');
+  material.customProgramCacheKey = () => key + (modeledGlass ? ':tirana-upper-glass-v11:' : ':tirana-upper-glass-v8:') + lightUpperOnly + ':' + modeledGlass + (modeledGlass ? streetSkyKey(streetGlassWeatherUniform(material)) : '');
   material.onBeforeCompile = (shader, renderer) => {
     previous.call(material, shader, renderer);
     if(modeledGlass){
@@ -268,6 +268,26 @@ export function installUpperGlass(material: MeshStandardMaterial, lightUpperOnly
           if(vTiranaPane.z<.5 && paneDetail>0.) {
             plainGlaze=paneDetail;
             diffuseColor.rgb=tiranaWindowReflection(TIRANA_REFLECTED_RAY,TIRANA_SIGHT.z,diffuseColor.rgb,plainGlaze*.9);
+            // Plain mapped window quads already have a complete 0..1 UV
+            // frame. Use that perimeter only, never the sides of a box.
+            #if defined(TIRANA_REFLECT_SKY) && !defined(FLAT_SHADED) && !defined(USE_INSTANCING)
+              float sealPixel=max(panePixel.x,panePixel.y);
+              if(!paneEconomy && sealPixel<.035){
+                vec2 margin=min(vTiranaPane.xy,1.-vTiranaPane.xy);
+                float edgeDist=min(margin.x,margin.y);
+                float closeSeal=plainGlaze*(1.-smoothstep(.009,.035,sealPixel));
+                float gasket=1.-smoothstep(.008-sealPixel,.018+sealPixel,edgeDist);
+                float shade=1.-smoothstep(.016,.084+sealPixel,min(margin.x,1.-vTiranaPane.y));
+                float lowerEdge=1.-smoothstep(.008,.062+sealPixel,vTiranaPane.y);
+                float lip=1.-smoothstep(.0,.007+sealPixel,abs(edgeDist-.022));
+                vec3 paneTint=diffuseColor.rgb*(1.-.52*gasket-.23*shade);
+                paneTint+=diffuseColor.rgb*vec3(.17,.15,.12)*lowerEdge*(1.-gasket);
+                paneTint+=vec3(.033,.039,.043)*lip*(.3+.7*lowerEdge)*(1.-.85*tiranaGlassWeather.y);
+                diffuseColor.rgb=mix(diffuseColor.rgb,paneTint,closeSeal);
+                paneMask-=closeSeal*.85*gasket;
+                plainGlaze*=1.-closeSeal*(.78*gasket+.14*lowerEdge);
+              }
+            #endif
           }
         #endif
         if (vTiranaPane.z > .5 && paneDetail > 0.) {

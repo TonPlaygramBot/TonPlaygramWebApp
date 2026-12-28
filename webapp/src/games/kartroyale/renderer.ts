@@ -23,6 +23,7 @@ import { getRaceItemCues, type RaceItemCues } from './raceItems.mjs';
 import { KartExhaust, combustionKart } from './KartExhaust';
 import { fittedAxles, KartGround } from './KartGround';
 import { RaceChase } from './RaceChase';
+import { detachRaceScenery } from './sceneryReset.mjs';
 import { createKartStage, placeGarageCamera } from './KartStage';
 import * as T from 'three';
 import {createCaptainGrid} from './captainDuel.mjs';
@@ -124,6 +125,7 @@ type BranchDriver=ReturnType<typeof createCityBranchDriver>;
 type BranchGate=BranchDriver['gates'][number];
 type CityRival=ReturnType<typeof createCitySprintRivalPolicy>;
 export interface Frame {
+  circuitDrive?:boolean;
   drivingCue?:LineCue;
   practice?:SectorStatus;
   pace?:PaceGap;
@@ -189,6 +191,7 @@ const LOCAL_POLISH=Object.freeze({localSteeringPolish:true});
 const LOCAL_BATTLE_RIVALS=Object.freeze({localBattleRivals:true,localSteeringPolish:true});
 const LOCAL_TRACK_RIVALS=Object.freeze({localTrackRivals:true,localSteeringPolish:true});
 
+const LOCAL_CIRCUIT=Object.freeze({...LOCAL_TRACK_RIVALS,localCircuitDrive:true});
 const LOCAL_RIVAL_RUN=Object.freeze({...LOCAL_TRACK_RIVALS,noRaceItems:true,captureDraft:true});
 
 export interface Result {
@@ -482,23 +485,37 @@ export class KartRenderer {
     const loader = new GLTFLoader(), textures = new T.TextureLoader();
     // Show the selected paint and chassis first, even on a slow connection.
     // The race stays locked until Turi and every opponent rig are ready.
-    const first = this.loadDetail(this.kartId,signal);
+    this.requestDetail(this.kartId);
     const assets = [
       loadRacingTuri(loader,signal),
       loadRaceModel(loader,'/assets/kart-royale/karts/race-driver-lod.glb',signal),
       loadRaceModel(loader,COCKPIT_URL + 'kart.glb',signal),
       ...raceRigLoads(loader,KARTS.map(k => k.id),signal)
     ];
-    const maps = ['diff','nor_gl','rough'].map(name =>
-      textures.loadAsync('/assets/kart-royale/asphalt-' + name + '.jpg'));
-    const [, models, roads] = await Promise.all([
-      first, Promise.allSettled(assets), Promise.allSettled(maps)
-    ]);
-    if (this.disposed || [...models,...roads].some(r => r.status === 'rejected')) {
+    // Keep all PBR inputs bound from the first draw. TextureLoader replaces
+    // each neutral texel in-place, even if the grid is already on screen.
+    // Late or missing road detail never holds up the race or recompiles it.
+    const fallback = ['#5d5d5d','#8080ff','#ededed'];
+    this.roadMaps = ['diff','nor_gl','rough'].map((name,i) => {
+      const sample = document.createElement('canvas');
+      sample.width = sample.height = 1;
+      const ctx = sample.getContext('2d')!;
+      ctx.fillStyle = fallback[i];
+      ctx.fillRect(0,0,1,1);
+      const texture = textures.load('/assets/kart-royale/asphalt-' + name + '.jpg');
+      texture.image = sample;
+      texture.wrapS = texture.wrapT = T.RepeatWrapping;
+      texture.anisotropy = Math.min(8,this.renderer.capabilities.getMaxAnisotropy());
+      if (i === 0) texture.colorSpace = T.SRGBColorSpace;
+      texture.needsUpdate = true;
+      this.textures.add(texture);
+      return texture;
+    });
+    const models = await Promise.allSettled(assets);
+    if (this.disposed || models.some(r => r.status === 'rejected')) {
       for (const r of models) {
         if (r.status === 'fulfilled') this.discardModel(r.value.scene);
       }
-      for (const r of roads) if (r.status === 'fulfilled') r.value.dispose();
       if (!this.disposed) throw new Error('The racing assets could not load. Check your connection and reload.');
       return;
     }
@@ -516,13 +533,6 @@ export class KartRenderer {
     // original textures registered above for cleanup when the scene closes.
     this.releaseTuriSurface = prepareHumanMaterials(turi, {
       maxAnisotropy: this.renderer.capabilities.getMaxAnisotropy()
-    });
-    this.roadMaps = roads.map(r => (r as PromiseFulfilledResult<T.Texture>).value);
-    this.roadMaps.forEach((texture,i) => {
-      texture.wrapS = texture.wrapT = T.RepeatWrapping;
-      texture.anisotropy = Math.min(8,this.renderer.capabilities.getMaxAnisotropy());
-      if (i === 0) texture.colorSpace = T.SRGBColorSpace;
-      this.textures.add(texture);
     });
     this.ready = true;
     this.setKart(this.kartId);
@@ -558,7 +568,7 @@ export class KartRenderer {
     if (this.detailRequest?.id === id) return;
     this.detailRequest?.controller.abort();
     this.detailRequest = undefined;
-    if (this.disposed || !this.ready || this.kartModels.has(id)) return;
+    if (this.disposed || this.kartModels.has(id)) return;
     const controller = new AbortController();
     this.detailRequest = { id,controller };
     void this.loadDetail(id,controller.signal).finally(() => {
@@ -937,8 +947,10 @@ export class KartRenderer {
     this.visuals.clear();
     this.raceGuest?.dispose();
     this.raceGuest = undefined;
-    this.scenery?.dispose();
-    this.scenery = null;
+    // A rematch on the same layout can keep its streamed city and shaders.
+    // Detach before releasing race-owned objects. All live karts, weather,
+    // pickups, tyre marks and timing still get a fresh start.
+    this.scenery=detachRaceScenery(this.scenery,track,!!this.freeDriving,nightLighting);
     this.itemEffects?.dispose();this.itemEffects=null;
     this.effects?.dispose();
     this.effects = null;
@@ -967,7 +979,7 @@ export class KartRenderer {
     this.world.add(this.startGate.group);
     }
     if(!this.openSprint&&!this.branchSprint)this.world.add(createBoostPadLayer(track),createRoadBumpLayer(track),createJumpRampLayer(track));
-    this.scenery = new TiranaScenery(track,!!this.freeDriving,nightLighting);
+    this.scenery ??= new TiranaScenery(track,!!this.freeDriving,nightLighting);
     this.world.add(this.scenery.group);
     this.itemEffects = new RaceItemEffects(group=>new LudoImpactVisuals(group,3));this.world.add(this.itemEffects.group);
     this.effects = new RaceEffects(this.camera,this.reducedMotion);
@@ -1407,11 +1419,14 @@ export class KartRenderer {
     this.lineMode='off';
   }
   private corners?:ReturnType<typeof createCornerStreak>;
+  private get circuitDrive(){
+    return !!this.corners && this.track.lapLimit!==1 && !this.network && !this.rivalRun;
+  }
   private circuitPace?:ReturnType<typeof createCircuitPace>;
   followCircuitPace(entry?:RecordEntry){
     if(this.state==='countdown'&&this.canRecordLocalHighlights()&&!this.branchSprint&&!this.openSprint){
       this.circuitPace=createCircuitPace(this.track,entry);
-      if(!this.rivalRun)this.corners=createCornerStreak(this.track);
+      if(!this.rivalRun)this.corners=createCornerStreak(this.track,this.track.lapLimit!==1);
     }
   }
   enableLapGhost(){
@@ -1898,7 +1913,9 @@ export class KartRenderer {
                 this.difficulty,
                 this.battleCareerMission ? LOCAL_BATTLE_RIVALS
                   : !this.timeTrial&&!this.captainDuel&&!this.combat&&!this.actionCareer
-                    ? this.rivalRun?LOCAL_RIVAL_RUN:LOCAL_TRACK_RIVALS : LOCAL_POLISH
+                    ? this.rivalRun ? LOCAL_RIVAL_RUN
+                      : this.circuitDrive ? LOCAL_CIRCUIT : LOCAL_TRACK_RIVALS
+                    : LOCAL_POLISH
               );
             if(this.corners&&me&&!this.network&&!this.rivalRun)this.corners.step(me,STEP);
             if(this.rivalRun&&me){
@@ -2151,7 +2168,7 @@ export class KartRenderer {
         if (now - this.uiAt > 90) {
           this.uiAt = now;
           this.onFrame({
-            drivingCue,openSprint:this.sprintStatus(guide?.cue),
+            circuitDrive:this.circuitDrive,drivingCue,openSprint:this.sprintStatus(guide?.cue),
             online:this.network,
             playerId:this.me,timeTrial:this.timeTrial,
             practice:this.practice?.run.status(this.time),

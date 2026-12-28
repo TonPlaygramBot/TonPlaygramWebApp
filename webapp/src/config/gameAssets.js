@@ -84,7 +84,6 @@ export const lobbyOptionIcons = {
     [
       'type-regular',
       'type-training',
-      'type-tournament',
       'mode-ai',
       'mode-online',
       'target-11',

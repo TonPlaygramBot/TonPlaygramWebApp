@@ -66,3 +66,17 @@ describe('night sky radiance for the existing civilian glass tiers',()=>{
   }finally{donor.dispose();upper.dispose();projected.dispose();near.dispose();aged.dispose();}
  });
 });
+
+it('limits contact seals to close plain window quads with sky and full detail',()=>{
+ const glass=new T.MeshStandardMaterial();
+ glass.userData.tiranaStreetGlass=true;
+ glass.userData.streetGlassWeather={value:new T.Vector2(.1,0)};
+ installUpperGlass(glass);
+ const s=compile(glass).fragmentShader;
+ expect(s).toContain('if(vTiranaPane.z<.5 && paneDetail>0.)');
+ expect(s).toContain('!defined(USE_INSTANCING)');
+ expect(s).toContain('!paneEconomy && sealPixel<.035');
+ expect(s).toContain('paneMask-=closeSeal*.85*gasket');
+ expect(s).not.toContain('#define TIRANA_UPPER_ONLY_GLASS');
+ glass.dispose();
+});

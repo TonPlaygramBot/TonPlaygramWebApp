@@ -99,3 +99,43 @@
 }
 .rr-sector-plan b {color:#9edbee;font-size:10px}
 .rr-sector-plan time {display:block;color:white;font-size:15px;font-variant-numeric:tabular-nums}
+
+/* Keep the countdown above the driver and the road's real starting lights.
+   The pedal hint belongs to the clock, clear of both touch zones. */
+.rr-remake .rr-countdown[data-launch] {
+  top:max(76px,calc(env(safe-area-inset-top) + 70px));
+  left:50%;right:auto;transform:translateX(-50%);
+  width:min(300px,56vw);display:grid;grid-template-columns:auto 1fr;
+  align-items:center;gap:3px 10px;
+  background:linear-gradient(115deg,#08151feb,#102835e6);
+  border:1px solid #c5e8ff3b;border-radius:14px;
+  padding:10px 12px;color:#fff;box-shadow:0 6px 18px #04142024;
+}
+.rr-remake .rr-countdown[data-launch]>b {
+  grid-area:1/1/3/2;line-height:1;font-size:42px;font-style:italic;
+}
+.rr-remake .rr-countdown[data-launch]>span {
+  grid-area:1/2;font:750 10px/1.2 system-ui;letter-spacing:1px;
+}
+.rr-remake .rr-countdown[data-launch] .rr-start-lights {
+  grid-area:2/2;margin:auto;gap:8px;padding:3px 9px;
+}
+.rr-remake .rr-countdown[data-launch] .rr-start-lights i {width:13px;height:13px}
+.rr-remake .rr-countdown[data-launch] .rr-grid-instruction {
+  grid-column:1/-1;background:none;margin:2px auto 0;padding:0;
+  max-width:none;font:600 11px/1.3 system-ui;letter-spacing:0;
+}
+.rr-remake .rr-countdown[data-launch=staged] {border-color:#ccfc7f;color:#ccfc7f}
+.rr-remake .rr-speed {
+  min-width:60px;padding:6px 6px 7px;border-radius:10px;
+  background:linear-gradient(130deg,#06131cee,#112935c9);
+  border:1px solid #d9efff40;box-shadow:0 2px 9px #1022302e;
+}
+.rr-remake .rr-speed b {font-style:italic;letter-spacing:-.04em}
+.rr-remake .rr-speed .rr-revbar {margin-top:4px;gap:4px}
+.rr-remake .rr-speed[data-power=boost] {border-color:#8ef6ff;color:#a7ffff;background:#063452ee}
+.rr-remake .rr-speed[data-power=brake] {border-color:#ff986e;color:#ffcea1}
+@media(max-height:480px) {
+  .rr-remake .rr-countdown[data-launch] {top:60px;gap:0 8px;padding:6px 10px}
+  .rr-remake .rr-countdown[data-launch]>b {font-size:34px}
+}

@@ -12,7 +12,7 @@ export class TiranaScenery {
   get localLights(){return this.shared.city.landscape.lighting.localLights;}
   private viewer = new T.Vector3();
   private guide?: TurnGuideLayer;
-  constructor(private track: Track,private freeRoam=false,nightBoulevard=false) {
+  constructor(readonly track: Track,readonly freeRoam=false,readonly nightBoulevard=false) {
     this.shared = new TiranaCityScene(true, freeRoam?undefined:track, true,nightBoulevard);
     this.group = this.shared.group;
     if(!freeRoam){
