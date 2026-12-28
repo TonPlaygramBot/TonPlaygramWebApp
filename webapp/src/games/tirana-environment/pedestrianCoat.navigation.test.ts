@@ -21,9 +21,11 @@ it('keeps public furniture geometry and palette while compiling separate coat an
   expect(far.material).toBe(material);
   expect(near.instanceMatrix.count).toBe(1);
   expect(far.instanceMatrix.count).toBe(1);
-  expect(near.geometry.getAttribute('position').count/3).toBe(148);
+  // In addition to the original 148 triangles, the near panel has
+  // 16 collar end caps and 8 chamfer triangles (pedestrianPanel.test.ts).
+  expect(near.geometry.getAttribute('position').count/3).toBe(148+16+8);
   expect(far.geometry.getAttribute('position').count/3).toBe(60);
-  for(const [mesh,expected] of [[near,48],[far,0]] as const){
+  for(const [mesh,expected] of [[near,2*12*3],[far,0]] as const){
    const color=mesh.geometry.getAttribute('color');
    let collars=0;
    for(let i=0;i<color.count;i++){
