@@ -5,6 +5,7 @@ import {humanoidBones} from '../humanoidRig.mjs';
 import {createNeutralVenueFlag,type NeutralVenueFlag} from './neutralVenueFlag.mjs';
 import {mountNeutralGuestPlacard,type NeutralGuestPlacard} from './neutralGuestPlacard.mjs';
 import {mountNeutralGuestAccessories,type NeutralGuestAccessories} from './neutralGuestAccessories.mjs';
+import {mountNeutralIrisWardrobe,type NeutralIrisWardrobe} from './neutralIrisWardrobe.mjs';
 
 function disposeModel(root:T.Object3D) {
  const geometries=new Set<T.BufferGeometry>(),materials=new Set<T.Material>(),textures=new Set<T.Texture>(),skins=new Set<T.Skeleton>();
@@ -27,6 +28,7 @@ export class NeutralVenueGuest {
  private venueFlag?:NeutralVenueFlag;
  private accessories?:NeutralGuestAccessories|null;
  private placard?:NeutralGuestPlacard|null;
+ private irisWardrobe?:NeutralIrisWardrobe|null;
  private readonly flagTextureOverride?:T.Texture;
  private readonly facing:number;
  private readonly decorations:boolean;
@@ -103,13 +105,24 @@ export class NeutralVenueGuest {
    this.venueFlag=createNeutralVenueFlag(this.model,this.group,this.asset.url,this.flagTextureOverride)??undefined;
    this.accessories=mountNeutralGuestAccessories(this.model,this.asset.id);
    this.placard=mountNeutralGuestPlacard(this.model,this.asset.id);
+   if(this.asset.id==='venue-guest-7'){
+    this.irisWardrobe=mountNeutralIrisWardrobe(this.model,this.asset.id);
+    if(!this.irisWardrobe){
+     this.accessories?.dispose();this.accessories=undefined;
+     this.placard?.dispose();this.placard=undefined;
+     this.venueFlag?.dispose();this.venueFlag=undefined;
+     disposeModel(this.model);this.model=undefined;
+     this.normalizer?.removeFromParent();this.normalizer=undefined;
+     throw Error('Guest wardrobe fit mismatch');
+    }
+   }
    }
    this.model.traverse(o=>{if(o instanceof T.Mesh){o.castShadow=false;o.receiveShadow=true;}});
    this.group.visible=this.allowed;
   }catch{if(!abort.signal.aborted&&!this.dead)this.failed=true;}
   finally{if(decoded)disposeModel(decoded);clearTimeout(timeout);if(this.abort===abort)this.abort=undefined;}
  }
- dispose(){this.dead=true;this.abort?.abort();this.abort=undefined;this.venueFlag?.dispose();this.venueFlag=undefined;this.accessories?.dispose();this.accessories=undefined;this.placard?.dispose();this.placard=undefined;if(this.model)disposeModel(this.model);this.model=undefined;this.group.clear();this.group.removeFromParent();}
+ dispose(){this.dead=true;this.abort?.abort();this.abort=undefined;this.irisWardrobe?.dispose();this.irisWardrobe=undefined;this.venueFlag?.dispose();this.venueFlag=undefined;this.accessories?.dispose();this.accessories=undefined;this.placard?.dispose();this.placard=undefined;if(this.model)disposeModel(this.model);this.model=undefined;this.group.clear();this.group.removeFromParent();}
 }
 
 /** Owns one mutually exclusive visit. A pair is hidden at the parent level until
