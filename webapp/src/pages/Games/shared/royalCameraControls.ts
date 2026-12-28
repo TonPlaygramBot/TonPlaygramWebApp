@@ -29,11 +29,22 @@ export const ROYAL_CUE_BALL_SCREEN_Y = -0.28;
 
 /** A cue-line player view, independent of orbit cameras and character assets. */
 export function royalCueLineView(ball: THREE.Vector3, forward: THREE.Vector3,
-  cueLength: number, ballRadius: number): HumanEyeView {
+  cueLength: number, ballRadius: number, eyes?: THREE.Vector3, lowering = 0): HumanEyeView {
   const direction = forward.clone().setY(0).normalize();
   if (!Number.isFinite(direction.lengthSq()) || direction.lengthSq() < 1e-8) direction.set(0, 0, 1);
-  const distance = Math.max(cueLength * .7, ballRadius * 8);
-  const height = ballRadius * 4;
+  let distance = Math.max(cueLength * .7, ballRadius * 8);
+  let height = ballRadius * 4;
+  // The final lens sits at eye height and rotates the eye-to-white vector
+  // onto the shaft. Ease into that height and range as the cue lowers,
+  // keeping the white's pixel fixed instead of interpolating camera angles.
+  if (eyes && lowering > 0) {
+    const range = Math.hypot(eyes.x - ball.x, eyes.z - ball.z);
+    if (range > 1e-6 && Number.isFinite(range + eyes.y)) {
+      const amount = THREE.MathUtils.smoothstep(lowering, .25, 1);
+      distance = THREE.MathUtils.lerp(distance, range, amount);
+      height = THREE.MathUtils.lerp(height, eyes.y - ball.y, amount);
+    }
+  }
   const position = ball.clone().addScaledVector(direction, -distance);
   position.y += height;
   // Keep the ball at 64% down the phone display, leaving room for the cue

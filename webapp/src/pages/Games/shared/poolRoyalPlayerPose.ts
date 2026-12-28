@@ -98,12 +98,17 @@ function bridgeFingers(human: HumanRig, rotation: THREE.Quaternion,
       : digit;
     return human.leftFingers.filter(bone => bone.name.includes(label)).sort((a, b) => a.name.localeCompare(b.name));
   };
+  const openThumb = precise && human.model?.userData.playerCharacterId === 'turi';
   const spreads = style === 'compact'
     // Fan the fingertips away from the ball while keeping the thumb at the shaft.
     ? { Index: .7, Middle: .94, Ring: 1.15, Pinky: 1.36 }
     : style === 'raised'
       ? { Index: -0.12, Middle: 0.18, Ring: 0.34, Pinky: 0.48 }
-      : { Index: -0.035, Middle: 0.02, Ring: 0.20, Pinky: 0.40 };
+      // Separate the supporting fingers from the raised thumb in the
+      // down-cue view. Keep the rail and crowded-ball poses independent.
+      : openThumb
+        ? { Index: .16, Middle: .23, Ring: .36, Pinky: .50 }
+        : { Index: -0.035, Middle: 0.02, Ring: 0.20, Pinky: 0.40 };
   for (const [name, spread] of Object.entries(spreads)) {
     const chain = chainFor(name);
     for (let i = 0; i < Math.min(3, chain.length); i++) {
@@ -119,7 +124,6 @@ function bridgeFingers(human: HumanRig, rotation: THREE.Quaternion,
   // On Turi the radial chain is long enough to fold back under the
   // index with the standard bridge. Oppose it towards the shaft, then
   // lift the pad. The subsequent skin fit still sets actual cue clearance.
-  const openThumb = precise && human.model?.userData.playerCharacterId === 'turi';
   const directions = openThumb
     ? [new THREE.Vector3(-.67, .74, .14), new THREE.Vector3(-.23, .93, -.28), new THREE.Vector3(-.08, .96, -.20)]
     : precise

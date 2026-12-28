@@ -4,7 +4,7 @@ import test from 'node:test';
 import * as THREE from '../webapp/node_modules/three/build/three.module.js';
 import { HumanModelLoader } from '../webapp/src/games/tiranastreets/HumanModelLoader.ts';
 import { frameBilliardApproach, clearPoolSightline, createLiveBilliardPlayers, fitPoolAimRails } from '../webapp/src/pages/Games/shared/liveBilliardPlayers.ts';
-import { captureRoyalPlayerView } from '../webapp/src/pages/Games/shared/royalCameraControls.ts';
+import { captureRoyalPlayerView, applyBilliardPlayerView, royalCueLineView } from '../webapp/src/pages/Games/shared/royalCameraControls.ts';
 import { PoolRoyalShotCamera } from '../webapp/src/pages/Games/shared/poolRoyalShotCamera.ts';
 import { createPoolRoyalCue } from '../webapp/src/pages/Games/shared/createPoolRoyalCue.ts';
 import { readPoolRoyalMetrics } from '../scripts/read-pool-royal-metrics.mjs';
@@ -313,17 +313,23 @@ test('local and AI shots use the original table cue with real skinned models in 
     cueStick.position.z = cue.pos.y + wood.tipLocal.z - m.ballR;
     const white = table.localToWorld(new THREE.Vector3(0, m.ballY, cue.pos.y));
     let approachFrames = 0;
+    const loweringViews = new Set();
     for (let i=0; i<300; i++) {
       frame.now += 50;
       const lens = players.draw({ ...frame, protectAim:true, playerHeight:0 });
       if (players.atTable) break;
       assert.ok(lens && lens !== camera);
+      const shooter = players.players.find(p => p.seat === 'A');
+      if (shooter.state === 'dragging' && shooter.carry.weight > .25) {
+        loweringViews.add(lens.position.y.toFixed(4));
+      }
       const screen = white.clone().project(lens);
       assert.ok(Math.abs(screen.x) < 1e-6 && Math.abs(screen.y + .28) < 1e-6, game + ' holds the cue on the mobile sightline');
       assert.deepEqual(camera.matrixWorld, originalCamera, 'preserve the manual orbit');
       assert.equal(players.addressedFor('A', cue.pos, {x:0,y:1}), false);
       approachFrames++;
     }
+    assert.ok(loweringViews.size > 2, game + ' eases into the eye pose while lowering the cue');
     assert.ok(approachFrames > 3 && players.atTable, game + ' transitions from walk to address');
     players.hide();
     assert.equal(players.addressedFor('A', cue.pos, {x:0,y:1}), false, 'replay hide clears the stance');
@@ -459,5 +465,26 @@ test('follow the approach without moving the white touch pixel or overwriting th
       if (!i) assert.ok(distance > camera.position.distanceTo(ball));
       if (i === 16) assert.ok(camera.position.distanceTo(lens.position) < 1e-7);
     }
+  }
+});
+
+test('the last approach view meets the aligned shooting eye without a jump', () => {
+  const table=new THREE.Group(), ball=new THREE.Vector3(1,3,5);
+  const direction=new THREE.Vector3(3,0,4).normalize();
+  const eye=new THREE.Vector3(-1,10,-4);
+  const camera=new THREE.PerspectiveCamera(66,360/800,.01,400);
+  const lens=new THREE.PerspectiveCamera();
+  for (const hz of [30,60,120]) {
+    let previousY=0;
+    for(let i=0;i<=hz;i++){
+      const sight=royalCueLineView(ball,direction,21,.4,eye,i/hz);
+      applyBilliardPlayerView(camera,lens,table,sight,0);
+      const screen=ball.clone().project(lens);
+      assert.ok(Math.abs(screen.x)<1e-6 && Math.abs(screen.y+.28)<1e-6);
+      assert.ok(lens.position.y>=previousY-1e-9);
+      previousY=lens.position.y;
+    }
+    assert.ok(Math.abs(lens.position.y-eye.y)<1e-6);
+    assert.ok(Math.abs(lens.position.distanceTo(ball)-eye.distanceTo(ball))<1e-6);
   }
 });
