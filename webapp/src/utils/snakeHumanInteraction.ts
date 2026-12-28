@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createTableFingerBend, createTableWristRelease, tableHandBones } from '../pages/Games/shared/tableHandPose.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const Q = () => new THREE.Quaternion();
@@ -19,7 +20,7 @@ function pointBone(bone: THREE.Bone, child: THREE.Bone, point: THREE.Vector3) {
 }
 
 /** Snapshot the already seated pose. Never change the chair/root or stretch bones. */
-export function createSnakeHumanInteraction(actor: THREE.Object3D, { relaxArms = true } = {}) {
+export function createSnakeHumanInteraction(actor: THREE.Object3D, { relaxArms = true, tableGrip = false } = {}) {
   const bones: THREE.Bone[] = [];
   const rest = new Map<THREE.Bone, BonePose>();
   actor.traverse(object => {
@@ -35,6 +36,11 @@ export function createSnakeHumanInteraction(actor: THREE.Object3D, { relaxArms =
   const legs = ['right', 'left'].map(side => ({
     upper: find(`${side}upleg`, `${side}thigh`), lower: find(`${side}leg`, `${side}calf`), foot: find(`${side}foot`)
   })).filter(leg => leg.upper && leg.lower && leg.foot);
+  // Free table gestures use the anatomical lookup shared with Domino and
+  // Murlan. Keep the dedicated Snake die and prop contact solver separate.
+  const tableBones = tableGrip ? tableHandBones(new Map(bones.map(bone => [
+    bone.name.toLowerCase().replace(/[^a-z0-9]/g, '').replace(/^mixamorig/, ''), bone
+  ]))) : null;
   const arms = Object.fromEntries((['right', 'left'] as Side[]).map(side => {
     const hand = find(`${side}hand`);
     const upper = find(`${side}arm`, `${side}upperarm`);
@@ -42,7 +48,9 @@ export function createSnakeHumanInteraction(actor: THREE.Object3D, { relaxArms =
     const fingers = Object.fromEntries(['Thumb', 'Index', 'Middle', 'Ring', 'Pinky'].map(name => [name,
       [1, 2, 3].map(index => find(`${side}hand${name.toLowerCase()}${index}`, `${side}${name.toLowerCase()}${index}`)).filter(Boolean)
     ])) as Record<string, THREE.Bone[]>;
-    if (!hand || !upper || !lower || !fingers.Middle.length) return [side, null];
+    if (!hand || !upper || !lower || !fingers.Middle.length || !fingers.Index.length || !fingers.Pinky.length) return [side, null];
+    const releaseWrist = createTableWristRelease(actor, lower, hand);
+    const bend = tableBones && createTableFingerBend(tableBones, side);
     const palm = new THREE.Object3D(); palm.name = `snake-${side}-palm`;
     palm.position.copy(hand.worldToLocal(worldPoint(fingers.Middle[0]))).multiplyScalar(0.76);
     hand.add(palm);
@@ -53,7 +61,7 @@ export function createSnakeHumanInteraction(actor: THREE.Object3D, { relaxArms =
     // Contact is in the grasp volume above the palm skin, not inside the wrist.
     palm.position.addScaledVector(normal, (side === 'right' ? -1 : 1) * palm.position.length() * 0.3);
     const basis = Q().setFromRotationMatrix(new THREE.Matrix4().makeBasis(radial, fingerAxis, normal));
-    return [side, { hand, upper, lower, palm, fingers, basis }];
+    return [side, { hand, upper, lower, palm, fingers, basis, bend, releaseWrist }];
   }));
   if (!arms.right || !arms.left) {
     Object.values(arms).forEach(arm => arm?.palm.removeFromParent());
@@ -66,8 +74,50 @@ export function createSnakeHumanInteraction(actor: THREE.Object3D, { relaxArms =
   const unit = worldPoint(arms.right.upper).distanceTo(worldPoint(arms.right.lower)) +
     worldPoint(arms.right.lower).distanceTo(worldPoint(arms.right.hand));
   const forward = V(0, 0, 1).applyQuaternion(actor.parent!.getWorldQuaternion(Q())).normalize();
+  // Run only once with both palms flat in the seated pose. Terminal markers
+  // often stop inside the fingertip, so use the actual weighted skin at the
+  // lowest point of each hand to set its rail clearance.
+  const measureTableRest = (surfaceY: number, gap: number) => {
+    const sides = new Map<THREE.Object3D, Side>();
+    for (const side of ['left', 'right'] as const) {
+      arms[side].hand.traverse((joint: THREE.Object3D) => sides.set(joint, side));
+    }
+    const height = { left: worldPoint(arms.left.palm).y, right: worldPoint(arms.right.palm).y };
+    const minY = { left: Infinity, right: Infinity };
+    const pt = V();
+    actor.updateWorldMatrix(true, true);
+    actor.traverse(node => {
+      const skin = node as THREE.SkinnedMesh;
+      if (!skin.isSkinnedMesh) return;
+      const { skinIndex, skinWeight } = skin.geometry.attributes;
+      if (!skinIndex || !skinWeight) return;
+      const indices = skin.skeleton.bones.map(joint => sides.get(joint));
+      for (let i = 0; i < skinIndex.count; i++) {
+        const side = indices[skinIndex.getX(i)];
+        if (!side || skinWeight.getX(i) < 0.45) continue;
+        skin.getVertexPosition(i, pt).applyMatrix4(skin.matrixWorld);
+        minY[side] = Math.min(minY[side], pt.y);
+      }
+    });
+    for (const side of ['left', 'right'] as const) {
+      if (Number.isFinite(minY[side])) height[side] += surfaceY + gap - minY[side];
+    }
+    return height;
+  };
   const grip = (side: Side, amount: number, trigger = false) => {
     const arm = arms[side];
+    if (arm.bend) {
+      // Curl the shorter outside digits first, then close the thumb across
+      // the index. The pads uncurl in reverse order on release.
+      const close = THREE.MathUtils.clamp(amount, 0, 1);
+      arm.bend(close * 2, {
+        index: close * 1.5, middle: close * 1.8, ring: close * 2,
+        pinky: close * 2.2, thumb: 1.5 * close * close,
+        opposition: 0.74 * close * close, spread: 0.22 * (1 - close)
+      });
+      arm.hand.updateWorldMatrix(false, true);
+      return;
+    }
     const handWorld = arm.hand.getWorldQuaternion(Q());
     const radial = V(1, 0, 0).applyQuaternion(arm.basis).applyQuaternion(handWorld);
     const fingerDirection = V(0, 1, 0).applyQuaternion(arm.basis).applyQuaternion(handWorld);
@@ -222,7 +272,9 @@ export function createSnakeHumanInteraction(actor: THREE.Object3D, { relaxArms =
     const along = (a * a + d * d - b * b) / (2 * d);
     pointBone(upper, lower, shoulder.clone().addScaledVector(aim, along).addScaledVector(bend, Math.sqrt(Math.max(0, a * a - along * along))));
     pointBone(lower, hand, shoulder.clone().addScaledVector(aim, d));
-    worldQuaternion(hand, handQ);
+    hand.quaternion.copy(lower.getWorldQuaternion(Q()).invert().multiply(handQ)).normalize();
+    arms[side].releaseWrist?.();
+    lower.updateWorldMatrix(false, true);
     return worldPoint(palm).distanceTo(target);
   };
   // Rest the forearms over the lap instead of restoring the legacy outstretched
@@ -235,7 +287,7 @@ export function createSnakeHumanInteraction(actor: THREE.Object3D, { relaxArms =
     reach(side, target, orientation(side, radial, forward), false);
     for (const bone of [arm.upper, arm.lower, arm.hand]) rest.set(bone, { position: bone.position.clone(), quaternion: bone.quaternion.clone() });
   }
-  return { actor, arms, unit, forward, reset, grip, conformGrip, conformDie, fingertip, orientation, reach,
+  return { actor, arms, unit, forward, reset, measureTableRest, grip, conformGrip, conformDie, fingertip, orientation, reach,
     dispose() { reset(); arms.right.palm.removeFromParent(); arms.left.palm.removeFromParent(); } };
 }
 export type SnakeHuman = NonNullable<ReturnType<typeof createSnakeHumanInteraction>>;

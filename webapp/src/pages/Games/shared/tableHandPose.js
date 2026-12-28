@@ -28,6 +28,56 @@ export function tableHandBones(bones) {
   return bones;
 }
 
+
+// The chair and contact solvers may have already rotated an arm before
+// calibration. Recover each original joint frame from its own skin.
+function inverseRest(root, bone) {
+  const skeleton = root.getObjectByProperty('isSkinnedMesh', true)?.skeleton;
+  if (!skeleton) return;
+  const { bones, boneInverses } = skeleton;
+  const child = boneInverses[bones.indexOf(bone)];
+  const parent = boneInverses[bones.indexOf(bone.parent)];
+  if (!child || !parent) return;
+  const inverse = q();
+  child.clone().multiply(parent.clone().invert()).decompose(v(), inverse, v());
+  return inverse.normalize();
+}
+
+// Roll the forearm about the line to the wrist. Counter-rotate the hand in
+// the same frame to keep every pad and the held object fixed in world space.
+export function createTableWristRelease(root, lower, hand) {
+  if (!lower || hand?.parent !== lower || hand.position.lengthSq() < 1e-10) return;
+  const { x, y, z } = lower.scale;
+  if (x <= 0 || Math.max(Math.abs(x - y), Math.abs(x - z)) > 1e-5) return;
+  const wristRest = inverseRest(root, hand), armRest = inverseRest(root, lower);
+  if (!wristRest || !armRest) return;
+  const axis = hand.position.clone().normalize(), delta = q();
+  const wristLimit = T.MathUtils.degToRad(15), armLimit = T.MathUtils.degToRad(74);
+  const angle = () => {
+    const dot = delta.x * axis.x + delta.y * axis.y + delta.z * axis.z;
+    // Signed shortest rotation, invariant under q -> -q. Ignore a nearly
+    // perpendicular half-turn whose twist is undefined.
+    if (dot * dot + delta.w * delta.w < 1e-8) return 0;
+    return Math.atan2(2 * delta.w * dot, delta.w * delta.w - dot * dot);
+  };
+  return () => {
+    delta.copy(hand.quaternion).multiply(wristRest);
+    const wrist = angle();
+    if (Math.abs(wrist) <= wristLimit) return;
+    delta.copy(armRest).multiply(lower.quaternion);
+    const arm = angle();
+    // Taper at the signed half-turn so a changing target cannot suddenly
+    // flip the wrist as the shortest-path quaternion changes sign.
+    const room = Math.max(0, armLimit - Math.sign(wrist) * arm);
+    const release = Math.min(Math.abs(wrist) - wristLimit, room) *
+      (1 - T.MathUtils.smoothstep(Math.max(Math.abs(wrist), Math.abs(arm)), 2.15, Math.PI));
+    if (release < 1e-7) return;
+    delta.setFromAxisAngle(axis, Math.sign(wrist) * release);
+    lower.quaternion.multiply(delta).normalize();
+    hand.quaternion.premultiply(delta.invert()).normalize();
+  };
+}
+
 // The two bundled skins do not use the same flexion axis for each phalanx.
 // Calibrate once against the uncurled palm. The optional surface gap is
 // expressed in knuckle widths and used only for poses with a support fit.

@@ -1,3 +1,4 @@
+import { finishStandardOpponent } from '../../../games/shared/tableHumanSurfaces.mjs';
 import { configureTuriLoader, prepareCareerTuri } from '../../../games/shared/careerTuri.mjs';
 import { TURI_CHARACTER_ID } from '../../../config/playerCharacter.js';
 import { applyTuriSeatedPose } from '../../../games/shared/turiSeatedPose.js';
@@ -720,6 +721,7 @@ export async function loadSeatedHumanTemplate({
       const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
       const hasOriginalTexture = mats.some((mat) => Boolean(mat?.map || mat?.emissiveMap || mat?.normalMap || mat?.roughnessMap || mat?.metalnessMap));
       mats.forEach((mat) => {
+        if (selectedOption.id === 'rpm-current' && selectedOption.preserveMaterials) finishStandardOpponent(mat);
         const needsFallbackMap = !selectedOption.preserveMaterials && !hasOriginalTexture && !mat?.map;
         if (needsFallbackMap) mat.map = fallbackTex;
         if (needsFallbackMap && mat?.color?.setHex) mat.color.setHex(0xffffff);

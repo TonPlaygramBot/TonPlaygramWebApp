@@ -19,6 +19,7 @@ import {createDetailedTennisLoader,discardDetailedTennisModel,detailedTennisProf
 import {TURI_MODEL_URL} from '../../config/playerCharacter.js';
 import {athleteUrl} from './assetLoader';
 import {correctCasualWomanDepth} from '../shared/casualWomanMaterialDepth.mjs';
+import {finishCitizenSurfaces} from '../shared/tableHumanSurfaces.mjs';
 class SoftwareRenderer{}
 export class Fixture{disposed=false;seat=0;quality='high';renderer={};actors=[];detailedEpoch=0;${methods}};
 export {SoftwareRenderer,GLTFLoader,TURI_MODEL_URL};
@@ -124,6 +125,11 @@ for (const {id, url} of admitted) {
   player.actor.model.traverse(mesh=>{
     if(mesh.isMesh) surfaces.push({mesh,geometry:mesh.geometry,material:mesh.material,visible:mesh.visible});
   });
+  const byName = new Map(surfaces.map(({ material }) => [material.name, material]));
+  equal(byName.get('Human.body').roughness, .62);
+  equal(byName.get('Human.low-poly').depthWrite, true);
+  equal(byName.get('Human.teeth_base').alphaTest, .5);
+  equal(byName.get('Human.eyelashes01').transparent, true);
   player.actor.arms.show(true);
   let held=0, seam=0, expectedDisposals=0, disposedParts=0;
   for(const {mesh,geometry,material} of surfaces) {
