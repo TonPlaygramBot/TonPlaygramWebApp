@@ -9,7 +9,7 @@ const TAU = 2 * Math.PI;
 const clamp = (v, low, high) => Math.max(low, Math.min(high, v));
 const clamp255 = v => clamp(v, 0, 255);
 
-export function fillPoolCloth(data, size, { shadow, base, accent, highlight, sparkleScale, strayScale }, step = 1, from = 0, to = size) {
+export function fillPoolCloth(data, size, { shadow, base, accent, highlight, sparkleScale, strayScale, yarnRelief = false }, step = 1, from = 0, to = size) {
   const hashNoise = (x, y, seedX, seedY, phase = 0) =>
     Math.sin((x * seedX + y * seedY + phase) * 0.02454369260617026) * 0.5 + 0.5;
   const fiberNoise = (x, y) =>
@@ -98,7 +98,7 @@ export function fillPoolCloth(data, size, { shadow, base, accent, highlight, spa
     const warpBias = Math.pow(Math.abs(Math.cos(u)), 1.4);
     const weftBias = Math.pow(Math.abs(Math.sin(v)), 1.4);
     const bias = Math.pow((warpBias + weftBias) * 0.5, 1.18);
-    const shade = clamp(
+    const nap = clamp(
       softness * 0.16 +
         sparkle * 0.22 +
         hairWeave * 0.2 +
@@ -107,6 +107,10 @@ export function fillPoolCloth(data, size, { shadow, base, accent, highlight, spa
       0,
       1
     );
+    // In the PBR cloth the yarn normals supply the directional light.
+    // Keep the dye near the mean nap instead of baking the same highlights
+    // twice. The low resolution preview otherwise aliases into rows of dots.
+    const shade = yarnRelief ? 0.38 + (nap - 0.38) * 0.25 : nap;
     const baseMix = Math.pow(shade, 1.08);
     const accentMix = Math.pow(shade, 1.35);
     const highlightMix = Math.pow(shade, 1.5);

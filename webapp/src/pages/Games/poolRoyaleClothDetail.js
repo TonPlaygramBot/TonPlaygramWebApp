@@ -58,7 +58,7 @@ export function createRoyalClothMaps(preset, target, applyTextureDefaults) {
   const strayScale = Number.isFinite(preset.stray) ? preset.stray : 1;
 
   const image = new ImageData(SIZE, SIZE);
-  const weave = { shadow, base, accent, highlight, sparkleScale, strayScale };
+  const weave = { shadow, base, accent, highlight, sparkleScale, strayScale, yarnRelief: true };
   fillPoolCloth(image.data, SIZE, weave, target / SIZE);
 
   const colorMap = new THREE.CanvasTexture(image);
