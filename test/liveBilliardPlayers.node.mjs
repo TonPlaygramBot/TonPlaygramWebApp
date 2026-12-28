@@ -190,7 +190,10 @@ test('local and AI shots use the original table cue with real skinned models in 
     const frame = { now: 10, camera, anchor, activeSeat: 'A', localSeat: 'A', cue,
       balls: [cue], striking: false, power: .3, hidden: false };
     const shot = JSON.stringify([cue, anchor, cueStick.position, cueStick.quaternion]);
-    players.draw(frame);
+    const loadingLens = players.draw({ ...frame, protectAim:true, playerHeight:0 });
+    assert.ok(loadingLens && loadingLens !== camera, game + ' frames the white without waiting for a GLB');
+    assert.equal(players.actorsLoaded, false);
+    assert.equal(players.addressedFor('A', cue.pos, {x:0,y:-1}), true, 'no dependency on downloading a model');
     const find = () => table.getObjectByName('PoolRoyalReferencePlayers');
     const end = Date.now() + 20000;
     while (!find()?.children.length && Date.now() < end) await new Promise(resolve => setTimeout(resolve, 10));
@@ -293,9 +296,37 @@ test('local and AI shots use the original table cue with real skinned models in 
     }
     assert.ok(walking > 4 && lowering > 4, game + ' must walk and lower the cue');
     assert.equal(players.readyToShoot, true, game + ' AI settles before striking');
+    assert.equal(players.actorsLoaded, true);
+    assert.equal(players.addressedFor('B', cue.pos, {x:0,y:-1}), true);
+    assert.equal(players.addressedFor('A', cue.pos, {x:0,y:-1}), false);
+    assert.equal(players.addressedFor('B', {x:m.ballR,y:cue.pos.y}, {x:0,y:-1}), false);
+    assert.equal(players.addressedFor('B', cue.pos, {x:.1,y:-1}), false);
     players.draw({ ...frame, activeSeat: 'B', striking: true });
     assert.equal(JSON.stringify([cue, anchor, cueStick.position, cueStick.quaternion]), shot);
+    // The next local visit is at the opposite rail. From its first frame
+    // the view must follow the white, not the travelling avatar's eyes.
+    camera.aspect = 390 / 844;
+    camera.updateProjectionMatrix();
+    const originalCamera = camera.matrixWorld.clone();
+    cue.pos.y = -y;
+    cueStick.rotation.y = Math.PI;
+    cueStick.position.z = cue.pos.y + wood.tipLocal.z - m.ballR;
+    const white = table.localToWorld(new THREE.Vector3(0, m.ballY, cue.pos.y));
+    let approachFrames = 0;
+    for (let i=0; i<300; i++) {
+      frame.now += 50;
+      const lens = players.draw({ ...frame, protectAim:true, playerHeight:0 });
+      if (players.atTable) break;
+      assert.ok(lens && lens !== camera);
+      const screen = white.clone().project(lens);
+      assert.ok(Math.abs(screen.x) < 1e-6 && Math.abs(screen.y + .28) < 1e-6, game + ' holds the cue on the mobile sightline');
+      assert.deepEqual(camera.matrixWorld, originalCamera, 'preserve the manual orbit');
+      assert.equal(players.addressedFor('A', cue.pos, {x:0,y:1}), false);
+      approachFrames++;
+    }
+    assert.ok(approachFrames > 3 && players.atTable, game + ' transitions from walk to address');
     players.hide();
+    assert.equal(players.addressedFor('A', cue.pos, {x:0,y:1}), false, 'replay hide clears the stance');
     assert.ok(wood.body.visible);
     assert.equal(cueStripe(wood.body).material, originalMaterial);
     assert.equal(find().visible, false);
@@ -325,6 +356,7 @@ test('live route callbacks keep the shooter on the anchored stroke and respect t
       humanPlayers: { enabled: { current: false } },
       playerHeightRef: { current: 0 },
       livePlayers: { draw(data) { frame = data; }, disable() { frame = null; } },
+      syncAddressLock() {},
       cueAnimating: false, localSeatRef: { current: 'A' }, powerRef: { current: .6 }, displayedPower: .74,
       frameRef: { current: { activePlayer: 'B' } }, characterShotShooter: 'A',
       characterShotShooterRef: { current: 'A' }, cueStickAnchorRef: { current: new THREE.Vector3() },

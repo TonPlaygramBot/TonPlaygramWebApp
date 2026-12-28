@@ -1,4 +1,4 @@
-import { applyBilliardPlayerView } from './royalCameraControls.ts';
+import { applyBilliardPlayerView, royalCueLineView } from './royalCameraControls.ts';
 import * as THREE from 'three';
 import type { PlayerFrame, PlayerSeat, PoolRoyalHumanPlayers } from './PoolRoyalHumanPlayers.ts';
 import { selectedPlayerUrl } from '../../../games/tiranastreets-november/playerCatalog.mjs';
@@ -153,6 +153,7 @@ export function createLiveBilliardPlayers(table: THREE.Object3D, setup: Table) {
   const eye = new THREE.Vector3(), rear = new THREE.Vector3(), elbow = new THREE.Vector3(), lens = new THREE.PerspectiveCamera();
 
   const playerLens = new THREE.PerspectiveCamera();
+  const cueLength = setup.cueTipLocal.distanceTo(setup.cueButtLocal);
 
   // Reuse active obstacle records across strokes on the same table.
   const obstacles: NonNullable<PlayerFrame['bridgeObstacles']> = [];
@@ -212,10 +213,16 @@ export function createLiveBilliardPlayers(table: THREE.Object3D, setup: Table) {
     }
   }
 
+  function waitingView(camera: THREE.PerspectiveCamera, height: number) {
+    const sight = royalCueLineView(ball, direction, cueLength, ballR);
+    const view = applyBilliardPlayerView(camera, playerLens, table, sight, height);
+    fitPoolAimRails(view, target, table.matrixWorld, setup, rear);
+    return view;
+  }
+
   function draw(frame: Frame) {
     if (disposed) return;
     if (frame.localSeat !== owner) void load(frame.localSeat);
-    if (!players || !ready) return;
     if (frame.hidden || (!frame.cue?.active && !frame.striking) ||
         (frame.activeSeat !== 'A' && frame.activeSeat !== 'B')) return hide();
     try {
@@ -226,9 +233,17 @@ export function createLiveBilliardPlayers(table: THREE.Object3D, setup: Table) {
       tip.copy(setup.cueTipLocal).multiply(cueStick.scale).applyQuaternion(cueStick.quaternion).add(cueStick.position);
       back.copy(setup.cueButtLocal).multiply(cueStick.scale).applyQuaternion(cueStick.quaternion).add(cueStick.position);
       direction.subVectors(tip, back).setY(0).normalize();
+      const state = frame.placing || !cueStick.visible ? 'idle' : striking ? 'striking' : 'dragging';
+      const localAim = frame.protectAim && activeSeat === frame.localSeat &&
+        state === 'dragging' && (camera as THREE.PerspectiveCamera).isPerspectiveCamera;
+      table.localToWorld(target.copy(ball));
+      if (!players || !ready) {
+        if (localAim && frame.playerHeight !== undefined && frame.playerHeight < 1)
+          return waitingView(camera as THREE.PerspectiveCamera, frame.playerHeight);
+        return;
+      }
       const dt = previous ? THREE.MathUtils.clamp((now - previous) / 1000, 0, .05) : 1 / 30;
       previous = now;
-      const state = frame.placing || !cueStick.visible ? 'idle' : striking ? 'striking' : 'dragging';
       let count = 0;
       for (const b of frame.balls) {
         if (!b.active) continue;
@@ -243,13 +258,16 @@ export function createLiveBilliardPlayers(table: THREE.Object3D, setup: Table) {
         bridgeBounds: bounds, bridgeRailY: setup.railY,
         bridgeObstacles: obstacles
       });
-      table.localToWorld(target.copy(ball));
       let corrected: THREE.PerspectiveCamera | null = null;
-      if (frame.protectAim && activeSeat === frame.localSeat &&
-          state === 'dragging' && (camera as THREE.PerspectiveCamera).isPerspectiveCamera) {
+      if (localAim) {
         const shooter = players.players.find(player => player.seat === activeSeat);
         const eyes = shooter?.human.model?.getObjectByName('LeftEye');
-        if (eyes && shooter) {
+        // A walking head is not a sightline. Keep the cue ball on the player's
+        // selected line immediately, then hand back to the planted eye pose.
+        // protectAim already excludes manual, replay, AI and placement views.
+        if (!players.atTable && frame.playerHeight !== undefined && frame.playerHeight < 1) {
+          corrected = waitingView(camera as THREE.PerspectiveCamera, frame.playerHeight);
+        } else if (eyes && shooter && (players.atTable || frame.playerHeight === undefined)) {
           if (!players.eyeView || frame.playerHeight !== 0) {
             eyes.getWorldPosition(eye);
             const scale = table.getWorldScale(rear).x;
@@ -295,6 +313,17 @@ export function createLiveBilliardPlayers(table: THREE.Object3D, setup: Table) {
         request.last = { root: last?.root.copy(root) ?? root.clone(), yaw, weight, pose };
         request.deadline = performance.now() + 650;
       }
+    },
+    get actorsLoaded() { return ready && players?.players.length === 2; },
+    // A release may race a replay handoff, a placement or a new aim between
+    // rendered frames. Validate the pose actually drawn for this visit.
+    addressedFor(seat: PlayerSeat, pos: {x: number; y: number}, aim: {x: number; y: number}) {
+      if (!ready || !players || players.players.length !== 2) return true;
+      if (!players.group.visible || !players.atTable || !players.readyToShoot ||
+          !players.players.some(p => p.seat === seat && p.state === 'dragging')) return false;
+      const length = Math.hypot(aim.x, aim.y);
+      return length > 1e-6 && Math.hypot(ball.x - pos.x, ball.z - pos.y) <= ballR * .001 &&
+        direction.x * aim.x + direction.z * aim.y >= length * Math.cos(Math.PI / 360);
     },
     get players() { return ready && players?.group.visible ? players.players : undefined; },
     get atTable() { return !ready || !players?.group.visible || players.atTable; },
