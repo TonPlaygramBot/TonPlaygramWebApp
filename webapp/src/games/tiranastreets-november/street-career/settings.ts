@@ -1,6 +1,7 @@
 import type {WalkingView, DrivingView} from './FollowCamera';
 import {graphicsSetting, type GraphicsSetting} from '../graphicsQuality';
 import {targetFps, type TargetFps} from '../renderSettings';
+import {peacefulCastPreference} from './city/venueGuestPolicy.mjs';
 import {NEUTRAL_DETAIL_PROFILES} from './neutralDetailRoster.mjs';
 import {neutralDetailPairPartner} from './neutralDetailPairPolicy.mjs';
 export type StreetSettings = {
@@ -10,6 +11,7 @@ export type StreetSettings = {
   quality: GraphicsSetting;
   neutralDetailPreference: string | null;
   neutralDetailPair: boolean;
+  peacefulCastPreference: string | null;
   fov: number;
   sensitivity: number;
   headBob: number;
@@ -31,6 +33,7 @@ export const DEFAULT_SETTINGS: StreetSettings = {
   quality: 'auto',
   neutralDetailPreference: null,
   neutralDetailPair: false,
+  peacefulCastPreference: null,
   fov: 74,
   sensitivity: 1,
   headBob: 0,
@@ -85,6 +88,7 @@ export function loadSettings(
     // Persist the user's explicit choice, never the automatic reservation.
     s.neutralDetailPreference = typeof raw.neutralDetailPreference==='string'&&NEUTRAL_DETAIL_PROFILES.some(p=>p.identity===raw.neutralDetailPreference)?raw.neutralDetailPreference:null;
     s.neutralDetailPair=raw.neutralDetailPair===true&&neutralDetailPairPartner(s.neutralDetailPreference)!==null;
+    s.peacefulCastPreference=peacefulCastPreference(raw.peacefulCastPreference);
     s.aimAssist = raw.aimAssist === true;
     s.leftHanded = raw.leftHanded === true;
     s.showPerformance = raw.showPerformance === true;
