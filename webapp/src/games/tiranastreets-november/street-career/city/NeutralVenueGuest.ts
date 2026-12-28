@@ -120,9 +120,11 @@ export class NeutralVenueVisit {
  readonly group=new T.Group();
  private readonly actors:NeutralVenueGuest[];
  readonly count:number;
+ readonly meetsFriends:boolean;
  constructor(seed:number){
   const assets=guestVisit(seed);
   this.count=assets.length;
+  this.meetsFriends=this.count===1 && assets[0].url.endsWith('/arber.glb');
   this.actors=assets.map((asset,i)=>new NeutralVenueGuest(seed,undefined,asset,
    assets.length===2?(i===0?-Math.PI/2:Math.PI/2):.28,assets.length===1));
   this.group.name='Neutral leisure visit';

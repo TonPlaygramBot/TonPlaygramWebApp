@@ -1,0 +1,52 @@
+// @vitest-environment node
+import {readFileSync} from 'node:fs';
+import {afterEach, expect, it, vi} from 'vitest';
+import * as T from 'three';
+import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
+import {VenueMediaGroup} from './VenueMediaGroup';
+
+afterEach(()=>vi.unstubAllGlobals());
+
+it('keeps both companions together on clear ground, fits the phone to a private rig and releases only owned assets',async()=>{
+  const context=new Proxy({}, {get:()=>()=>{}});
+  vi.stubGlobal('document',{createElement:()=>({getContext:()=>context})});
+  const loader=new GLTFLoader().register(()=>({name:'stub-image',loadTexture:async()=>new T.Texture()}));
+  const models=new Map<number,T.Object3D>();
+  for(const id of [0,1,3]){
+    const data=readFileSync(new URL('../../../../../public/assets/tirana-streets/population/citizen-'+id+'.glb',import.meta.url));
+    models.set(id,(await loader.parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength),'')).scene);
+  }
+  const subject=new VenueMediaGroup(),anchor={x:9,y:3,z:-9};
+  const source=(id:number)=>models.get(id);
+  subject.update(anchor,0,true,source,()=>null);
+  expect(subject.group.visible).toBe(false);
+  subject.update(anchor,1,false,source,()=>3);
+  expect(subject.group.visible).toBe(true);
+  expect(subject.group.children.map(a=>a.name)).toEqual(['Ergi Qoku','Norest Reka']);
+  const [ergi,norest]=subject.group.children;
+  const phone=norest.getObjectByName('Phone') as T.Mesh;
+  expect(phone.parent?.name.toLowerCase()).toContain('righthand');
+  expect(source(1)?.getObjectByName('Phone')).toBeUndefined();
+  expect(norest.getObjectByName('Baseball cap')).toBeDefined();
+  for(const [i,person] of [ergi,norest].entries()){
+    const bounds=new T.Box3().setFromObject(person,true);
+    expect(bounds.min.y).toBeCloseTo(3,1);
+    expect(bounds.max.y-3).toBeCloseTo(i?1.75:1.90,1);
+  }
+  subject.update(anchor,47,false,source,()=>3);
+  expect(subject.group.children[2].name).toBe('Turi Media');
+  expect(subject.group.children[2].visible).toBe(true);
+  subject.update(anchor,54,true,source,(_,z)=>z>-8?null:3);
+  expect(subject.group.children[2].visible).toBe(false);
+  subject.update(anchor,66,false,source,()=>3);
+  expect(subject.group.children[2].visible).toBe(false);
+  subject.update(null,68,false,source,()=>3);
+  expect(subject.group.visible).toBe(false);
+  const disposed=vi.fn(),sharedDisposed=vi.fn();
+  phone.geometry.addEventListener('dispose',disposed);
+  source(1)!.traverse(o=>{if(o instanceof T.Mesh)o.geometry.addEventListener('dispose',sharedDisposed);});
+  subject.dispose();
+  expect(subject.group.children).toHaveLength(0);
+  expect(disposed).toHaveBeenCalledTimes(1);
+  expect(sharedDisposed).not.toHaveBeenCalled();
+},60000);

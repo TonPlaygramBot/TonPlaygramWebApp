@@ -1,3 +1,4 @@
+import {VenueMediaGroup} from './city/VenueMediaGroup';
 import {NeutralVenueVisit} from './city/NeutralVenueGuest';
 import {guestAllowed,guestAnchors} from './city/venueGuestPolicy.mjs';
 import {PyramidCrown} from './PyramidCrown';
@@ -53,6 +54,7 @@ export class StreetRenderer extends CityRenderer {
   private entrance?:CareerEntrance;
   private pyramidCrown?:PyramidCrown;
   private venueGuest?:NeutralVenueVisit;
+  private mediaGroup?:VenueMediaGroup;
   private readonly reduceMotion=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   marchPose?:MarchPose;
   private vehicleTransfer?:ReturnType<typeof sampleVehicleTransfer>;
@@ -588,7 +590,7 @@ export class StreetRenderer extends CityRenderer {
     // A user-approved cosmetic guest appears only at the recreational court,
     // with no simulation ID, and only in peaceful unarmed free roam.
     const guestDistance=p?Math.hypot(p.x-WEST_COURT.x,p.z-WEST_COURT.z):Infinity;
-    if(this.venueGuest&&guestDistance>48){this.venueGuest.dispose();this.venueGuest=undefined;}
+    if(this.venueGuest&&guestDistance>48){this.venueGuest.dispose();this.venueGuest=undefined;this.mediaGroup?.dispose();this.mediaGroup=undefined;}
     if(this.venueGuest||guestDistance<24){
       const sim=this.simulation;
       const calm=!!state&&!!p&&guestDistance<24&&!state.effects.some(e=>Math.hypot(e.x-WEST_COURT.x,e.z-WEST_COURT.z)<30)&&
@@ -604,6 +606,22 @@ export class StreetRenderer extends CityRenderer {
       }
       const anchors=permitted&&sim&&this.venueGuest?guestAnchors(sim.world,groundHeight,this.venueGuest.count,clear):null;
       this.venueGuest?.update(permitted,anchors,state?.elapsed||0,!!this.reduceMotion?.matches);
+      // Keep the leisure group entirely outside encounters, targets and
+      // network state. Each companion needs their own clear patch of paving.
+      if(this.venueGuest?.meetsFriends && this.venueGuest.group.visible && sim && state && p){
+        if(!this.mediaGroup){
+          this.mediaGroup=new VenueMediaGroup();
+          this.scene.add(this.mediaGroup.group);
+        }
+        this.mediaGroup.update(anchors?.[0]??null,state.elapsed,!!this.reduceMotion?.matches,
+          index=>this.humans.venueCitizen(index),(x,z)=>{
+            if(Math.hypot(p.x-x,p.z-z)<.85 ||
+               state.npcs.some(n=>Math.hypot(n.x-x,n.z-z)<1.1) ||
+               state.traffic.some(c=>Math.hypot(c.x-x,c.z-z)<2.5))return null;
+            const base=groundHeight(x,z),y=sim.world.surface(x,z,base+.35);
+            return Math.abs(y-base)<.35 && sim.world.clearance({x,y:y+.02,z},1.95,.47) ? y : null;
+          });
+      }else if(this.mediaGroup)this.mediaGroup.group.visible=false;
     }
     this.details.update(
       state?.elapsed || 0,
@@ -650,6 +668,7 @@ export class StreetRenderer extends CityRenderer {
   override destroy() {
     if (this.disposed) return;
     this.venueGuest?.dispose();this.venueGuest=undefined;
+    this.mediaGroup?.dispose();this.mediaGroup=undefined;
     this.entrance?.dispose();
     this.pyramidCrown?.dispose();
     this.pyramidCrown=undefined;
