@@ -4,12 +4,12 @@
 
 | Page | Expected behaviour |
 | --- | --- |
-| Home | Play, Earn, Wallet and Get app shortcuts. The saved GRAM address and live TON Connect session have distinct labels. |
+| Home | Check the game favourites, presale information, welcome campaign and wallet links. The saved GRAM address and live TON Connect session have distinct labels. |
 | /presale | Public status, five grouped checks and official channels. Unavailable or unfamiliar responses keep purchases disabled. |
 | /airdrop | Opens /earn#airdrop. Only a valid server response for a signed account can display a claim. |
 | /wallet?mode=send | The form shows the debit and net payment before confirmation. A dropped response never triggers an automatic second transfer. |
 | /wallet?mode=receive | Opens the account number and QR code for receiving in-app TPG. |
-| /#app-download | Browser storage and the optional signed Android download are distinct. A native installation never advertises its own APK. |
+| /#app-download | Use Games in the bottom bar and follow the download link back to Home. Browser storage and the optional signed Android download are distinct. A native installation never advertises its own APK. |
 
 Telegram Home launches accept the navigation values account, earn, airdrop,
 presale and download. The server verifies the identity used for a claim.
@@ -36,6 +36,11 @@ All dates and account balances in these screenshots are fixtures. Screens with
 the test- prefix demonstrate a simulated claim and wallet. No transfer is sent.
 The script does not exercise live authentication, updates, native hardware,
 game media delivery or production settlement.
+
+The presale checks appear in a separate list below the status card. The
+browser run waits for all five pending reviews and uses the visible Back to
+Home link. Wallet cards extend into the page gutters by design. Check their
+edges and controls against the viewport, including the narrow 360 px layout.
 
 ## Decisions before distribution
 

@@ -80,9 +80,19 @@ async function smoke(browser, width, height, social) {
     await page.locator(selector).first().waitFor();
     await page.evaluate(() => document.fonts.ready);
     const overflow = await page.evaluate(() => {
-      const regions = document.querySelectorAll('.launch-card,.launch-links,.launch-account-line,.launch-shortcuts,.launch-list,.launch-list li,.social-app-header,.social-bottom-nav,.hub-sidebar');
+      const regions = document.querySelectorAll(
+        '.hub-jump-links,.tpg-favourites,#tpg-presale,.launch-list,.launch-list li,.social-app-header,.social-bottom-nav,.hub-sidebar'
+      );
+      // Wallet cards intentionally extend across the 16px page gutters.
+      // Test their visible edges and controls against the actual viewport.
+      const escaped = Array.from(document.querySelectorAll('#account .wide-card, #account a, #account button'))
+        .filter(el => {
+          const rect = el.getBoundingClientRect();
+          return rect.left < -1 || rect.right > document.documentElement.clientWidth + 1;
+        });
       return [document.documentElement, ...regions]
-        .filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className || el.tagName);
+        .filter(el => el.scrollWidth > el.clientWidth + 1)
+        .concat(escaped).map(el => el.className || el.tagName);
     });
     if (output) await page.screenshot({ path: resolve(output, name + '-' + width + '.png'), animations: 'disabled' });
     assert.deepEqual(overflow, [], name + ' viewport overflow');
@@ -116,13 +126,15 @@ async function smoke(browser, width, height, social) {
     await page.goto(origin, { waitUntil: 'domcontentloaded' });
     await check('home', 'text=Server confirmed');
     await page.locator('[href="/presale"]').first().click();
-    await check('presale', '.launch-sale li small:text("Pending")');
+    await check('presale', 'article.home-page .launch-list li small:text("Pending")');
+    assert.equal(await page.locator('article.home-page .launch-list li small:text("Pending")').count(), checks.length);
     assert.equal(await page.locator('#tpg-presale button, #tpg-presale input').count(), 0);
-    await page.locator('.launch-sale a').first().click();
+    await page.getByRole('link', { name: 'Back to Home', exact: true }).click();
     await page.locator('a[href="/earn#airdrop"]').first().click();
     await check('earn', '#airdrop li');
     await page.getByRole('navigation', { name: 'Main navigation' }).getByLabel('Home').click();
-    await page.getByRole('link', { name: 'Get app', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Main navigation' }).getByLabel('Games').click();
+    await page.locator('.games-page a[href="/#app-download"]').click();
     await page.waitForURL('**/#app-download');
     await check('download', '#app-download-title');
     signedIn = true;
