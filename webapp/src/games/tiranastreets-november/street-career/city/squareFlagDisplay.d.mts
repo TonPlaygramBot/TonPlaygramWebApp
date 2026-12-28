@@ -1,0 +1,3 @@
+export type SquareDisplaySite={x:number;z:number;heading:number};
+export function squareFlagDisplaySite(world:{landmarks:{id:string;x:number;z:number}[];areas:number[][][];roads:{name?:string;a:number[];b:number[];w:number;walk?:boolean;bridge?:boolean;tunnel?:boolean}[];buildings:{p:number[][]}[];parks:number[][][];water:(number[][]|{line:number[][];width:number})[];waterAreas?:{polygons:{outer:number[][];holes:number[][][]}[]}[]},frame:{x:number;z:number}):SquareDisplaySite|null;
+export function squareFlagDisplayVisible(site:SquareDisplaySite|null,active:boolean,viewer:{x:number;z:number}|null,battery:boolean):boolean;

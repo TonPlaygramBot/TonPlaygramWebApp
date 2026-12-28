@@ -28,6 +28,9 @@ import { createFallenKit } from '../../revolucion/fallenKit';
 import { createStreetObstaclesView } from '../../revolucion/streetObstaclesView';
 import { createSupplyView } from '../../revolucion/streetSuppliesView';
 import { ringRadius } from '../../revolucion/rallyGuide.mjs';
+import {WORLD} from '../../shared/world.mjs';
+import {squareFlagDisplaySite,squareFlagDisplayVisible} from './squareFlagDisplay.mjs';
+import {SquareFlagHaze} from './SquareFlagHaze';
 
 type March = ReturnType<typeof begin>;
 type Reporter = ReturnType<Awaited<ReturnType<typeof loadCrowd>>['createPerson']>;
@@ -99,6 +102,8 @@ export class CareerMarchView {
   private rails?: ReturnType<typeof createStreetRails>;
   private gear?: ReturnType<typeof createGearDisplays>;
   private crowd?: Awaited<ReturnType<typeof loadCrowd>>;
+  private squareDisplay?: {bearer:Reporter; haze:SquareFlagHaze; local:T.Vector3};
+  private readonly squareDisplaySite=squareFlagDisplaySite(WORLD,districts[0]);
   private police?: Awaited<ReturnType<typeof loadPolice>>;
   private cast?: ReturnType<typeof createDynamicCast>;
   private readonly rigs: T.Group[] = [];
@@ -173,6 +178,7 @@ export class CareerMarchView {
     if (!march || !session || !frame) {
       this.root.visible = false;
       this.cast?.reset();
+      if(this.squareDisplay){this.squareDisplay.bearer.group.visible=false;this.squareDisplay.haze.group.visible=false;}
       for (const pose of this.reporters) pose.last = -1;
       return;
     }
@@ -190,6 +196,29 @@ export class CareerMarchView {
     eye.far = camera.far;
 
     const calm = this.calm?.matches ?? false;
+    // Decorative viewpoint inspired by the supplied clip, separated from
+    // the playable crowd. This one anonymous flag bearer is not a simulator
+    // actor, cannot be targeted, and has no effect on the city or encounters.
+    if(squareFlagDisplayVisible(this.squareDisplaySite,index===0,this.camera.position,false)&&this.crowd){
+      const site=this.squareDisplaySite!;
+      if(!this.squareDisplay){
+        const bearer=this.crowd.createPerson('marcher',18,false);
+        const haze=new SquareFlagHaze(),local=new T.Vector3(site.x,.006,site.z);
+        bearer.group.name='Fictional public-square flag display';
+        root.add(bearer.group,haze.group);this.squareDisplay={bearer,haze,local};
+      }
+      const display=this.squareDisplay;
+      display.local.set(site.x,.006,site.z);root.worldToLocal(display.local);
+      display.bearer.group.position.copy(display.local);
+      display.bearer.group.rotation.y=site.heading-frame.yaw;
+      display.bearer.group.visible=true;
+      display.bearer.animate(calm?0:march.elapsed,0,0);
+      display.haze.group.position.copy(display.local);
+      display.haze.group.rotation.y=site.heading-frame.yaw;
+      display.haze.group.visible=true;display.haze.update(march.elapsed,calm);
+    }else if(this.squareDisplay){
+      this.squareDisplay.bearer.group.visible=false;this.squareDisplay.haze.group.visible=false;
+    }
     const {elapsed, hazards, duel} = march;
     const field = session.field;
     this.karts?.update(march, dt, calm);
@@ -305,6 +334,7 @@ export class CareerMarchView {
     this.pressSign.material.dispose();
     this.reporters.length = 0;
     this.cast?.dispose();
+    this.squareDisplay?.haze.dispose();this.squareDisplay=undefined;
     this.crowd?.dispose();
     this.police?.dispose();
     this.rails?.dispose();
