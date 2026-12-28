@@ -72,7 +72,7 @@ import { CityFacades, DETAIL_IDS } from "./cityVisuals";
 import { LivingVisuals } from "./livingVisuals";
 import { AlbanianForcesVisuals } from "./AlbanianForcesVisuals";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import {CityAssetLoader,prepareCityAssetTextures} from './CityAssetLoader';
+import {CityAssetLoader,applyCityShellMaps,prepareCityAssetTextures} from './CityAssetLoader';
 import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {
@@ -161,7 +161,7 @@ export class CityRenderer {
   private sunlight = new THREE.DirectionalLight(0xffe3a4, 3.4);
   private routeLine: THREE.Line | null = null;
   private beacon = new THREE.Group();
-  private shellMaterials: THREE.MeshStandardMaterial[] = [];
+  private shellMaterials: (THREE.MeshStandardMaterial | null)[] = [];
   private soloBackgroundMaterials: THREE.MeshStandardMaterial[] = [];
   private facades: CityFacades | null = null;
   private skanderbegBuilding=new SkanderbegBuildingLayer();
@@ -533,6 +533,9 @@ export class CityRenderer {
     }
     for (const [key, bucket] of buckets) {
       bucket.geos.forEach((geos, i) => {
+        // Preserve the facade cycle even for empty slots on single-building
+        // groups, without creating or texturing an unused material.
+        if (!geos.length) { this.shellMaterials.push(null); return; }
         const material = this.material(colors[i], {vertexColors: true});
         if(i===BLLOKU_FRONTAGE_PALETTE)installBllokuFrontage(material);
         if(i===COKO_FRONTAGE_PALETTE)installCokoFrontage(material);
@@ -972,21 +975,7 @@ export class CityRenderer {
       });
       this.shellMaterials.forEach((material, i) => {
         const surface = surfaces[i % surfaces.length];
-        if (!surface) return;
-        for (const key of ["map", "normalMap", "roughnessMap"] as const) {
-          const original = surface[key];
-          if (!original) continue;
-          const texture = original.clone();
-          texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-          texture.repeat.set(1, 1);
-          texture.anisotropy = Math.min(8,this.renderer.capabilities.getMaxAnisotropy());
-          texture.needsUpdate = true;
-          material[key] = texture;
-          this.worldTextures.add(texture);
-        }
-        material.normalScale.set(0.45, 0.45);
-        material.roughness = 0.85;
-        material.needsUpdate = true;
+        if (material && surface) applyCityShellMaps(material, surface, this.worldTextures);
       });
       // Commit staged images only after the base GLB fallback is installed.
       releaseFacadeStage(true);
