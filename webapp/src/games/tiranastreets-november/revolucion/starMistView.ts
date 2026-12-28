@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { begin } from './campaign.mjs';
-import { arrivalDuration, capsuleRadius, capsuleRestY, mistLifetime, mistRadius, sampleLight, signalDuration } from './mistLight.mjs';
+import { arrivalDuration, capsuleRadius, capsuleRestY, mistLifetime, mistRadius, sampleLight, signalDuration, ventSpread } from './mistLight.mjs';
 import { starFade } from './starMist.mjs';
 
 type March = ReturnType<typeof begin>;
@@ -199,14 +199,18 @@ function lightRibbon(group:THREE.Group) {
 
 // Two small camera-facing batches for the animated event. Droplets
 // scatter around the two plumes and recede as the fog clears.
-function liveMist(group: THREE.Group, fog: THREE.Texture) {
+function liveMist(group: THREE.Group, fog: THREE.Texture, core: THREE.Mesh) {
+  // The outer caps borrow the same geometry and maps. Reuse one draw for
+  // both, allocated only when a Career volley actually separates.
+  let vents: THREE.InstancedMesh | undefined;
   group.name = 'Mist capsule';
   const ribbon=lightRibbon(group);
   const drops = new THREE.InstancedMesh(new THREE.PlaneGeometry(.79,.79),
     new THREE.MeshBasicMaterial({map:softMap('drop'),transparent:true,depthWrite:false,toneMapped:false}),24);
   drops.name = 'Mist capsule · droplets';
+  // 16 broad billows + three shells × two outlets × three puffs.
   const curls = new THREE.InstancedMesh(new THREE.PlaneGeometry(),
-    new THREE.MeshBasicMaterial({ map:fog, transparent:true, depthWrite:false, toneMapped:false }), 16);
+    new THREE.MeshBasicMaterial({ map:fog, transparent:true, depthWrite:false, toneMapped:false }), 34);
   curls.name = 'Mist capsule · billows';
   for (const batch of [drops,curls]) {
     batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -269,6 +273,31 @@ function liveMist(group: THREE.Group, fog: THREE.Texture) {
       }
     }
     drops.count = curls.count = 0;
+    const smoke=l.payload==='triple' || l.payload==='grenade';
+    const grenade=l.payload==='grenade';
+    const heading=Math.atan2(l.axisZ,l.axisX);
+    if (vents) vents.count=0;
+    for (const cap of l.vents) {
+      if (cap.blocked || (cap.x-l.x)**2+(cap.z-l.z)**2<.04) continue;
+      if (!vents) {
+        vents=new THREE.InstancedMesh(core.geometry,core.material,2);
+        vents.name='Mist capsule · side caps';
+        vents.count=0;
+        vents.frustumCulled=false;
+        vents.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        group.add(vents);
+      }
+      angle.set(0,-heading,cloud ? PI/2 : cap.side*time*5,'YXZ');
+      const lift=cloud ? -.13+(reduced ? 0 : .52*rebound(age)) : 0;
+      mat.makeRotationFromEuler(angle).scale(size.set(.26,.67,.26))
+        .setPosition(cap.x-l.x,cap.y-l.y+lift,cap.z-l.z);
+      vents.setMatrixAt(vents.count++,mat);
+    }
+    if (vents) {
+      vents.visible=vents.count>0;
+      if (vents.visible) vents.instanceMatrix.needsUpdate=true;
+    }
+    angle.set(view.pitch,-view.yaw,0,'YXZ');
     if (cloud) {
       timer.position.copy(circle.position);
       // The glove still changes the countdown cue even with the gold rim hidden.
@@ -277,7 +306,7 @@ function liveMist(group: THREE.Group, fog: THREE.Texture) {
       timer.geometry.setDrawRange(0, 6 * Math.ceil(segments*Math.max(0,1-age/mistLifetime)));
       // Two low fog banks roll apart and rise in separate eddies.
       // Stagger each pair so the open centre stays visible over the ring.
-      const growth = reduced ? 1 : 1 - Math.exp(-age*5);
+      const growth = reduced ? 1 : 1 - Math.exp(-age*(grenade ? 13 : 5));
       const heading=Math.atan2(l.toX-l.fromX,l.fromZ-l.toZ);
       // Keep the billboards a little behind the shell in camera space.
       // Otherwise a lengthwise view stacks several translucent layers
@@ -297,6 +326,30 @@ function liveMist(group: THREE.Group, fog: THREE.Texture) {
         const y=Math.max(rise,.43*size-l.y);
         put(curls,shiftX+side*r*cos(a),y,shiftZ+side*r*sin(a),size,size*(high ? 1 : .69),
           side*(life*PI+.45*cos(eddy)),high ? 0xecfaff : i%4 ? 0x80b4c6 : 0x5a8ca9);
+      }
+      if (smoke) {
+        // The jets originate in the street frame even when the camera
+        // turns. Only the faces of the smoke cards follow the lens.
+        for (let i=-1;i<l.vents.length;i++) {
+          const cap=i<0 ? l : l.vents[i];
+          if (i>=0 && (l.vents[i].blocked || (cap.x-l.x)**2+(cap.z-l.z)**2<.04)) continue;
+          for (let j=0;j<(reduced ? 2 : 6);j++) {
+            const side=j%2 ? 1 : -1;
+            const t=reduced ? .44 : (time*1.48+Math.floor(j/2)/3)%1;
+            const r=side*(.11+growth*t*(i<0 ? .86 : .49));
+            const span=.11+.54*sin(PI*t);
+            put(curls,cap.x-l.x+l.axisX*r, .03+.41*t*t, cap.z-l.z+l.axisZ*r,
+              span,span*.75,side*t*2,j%3 ? 0xced6d8 : 0xf7f6e9);
+          }
+        }
+        if (grenade && !reduced && age<.43) {
+          const t=age/.43, r=1.31*(1-(1-t)**3), span=.84*(1-t*t);
+          for (let i=0;i<8;i++) {
+            const a=i*PI/4;
+            put(curls,r*cos(a),.22+.66*t+.18*sin(i),r*sin(a),span,span,a+t,
+              t<.22 ? 0xffdfad : 0xd8dad5);
+          }
+        }
       }
       if (!reduced) for (let i=0;i<18;i++) {
         const arc = i*2.4, wave = (time*.46 + i*.37)%1;
@@ -324,7 +377,7 @@ function liveMist(group: THREE.Group, fog: THREE.Texture) {
       // No history buffer or frame interpolation; every drop is a sample
       // of this particular flight, including after a restart or camera cut.
       const descent=drone && l.phase==='arrive';
-      curls.material.opacity = descent ? .53 : .45;
+      curls.material.opacity = smoke ? .66 : descent ? .53 : .45;
       for (let i=0;i<16;i++) {
         const back = (i+1)*(l.phase==='return' ? .019 : .033);
         if (back>age) break;
@@ -333,12 +386,23 @@ function liveMist(group: THREE.Group, fog: THREE.Texture) {
         ribbon.extend(past);
         const w = 1-i/16;
         const tint = l.phase==='return' ? 0xffdc72 : color;
-        if (descent) {
+        if (smoke) {
+          const radius=.13+.43*(1-w), twist=time*5+i*1.81;
+          put(curls,past.x,past.y+.14*(1-w),past.z,radius,radius,twist,
+            i%3 ? 0xdce2e2 : 0xb9c6cb);
+          if (!(i%2)) for (const cap of l.vents) {
+            if (cap.blocked) continue;
+            const r=ventSpread(l,age-back)*cap.side;
+            if (Math.abs(r)<.2) continue;
+            put(curls,past.x+l.axisX*r,past.y+.09*(1-w),past.z+l.axisZ*r,
+              radius*.8,radius*.8,-twist,0xd4dedf);
+          }
+        } else if (descent) {
           // The first puffs remain tight at the vent, then spread in
           // the rotor wash. Use the same sixteen sprites as the cloud.
           const spread=(1-w)*.19, radius=.135+spread*3.1;
           const twist=time*6+i*1.7;
-          put(curls,past.x+spread*cos(twist),past.y+.05,past.z+spread*sin(twist),
+          put(curls,past.x+spread*cos(twist),past.y+.05*(1-w),past.z+spread*sin(twist),
             radius,radius,twist,i%2 ? 0xc5d3d3 : 0xeff5ed);
         } else if (i%2===0) put(curls,past.x,past.y,past.z,w*.59,w*.59,i,tint);
         put(drops,past.x+.07*sin(i*3),past.y+.08*cos(i*2),past.z,
@@ -442,7 +506,7 @@ function build(root: THREE.Group, count: number) {
       polygonOffset:true, polygonOffsetFactor:-2}));
   shadow.name='Mist capsule · contact';
   live.add(shadow);
-  return {pickup,glove,aura,ring,shadow,capsules,updateLive:liveMist(live,fog),
+  return {pickup,glove,aura,ring,shadow,capsules,updateLive:liveMist(live,fog,capsules[count-1].body),
     payload:dronePayload(live,capsules[count-1].body)};
 }
 
@@ -504,6 +568,12 @@ export function createStarMist(scene: THREE.Group) {
       token.halo.material.color.copy(token.body.material.emissive);
       token.halo.material.opacity = reduced ? .33 : .45+.09*sin(t*3.6);
       token.halo.scale.set(.92*size,.91*size,1);
+      if (!reduced && cloud && light.payload==='grenade' && age<.18) {
+        const flash=1-age/.18;
+        token.halo.material.color.setHex(0xffcc85);
+        token.halo.material.opacity=.45+.51*flash;
+        token.halo.scale.set(1+1.32*flash,1+.69*flash,1);
+      }
       const clearance=Math.max(0,light.y+lift-capsuleRestY);
       shadow.visible=cloud || flying && clearance<1.5;
       if (shadow.visible) {
