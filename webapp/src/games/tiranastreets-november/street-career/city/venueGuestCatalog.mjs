@@ -51,8 +51,8 @@ export const VENUE_GUESTS=Object.freeze([
   {
     "id": "venue-guest-7",
     "url": "/assets/tirana-streets/population/venue-guests/iris.glb",
-    "bytes": 7558268,
-    "sha256": "338955015abb5b3bcea0c4ff5d7195b7e3ddb45524cc2440396930369f7eaf94",
+    "bytes": 6752592,
+    "sha256": "2f4cbaadc70a04e922cb3555880dca330330295ea9f206575d5288c2f06a59cf",
     "triangles": 43995,
     "joints": 22
   },
