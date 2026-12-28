@@ -26,7 +26,10 @@ const heavyPacks = [
     route: null,
     gameSlugs: [],
     roots: ['assets/tirana-streets', 'assets/tirana-detail-kit', 'assets/tirana-landmarks', 'assets/blackwater'],
-    excludeRoots: ['assets/tirana-streets/vehicle-collection'],
+    excludeRoots: [
+      'assets/tirana-streets/vehicle-collection',
+      'assets/tirana-streets/population/venue-guests'
+    ],
     // Tirana 27's optional lawn finish is never used by Racing. The complete
     // Home download scans the build independently and still includes these.
     excludeFiles: [
