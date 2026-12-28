@@ -1,5 +1,5 @@
 // Same diagonal weave and fibre noise for the first-frame sample and the
-// full-size cloth. The original colour and relief maps share one RGBA image.
+// full-size cloth. The dyed colour and fallback bump share one RGBA image.
 const CLOTH_TEXTURE_INTENSITY = 2.28;
 const CLOTH_SOFT_BLEND = 0.34;
 const THREAD_PITCH = (12 * 1.48) / 0.76;
@@ -149,4 +149,44 @@ export function fillPoolCloth(data, size, { shadow, base, accent, highlight, spa
       data[idx + 3] = 255;
     }
   }
+}
+
+// The same periodic height field as docs/qa171-billiards/{pool,snooker}.ptex.
+// A tightly crossed worsted weave for Pool, longer brushed nap for Snooker.
+// Unlike the tint, relief must not disappear when the dye has very little red.
+export const YARN_SIZE = 128;
+export function makeRoyalYarn(snooker) {
+  const size = YARN_SIZE;
+  const height = new Float32Array(size * size);
+  const normal = new Uint8Array(size * size * 4);
+  const roughness = new Uint8Array(size * size * 2);
+  const cycles = snooker ? 7 : 8;
+  for (let y = 0; y < size; y++) {
+    const py = y * TAU * cycles / size;
+    for (let x = 0; x < size; x++) {
+      const px = x * TAU * cycles / size;
+      const u = px + py, v = px - py;
+      const over = 0.5 + 0.5 * Math.sin(px) * Math.sin(py);
+      const thread = (1 - over) * Math.cos(u) + over * Math.cos(v);
+      const fibre = snooker
+        ? Math.cos(4 * px + 0.6 * Math.sin(py / cycles))
+        : (1 - over) * Math.cos(3 * u + 0.5 * Math.sin(v)) + over * Math.cos(3 * v + 0.5 * Math.sin(u));
+      height[y * size + x] = 0.5 + (snooker ? 0.21 * thread + 0.18 * fibre : 0.32 * thread + 0.13 * fibre);
+    }
+  }
+  // Tangent-space +Y, flipY=false. Take both differences across the wrap.
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = y * size + x;
+      const nx = height[y * size + (x + size - 1) % size] - height[y * size + (x + 1) % size];
+      const ny = height[((y + size - 1) % size) * size + x] - height[((y + 1) % size) * size + x];
+      const scale = 127.5 / Math.sqrt(1 + nx * nx + ny * ny);
+      normal[i * 4] = Math.round(127.5 + nx * scale);
+      normal[i * 4 + 1] = Math.round(127.5 + ny * scale);
+      normal[i * 4 + 2] = Math.round(127.5 + scale);
+      normal[i * 4 + 3] = 255;
+      roughness[i * 2 + 1] = Math.round(255 * (0.98 - 0.12 * height[i]));
+    }
+  }
+  return { normal, roughness, height };
 }

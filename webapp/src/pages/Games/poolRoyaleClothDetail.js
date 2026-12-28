@@ -1,8 +1,39 @@
 import * as THREE from 'three';
-import { fillPoolCloth } from './poolRoyaleWeave.js';
+import { fillPoolCloth, makeRoyalYarn, YARN_SIZE } from './poolRoyaleWeave.js';
 
 export const ROYAL_CLOTH_REPEAT = 1.52;
 export const ROYAL_CLOTH_BUMP = 0.64 * 1.52 * 1.34 * 1.26 * 1.18 * 1.12;
+
+// The Showood bed spans 8.11358 UV units over 2.03993 m. At eight
+// repeats per colour tile each microtile is 20.68 mm across. Keep the
+// physical size even on mobile, where Snooker scales up its colour UVs.
+const yarnSources = new Map();
+export function applyRoyalYarn(material, snooker = false, uvScale = 1) {
+  let sources = yarnSources.get(snooker);
+  if (!sources) {
+    const { normal, roughness } = makeRoyalYarn(snooker);
+    const source = data => new THREE.Source({ data, width: YARN_SIZE, height: YARN_SIZE });
+    sources = { normal: source(normal), roughness: source(roughness) };
+    yarnSources.set(snooker, sources);
+  }
+  function sampler(source, format) {
+    const texture = new THREE.DataTexture(null, YARN_SIZE, YARN_SIZE, format);
+    texture.source = source;
+    texture.channel = snooker ? 1 : 0;
+    texture.repeat.setScalar(ROYAL_CLOTH_REPEAT * 8 / uvScale);
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.anisotropy = Math.min(8, material.map?.anisotropy ?? 2);
+    texture.generateMipmaps = true;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    texture.needsUpdate = true;
+    return texture;
+  }
+  material.bumpMap = null;
+  material.normalMap = sampler(sources.normal, THREE.RGBAFormat);
+  material.roughnessMap = sampler(sources.roughness, THREE.RGFormat);
+  material.normalScale.setScalar(0.85);
+}
 
 const toRgb = (hex) => {
   const color = new THREE.Color(hex ?? 0xffffff);
@@ -57,7 +88,7 @@ export function applyRoyalClothLook(mat, option) {
 // cannot be resized after upload, so release their old allocation first.
 function upgrade(materials, pixels, size) {
   const image = new THREE.Source(new ImageData(pixels, size, size));
-  const relief = new THREE.Source({ data: pixels, width: size, height: size });
+  const relief = materials.some(mat => mat.bumpMap) && new THREE.Source({ data: pixels, width: size, height: size });
   for (const { map, bumpMap } of materials) {
     for (const texture of [map, bumpMap]) {
       if (!texture) continue;

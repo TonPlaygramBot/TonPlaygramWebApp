@@ -1,0 +1,106 @@
+{
+  "name": "pool_cloth",
+  "type": "graph",
+  "label": "Pool cloth",
+  "parameters": {},
+  "node_position": {
+    "x": 0,
+    "y": 0
+  },
+  "nodes": [
+    {
+      "name": "pool",
+      "node_position": {
+        "x": 0,
+        "y": 0
+      },
+      "type": "shader",
+      "parameters": {},
+      "seed_int": 0,
+      "shader_model": {
+        "name": "Pool cloth",
+        "shortdesc": "Periodic cloth at 20.68 mm per tile",
+        "global": [
+          "float pool_yarn(vec2 st) {",
+          "    vec2 p = st * (6.28318530718 * 8.0);",
+          "    float warp = p.x + p.y;",
+          "    float weft = p.x - p.y;",
+          "    float over = 0.5 + 0.5 * sin(p.x) * sin(p.y);",
+          "    float thread = mix(cos(warp), cos(weft), over);",
+          "    float fibre = mix(cos(3.0 * warp + 0.5 * sin(weft)), cos(3.0 * weft + 0.5 * sin(warp)), over);",
+          "    return 0.5 + 0.32 * thread + 0.13 * fibre;",
+          "}",
+          "vec3 pool_yarn_normal(vec2 st) {",
+          "    vec2 du = vec2(1.0 / 128.0, 0.0);",
+          "    float x = pool_yarn(st + du) - pool_yarn(st - du);",
+          "    float y = pool_yarn(st + du.yx) - pool_yarn(st - du.yx);",
+          "    return normalize(vec3(x, -y, -1.0)) * 0.5 + 0.5;",
+          "}"
+        ],
+        "inputs": [],
+        "parameters": [],
+        "code": "",
+        "instance": "",
+        "outputs": [
+          {
+            "type": "rgb",
+            "rgb": "vec3(0.82 + 0.18 * pool_yarn($uv))",
+            "shortdesc": "Neutral sRGB tint mask"
+          },
+          {
+            "type": "f",
+            "f": "0.98 - 0.12 * pool_yarn($uv)",
+            "shortdesc": "Roughness"
+          },
+          {
+            "type": "rgb",
+            "rgb": "pool_yarn_normal($uv)",
+            "shortdesc": "Tangent normal for GLTF/Plane"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Material",
+      "node_position": {
+        "x": 400,
+        "y": 0
+      },
+      "parameters": {
+        "albedo_color": {
+          "type": "Color",
+          "r": 1,
+          "g": 1,
+          "b": 1,
+          "a": 1
+        },
+        "metallic": 0,
+        "normal": 1,
+        "roughness": 1,
+        "ao": 1,
+        "size": 7
+      },
+      "type": "material"
+    }
+  ],
+  "connections": [
+    {
+      "from_port": 0,
+      "to_port": 0,
+      "to": "Material",
+      "from": "pool"
+    },
+    {
+      "from_port": 1,
+      "to_port": 2,
+      "to": "Material",
+      "from": "pool"
+    },
+    {
+      "from_port": 2,
+      "to_port": 4,
+      "to": "Material",
+      "from": "pool"
+    }
+  ]
+}

@@ -152,6 +152,7 @@ function rig() {
     easeOutCubic: (t) => 1 - (1 - t) ** 3,
     clampOrbitRadius: (v) => v,
     playCueHit: jest.fn(),
+    spawnCueImpactDust: jest.fn(),
     careerMatch: null,
     isOnlineMatch: false,
     isTraining: false,
@@ -370,11 +371,13 @@ test.each([false, true])('production shot records actual legal-target visibility
 });
 test('fallback launches exactly once when the stroke frame is dropped', () => {
   const r = rig();
-  r.context.fire(0.7);
+  r.context.fire(0.85);
   for (const fn of r.timers.values()) fn();
   expect(r.cue.vel.length()).toBeGreaterThan(0);
   r.advance(500);
   expect(r.context.playCueHit).toHaveBeenCalledTimes(1);
+  expect(r.context.spawnCueImpactDust).toHaveBeenCalledTimes(1);
+  expect(r.context.spawnCueImpactDust.mock.calls[0][2]).toBeCloseTo(0.85);
 });
 test('cancel, unrelated finger, busy state and opponent ownership never fire', () => {
   for (const event of [

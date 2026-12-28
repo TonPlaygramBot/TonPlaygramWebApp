@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { createBallContactShadow } from '../../../../pages/Games/shared/billiardBallVisuals.js';
 
 type Floor = { root: T.Group; width: number; depth: number; dispose(): void };
 
@@ -21,15 +22,21 @@ export function releaseTree(root: T.Object3D) {
   root.clear();
 }
 
-function rack(root: T.Group, snooker: boolean) {
-  const r = snooker ? 0.02625 : 0.0286,
-    y = snooker ? 0.87 : 0.709;
+function rack(root: T.Group, snooker: boolean, y: number) {
+  const r = snooker ? 0.02625 : 0.0286;
+  const contact = createBallContactShadow(r);
+  const shadows = new T.InstancedMesh(contact.geometry, contact.material, snooker ? 22 : 16);
+  shadows.name = 'Club · ball contacts';
+  shadows.count = 0;
+  const matrix = new T.Matrix4();
+  root.add(shadows);
   const sphere = new T.SphereGeometry(r, 22, 14);
   const colors = [0xfff8db, 0xd71828, 0xf6b322, 0x12854e, 0x80482e, 0x1a59af, 0xf284a4, 0x0e1013];
   const mats = colors.map((color) => new T.MeshStandardMaterial({ color, roughness: 0.18 }));
   function ball(x: number, z: number, c: number) {
     const mesh = new T.Mesh(sphere, mats[c]);
     mesh.position.set(x, y + r, z);
+    shadows.setMatrixAt(shadows.count++, matrix.makeTranslation(x, y + r * 0.006, z));
     root.add(mesh);
   }
   for (let i = 0; i < 5; i++)
@@ -79,11 +86,18 @@ export async function loadGameFloor(
         table = model.scene;
         detach = model.dispose;
       } else {
-        const { createShowoodTemplate } = await import('../../../../pages/Games/poolRoyaleShowoodTable.js');
+        const [{ createShowoodTemplate }, { applyRoyalYarn }] = await Promise.all([
+          import('../../../../pages/Games/poolRoyaleShowoodTable.js'),
+          import('../../../../pages/Games/poolRoyaleClothDetail.js')
+        ]);
         table = createShowoodTemplate();
         table.traverse((o) => {
           if (!(o instanceof T.Mesh)) return;
-          if (o.material.name === 'cloth') o.material.color.set(0x117582);
+          if (o.material.name === 'cloth' && !o.material.normalMap) {
+            // All three surfaces share the same material and original UVs.
+            o.material.color.set(0x117582);
+            applyRoyalYarn(o.material);
+          }
           if (o.material.name === 'good_wood') o.material.color.set(0x633a23);
           if (o.material.name === 'pocket') o.material.color.set(0x1c1614);
           if (o.material.name === 'black_plastic') o.material.color.set(0x332421);
@@ -93,9 +107,11 @@ export async function loadGameFloor(
       }
       const bounds = new T.Box3().setFromObject(table),
         center = bounds.getCenter(new T.Vector3());
+      const bed = table.getObjectByName(snooker ? 'Object_107' : 'slate')!;
+      const bedHeight = new T.Box3().setFromObject(bed, true).max.y - bounds.min.y;
       table.position.set(-center.x, -bounds.min.y, -center.z);
       root.add(table);
-      rack(root, snooker);
+      rack(root, snooker, bedHeight);
       return { root, width: snooker ? 1.95 : 1.3, depth: snooker ? 3.74 : 2.29, dispose };
     }
     if (slug === 'airhockey' || slug === 'kartroyale') {
