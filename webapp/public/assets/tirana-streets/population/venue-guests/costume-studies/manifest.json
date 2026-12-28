@@ -18,6 +18,24 @@
       "triangles": 32646,
       "joints": 52,
       "animationClips": 0
+    },
+    {
+      "file": "ergi-tall-costume.glb",
+      "sha256": "3dd8d5a8c444743e02e6e83fbe6e07eb9dd9005e249d0ee1cd7faabc6fd16247",
+      "bytes": 3878548,
+      "triangles": 31614,
+      "joints": 52,
+      "heightMeters": 1.9,
+      "animationClips": 0
+    },
+    {
+      "file": "stocky-fictional-supporter.glb",
+      "sha256": "b8144f3935c7afae679a6d98443f0e6572e8cd7d2e59c198d3cc6982c1f2a9a0",
+      "bytes": 6994764,
+      "triangles": 39892,
+      "joints": 52,
+      "heightMeters": 1.75,
+      "animationClips": 0
     }
   ]
 }
