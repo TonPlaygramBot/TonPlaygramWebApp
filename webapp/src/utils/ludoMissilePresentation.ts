@@ -1,12 +1,12 @@
 import * as T from 'three';
 import {addFxSphere} from './ludoFxGeometry';
-import {createLudoBlenderModel} from './ludoBlenderMeshes';
+import {createLudoMissileModel} from './ludoSharedMeshes';
 /** Ludo's authored +X nose and five exhaust lobes, shared with Tirana aircraft. */
 export const LUDO_MISSILE_TRAIL=Object.freeze(Array.from({length:5},(_,i)=>Object.freeze({
  radius:.12+i*.03,x:-.84-i*.19,color:i<2?'#f6af4b':'#8f989d',roughness:i<2?.2:1,opacity:i<2?.8-i*.15:.26-(i-2)*.04
 })));
 export function createLudoMissileFx({withTrail=true}={}) {
- const root=new T.Group();root.userData.lockCaptureTexture=true;root.add(createLudoBlenderModel('missile'));
+ const root=new T.Group();root.userData.lockCaptureTexture=true;root.add(createLudoMissileModel());
  const trail:T.Mesh[]=[];
  if(withTrail)for(const lobe of LUDO_MISSILE_TRAIL){
   const sphere=addFxSphere(root,lobe.radius,[lobe.x,0,0],lobe.color,lobe.roughness,0,true,lobe.opacity);

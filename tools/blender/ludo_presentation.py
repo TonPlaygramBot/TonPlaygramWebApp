@@ -173,7 +173,13 @@ for a in [0,math.pi]:
 finish('drone-propeller')
 # Material-batched, evaluated Blender meshes for synchronous pooled WebGL effects.
 palette={name:{'color':list(m.diffuse_color)[:3],'metalness':m.node_tree.nodes.get('Principled BSDF').inputs['Metallic'].default_value,'roughness':m.node_tree.nodes.get('Principled BSDF').inputs['Roughness'].default_value} for name,m in materials.items()}
-GENERATED.write_text(json.dumps({'generator':'Blender '+bpy.app.version_string,'materials':palette,'models':models},separators=(',',':')))
+# Tirana only needs the missile mesh. Keep synchronous FX independent
+# of the Ludo-only vehicles, propeller, ammunition and casings.
+shared=GENERATED.with_name('ludo-shared.json')
+generator='Blender '+bpy.app.version_string
+shared.write_text(json.dumps({'generator':generator,'materials':palette,'models':{'missile':models['missile']}},separators=(',',':')))
+exclusive={key:model for key,model in models.items() if key!='missile'}
+GENERATED.write_text(json.dumps({'generator':generator,'models':exclusive},separators=(',',':')))
 for obj in bpy.data.collections['truck'].objects:obj.hide_set(False)
 bpy.ops.wm.save_as_mainfile(filepath=str(ROOT/'assets-source/ludo-presentation.blend'))
-print('LUDO MODELS',len(models),'mesh data bytes',GENERATED.stat().st_size)
+print('LUDO MODELS',len(models),'mesh data bytes',GENERATED.stat().st_size+shared.stat().st_size)
