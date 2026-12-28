@@ -1,0 +1,59 @@
+// User-approved likeness assets; anonymous render-only sport venue guests.
+export const VENUE_GUESTS=Object.freeze([
+  {
+    "id": "venue-guest-1",
+    "url": "/assets/tirana-streets/population/venue-guests/agron.glb",
+    "bytes": 5953460,
+    "sha256": "07181093c9b2cec5f027cf2df23d6f46ac0559cd251ae48d0fcda49a5e45751e",
+    "triangles": 44000,
+    "joints": 22
+  },
+  {
+    "id": "venue-guest-2",
+    "url": "/assets/tirana-streets/population/venue-guests/ana.glb",
+    "bytes": 6405376,
+    "sha256": "e7e3545963381b587d36e4235a82844a3faf46feb4d04d7815725a8ac1c7fc79",
+    "triangles": 43999,
+    "joints": 22
+  },
+  {
+    "id": "venue-guest-3",
+    "url": "/assets/tirana-streets/population/venue-guests/arben.glb",
+    "bytes": 7210856,
+    "sha256": "fbe897695c63f908dc6ab5153f470d27a3b6aa86eda8a41a7af7b4c957a109f2",
+    "triangles": 44000,
+    "joints": 22
+  },
+  {
+    "id": "venue-guest-4",
+    "url": "/assets/tirana-streets/population/venue-guests/arvina.glb",
+    "bytes": 6356456,
+    "sha256": "28adaf7c7c492580c27bbcbfdc20fec6aa5cc52049d78e8b75afe42d077253e0",
+    "triangles": 43999,
+    "joints": 22
+  },
+  {
+    "id": "venue-guest-5",
+    "url": "/assets/tirana-streets/population/venue-guests/bora.glb",
+    "bytes": 6565708,
+    "sha256": "f1fb35c5636c349706793e4ce158775c5eff8e774a1bf36b9d7d79f3a1c665c5",
+    "triangles": 43998,
+    "joints": 22
+  },
+  {
+    "id": "venue-guest-6",
+    "url": "/assets/tirana-streets/population/venue-guests/edison.glb",
+    "bytes": 5828156,
+    "sha256": "e0473d24d5a04504f62982ab1491e47ca866d2f103f8b67bac9a6508a200dd1e",
+    "triangles": 44000,
+    "joints": 22
+  },
+  {
+    "id": "venue-guest-7",
+    "url": "/assets/tirana-streets/population/venue-guests/iris.glb",
+    "bytes": 7558268,
+    "sha256": "338955015abb5b3bcea0c4ff5d7195b7e3ddb45524cc2440396930369f7eaf94",
+    "triangles": 43995,
+    "joints": 22
+  }
+].map(Object.freeze));
