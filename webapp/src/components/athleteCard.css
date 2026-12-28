@@ -1,0 +1,78 @@
+.athlete-card, .athlete-card :is(h3, button, p, span, strong, textarea, li, label) {
+  font-family: system-ui, sans-serif;
+  -webkit-text-stroke: 0;
+  text-shadow: none;
+}
+.athlete-card {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px;
+  background: #0d192c;
+  color: #f1f5f9;
+  border: 1px solid #334765;
+  border-radius: 18px;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.athlete-card :is(header,h3,header span,ol li,button,.athlete-actions,.athlete-badges,.athlete-badges span) {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.athlete-card :is(header,ol li) {justify-content: space-between}
+.athlete-card h3 {font-size: 15px; font-weight: 650}
+.athlete-card h3 svg {color: #9ce7fc}
+.athlete-card :is(header span,p,ul) {font-size: 13px; color: #bfd0e4}
+.athlete-card ul {display: grid; gap: 5px}
+.athlete-card ol li {padding: 6px 0; border-bottom: 1px solid #293955}
+.athlete-card button {
+  min-height: 44px;
+  min-width: 0;
+  justify-content: center;
+  border: 1px solid #466079;
+  background: #152842;
+  border-radius: 12px;
+  padding: 0 10px;
+  box-shadow: none;
+  font-weight: 600;
+  font-size: 13px;
+  color: #c7f4ff;
+}
+.athlete-card button:focus-visible, .athlete-card textarea:focus-visible {outline: 2px solid #a2ecff; outline-offset: 2px}
+.athlete-card button:hover {border-color: #96e3f7}
+.athlete-card button.athlete-play {
+  flex: 1;
+  text-align: left;
+  justify-content: start;
+  padding: 0;
+  background: transparent;
+  border: none;
+  color: #f1f5f9;
+}
+.athlete-card :is(img, svg) {flex-shrink: 0}
+.athlete-play img {width: 44px; height: 44px; border-radius: 10px; object-fit: cover}
+.athlete-actions, .athlete-badges {flex-wrap: wrap}
+.athlete-badges span {color: #ffdb87; background: #443826; font-size: 12px; border-radius: 20px; padding: 5px 9px}
+.athlete-invitation, .athlete-preview {
+  display: grid;
+  gap: 9px;
+  padding: 12px;
+  background: #192e48;
+  border-radius: 12px;
+}
+.athlete-preview textarea {
+  display: block;
+  width: 100%;
+  margin-top: 7px;
+  padding: 8px;
+  border-radius: 8px;
+  color: #f1f5f9;
+  background: #0a1424;
+  font-size: 16px;
+}
+.athlete-preview p:empty {display: none}
+.athlete-card .athlete-activity {font-size: 12px}
+.athlete-invitation button, .athlete-actions button:first-child {background: #baf1ff; color: #082438}

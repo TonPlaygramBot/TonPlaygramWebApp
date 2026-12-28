@@ -2,6 +2,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
+import { practiceTotals } from '../../hooks/useQuickPractice.js';
 import { createBoard } from '../../utils/fourInRowGame.js';
 import { getGameVolume, isGameMuted, setGameMuted, setGameVolume } from '../../utils/sound.js';
 
@@ -23,7 +24,7 @@ vi.mock('../../utils/socket.js', () => {
   };
   return { socket };
 });
-vi.mock('../../utils/telegram.js', () => ({ getTelegramUsername: () => 'Player', getTelegramPhotoUrl: () => '' }));
+vi.mock('../../utils/telegram.js', () => ({ getTelegramId: () => null, getTelegramUsername: () => 'Player', getTelegramPhotoUrl: () => '' }));
 vi.mock('../../hooks/useTelegramBackButton.js', () => ({ default: () => {} }));
 import FourInRowRoyal from './FourInRowRoyal.jsx';
 
@@ -125,8 +126,9 @@ it.each(['denied', 'normal', 'muted'])('returns the turn when audio is %s', asyn
   }
 });
 
-it('completes an AI match, shows its result after landing, and resets for a fresh round', async () => {
-  await mount();
+it.each(['', '&practice=quick'])('completes an AI match, shows its result after landing, and resets for a fresh round %s', async (practice) => {
+  await mount('?mode=ai' + practice);
+  expect(container.querySelector('a[href="/profile"]')).toBeNull();
   for (let turn = 0; turn < 21 && !container.querySelector('h2'); turn++) {
     const legal = [0, 1, 6, 5, 2, 4, 3].map(button).find((node) => !node.disabled);
     expect(legal).toBeTruthy();
@@ -136,6 +138,9 @@ it('completes an AI match, shows its result after landing, and resets for a fres
   expect(container.querySelector('h2')).toBeTruthy();
   expect(container.querySelectorAll('[aria-label*="winning chip"]')).toHaveLength(4);
   await advance(650);
+  expect(Boolean(container.querySelector('a[href="/profile"]'))).toBe(Boolean(practice));
+  expect(practiceTotals().finished).toBe(practice ? 1 : 0);
+  expect(transport.sent).toHaveLength(0);
   const replay = Array.from(container.querySelectorAll('button')).find((node) => node.textContent === 'Play Again');
   expect(replay).toBeTruthy();
   await act(async () => replay.click());

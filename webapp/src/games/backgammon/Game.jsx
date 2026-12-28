@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import useQuickPractice from '../../hooks/useQuickPractice.js';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Camera, ChevronLeft, Copy, Dice1, Dice2, Dice3, Dice4, Dice5, Dice6, Dices, Menu, Trophy, Volume2, VolumeX } from 'lucide-react';
 import { getTelegramFirstName } from '../../utils/telegram.js';
 import { getGameVolume, isGameMuted, toggleGameMuted } from '../../utils/sound.js';
@@ -127,6 +128,7 @@ function Match({ mode, code }) {
   const turn = seat === game.turn;
   const allowed = turn && ready && !busy && !menu && winner === null;
   const opening = game.phase === 'opening';
+  const offerAccount = useQuickPractice(!online, !opening, game.winner !== null);
   const rolling = opening || game.phase === 'roll';
   const legal = useMemo(() => (allowed ? legalMoves(game) : none), [allowed, game]);
   const choices = useMemo(
@@ -359,6 +361,7 @@ function Match({ mode, code }) {
                       ' point' +
                       (game.multiplier > 1 ? 's' : '')}
                 </p>
+                {offerAccount && <Link to="/profile" className="block py-3 underline">Link your account</Link>}
                 {!online && (
                   <button
                     className="bgm-primary"

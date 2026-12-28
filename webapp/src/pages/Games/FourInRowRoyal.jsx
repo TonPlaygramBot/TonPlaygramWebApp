@@ -3,7 +3,8 @@ import { bindColumnPointer } from '../../utils/fourInRowPointer.mjs';
 import { readFourGraphicsPreference, writeFourGraphicsPreference, fourFloorPreset, allowFourOpponentDetail } from '../../utils/fourGraphicsPreference.mjs';
 import { TURI_CHARACTER } from '../../config/playerCharacter.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import useQuickPractice from '../../hooks/useQuickPractice.js';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { createArenaArmchair, createArenaTable } from '../../games/shared/arenaLoungeFurniture.mjs';
@@ -401,6 +402,7 @@ export default function FourInRowRoyal() {
   };
   const [turn, setTurn] = useState('player');
   const [winner, setWinner] = useState(null);
+  const offerAccount = useQuickPractice(localOpponent, historyRef.current.length > 1, Boolean(winner));
   const [showWinnerActions, setShowWinnerActions] = useState(false);
   const [winningCells, setWinningCells] = useState([]);
   const [hoverCol, setHoverCol] = useState(null);
@@ -1844,6 +1846,9 @@ export default function FourInRowRoyal() {
             </p>
             {showWinnerActions && (
               <div className="pointer-events-auto mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {offerAccount && (
+                  <Link to="/profile" className="py-3 text-sm text-cyan-100 underline sm:col-span-2">Link your account</Link>
+                )}
                 {historyRef.current.length > 1 && (
                   <button
                     type="button"
