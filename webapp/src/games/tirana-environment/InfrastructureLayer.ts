@@ -1,3 +1,4 @@
+import {RingRoadLayer} from './RingRoadLayer';
 import {appendStreetStrip,compactStreetIndices} from '../tirana-neighbourhood/streetSampling';
 import {cutJunctionStrip,roadRing} from './roadSurfaceCore.mjs';
 import {reviewedBridgePavingFor} from './reviewedBridgePaving.mjs';
@@ -197,6 +198,8 @@ export class InfrastructureLayer {
   private steel=new T.MeshStandardMaterial({color:0x465352,metalness:.72,roughness:.42});
   private bridgeFinish=new T.MeshStandardMaterial({metalness:.27,roughness:.64});
   private reflectors=new T.MeshStandardMaterial({color:0xd5cbb5,roughness:.35});
+  private ring:RingRoadLayer;
+  private ringSource?:EnvironmentMaterials;
   private unit=new T.BoxGeometry(1,1,1);
   // Keep one metric UV island and one transform for each authored span.
   // Share the denser box across all streamed cells containing a crossing.
@@ -219,6 +222,7 @@ export class InfrastructureLayer {
   private reviewedBridgePaving:ReturnType<typeof reviewedBridgePavingFor>;
   constructor(private loadAssets=true, private blocked?: (x:number,z:number,pad:number)=>boolean, reviewBridgePaving=false){
     this.group.name='Tirana:mapped-bridges-and-roadside-ironwork';
+    this.ring=new RingRoadLayer(blocked);this.group.add(this.ring.group);
     this.surfaces=new EnvironmentMaterials(loadAssets);
     this.marker.name='Lana · recessed bridge markers';
     const bins=new Map<string,Cell>();
@@ -293,6 +297,7 @@ export class InfrastructureLayer {
   /** Share the landscape's texture cache when present. It already loads
    * the same asphalt, concrete and pavement maps for the river and aprons. */
   useLandscapeMaterials(source:EnvironmentMaterials){
+    this.ringSource=source;
     this.finishes??=bridgeMaterials(source,this.loadAssets);
     return this;
   }
@@ -332,8 +337,12 @@ export class InfrastructureLayer {
           pavingCuts.set(material,batch);
         }else box(material,x,.155,z,r.w,.03,length,yaw);
       }
+      // Use a flush shoulder on decks explicitly mapped without sidewalks.
+      // A full-height curb would continue straight through exit slip roads.
+      const shoulder=!r.walk&&'tags' in r&&(r.tags as {sidewalk?:string}|undefined)?.sidewalk==='no';
       for(const side of [-1,1]){
-        if(!r.walk)box(paving,x+nx*side*(r.w/2+.64),.19,z+nz*side*(r.w/2+.64),1.24,.1,length,yaw);
+        if(!r.walk)box(shoulder?asphalt:paving,x+nx*side*(r.w/2+.64),shoulder?.148:.19,
+          z+nz*side*(r.w/2+.64),1.24,shoulder?.016:.1,length,yaw);
       }
       const river=WATER_PATHS.find(p=>p.line.some((b,i)=>i>0&&segmentDistance(x,z,p.line[i-1],b)<p.width/2+8));
       if(river?.lana)lanaCell=true;
@@ -361,11 +370,15 @@ export class InfrastructureLayer {
       }
       // The bridge parapet is centred on the concrete slab edge for a
       // walk, and on the raised sidewalk edge for a vehicle bridge.
-      const baseY=r.walk?.14:.24;
+      const baseY=r.walk?.14:shoulder?.156:.24;
       let previous:number[]|undefined;
       for(const rail of bridgeRailSections(r,clearRoadSegment)){
         const [px,pz]=rail.a,[qx,qz]=rail.b;
         if(this.blocked?.((px+qx)/2,(pz+qz)/2,rail.length/2+.08))continue;
+        if(shoulder){
+          box(concrete,(px+qx)/2,.27,(pz+qz)/2,.11,.23,rail.length,rail.yaw);
+          detail(0xa5b2b3,(px+qx)/2,.48,(pz+qz)/2,.10,.16,rail.length,rail.yaw);
+        }
         for(const height of [.67,1.32])box(this.steel,(px+qx)/2,height,(pz+qz)/2,.065,.065,rail.length,rail.yaw);
         // Consecutive bays share their end post. Test actual coordinates
         // so a clipped bay or a road entrance always keeps its end shoe.
@@ -485,6 +498,7 @@ export class InfrastructureLayer {
   }
   update(viewer:{x:number;z:number},seconds:number,battery=false,night=0){
     if(this.dead||!Number.isFinite(viewer.x)||!Number.isFinite(viewer.z))return;
+    this.ring.update(viewer,battery,night,this.ringSource??this.surfaces);
     this.marker.emissiveIntensity=1.7*T.MathUtils.clamp(night,0,1);
     const moved2=(viewer.x-this.lastX)**2+(viewer.z-this.lastZ)**2;
     const steady=this.lastBattery===battery&&moved2===0;
@@ -555,6 +569,7 @@ export class InfrastructureLayer {
     cell.object?.removeFromParent();cell.object?.clear();cell.object=undefined;
   }
   dispose(){if(this.dead)return;this.dead=true;
+    this.ring.dispose();
     this.railRows.clear();
     for(const mesh of this.pedestrianMeshes){mesh.geometry.dispose();mesh.dispose();}
     this.pedestrianSteel.dispose();this.pedestrianBays=[];this.pedestrianMeshes=[];

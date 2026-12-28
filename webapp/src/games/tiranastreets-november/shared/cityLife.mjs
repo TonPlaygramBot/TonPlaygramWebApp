@@ -105,7 +105,7 @@ export function initCityLife(state, env, mission) {
   state.effectSeq = 0;
   state.nextDispatch = 8;
   initCityPopulation(state, env);
-  state.npcs.push(...createFootPatrols(env.world,env.spawn,32,state.mode==='solo'&&state.missionId==='free-roam'),...createTrafficOfficers());
+  state.npcs.push(...createFootPatrols(env.world,env.spawn,32,state.mode==='solo'&&state.missionId==='free-roam',env.collide),...createTrafficOfficers(env.collide));
   state.npcs.push({
     ...state.shop,
     id: "dealer",

@@ -1,3 +1,4 @@
+import {ringObstacles} from '../tirana-environment/ringRoad.mjs';
 import {WORLD} from './racingWorld.mjs';
 import {CITY_GROUND_RAILINGS} from '../tiranastreets/shared/landscape.mjs';
 import {clearRoadSegment} from '../tiranastreets/shared/streetSafety.mjs';
@@ -20,7 +21,7 @@ export function drivingWorldData(){
       ...MAPPED_TREES.filter(t=>!MATURE_TREE_IDS.has(t.id)).map(t=>({...t,radius:.22*t.scale,height:7*t.scale}))],
     waterPolygons:[...HYDROGRAPHY.paths.map(p=>({outer:riverRing(p),holes:[]})),
       ...WORLD.water.filter(Array.isArray).map(outer=>({outer,holes:[]}))],
-    obstacles:[...CITY_GROUND_RAILINGS.map(r=>({a:r.a,b:r.b,radius:r.river ? .055 : .105,height:r.river ? 1.16 : .87,material:'metal'})),
+    obstacles:[...ringObstacles(),...CITY_GROUND_RAILINGS.map(r=>({a:r.a,b:r.b,radius:r.river ? .055 : .105,height:r.river ? 1.16 : .87,material:'metal'})),
       // A live mapped pole already has a full-height cylinder below.
       ...STREET_SOLIDS.filter(p=>p.name!=='street_lamp'||!LIT_LAMP_IDS.has(p.id)).map(p=>{
         const [x0,z0,x1,z1]=p.box,c=Math.cos(p.yaw||0),s=Math.sin(p.yaw||0);

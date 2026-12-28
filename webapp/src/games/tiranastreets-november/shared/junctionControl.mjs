@@ -4,10 +4,12 @@ export function junctionPhase(site,time){
  const offset=Number(site.id)%8,phase=(time+offset)%28;
  return phase<12?'north-south':phase<14?'clear':phase<26?'east-west':'clear';
 }
-export function createTrafficOfficers(){
+export function createTrafficOfficers(collide){
  return ROUNDABOUTS.flatMap(s=>{
   let p;for(const angle of [0,Math.PI/2,Math.PI,Math.PI*1.5]){
-   p=roadsidePoint({x:s.x+Math.cos(angle)*(s.radius+7),z:s.z+Math.sin(angle)*(s.radius+7)},.5,true);if(p)break;
+   p=roadsidePoint({x:s.x+Math.cos(angle)*(s.radius+7),z:s.z+Math.sin(angle)*(s.radius+7)},.5,true);
+   if(p&&!collide?.({...p},.45))break;
+   p=undefined;
   }
   return p?[{...p,id:`traffic-control-${s.id}`,kind:'police',role:'traffic-controller',junctionId:s.id,
    forceCharacter:'traffic_officer',motion:'idle',anim:'direct',heading:0,speed:0,health:100,weapon:null,downUntil:0}]:[];
