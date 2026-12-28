@@ -8,8 +8,9 @@ const identity = new Matrix4();
 
 function prepare(mesh:Mesh) {
   const geometry=mesh.geometry, index=geometry.index, p=geometry.getAttribute('position');
+  const full=geometry.drawRange.count;
   if(!index || !p || index.count<PAGE*2 || geometry.groups.length || mesh.castShadow ||
-      geometry.drawRange.start!==0 || geometry.drawRange.count!==Infinity)return;
+      geometry.drawRange.start!==0 || (full!==Infinity && full!==index.count))return;
   // Only world-space, rigid, non-casting batches owned by the city renderer.
   mesh.updateWorldMatrix(true,false);
   if(!mesh.matrixWorld.equals(identity))return;
@@ -34,7 +35,7 @@ function prepare(mesh:Mesh) {
   let used=0, active=false;
   return {
     select(frustum:Frustum){
-      if(!mesh.visible)return;
+      if(!mesh.visible || mesh.geometry!==geometry || geometry.index!==index)return;
       let changed=false;
       for(let i=0;i<bounds.length;i++){
         const bit=frustum.intersectsBox(bounds[i])?1:0;
@@ -63,7 +64,7 @@ function prepare(mesh:Mesh) {
       active=false;
       mesh.visible=true;
       index.array=original;
-      geometry.setDrawRange(0,Infinity);
+      geometry.setDrawRange(0,full);
     }
   };
 }
@@ -75,11 +76,19 @@ export class StaticCityView {
   private readonly datum=new Matrix4();
   private readonly frustum=new Frustum();
   private readonly batches:NonNullable<ReturnType<typeof prepare>>[]=[];
-  add(mesh:Mesh){
-    const batch=prepare(mesh);
-    if(batch)this.batches.push(batch);
+  private readonly pending:Mesh[]=[];
+  add(mesh:Mesh){ this.pending.push(mesh); }
+  // The museum and Eyes replacements swap the pane geometry and trim its
+  // index. Never retain the pre-replacement pages or restore removed panes.
+  prepareBatches(){
+    for(const mesh of this.pending){
+      const batch=prepare(mesh);
+      if(batch)this.batches.push(batch);
+    }
+    this.pending.length=0;
   }
   select(camera:Camera){
+    if(this.pending.length)this.prepareBatches();
     camera.updateWorldMatrix(true,false);
     const m=camera.matrixWorld.elements;
     this.datum.makeTranslation(0,-cityAltitude(m[12],m[14]),0);

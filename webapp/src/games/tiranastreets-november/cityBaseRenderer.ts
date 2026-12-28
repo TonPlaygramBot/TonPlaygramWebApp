@@ -143,7 +143,7 @@ export class CityRenderer {
   readonly atmosphere: CinematicAtmosphere;
   protected readonly streetGlassWeather={value:new THREE.Vector2()};
   private surfaceMaterials=new EnvironmentMaterials(true, true);
-  private readonly staticView?:StaticCityView;
+  protected readonly staticView?:StaticCityView;
   private readonly centralReliefQuality={value:0,careerDetail:false};
   private readonly baseParkMeshes:{mesh:THREE.Mesh;outline:number[][]}[]=[];
   private root: HTMLDivElement;

@@ -213,8 +213,8 @@ export function createLiveBilliardPlayers(table: THREE.Object3D, setup: Table) {
     }
   }
 
-  function waitingView(camera: THREE.PerspectiveCamera, height: number) {
-    const sight = royalCueLineView(ball, direction, cueLength, ballR);
+  function waitingView(camera: THREE.PerspectiveCamera, height: number, lowering = 0) {
+    const sight = royalCueLineView(ball, direction, cueLength, ballR, players?.eyeView?.position, lowering);
     const view = applyBilliardPlayerView(camera, playerLens, table, sight, height);
     fitPoolAimRails(view, target, table.matrixWorld, setup, rear);
     return view;
@@ -266,7 +266,9 @@ export function createLiveBilliardPlayers(table: THREE.Object3D, setup: Table) {
         // selected line immediately, then hand back to the planted eye pose.
         // protectAim already excludes manual, replay, AI and placement views.
         if (!players.atTable && frame.playerHeight !== undefined && frame.playerHeight < 1) {
-          corrected = waitingView(camera as THREE.PerspectiveCamera, frame.playerHeight);
+          const lowering = shooter?.state === 'dragging' && shooter.movement?.settled
+            ? shooter.carry?.weight : 0;
+          corrected = waitingView(camera as THREE.PerspectiveCamera, frame.playerHeight, lowering);
         } else if (eyes && shooter && (players.atTable || frame.playerHeight === undefined)) {
           if (!players.eyeView || frame.playerHeight !== 0) {
             eyes.getWorldPosition(eye);

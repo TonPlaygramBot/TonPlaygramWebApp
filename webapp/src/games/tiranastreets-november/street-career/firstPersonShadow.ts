@@ -8,7 +8,7 @@ export function maskHead(root: T.Object3D) {
   const restore: (() => void)[] = [];
   root.traverse(mesh => {
     if (!(mesh instanceof T.SkinnedMesh) || !mesh.visible) return;
-    const source = mesh.geometry;
+    const source: T.BufferGeometry = mesh.geometry;
     const skinIndex = source.getAttribute('skinIndex'), weight = source.getAttribute('skinWeight');
     if (!skinIndex || !weight) return;
     const headBones = headBoneIndices(mesh.skeleton);
