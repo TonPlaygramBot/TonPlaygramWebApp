@@ -146,10 +146,7 @@ import {
 import { cueStrikeDuration, sampleCueStrokeTimeline } from './poolRoyaleCueStrokeTimeline.js';
 import { resolveCueShotClearance } from './shared/cueShotClearance.js';
 import { resolvePoolRoyalReleasePower, resolveSnookerRoyalShotPowerScale } from './poolRoyaleShotState.js';
-import {
-  deliverOrQueueSnookerShot,
-  drainQueuedSnookerShot
-} from './snookerShotRelease.js';
+import { releaseSnookerShot } from './snookerShotRelease.js';
 import { resolvePocketMouthAimPoint } from './poolRoyalePocketAim.js';
 import SnookerShotCoach from './SnookerShotCoach.jsx';
 import SnookerMatchHud from './SnookerMatchHud.tsx';
@@ -13771,12 +13768,13 @@ const shotPowerRef = useRef(0);
   useEffect(() => {
     recomputeAiShotState();
   }, [recomputeAiShotState, hud.turn, shotActive]);
+  const waitingForAddressRef = useRef(false);
   const applySliderLock = useCallback(() => {
     const slider = sliderInstanceRef.current;
     if (!slider) return;
     const hudState = hudRef.current;
     const shouldLock =
-      hudState?.turn !== 0 || hudState?.over || shootingRef.current;
+      hudState?.turn !== 0 || hudState?.over || shootingRef.current || waitingForAddressRef.current;
     if (shouldLock) slider.lock();
     else slider.unlock();
   }, []);
@@ -13819,16 +13817,12 @@ const shotPowerRef = useRef(0);
   }, [applyLightingPreset, lightingId]);
   const [err, setErr] = useState(null);
   const [renderResetKey, setRenderResetKey] = useState(0);
-  // The controls can become interactive before the async Three.js scene has
-  // installed its fire handler. Preserve an early mobile release rather than
-  // silently sending it to a placeholder no-op.
   const fireRef = useRef(null);
   const [shotReady, setShotReady] = useState(false);
   const [tableLoadError, setTableLoadError] = useState(false);
   // Optional cue decorations and native texture upgrades cannot cover an
   // already playable table with the global Three.js loading overlay.
   const loadingActive = !shotReady && !tableLoadError;
-  const pendingShotPowerRef = useRef(null);
   const sceneRef = useRef(null);
   const cameraRef = useRef(null);
   const sphRef = useRef(null);
@@ -20310,6 +20304,43 @@ const shotPowerRef = useRef(0);
         );
       };
 
+      const restoreNextShotCamera = (nextFrame, inHand) => {
+        if (!cameraRef.current || !sphRef.current || topViewRef.current || lookModeRef.current ||
+            cueGalleryStateRef.current?.active || inHandPlacementModeRef.current || replayPlaybackRef.current) return;
+        // Never let the 600 ms orbit overwrite aim input during the walk.
+        // The live player lens now uses this cue line until the eyes settle.
+        if (nextFrame?.activePlayer === localSeatRef.current && humanPlayers.enabled.current &&
+            cue?.active && !inHand && !nextFrame.frameOver) {
+          cancelCameraBlendTween();
+          alignStandingCameraToAim(cue, aimDirRef.current);
+          applyCameraBlend(playerHeightRef.current);
+          return;
+        }
+        const cuePos = cue?.pos
+          ? new THREE.Vector2(cue.pos.x, cue.pos.y)
+          : new THREE.Vector2();
+        const toCenter = new THREE.Vector2(-cuePos.x, -cuePos.y);
+        if (toCenter.lengthSq() < 1e-4) toCenter.set(0, 1);
+        else toCenter.normalize();
+        const behindTheta = Math.atan2(toCenter.x, toCenter.y) + Math.PI;
+        const standingView = cameraBoundsRef.current?.standing;
+        const behindPhi = clamp(
+          standingView?.phi ?? CAMERA.minPhi,
+          CAMERA.minPhi,
+          CAMERA.maxPhi
+        );
+        const behindRadius = clampOrbitRadius(
+          standingView?.radius ?? BREAK_VIEW.radius
+        );
+        applyCameraBlend(1);
+        animateCamera({
+          radius: behindRadius,
+          phi: behindPhi,
+          theta: behindTheta,
+          duration: 600
+        });
+      };
+
       const computeCuePull = (
         pullTarget = 0,
         maxPull = CUE_PULL_BASE,
@@ -20609,12 +20640,18 @@ const shotPowerRef = useRef(0);
         applyLegalSpin(solveCue(aimDirRef.current, requested, powerRef.current ?? 0, resolveUserCueLift()));
       };
 
-      // Hold a committed local shot while the visible shooter walks to it.
-      // No asset download, remote match or replay ever waits on the rig.
+      // Only a planned AI turn may wait for its actor. Never retain a local
+      // release. The renderer checks the last drawn cue, aim and planted feet.
       let pendingAddress = null;
       const needsAddress = seat => humanPlayers.enabled.current &&
-        livePlayers.players?.length === 2 && !(livePlayers.readyToShoot &&
-          livePlayers.players.some(player => player.seat === seat && player.state === 'dragging'));
+        !livePlayers.addressedFor(seat, cue.pos, aimDirRef.current);
+      const syncAddressLock = () => {
+        const waiting = hudRef.current?.turn === 0 && !shootingRef.current && cue?.active &&
+          needsAddress(localSeatRef.current);
+        if (waitingForAddressRef.current === Boolean(waiting)) return;
+        waitingForAddressRef.current = Boolean(waiting);
+        applySliderLock();
+      };
       const processAddress = () => {
         const request = pendingAddress;
         if (!request) return;
@@ -20630,10 +20667,15 @@ const shotPowerRef = useRef(0);
           if (needsAddress(request.seat)) {
             livePlayers.extendAddress(request);
             if (performance.now() < request.deadline) return;
+            // Replan a stalled AI approach. A timeout never authorizes a
+            // stroke with the cue still being carried around the table.
+            pendingAddress = null;
+            aiShoot.current();
+            return;
           }
         }
         pendingAddress = null;
-        if (cancelled || !fire(request.power, true)) {
+        if (cancelled || !fire()) {
           powerRef.current = 0;
           if (!disposed && request.turn === 1 && replayPlaybackRef.current) aiShoot.current();
           else if (!disposed && !hud?.over && !shootingRef.current) setTurnCycle(value => value + 1);
@@ -20641,13 +20683,13 @@ const shotPowerRef = useRef(0);
         if (!disposed) applySliderLock();
       };
       // Fire (slider triggers on release)
-      const fire = (committedPowerOverride = null, prepared = false) => {
+      const fire = (committedPowerOverride = null) => {
         // The replay can also start between scheduling the AI and release.
         if (committedPowerOverride === null && hudRef.current?.turn === 1 && replayPlaybackRef.current) {
           aiShoot.current();
           return false;
         }
-        if (pendingAddress) return false;
+        if (disposed || pendingAddress) return false;
         if (table.userData.uploadedTable && table.userData.loadState !== 'ready') return false;
         // The slider resets as soon as the release is committed. Capture the
         // released value instead of relying on powerRef, which can already be
@@ -20660,8 +20702,13 @@ const shotPowerRef = useRef(0);
         });
         if (clampedPower === null || clampedPower <= 0) return false;
         const currentHud = hudRef.current;
-        if (!prepared && Number.isFinite(committedPowerOverride) && currentHud?.turn !== 0) return false;
         const frameSnapshot = frameRef.current ?? frameState;
+        const localRelease = Number.isFinite(committedPowerOverride);
+        if (localRelease) {
+          if (currentHud?.turn !== 0 || frameSnapshot?.activePlayer !== localSeatRef.current) return false;
+        } else if (!aiOpponentEnabled || currentHud?.turn !== 1 || frameSnapshot?.activePlayer === localSeatRef.current) {
+          return false;
+        }
         if (
           frameSnapshot?.meta?.decidingBlackChoice ||
           !cue?.active ||
@@ -20674,7 +20721,8 @@ const shotPowerRef = useRef(0);
         const clearedShot = solveCue(aimDirRef.current, spinRequestRef.current, clampedPower, resolveUserCueLift());
         applyLegalSpin(clearedShot);
         if (clearedShot.blocked) return false;
-        if (!prepared && needsAddress(frameSnapshot.activePlayer)) {
+        if (needsAddress(frameSnapshot.activePlayer)) {
+          if (localRelease) return false;
           pendingAddress = {
             seat: frameSnapshot.activePlayer, turn: currentHud.turn, position: cue.pos.clone(),
             power: clampedPower, aim: aimDirRef.current.clone(), spin: { ...spinRequestRef.current },
@@ -22951,7 +22999,6 @@ const shotPowerRef = useRef(0);
           if (disposed || fireRef.current !== fire) return;
           setTableLoadError(!ready);
           setShotReady(ready);
-          if (ready) drainQueuedSnookerShot({ fire, pendingRef: pendingShotPowerRef });
         };
         if (table.userData.ready) table.userData.ready.then(enableShots);
         else enableShots();
@@ -23521,31 +23568,7 @@ const shotPowerRef = useRef(0);
               startUserSuggestionRef.current?.();
             }
           }, 0);
-          if (cameraRef.current && sphRef.current) {
-            const cuePos = cue?.pos
-              ? new THREE.Vector2(cue.pos.x, cue.pos.y)
-              : new THREE.Vector2();
-            const toCenter = new THREE.Vector2(-cuePos.x, -cuePos.y);
-            if (toCenter.lengthSq() < 1e-4) toCenter.set(0, 1);
-            else toCenter.normalize();
-            const behindTheta = Math.atan2(toCenter.x, toCenter.y) + Math.PI;
-            const standingView = cameraBoundsRef.current?.standing;
-            const behindPhi = clamp(
-              standingView?.phi ?? CAMERA.minPhi,
-              CAMERA.minPhi,
-              CAMERA.maxPhi
-            );
-            const behindRadius = clampOrbitRadius(
-              standingView?.radius ?? BREAK_VIEW.radius
-            );
-            applyCameraBlend(1);
-            animateCamera({
-              radius: behindRadius,
-              phi: behindPhi,
-              theta: behindTheta,
-              duration: 600
-            });
-          }
+          restoreNextShotCamera(safeState, nextInHand);
           potted = [];
           firstHit = null;
       lastShotPower = 0;
@@ -25115,6 +25138,7 @@ const shotPowerRef = useRef(0);
                 renderCamera.getWorldDirection(lastCameraTargetRef.current).add(renderCamera.position);
               }
             } else livePlayers.disable();
+            syncAddressLock();
             ballRenderLod.render(renderer, scene, renderCamera, balls);
             aiSpectatorWasRendered=renderCamera===aiSpectatorCamera;
           }
@@ -25207,20 +25231,10 @@ const shotPowerRef = useRef(0);
           entry.camera.updateProjectionMatrix();
         });
       };
-      const cancelAddress = () => {
-        if (!pendingAddress || pendingAddress.turn !== 0) return;
-        pendingAddress = null;
-        powerRef.current = 0;
-        applySliderLock();
-        setTurnCycle(value => value + 1);
-      };
       window.addEventListener('resize', onResize);
-      window.addEventListener('blur', cancelAddress);
-      document.addEventListener('visibilitychange', cancelAddress);
 
       return () => {
-        window.removeEventListener('blur', cancelAddress);
-        document.removeEventListener('visibilitychange', cancelAddress);
+        waitingForAddressRef.current = false;
         pendingAddress = null;
         disposed = true;
         cueDust.dispose();
@@ -25234,7 +25248,6 @@ const shotPowerRef = useRef(0);
           shotCameraHoldTimeoutRef.current = null;
         }
         if (fireRef.current === fire) fireRef.current = null;
-        pendingShotPowerRef.current = null;
         setShotReady(false);
         if (shotImpactFallbackTimer) {
           clearTimeout(shotImpactFallbackTimer);
@@ -25456,11 +25469,7 @@ const shotPowerRef = useRef(0);
         const committedPower = clampPower(value / 100, 0);
         shotPowerRef.current = committedPower;
         powerRef.current = committedPower;
-        const accepted = deliverOrQueueSnookerShot({
-          fire: fireRef.current,
-          power: committedPower,
-          pendingRef: pendingShotPowerRef
-        });
+        const accepted = releaseSnookerShot({ fire: fireRef.current, power: committedPower });
         if (!accepted) showRuleToast(spinStatusRef.current?.textContent?.startsWith('Cue blocked')
           ? 'Cue blocked · try a different aim angle.'
           : 'Wait for the balls to settle, then pull to shoot.');
