@@ -206,7 +206,7 @@ export class StreetRenderer extends CityRenderer {
   private autoNeutralPolicy=new AutoNeutralHostPolicy();
   private autoNeutralReceipt:{at:number;sample:{fps:number;p95:number;longestMs:number;samples:number}}|null=null;
   observedFps = 0;
-  suspendGameplayTiming() { this.gameplayFrameStats.suspend();this.autoNeutralStats.suspend();this.autoNeutralReceipt=null;this.autoNeutralPolicy.suspend(); }
+  suspendGameplayTiming() { this.suspendCareerBudget();this.gameplayFrameStats.suspend();this.autoNeutralStats.suspend();this.autoNeutralReceipt=null;this.autoNeutralPolicy.suspend(); }
   private lootAt = -Infinity;
   metrics = { p95: 0, drawCalls: 0, triangles: 0, geometries: 0, textures: 0 };
   readonly details: ReturnType<typeof attachEnhancements>;

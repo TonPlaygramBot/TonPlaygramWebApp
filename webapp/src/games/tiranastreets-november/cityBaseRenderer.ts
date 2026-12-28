@@ -27,7 +27,7 @@ import {renderPixelRatio} from './renderSettings';
 import {nearestActors} from './shared/frameBudget.mjs';
 import {SkanderbegBuildingLayer} from '../tirana-landmarks/SkanderbegBuildingLayer';
 import {ROCK_REPLACEMENT_IDS} from '../tirana-landmarks/skanderbegBuilding.mjs';
-import {AutomaticGraphics, DynamicResolution, GRAPHICS_PROFILES, graphicsSetting, type GraphicsPreset, type GraphicsSetting} from './graphicsQuality';
+import {AutomaticGraphics, CareerFrameBudget, DynamicResolution, GRAPHICS_PROFILES, graphicsSetting, type GraphicsPreset, type GraphicsSetting} from './graphicsQuality';
 import {BikeVisuals} from './BikeVisuals';
 import {createGramenoMemorial} from './GramenoMemorial';
 import {prepareModelWheels,prepareLegacyWheels,collectRollingWheels,rollWheels,type RollingWheel} from './rollingWheels';
@@ -132,6 +132,7 @@ export class CityRenderer {
   qualitySetting: GraphicsSetting = 'auto';
   private automaticGraphics = new AutomaticGraphics();
   private dynamicResolution = new DynamicResolution();
+  private readonly careerBudget = new CareerFrameBudget();
   private viewportWidth = 0;
   private viewportHeight = 0;
   targetFps = 60;
@@ -1119,6 +1120,7 @@ export class CityRenderer {
   setQuality(quality: GraphicsSetting) {
     const wasHigh = this.qualitySetting === 'high';
     this.qualitySetting = graphicsSetting(quality);
+    this.suspendCareerBudget();
     this.automaticGraphics.reset();
     this.dynamicResolution.reset();
     this.applyGraphics(this.qualitySetting === 'auto' ? this.automaticGraphics.preset : this.qualitySetting);
@@ -1147,14 +1149,18 @@ export class CityRenderer {
     this.urbanRoads.setSurfaceDetail(this.sceneryOnly ? 'battery' : preset);
     this.resize();
   }
+  private nativeDpr(preset: GraphicsPreset, w: number, h: number) {
+    // Manual High can use the same native budget as the sharp street view.
+    const requested = this.qualitySetting === 'high' ? 2.5 : GRAPHICS_PROFILES[preset].pixelRatio;
+    return renderPixelRatio(w, h, window.devicePixelRatio || 1, requested);
+  }
   private resize() {
     const w = this.root.clientWidth || 390,
       h = this.root.clientHeight || 800;
-    // Manual High can use the same native budget as the sharp street view.
-    // Auto retains its reversible, device-specific ceiling and battery fallback.
-    const requested=this.qualitySetting==='high'?2.5:GRAPHICS_PROFILES[this.quality].pixelRatio;
-    const ratio=renderPixelRatio(w,h,window.devicePixelRatio||1,requested)
-      * (this.qualitySetting === 'auto' ? this.dynamicResolution.scale : 1);
+    const scale = this.qualitySetting === 'auto' ? this.dynamicResolution.scale : 1;
+    const ratio = this.nativeDpr(this.quality, w, h) * scale;
+    // A preset change can preserve the buffer size but change its scale.
+    this.scene.userData.resolutionScale = scale;
     if(w===this.viewportWidth && h===this.viewportHeight && Math.abs(ratio-this.dpr)<.001)return;
     this.viewportWidth=w;this.viewportHeight=h;this.dpr=ratio;
     this.camera.aspect = w / h;
@@ -1162,12 +1168,27 @@ export class CityRenderer {
     // setDrawingBufferSize performs one buffer allocation; setPixelRatio followed
     // by setSize allocated twice when the adaptive resolution changed.
     this.renderer.setDrawingBufferSize(w,h,ratio);
-    this.scene.userData.resolutionScale = this.qualitySetting === 'auto' ? this.dynamicResolution.scale : 1;
   }
-  render(state: State | null, playerId: string, dt: number, lobby: boolean, view?: CityView) {
-    if (this.disposed || this.renderer.getContext().isContextLost()) return;
-    this.clock += dt;
-    const stamp = performance.now();
+  protected suspendCareerBudget() {
+    if (this.careerDetail) this.careerBudget.suspend(this.dynamicResolution, this.automaticGraphics);
+  }
+  private sampleGraphics(stamp: number, state: State | null, dt: number, lobby: boolean) {
+    if (this.careerDetail && this.qualitySetting === 'auto') {
+      if (!this.ready || !state || state.phase !== 'active' || dt <= 0 || lobby || document.hidden) {
+        this.suspendCareerBudget();
+        return;
+      }
+      const sample = this.careerBudget.record(stamp, this.targetFps, this.dynamicResolution, this.automaticGraphics);
+      if (!sample) return;
+      this.fps = Math.round(sample.fps);
+      if (sample.resized) this.resize();
+      if (sample.changed) {
+        const next = this.automaticGraphics.preset;
+        this.dynamicResolution.rebase(this.dpr, this.nativeDpr(next, this.viewportWidth, this.viewportHeight));
+        this.applyGraphics(next);
+      }
+      return;
+    }
     const frameSeconds = Math.max(0, (stamp - this.sampleStamp) / 1000);
     if (frameSeconds > .5 || dt<=0 || !state || lobby || document.hidden) { this.sampleTime = 0; this.frames = 0; }
     else { this.sampleTime += frameSeconds; this.frames++; }
@@ -1188,6 +1209,12 @@ export class CityRenderer {
       this.frames = 0;
       this.sampleTime = 0;
     }
+  }
+  render(state: State | null, playerId: string, dt: number, lobby: boolean, view?: CityView) {
+    if (this.disposed || this.renderer.getContext().isContextLost()) return;
+    this.clock += dt;
+    const stamp = performance.now();
+    this.sampleGraphics(stamp, state, dt, lobby);
     let target = new THREE.Vector3(SPAWN.x, 1, SPAWN.z);
     const p = state?.players[playerId];
     const drivenCar=p?.carId?state?.cars.find(c=>c.id===p.carId):undefined;
