@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { streetJacket } from './streetJacket';
+import { createCostumeFinish } from './costumeFinish.mjs';
 import { marchColour } from './marchPalette.mjs';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -74,7 +75,7 @@ function wristRibbon() {
 // Only the transforms belong to this rig. The Quaternius head is broader
 // than Turi's and has a higher hairline, including the long-hair variation.
 type Headgear=Record<'mask'|'goggles'|'helmet',T.Group>;
-function protectiveWear(source:Headgear) {
+function protectiveWear(source:Headgear, finish:ReturnType<typeof createCostumeFinish>) {
   const rig=new T.Group();
   rig.name='Marcher · headgear';
   function fit(item:T.Group, y:number,z:number,w:number,h:number,d:number) {
@@ -90,7 +91,9 @@ function protectiveWear(source:Headgear) {
   const goggles=fit(source.goggles,.113,.004,1.12,1.1,1.13);
   // Seat the shell over the raised hood, just clear of the lens trim.
   const helmet=fit(source.helmet,.262,.001,1.28,1.16,1.34);
+  const applyFinish=finish.bind([mask,goggles,helmet]);
   return {rig, equip(hooded:boolean) {
+    applyFinish(hooded);
     // The inner wrap is thicker across the nose and cheeks. Move both
     // filters forward with it when a pooled rig changes rows.
     mask.scale.set(hooded?1.18:1.1,hooded?1.14:1.04,hooded?1.15:1.08);
@@ -445,6 +448,8 @@ function volunteer(source:T.Group,face:T.Mesh,ribbon:T.Mesh) {
 // a second concurrent renderer, mixer or crowd simulation for helpers.
 export function crowdWardrobe(source:T.Group|undefined, owned:T.Object3D[]) {
   const face=faceScarf(), ribbon=wristRibbon();
+  const costumeFinish=createCostumeFinish();
+  owned.push(...costumeFinish.ownership);
   let shared:Headgear | undefined;
   const borrowed=new Set<T.Group>();
   const hood=raisedHood(), collar=sweatshirtCollar();
@@ -493,7 +498,7 @@ export function crowdWardrobe(source:T.Group|undefined, owned:T.Object3D[]) {
     function protect(hooded:boolean) {
       if (!shared) return;
       if (!gear) {
-        gear=protectiveWear(shared);
+        gear=protectiveWear(shared,costumeFinish);
         borrowed.add(gear.rig);
       }
       gear.equip(hooded);

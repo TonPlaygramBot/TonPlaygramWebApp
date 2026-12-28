@@ -177,7 +177,8 @@ describe('Marcher wardrobe and aid poses',()=>{
       }
       animate(1,.75,0,-1,0,true);
       const mirror=mounted.getObjectByName(lens.name) as T.Mesh;
-      expect(mirror.material===lens.material).toBe(true);
+      expect(mirror.material===lens.material).toBe(false);
+      expect((mirror.material as T.MeshPhongMaterial).map).not.toBe((lens.material as T.MeshPhongMaterial).map);
       expect(mirror.getWorldPosition(new T.Vector3()).distanceTo(mounted.parent!.getWorldPosition(new T.Vector3()))).toBeLessThan(.22);
       // Every former gear selection gets both mask and goggles; only
       // a black-jacketed wearer keeps the hard hat.
@@ -185,6 +186,7 @@ describe('Marcher wardrobe and aid poses',()=>{
         outfit!.assign(id,false);
         expect(mounted.parent?.name).toBe('Head');
         expect(mounted.getObjectByName(source.helmet.name)?.visible).toBe(false);
+        expect((mounted.getObjectByName(lens.name) as T.Mesh).material).toBe(lens.material);
         expect(mounted.getObjectByName(source.mask.name)?.visible).toBe(true);
         expect(mounted.getObjectByName(source.goggles.name)?.visible).toBe(true);
         expect(body.geometry===original).toBe(true);
@@ -256,7 +258,7 @@ describe('Marcher wardrobe and aid poses',()=>{
     expect(actor.group.getObjectByName('Marcher · hoodie collar')?.parent?.name).toBe('Chest');
     const shell=helmet.getObjectByName(player.name) as T.Mesh;
     expect(shell.geometry===player.geometry).toBe(true);
-    expect(shell.material===originalFinish).toBe(true);
+    expect(shell.material===originalFinish).toBe(false);
     expect(source.helmet.visible).toBe(false);
     expect(player.material===originalFinish).toBe(true);
 
@@ -271,7 +273,7 @@ describe('Marcher wardrobe and aid poses',()=>{
     expect(hood.parent?.name).toBe('Head');
     const goggles=actor.group.getObjectByName('Skyline mirror') as T.Mesh;
     expect(goggles.parent!.scale.y).toBeGreaterThan(1.3);
-    expect(goggles.material===(source.goggles.getObjectByName(goggles.name) as T.Mesh).material).toBe(true);
+    expect(goggles.material===(source.goggles.getObjectByName(goggles.name) as T.Mesh).material).toBe(false);
     actor.animate(2,.81,0,-1,0,true);
     expect(goggles.getWorldPosition(new T.Vector3()).distanceTo(hood.getWorldPosition(new T.Vector3()))).toBeLessThan(.25);
 
