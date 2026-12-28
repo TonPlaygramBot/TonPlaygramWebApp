@@ -51,7 +51,7 @@ export class NeighbourhoodLayer {
  constructor(options:StreetDetailOptions & {paving?:PavingSource;photoFacades?: boolean;modeledGlass?:boolean;streetGlassWeather?:StreetGlassWeather;reviewedPaintResponse?: boolean;todiSparOwned?: boolean;lejLajOwned?: boolean;bigLondonOwned?: boolean;lamceOwned?: boolean;vjosaOwned?: boolean}={}){
   this.parkFurniture=new ParkFurniture(options);
   this.oldTown=new OldTownPublicRealmLayer(options);
-  this.mapped=new MappedNeighbourhood(true, options.photoFacades,options.reviewedPaintResponse,options.modeledGlass,options.streetGlassWeather);
+  this.mapped=new MappedNeighbourhood(true, options.photoFacades,options.reviewedPaintResponse,options.modeledGlass,options.streetGlassWeather,options.careerDetail);
   this.group.name='Tirana:Blender-neighbourhood';this.group.userData.assetErrors=[];
   const blocked=options.track?ribbonExclusion(options.track):null;
   this.districtSites=districtTwoSites(blocked);

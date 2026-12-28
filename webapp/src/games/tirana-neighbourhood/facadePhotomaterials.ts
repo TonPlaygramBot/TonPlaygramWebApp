@@ -1,5 +1,5 @@
 import {ringCurtainGLSL} from '../tirana-city-source/RingCurtainGlass';
-import {upperWallReliefGLSL,officeUpperReliefGLSL,ordinaryUpperWallHeightGLSL,ordinaryStreetHeightGLSL} from './upperWallRelief';
+import {careerShuttersGLSL,upperWallReliefGLSL,officeUpperReliefGLSL,ordinaryUpperWallHeightGLSL,ordinaryStreetHeightGLSL} from './upperWallRelief';
 import {lowRiseReliefGLSL} from './lowRiseRelief';
 import {bindStreetSky, streetSkyKey} from './streetSky';
 import {streetGlassWeatherUniform,upperPaneGLSL} from './upperFacade';
@@ -130,7 +130,8 @@ const defaultTextureLoader = (url:string) => new T.TextureLoader().loadAsync(url
 export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
   load?: (url: string) => Promise<T.Texture>, loadTextures = true,
   loadResponse: ((url: string) => Promise<T.Texture>) | undefined = load ? undefined : defaultTextureLoader,
-  reviewedPaintResponse = false, ordinaryCoatingMacro = false) {
+  reviewedPaintResponse = false, ordinaryCoatingMacro = false, careerDetail=false) {
+  const shutters=careerDetail&&reviewedPaintResponse;
   const modeledGlass=material.userData.tiranaStreetGlass===true;
   let coatingSupported = reviewedPaintResponse && modeledGlass && ordinaryCoatingMacro;
   const coatingEnabled={value:coatingSupported?1:0};
@@ -149,7 +150,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
   const panelScanReady={value:0};
   const oldCompile = material.onBeforeCompile;
   const oldKey = material.customProgramCacheKey;
-  material.customProgramCacheKey = () => oldKey.call(material) + (modeledGlass?':civilian-facade-response-bays-v26:':':civilian-facade-response-bays-v25:') + Number(reviewedPaintResponse) + ':' + modeledGlass + (reviewedPaintResponse?':ordinary-upper-trim-v1:street-trim-v1':'') + (coatingSupported?':licensed-coating-macro-v1':'')+':ordinary-plinth-scan-v1:ordinary-fired-scan-v1:ordinary-panel-scan-v1:ordinary-brick-face-v1:ordinary-office-concrete-v1:ordinary-stone-microdetail-v1:ordinary-concrete-microdetail-v1' + (modeledGlass ? streetSkyKey(streetGlassWeatherUniform(material)) : '');
+  material.customProgramCacheKey = () => oldKey.call(material) + (shutters?':career-shutters-v1':'') + (modeledGlass?':civilian-facade-response-bays-v26:':':civilian-facade-response-bays-v25:') + Number(reviewedPaintResponse) + ':' + modeledGlass + (reviewedPaintResponse?':ordinary-upper-trim-v1:street-trim-v1':'') + (coatingSupported?':licensed-coating-macro-v1':'')+':ordinary-plinth-scan-v1:ordinary-fired-scan-v1:ordinary-panel-scan-v1:ordinary-brick-face-v1:ordinary-office-concrete-v1:ordinary-stone-microdetail-v1:ordinary-concrete-microdetail-v1' + (modeledGlass ? streetSkyKey(streetGlassWeatherUniform(material)) : '');
   material.onBeforeCompile = (shader, renderer) => {
     const ordinaryCoatingMacro=coatingSupported;
     const upperReliefSource=ordinaryCoatingMacro?upperWallReliefGLSL
@@ -180,7 +181,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
       .replace('#include <common>', '#include <common>\nattribute float cityFacadeClass;\nattribute vec4 cityWindow;\nvarying vec4 vCityFacade;\nvarying vec4 vCityWindow;\nvarying vec2 vCityWindowSize;\nvarying float vCityWallWeather;\nvarying float vCityPlasterMode;')
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvCityFacade = vec4(uv, mod(cityFacadeClass,16.), step(2.5,cityWindow.y * 128.)+2.*mod(floor(cityFacadeClass/16.),4.));\nvCityWallWeather = mod(cityFacadeClass,16.)==9. || mod(cityFacadeClass,16.)==1. ? 0. : step(63.5,cityFacadeClass)*(mod(cityFacadeClass,16.)==5. ? 0. : 1.)*(mod(cityFacadeClass,16.)==12. || mod(cityFacadeClass,16.)==3. ? 0. : 1.);\nvCityPlasterMode = floor(cityFacadeClass/64.);\nfloat cityMeta = floor(cityWindow.z*65535.+.5);\nvCityWindow = vec4(cityWindow.xy * vec2(24.,128.) - vec2(0.,2.),floor(cityMeta/512.),mod(cityMeta,512.));\nfloat baySize = floor(cityWindow.w * 65535. + .5);\nvCityWindowSize = vec2(floor(baySize / 256.), mod(baySize, 256.)) / 510.;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D cityFacadeAtlas;\nuniform float cityFacadeAtlasReady;\nuniform sampler2D cityFacadeResponse;\nuniform float cityFacadeResponseReady;\nuniform sampler2D cityOrdinaryPlasterColor;\nuniform sampler2D cityOrdinaryPlasterResponse;\nuniform float cityOrdinaryPlasterReady;\nuniform float cityOrdinaryPlasterAtlasHeight;\nuniform float cityOrdinaryPlinthReady;\nuniform float cityOrdinaryFiredReady;\nuniform float cityOrdinaryPanelReady;\nvarying vec4 vCityFacade;\nvarying vec4 vCityWindow;\nvarying vec2 vCityWindowSize;\nvarying float vCityWallWeather;\nvarying float vCityPlasterMode;\n' + (modeledGlass ? '#define TIRANA_STREET_GLASS\n' : '') + (ordinaryCoatingMacro?'uniform float cityOrdinaryCoatingEnabled;\n':'') + upperPaneGLSL + lowRiseReliefGLSL + upperReliefSource + officeUpperReliefGLSL + (reviewedPaintResponse?ordinaryUpperWallHeightGLSL+ordinaryStreetHeightGLSL:""))
+      .replace('#include <common>', '#include <common>\nuniform sampler2D cityFacadeAtlas;\nuniform float cityFacadeAtlasReady;\nuniform sampler2D cityFacadeResponse;\nuniform float cityFacadeResponseReady;\nuniform sampler2D cityOrdinaryPlasterColor;\nuniform sampler2D cityOrdinaryPlasterResponse;\nuniform float cityOrdinaryPlasterReady;\nuniform float cityOrdinaryPlasterAtlasHeight;\nuniform float cityOrdinaryPlinthReady;\nuniform float cityOrdinaryFiredReady;\nuniform float cityOrdinaryPanelReady;\nvarying vec4 vCityFacade;\nvarying vec4 vCityWindow;\nvarying vec2 vCityWindowSize;\nvarying float vCityWallWeather;\nvarying float vCityPlasterMode;\n' + (modeledGlass ? '#define TIRANA_STREET_GLASS\n' : '') + (ordinaryCoatingMacro?'uniform float cityOrdinaryCoatingEnabled;\n':'') + upperPaneGLSL + lowRiseReliefGLSL + upperReliefSource + (shutters?careerShuttersGLSL:'') + officeUpperReliefGLSL + (reviewedPaintResponse?ordinaryUpperWallHeightGLSL+ordinaryStreetHeightGLSL:""))
       .replace('#include <map_fragment>', `
         // Keep the standard texture sample and its derivatives coherent.
         // Only recorded surfaces bypass the shared warm plaster and grain.
@@ -425,6 +426,10 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
         bool ordinaryUpperTrim = false;
         bool streetTrim = false;
         float packedFinish = floor(vCityWindow.w+.5);
+        ${shutters?`// Only marked apartment/neutral rows. Single-tier low rise
+        // uses 448..463, retaining the original ninth bit and treatment.
+        bool shutterBay=(packedFinish>=384.&&packedFinish<416.)||packedFinish>=480.;
+        if(shutterBay)packedFinish-=256.;`:''}
         bool entryFace = packedFinish > .5 && packedFinish < 12.5;
         bool doorway = entryFace && vCityWindow.y < 1. && floor(vCityWindow.x)+1. == packedFinish;
         if (vCityWindow.z > .5 && vCityWindow.y > 0. && vCityWindow.y < vCityWindow.z && !doorway) {
@@ -631,6 +636,11 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
                 ordinaryUpperTrim = coverage<.001 && !entryFace;
                 ordinaryWallReliefHeight=ordinaryUpperWallHeight(vCityWindow.xy,vCityFacade.w-(vCityFacade.w>=4.?4.:2.),vCityWindow.z,vCityWindowSize,aa)*closeDetail*trimClearance;
                 ordinaryWallReliefMask=closeDetail*(1.-smoothstep(.001,.10,coverage))*trimClearance;
+                ${shutters?`#ifdef TIRANA_REFLECT_SKY
+                if(shutterBay && ordinaryUpperTrim && !paneEconomy)
+                  careerShutters(vCityWindow.xy,vCityWindowSize,aa,mod(finish,16.),closeDetail,
+                                 diffuseColor.rgb,ordinaryWallReliefHeight);
+                #endif`:''}
               }` :''}
             }
           }
@@ -768,7 +778,7 @@ export function installFacadePhotomaterials(material: T.MeshStandardMaterial,
         float frameClearance=vCityWindow.z>.5?smoothstep(.065,.103,insetClearance):1.;
         float baseClearance=smoothstep(1.04,1.20,vCityWindow.y);
         float accentClearance=1.-smoothstep(.001,.025,coatingAccentMask);
-        float macroWeight=cityOrdinaryCoatingEnabled>.5&&tiranaGlassWeather.y<.10&&useOrdinaryPlaster&&!paintedPlaster&&!roomsOn&&vCityWindow.w<256.
+        float macroWeight=cityOrdinaryCoatingEnabled>.5&&tiranaGlassWeather.y<.10&&useOrdinaryPlaster&&!paintedPlaster&&!roomsOn&&${shutters?'packedFinish':'vCityWindow.w'}<256.
           ? (1.-smoothstep(24.,78.,length(vViewPosition)))*pow(1.-wallCoverage,2.)*frameClearance*baseClearance*accentClearance
           : 0.;
         if(macroWeight>.005){

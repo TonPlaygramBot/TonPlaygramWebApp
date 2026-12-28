@@ -68,6 +68,7 @@ export {
 /** One shared street-detail integration, using the unchanged city metre frame. */
 type MatureTreeFoliageOptions = Pick<TreeLayerOptions, 'cullFarTrees' | 'bridgeCloseTreeDetail' | 'compactTreeTransfer' | 'sourceDistantBroadleaf'>;
 type EnhancementOptions = import('../tirana-city-completion/ParkingSurface').ParkingOptions & TreeLayerOptions & ParkAttractionOptions & ParkGroundOptions & {
+  careerDetail?:boolean;
   paving?: import('../tirana-neighbourhood/raisedPaving').PavingSource;
   matureTreeFoliage?: MatureTreeFoliageOptions; supplementalTrees?: readonly CanopyTree[]; photoFacades?: boolean; modeledGlass?:boolean; streetGlassWeather?:StreetGlassWeather; reviewedPaintResponse?: boolean; soloSignals?:SoloSignalPresentation; mapTree?:(tree:CanopyTree)=>CanopyTree };
 
