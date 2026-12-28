@@ -48,6 +48,17 @@ export function includesRetiredEnvironment(items) {
     String(item?.optionId ?? '').startsWith('custom-hdri:'));
 }
 
+export function retiredStoreItemError(items) {
+  if (includesRetiredEnvironment(items)) {
+    return 'Arena environments are included with the game. Please refresh the store.';
+  }
+  if (items.some(item => item?.slug === 'airhockey' &&
+      ['field', 'table', 'tableBase', 'cushionCloth'].includes(item.type))) {
+    return 'Air Hockey now uses one 1v1 table. Please refresh the store.';
+  }
+  return null;
+}
+
 export function applyStoreItemDelivery(user, items = []) {
   const poolInventory = normalizeInventory(user.poolRoyalInventory, POOL_ROYALE_DEFAULT_UNLOCKS);
   const snookerInventory = normalizeInventory(user.snookerRoyalInventory, SNOOKER_ROYALE_DEFAULT_UNLOCKS);
@@ -157,15 +168,8 @@ async function handleTpcPurchase(req, res) {
     return res.status(400).json({ error: 'items required' });
   }
 
-  if (includesRetiredEnvironment(rawItems)) {
-    return res.status(410).json({ error: 'Arena environments are included with the game. Please refresh the store.' });
-  }
-
-  // Older Air Hockey clients may still send retired rink cosmetics.
-  if (rawItems.some(item => item.slug === 'airhockey' &&
-      ['field', 'table', 'tableBase', 'cushionCloth'].includes(item.type))) {
-    return res.status(410).json({ error: 'Air Hockey now uses one 1v1 table. Please refresh the store.' });
-  }
+  const retiredError = retiredStoreItemError(rawItems);
+  if (retiredError) return res.status(410).json({ error: retiredError });
 
   const items = rawItems.map((item) => ({
     slug: item.slug,
