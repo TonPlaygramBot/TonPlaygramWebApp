@@ -1,3 +1,4 @@
+import {StaticCityView} from './street-career/StaticCityView';
 import {installSamiLana,markSamiLana,samiLanaPalette} from './samiLanaFinish';
 import {COKO_FRONTAGE_PALETTE,installCokoFrontage,markCokoFrontage} from './cokoFrontageFinish';
 import {BLLOKU_FRONTAGE_PALETTE,installBllokuFrontage,markBllokuFrontage} from './bllokuFrontageFinish';
@@ -142,6 +143,7 @@ export class CityRenderer {
   readonly atmosphere: CinematicAtmosphere;
   protected readonly streetGlassWeather={value:new THREE.Vector2()};
   private surfaceMaterials=new EnvironmentMaterials(true, true);
+  private readonly staticView?:StaticCityView;
   private readonly centralReliefQuality={value:0,careerDetail:false};
   private readonly baseParkMeshes:{mesh:THREE.Mesh;outline:number[][]}[]=[];
   private root: HTMLDivElement;
@@ -219,6 +221,10 @@ export class CityRenderer {
     this.landscape=new LandscapeVisuals();
     this.landscape.lighting.paving=this.urbanRoads;
     this.scene.add(this.landscape.group);
+    if(careerDetail){
+      this.staticView=new StaticCityView();
+      for(const mesh of this.landscape.channelBatches)this.staticView.add(mesh);
+    }
     this.atmosphere=new CinematicAtmosphere(this.scene,this.renderer,undefined,true);
     if(this.renderer.capabilities.maxTextures>=16)linkStreetSky(this.streetGlassWeather,this.atmosphere.skyUniforms);
     this.outdoorEnvironment=new OutdoorEnvironment(this.scene,this.renderer,this.atmosphere.skyUniforms);
@@ -563,10 +569,11 @@ export class CityRenderer {
       const roofs=this.surfaceMaterials.create('rough_concrete',0xb9b7af);
       const mesh=this.merged(anonymousRoofGeos,roofs);if(mesh)mesh.castShadow=true;
     }
-    this.merged(
+    const panes=this.merged(
       windowGeos,
       upperGlass(),
     );
+    if(panes)this.staticView?.add(panes);
     this.treePoints = MAPPED_TREES.filter(t=>!MATURE_TREE_IDS.has(t.id)&&keepSquareTree(t));
   }
   private async loadStreetFurniture(loader: GLTFLoader) {
@@ -1509,8 +1516,13 @@ export class CityRenderer {
     this.driverInterior.update(cockpit?drivenCar:undefined,undefined,exterior);
     const visible=exterior?.visible;
     if(exterior&&cockpit)exterior.visible=false;
-    try{this.relief.draw(this.renderer,this.scene,this.camera,this.landscape.lighting.localLights);}
-    finally{if(exterior)exterior.visible=visible!;}
+    try{
+      this.staticView?.select(this.camera);
+      this.relief.draw(this.renderer,this.scene,this.camera,this.landscape.lighting.localLights);
+    }finally{
+      this.staticView?.restore();
+      if(exterior)exterior.visible=visible!;
+    }
 
   }
   private mergeCarSurfaces(root: THREE.Group) {

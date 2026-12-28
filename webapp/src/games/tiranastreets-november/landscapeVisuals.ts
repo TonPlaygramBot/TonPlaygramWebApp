@@ -25,6 +25,7 @@ export class LandscapeVisuals {
   readonly lighting: UrbanLighting;
   readonly aprons: PavementAprons;
   readonly lakes: MappedLakes;
+  readonly channelBatches:T.Mesh[]=[];
   private dead = false;
   private readonly drainage:LanaEngineering;
   private readonly terrain:TerrainGround;
@@ -80,6 +81,7 @@ export class LandscapeVisuals {
     if(!geometry)throw Error(`Cannot build ${name}`);
     refineSurface(geometry);
     const mesh=new T.Mesh(geometry,material);mesh.name=name;mesh.receiveShadow=true;this.group.add(mesh);
+    this.channelBatches.push(mesh);
   }
   update(viewer:{x:number;z:number},seconds:number,battery:boolean,environment?:{night?:number;daylight?:number;hour?:number}){
     if(this.dead)return;this.time.value=seconds;this.drainage.update(viewer,battery);this.lakes.update(viewer,seconds,battery);this.infrastructure.update(viewer,seconds,battery,environment?.night);this.lighting.update(viewer,seconds,battery,environment);this.aprons.update(viewer,seconds,battery);this.watercraft?.update(viewer,seconds,battery);

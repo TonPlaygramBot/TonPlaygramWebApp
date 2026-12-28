@@ -1,0 +1,81 @@
+// @vitest-environment node
+import * as T from 'three';
+import {expect,it} from 'vitest';
+import {cityAltitude} from '../../tirana-east/cityTerrain.mjs';
+import {StaticCityView} from './StaticCityView';
+
+function batches(longIndices=false) {
+  const positions:number[]=[], ids:number[]=[];
+  for(const z of [-140,140,-45,230]){
+    const n=positions.length/3;
+    positions.push(-2,0,z,2,0,z,0,3,z);
+    for(let i=0;i<96;i++)ids.push(n,n+1,n+2);
+  }
+  const g=new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  g.setIndex(longIndices?new T.Uint32BufferAttribute(ids,1):new T.Uint16BufferAttribute(ids,1));
+  return new T.Mesh(g,new T.MeshStandardMaterial());
+}
+for(const wide of [true,false]){
+  it('restores the full '+(wide?'32':'16')+'-bit source between draws, repacking only on visibility changes',()=>{
+    const view=new StaticCityView(),mesh=batches(wide),camera=new T.PerspectiveCamera(74,360/800,.1,500);
+    const g=mesh.geometry, index=g.index!, original=index.array;
+    view.add(mesh);
+    camera.position.set(0,1.65,0);
+    view.select(camera);
+    expect(g.drawRange.count).toBe(96*6);
+    expect(Array.from(index.array.slice(0,96*6))).toEqual([...original.slice(0,288),...original.slice(576,864)]);
+    const version=index.version;
+    view.restore();
+    expect(g.index!.array).toBe(original);
+    expect(g.drawRange).toEqual({start:0,count:Infinity});
+    camera.position.x=.1;
+    view.select(camera);
+    expect(index.version).toBe(version);
+    view.restore();
+    camera.lookAt(0,1,100);
+    view.select(camera);
+    expect(index.version).toBe(version+1);
+    expect(Array.from(index.array.slice(0,96*6))).toEqual([...original.slice(288,576),...original.slice(864)]);
+    view.restore();
+    camera.lookAt(100,1,0);
+    view.select(camera);
+    expect(mesh.visible).toBe(false);
+    view.restore();
+    expect(mesh.visible).toBe(true);
+    mesh.visible=false;
+    view.select(camera);
+    view.restore();
+    expect(mesh.visible).toBe(false);
+  });
+}
+
+it('includes the full area of a cross-boundary triangle and relief at a distant camera',()=>{
+  const camera=new T.PerspectiveCamera(20,390/844,.1,8000);
+  const mesh=batches(),p=mesh.geometry.getAttribute('position');
+  const x=3900,z=-600;
+  const y=cityAltitude(x,z)-cityAltitude(x,z+20);
+  p.setXYZ(0,x,1,z);p.setXYZ(1,x+120,3,z);p.setXYZ(2,x+120,0,z-80);
+  const view=new StaticCityView();
+  view.add(mesh);
+  camera.position.set(x,1,z+20);camera.lookAt(x,1+y,z);
+  view.select(camera);
+  expect(mesh.visible).toBe(true);
+  expect(mesh.geometry.index!.getX(0)).toBe(0);
+  expect(mesh.geometry.drawRange.count).toBe(288);
+  view.restore();
+});
+
+it('does not crop shadow casters, transformed geometry or a custom draw range',()=>{
+  for(const role of ['caster','local','subset']){
+    const mesh=batches(),view=new StaticCityView();
+    if(role==='caster')mesh.castShadow=true;
+    if(role==='local')mesh.position.set(7,0,0);
+    if(role==='subset')mesh.geometry.setDrawRange(0,24);
+    const range={...mesh.geometry.drawRange};
+    view.add(mesh);
+    view.select(new T.PerspectiveCamera());
+    expect(mesh.geometry.drawRange).toEqual(range);
+    expect(mesh.geometry.index!.version).toBe(0);
+    view.restore();
+  }
+});
