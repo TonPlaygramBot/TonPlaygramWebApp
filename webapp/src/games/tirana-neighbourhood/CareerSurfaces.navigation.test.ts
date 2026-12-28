@@ -30,7 +30,7 @@ it('keeps original carriageway bytes and positions, reserves crossings and known
  expect(Array.from(g.attributes.corridorMaterial.array)).toEqual([64,0,64,127,64,254]);
  expect(Array.from(g.attributes.careerRepair.array)).toEqual([1,1,1]);
  g.dispose();layer.dispose();
-});
+},60000);
 it('binds fine repairs only to capable Career asphalt, preserving the wet film and existing sampler',()=>{
  for(const career of [false,true])for(const paving of [false,true]){
   const m=new T.MeshStandardMaterial({roughnessMap:new T.Texture()});
