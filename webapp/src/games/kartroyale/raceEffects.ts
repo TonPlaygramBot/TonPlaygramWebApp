@@ -10,9 +10,12 @@ export class RaceEffects {
   private smoke: TyreSmoke;
   private sparks = new T.InstancedMesh(new T.SphereGeometry(1,5,4), new T.MeshBasicMaterial({toneMapped:false}), MAX);
   private transform = new T.Object3D();
+  private readonly direction=new T.Vector3();
+  private readonly axis=new T.Vector3(0,1,0);
+  private readonly ember=new T.Color();
   private materialColors = {tree:new T.Color('#94704b'),wood:new T.Color('#b89160'),concrete:new T.Color('#c8c8bd'),metal:new T.Color('#ffd985'),water:new T.Color('#b5bec0'),kart:new T.Color('#ffbe43')};
   private impacts = new Map<string,{x:number;y:number;z:number;nx:number;nz:number;strength:number;age:number;material:keyof RaceEffects['materialColors']}>();
-  constructor(_camera: T.PerspectiveCamera, reducedMotion = false, lamps?:RaceHeadlights) {
+  constructor(_camera: T.PerspectiveCamera, private readonly reducedMotion = false, lamps?:RaceHeadlights) {
     this.smoke = new TyreSmoke(reducedMotion, lamps);
     this.sparks.count=0;this.sparks.frustumCulled=false;this.sparks.instanceMatrix.setUsage(T.DynamicDrawUsage);
     this.group.add(this.smoke.mesh,this.sparks);
@@ -29,22 +32,32 @@ export class RaceEffects {
     if(dt<=0)return;
     this.smoke.update(dt,racers,wetSurface,patches);
     let n=0;
-    const put=(x:number,y:number,z:number,size:number,color:T.Color)=>{
-      if(n>=MAX)return;
-      this.transform.position.set(x,y,z);this.transform.scale.setScalar(size);this.transform.updateMatrix();
-      this.sparks.setMatrixAt(n,this.transform.matrix);this.sparks.setColorAt(n++,color);
-    };
-    // Normal rolling and boost never paint synthetic beads beside the tyres.
-    // TyreSmoke handles real slip/wet contact. Boost stays at the powertrain
-    // and on the HUD; rubber contact trails are owned by KartGround.
+    // One existing draw batch. Age, not the number of rendered frames,
+    // controls the shape, cooling and flight of a bumper fragment.
     for(const [id,impact] of this.impacts){
-      impact.age+=dt;if(impact.age>.5){this.impacts.delete(id);continue;}
-      // Fragments remain at the contact site and travel away from its normal.
-      for(let i=0;i<8;i++){
-        const a=i*Math.PI/4,d=impact.age*(2+impact.strength*4);
-        put(impact.x+Math.cos(a)*d-impact.nx*d*.5,
-          impact.y+.16+Math.max(0,impact.age*(impact.material==='water'?4:2.8)-impact.age*impact.age*5),
-          impact.z+Math.sin(a)*d-impact.nz*d*.5,(impact.material==='water'?.12:.05)*(1-impact.age*2),this.materialColors[impact.material]);
+      const hot=impact.material==='metal'||impact.material==='kart';
+      const water=impact.material==='water';
+      const life=this.reducedMotion?.12:hot?.29:water?.38:.48;
+      impact.age+=dt;
+      if(impact.age>=life){this.impacts.delete(id);continue;}
+      const amt=this.reducedMotion?3:8;
+      for(let i=0;i<amt&&n<MAX;i++){
+        const duration=life*(1-(i%4)*.074),progress=impact.age/duration;
+        if(progress>=1)continue;
+        const angle=i*Math.PI/4, speed=(2+impact.strength*4)*(hot?1.6:water?.8:1);
+        const vx=(Math.cos(angle)-impact.nx*.5)*speed,vz=(Math.sin(angle)-impact.nz*.5)*speed;
+        const lift=(water?3.45:hot?1.25:2.15)+(i%3)*.42;
+        const t=this.reducedMotion?0:impact.age;
+        const radius=(water?.042:hot?.015:.047)*(1-progress*.85);
+        const length=this.reducedMotion?radius:radius*(hot?6:water?2.3:1);
+        this.direction.set(vx,lift-9.81*t,vz).normalize();
+        this.transform.position.set(impact.x+vx*t,impact.y+Math.max(radius,.16+lift*t-4.905*t*t),impact.z+vz*t);
+        this.transform.quaternion.setFromUnitVectors(this.axis,this.direction);
+        this.transform.scale.set(radius,length,radius);
+        this.transform.updateMatrix();
+        this.sparks.setMatrixAt(n,this.transform.matrix);
+        if(hot)this.ember.setRGB(1,.95-.78*progress,.67*(1-progress)**3);
+        this.sparks.setColorAt(n++,hot?this.ember:this.materialColors[impact.material]);
       }
     }
     this.sparks.count=n;this.sparks.instanceMatrix.needsUpdate=true;if(this.sparks.instanceColor)this.sparks.instanceColor.needsUpdate=true;

@@ -169,3 +169,26 @@ describe('Racing rear-wheel contact presentation',()=>{
     }
   });
 });
+
+it('keeps hot chips short-lived, distinguishes spray and honours reduced motion',()=>{
+  const sample=(impactMaterial:'metal'|'concrete'|'water',calm=false)=>{
+    const effects=new RaceEffects(new T.PerspectiveCamera(),calm);
+    const r=state({impact:.8,impactNx:1,impactNz:0,impactMaterial});
+    try{
+      const mesh=effects.group.children.find(o=>o instanceof T.InstancedMesh) as T.InstancedMesh;
+      effects.crash(r);
+      effects.update(.04,[r],new Map(),r.id,false);
+      const first=mesh.count,matrix=new T.Matrix4();
+      mesh.getMatrixAt(0,matrix);
+      const size=new T.Vector3().setFromMatrixScale(matrix);
+      effects.update(.26,[r],new Map(),r.id,false);
+      return {first,size,remaining:mesh.count};
+    }finally{effects.dispose();}
+  };
+  const metal=sample('metal'),stone=sample('concrete'),spray=sample('water');
+  expect(metal.remaining).toBe(0);
+  expect(metal.size.y).toBeGreaterThan(metal.size.x*4);
+  expect(spray.size.x).toBeGreaterThan(metal.size.x);
+  expect(stone.remaining).toBeGreaterThan(0);
+  expect(sample('metal',true).first).toBeLessThan(metal.first);
+});
