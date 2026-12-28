@@ -11,7 +11,7 @@ const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const ground=p=>({x:p.x,y:groundHeight(p.x,p.z)+.08,z:p.z});
 const knee=p=>({x:p.x,y:groundHeight(p.x,p.z)+.5,z:p.z});
 const point=p=>({x:p.x,z:p.z});
-const officer=n=>n.kind==='police'||n.kind==='soldier'||n.kind==='military';
+export const isOfficer=n=>n.kind==='police'||n.kind==='soldier'||n.kind==='military';
 
 /** Local Career only. All decisions in a tick use the same observations,
  * including the wanted meter, delayed dispatch and transitions between modes. */
@@ -35,7 +35,7 @@ export class PolicePursuit {
     let witness,nearest=42;
     const cars=grids.vehicles.near(p.x,p.z,96).filter(c=>c.id!==p.carId);
     for(const n of grids.people.near(p.x,p.z,85)){
-      if(!officer(n)||n.health<=0||n.custody||n.airDeploying)continue;
+      if(!isOfficer(n)||n.health<=0||n.custody||n.airDeploying)continue;
       const watcher=watchOnDuty(state,n);
       if(watcher&&(this.watchPaused||!quietStreet(state,n)))continue;
       const mounted=n.motion==='drive'&&!n.deployed;
@@ -175,6 +175,15 @@ export class PolicePursuit {
     // Keep the existing warning, surrender and resistance windows. Only a
     // present officer, with a clear path, may initiate contact.
     if(p.arrest)return env.officerAction(n,p,dt,env);
+    if (this.sim.streetKitOnly) {
+      // Pursue the last observation, without entering the shared ranged
+      // engagement tree. Custody requires an officer within reach on foot.
+      if (visible && range < 2.3 && !p.carId && !p.aircraftId &&
+          Math.abs(this.sim.body.y-groundHeight(n.x,n.z))<1.8 && this.canReach(n,p) &&
+          this.sim.arrest.provoke(n,'street')) return env.officerAction(n,p,dt,env);
+      this.follow(n,dt,env,visible);
+      return true;
+    }
     const suppressed=now-n.lastDamage<1.1||now<n.reloadUntil;
     // Let the existing tactics handle stationary engagements, cover, injury
     // and firing. Officers with a car reboard instead of chasing it on foot.

@@ -257,7 +257,7 @@ export const MISSIONS = [
     time: 240,
     reward: 650,
     description:
-      'Clear the armed crew with your loadout, then reach the marked extraction.',
+      'Clear the crew, then reach the marked extraction.',
     stops: [stop('rinia', -85, 0)]
   },
   {
@@ -270,7 +270,7 @@ export const MISSIONS = [
     time: 300,
     reward: 850,
     description:
-      'A tougher armed crew holds the boulevard. Clear the area and extract before the patrol closes in.',
+      'A tougher crew holds the boulevard. Clear the area and extract before the patrol closes in.',
     stops: [stop('pyramid', -75, 0)]
   },
   {

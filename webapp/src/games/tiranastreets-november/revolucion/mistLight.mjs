@@ -21,6 +21,8 @@ export function startLight() {
   return {
     phase:'idle', source:'drone', nextSource:'drone', emitter:-1, emitterId:-1, age:0, x:0,y:0,z:0,
     fromX:0,fromY:0,fromZ:0,toX:0,toZ:0, cloudAge:0,
+    payload:'single', axisX:1, axisZ:0,
+    vents: /** @type {{side:number,x:number,y:number,z:number,blocked:boolean}[]} */ ([]),
     drop: /** @type {{age:number,end:number,x:number,y:number,z:number}|null} */ (null),
     chime: /** @type {{kind:string,x:number,z:number}|null} */ (null)
   };
@@ -82,6 +84,8 @@ function startArc(l,source,target,phase) {
   l.fromX=source.x; l.fromY=source.y; l.fromZ=source.z;
   l.toX=target.x; l.toZ=target.z;
   l.phase=phase; l.age=0; l.drop=null;
+  l.payload='single';
+  l.vents.length=0;
 }
 
 // The kart passenger has already given a visible warning. From this
@@ -134,7 +138,56 @@ export function sampleLight(l, age, out) {
   return t;
 }
 
+// One catchable core, one exposure radius and one clock. The side caps
+// separate from that same origin but do not multiply impact damage.
+// Their transverse axis belongs to the street, not the camera.
+function releaseSmoke(l) {
+  const x=l.fromZ-l.toZ, z=l.toX-l.fromX;
+  const length=Math.hypot(x,z);
+  l.axisX=length ? x/length : 1;
+  l.axisZ=length ? z/length : 0;
+  if (l.source==='fnsh') {
+    l.payload='grenade';
+    return;
+  }
+  l.payload='triple';
+  for (const side of [-1,1]) {
+    l.vents.push({side,x:l.fromX,y:l.fromY,z:l.fromZ,blocked:false});
+  }
+}
+
+export function ventSpread(l,age) {
+  // Freeze the separation if the central shell hits a character early.
+  const t=Math.min(l.drop?.age ?? arrivalDuration,age);
+  return 1.24*smooth(t/.78);
+}
+
+function advanceVents(s,l,dt) {
+  if (!l.vents.length) return;
+  const end=Math.min(l.age,l.drop?.end ?? arrivalDuration);
+  const next={x:0,y:0,z:0};
+  // Match the core's substeps on a slow frame. A wall or the camera crew
+  // can obscure just one cap without cancelling the remainder of the volley.
+  for (const cap of l.vents) {
+    let t=Math.max(0,l.age-dt);
+    while (!cap.blocked && t<end) {
+      t=Math.min(end,t+.05);
+      sampleLight(l,t,next);
+      const r=ventSpread(l,t)*cap.side;
+      next.x+=l.axisX*r;
+      next.z+=l.axisZ*r;
+      if (sweep(s,cap,next,capsuleRadius,null) || pressBetween(s,cap,next)) {
+        cap.blocked=true;
+        break;
+      }
+      cap.x=next.x; cap.y=next.y; cap.z=next.z;
+    }
+  }
+}
+
 function endLight(l) {
+  l.payload='single';
+  l.vents.length=0;
   l.phase='idle';
   l.age=0;
   l.emitter=l.emitterId=-1;
@@ -252,9 +305,13 @@ export function stepLight(s,input,dt) {
       endLight(l);
       return input;
     }
+    if (s.session.config?.career && l.payload==='single') releaseSmoke(l);
+    advanceVents(s,l,dt);
     if (sampleLight(l,l.age,l)===1) {
       l.phase='cloud'; l.age=0;
-      l.chime={kind:'starCloud',x:l.x,z:l.z};
+      // MarchAudio consumes the same spatial flare clip once, without
+      // creating a second effect or setting a gameplay fire.
+      l.chime={kind:l.payload==='grenade'?'flare':'starCloud',x:l.x,z:l.z};
     }
   }
   const p=s.duel.player;
@@ -270,6 +327,8 @@ export function stepLight(s,input,dt) {
       l.cloudAge=l.phase==='cloud' ? l.age : 0;
       l.fromX=l.x; l.fromY=l.y; l.fromZ=l.z;
       l.phase='held'; l.age=0;
+      l.payload='single';
+      l.vents.length=0;
       s.events.push('pickup');
     }
   }

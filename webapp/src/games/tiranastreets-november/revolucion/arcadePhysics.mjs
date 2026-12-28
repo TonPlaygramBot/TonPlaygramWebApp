@@ -1,3 +1,4 @@
+import { seats, quadCentre } from './quadSeats.mjs';
 import { ambulanceActive, ambulanceBody } from './ambulanceBody.mjs';
 import { custodyBayFor, vanPose, supportRange } from './parkedVan.mjs';
 import { unavailableOfficer } from './evacuation.mjs';
@@ -7,7 +8,7 @@ import { hasRails, localRails, railHit } from './railCollision.mjs';
 // tick. Times are fractions of the segment, including contacts at both ends.
 /** @typedef {'body'|'shield'|'asphalt'|'metal'|'glass'|'wall'} Material */
 /** @typedef {{side:number,height:number,angle:number}} LegHit */
-/** @typedef {{t:number,x:number,y:number,z:number,dx:number,dz:number,nx:number,nz:number,material:Material,head?:boolean,leg?:boolean,legHit?:LegHit,target:number|null,vehicle?:number,streetCar?:number,van?:boolean,custody?:boolean,obstacle?:number,drone?:boolean}} Contact */
+/** @typedef {{t:number,x:number,y:number,z:number,dx:number,dz:number,nx:number,nz:number,material:Material,head?:boolean,leg?:boolean,legHit?:LegHit,target:number|null,vehicle?:number,quad?:number,rider?:number,streetCar?:number,van?:boolean,custody?:boolean,obstacle?:number,drone?:boolean}} Contact */
 
 // Escorts reserve boarding slots while still walking in the open. Keep
 // patients, detainees and the medical van doorway out of independent hits.
@@ -262,6 +263,33 @@ function trace(s, from, to, r, authorId, camera = false, stone = false) {
     }
   }
 
+  // Check the two actual saddle anchors, independently of the metal
+  // chassis. Patrol launches and the driver's own clearance probe must
+  // not collide with the vehicle they originate from.
+  let quad, rider;
+  const units=s.session?.config?.career && s.session.field?.supportKarts;
+  if (units && (camera || authorId===-1 || authorId!=null && s.duel?.actors[authorId]?.faction==='marcher')) for (let i=0;i<units.length;i++) {
+    const k=units[i], c=Math.cos(k.yaw),sn=Math.sin(k.yaw);
+    const u=(x-k.x)*c-(z-k.z)*sn-quadCentre, v=(x-k.x)*sn+(z-k.z)*c;
+    const du=dx*c-dz*sn, dv=dx*sn+dz*c;
+    const base=box(u,y,v,du,dy,dv,-.68,.68,0,.93,-1.04,1.04,r);
+    if (base<t) {
+      t=base; quad=i; rider=undefined; material='metal';
+      const flank=Math.abs(u+t*du)>=.68+r-epsilon;
+      nx=flank ? c*Math.sign(du) : sn*Math.sign(dv);
+      nz=flank ? -sn*Math.sign(du) : c*Math.sign(dv);
+    }
+    if (camera || k.disabled || !k.riders) continue;
+    for (let j=0;j<k.riders.length;j++) {
+      const seat=seats[j];
+      const torso=cylinder(u,y-seat.y,v-seat.z,du,dy,dv,.64,r,.236);
+      const helmet=cap(u,y-seat.y-.755,v-seat.z,du,dy,dv,r);
+      if (Math.min(torso,helmet)>=t) continue;
+      t=Math.min(torso,helmet); quad=i; rider=k.riders[j];
+      head=helmet<torso; material='body'; nx=nz=0;
+    }
+  }
+
   // Single game volume. Its pose and visibility come from the fixed clock.
   let drone=false;
   const flyer=s.duel?.drone;
@@ -318,7 +346,7 @@ function trace(s, from, to, r, authorId, camera = false, stone = false) {
         }
       }
       const split = stone && !down && actor.faction==='police' && s.session?.mode==='free';
-      const base = split && actor.unit==='fnsh' ? hip : 0;
+      const base = split && (actor.unit==='fnsh' || s.session?.config?.career) ? hip : 0;
       const body = cylinder(u,levelY-base,v,du,dy,dv,down ? .64 : split ? 1.46-base : 1.79,r);
       const top = split ? cap(u,levelY-1.63,v,du,dy,dv,r) : miss;
       const hit = base && Math.min(levelY,levelY+dy)<=base+r ?
@@ -335,8 +363,8 @@ function trace(s, from, to, r, authorId, camera = false, stone = false) {
   if (t === miss) return null;
   const length = Math.hypot(dx, dz);
   return { t, x: x + t*dx, y: y + t*dy, z: z + t*dz, material, target, nx, nz,
-    ...(head ? {head:true} : legHit ? {leg:true,legHit} : {}),
-    ...(target!==null ? {} : drone ? {drone} : custody ? {van,custody} : van ? {van} : streetCar!==undefined ? {streetCar} : vehicle!==undefined ? {vehicle} : obstacle!==undefined ? {obstacle} : {}),
+    ...(head && material==='body' ? {head:true} : legHit ? {leg:true,legHit} : {}),
+    ...(target!==null ? {} : drone ? {drone} : quad!==undefined ? {quad,rider} : custody ? {van,custody} : van ? {van} : streetCar!==undefined ? {streetCar} : vehicle!==undefined ? {vehicle} : obstacle!==undefined ? {obstacle} : {}),
     dx: length ? dx / length : 0, dz: length ? dz / length : 0 };
 }
 
@@ -366,7 +394,10 @@ export function clearOutlet(s,person,truck) {
 // A hose can cross the painted verge. The first solid it reaches must
 // still be the intended vehicle. Elevated streams clear their own cab.
 export function clearHose(s,from,fire,y=1.22) {
-  const hit=trace(s,{x:from.x,y,z:from.z},{x:fire.x,y:1.42,z:fire.z},0,null,true);
+  const units=s.session?.field?.supportKarts;
+  const height=units?.some(k=>k.fire===fire) ? .75 : 1.42;
+  const hit=trace(s,{x:from.x,y,z:from.z},{x:fire.x,y:height,z:fire.z},0,null,true);
+  if (hit?.quad!=null) return units[hit.quad].fire===fire;
   if (hit?.streetCar!=null) return s.session.field.streetCars[hit.streetCar].fire===fire;
   if (hit?.vehicle!=null) return s.trucks[hit.vehicle].fire===fire;
   return !!hit?.van && (hit.custody ? s.duel.van.custody : s.duel.van).fire===fire;

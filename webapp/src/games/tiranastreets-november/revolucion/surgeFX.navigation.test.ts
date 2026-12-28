@@ -541,3 +541,47 @@ it('binds each Nova glow to the same star face through pitch, turns and reduced 
     }
   }
 });
+
+it('uses the same Career sprite pool for the ballistic smoke, airburst and rising fire, motion-safe and reversible',()=>{
+  const haze=()=>{
+    const batch=pool('Firelight'), a=data(batch);
+    return Array.from({length:batch.count},(_,i)=>a.slice(16*i,16*(i+1))).filter(p=>p[6]===0);
+  };
+  s.duel.shots.push(shot('nova'));
+  s.duel.effects.push(effect('nova'),effect('flare'));
+  s.duel.zones.push({...zone});
+  fx.update(s,false);
+  const old=haze().length;
+  const batch=pool('Firelight');
+  s.duel.player.careerLighter=true;
+  fx.update(s,false);
+  expect(pool('Firelight')).toBe(batch);
+  expect(haze().length).toBeGreaterThan(old+10);
+  expect(haze().some(p=>p[14]>-8 && p[13]>1.65)).toBe(true);
+  const values=data(batch);
+  fx.update(s,false);
+  expect(data(batch)).toEqual(values);
+  fx.update(s,true);
+  expect(haze()).toHaveLength(0);
+  s.duel.shots.length=s.duel.effects.length=s.duel.zones.length=0;
+  fx.update(s,false);
+  expect(fx.group.visible).toBe(false);
+});
+
+
+it('feathers the whole Career ground flame above street level throughout its burn',()=>{
+  s.duel.player.careerLighter=true;
+  const patch={...zone,y:0};
+  s.duel.zones.push(patch);
+  for (const age of [.12,.47,1.2]) {
+    patch.age=age;
+    fx.update(s,false);
+    const sprites=data(pool('Firelight'));
+    let flames=0;
+    for(let i=0;i<sprites.length;i+=16) if(sprites[i+6]===1){
+      flames++;
+      expect(sprites[i+13]-sprites[i+5]).toBeGreaterThanOrEqual(0);
+    }
+    expect(flames).toBeGreaterThan(0);
+  }
+});

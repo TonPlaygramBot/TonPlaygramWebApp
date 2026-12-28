@@ -1,3 +1,6 @@
+import {lighterPose} from '../../revolucion/festivalIgnition.mjs';
+import { startContest } from '../../revolucion/districtContest.mjs';
+import { startLight } from '../../revolucion/mistLight.mjs';
 import { DistrictFlow } from './districtFlow.mjs';
 import { begin, step } from '../../revolucion/campaign.mjs';
 import { preset } from '../../revolucion/session.mjs';
@@ -30,6 +33,7 @@ export class CareerMarch {
       district:event.district, seed:event.serial });
     // Reuse the actual municipal container positions already drawn by
     // CityCompletionLayer. Small fixed litter baskets aren't rollable bins.
+    s.duel.player.careerLighter=true;
     s.duel.mappedBins = containers.flatMap(fixture=>{
       const {x,z}=toLocal(event.district,fixture);
       return Math.abs(x)<=8 && z>=-69 && z<=2 ? [{fixture:fixture.id,x,z}] : [];
@@ -43,6 +47,20 @@ export class CareerMarch {
     this.ambient.van = s.duel.van;
     this.action = this.tap = this.guard = this.fire = false;
     this.retarget();
+  }
+  // The timetable rotates objectives, never the seven physical rosters.
+  // Keep even a destroyed vehicle, the drone allowance and withdrawn IDs.
+  updateEvent(site) {
+    if (site.serial!==this.event.serial) {
+      const s=this.state, u=s.session, t=s.tour;
+      t.contest=startContest(districts.length);
+      t.completed.length=0;
+      t.rounds[t.district]=u.rounds=u.progress=s.duel.score=0;
+      u.exhausted=false;
+      s.outcome='';
+      this.retarget();
+    }
+    this.event=site;
   }
   createFlow() { return new DistrictFlow(); }
   retarget() {
@@ -61,7 +79,7 @@ export class CareerMarch {
       return world.clearance(p,1.78,.32);
     };
     for (const a of actors) {
-      if (clear(a)) continue;
+      if (a.mounted || a.inTransit || clear(a)) continue;
       search: for (let r=.4;r<=2.01;r+=.4) {
         for (let i=0;i<12;i++) {
           const angle=i*Math.PI/6;
@@ -102,7 +120,7 @@ export class CareerMarch {
     session.camera.pitch = duel.player.pitch = pitch;
   }
   select(kind) {
-    if (!this.joined || this.escorted || !Object.hasOwn(kits,kind)) return false;
+    if (!this.joined || this.escorted || this.state.session.field.player.rescue || !Object.hasOwn(kits,kind)) return false;
     const action = this.state.duel.player.action;
     if (action && action.phase !== 'wind') return false;
     commandArcade(this.state,{type:'select',kind});
@@ -110,7 +128,7 @@ export class CareerMarch {
     return true;
   }
   input(key,held) {
-    if (!this.joined || this.escorted) return;
+    if (!this.joined || this.escorted || this.state.session.field.player.rescue) return;
     if (key==='action') {
       if (held && !this.action) this.tap = true;
       this.action = held;
@@ -141,6 +159,7 @@ export class CareerMarch {
     leaveCustody(s);
     if (s.outcome==='arrested') s.outcome='';
     resetLiveContact(s);
+    duel.light=startLight();
     leaveGathering(s);
     this.ambient = s.tour.life.records[this.event.district];
     // Keep actor identities, ammunition, pickups, rounds and health.
@@ -230,7 +249,7 @@ export class CareerMarch {
   // Original 60 Hz gameplay, already inside the host fixed step.
   play(dt, position, motion, firstPerson, sim) {
     const s = this.state, u = s.session, local = toLocal(this.event.district,position);
-    const escorted=this.escorted;
+    const escorted=this.escorted, treating=!!u.field.player.rescue;
     if (!escorted) this.face(motion.yaw,motion.pitch);
     u.camera.kind = firstPerson ? 'first' : 'follow';
     // Follow the host motor on the street. The last step inside the van is
@@ -253,7 +272,10 @@ export class CareerMarch {
       s.duel.message=delivered ? 'Escort complete · Regroup' : 'Contact broken';
       s.duel.messageTime=2;
     }
-    if (this.escorted && !escorted) this.pause();
+    if ((this.escorted && !escorted) || (!treating && u.field.player.rescue)) this.pause();
+    // Stow props during first aid without losing the selected kit or ammo.
+    if (u.field.player.rescue) s.duel.player.selected=null;
+    else if (treating && !this.escorted) this.select(this.kit);
     if (!this.escorted && (escorted || ended)) {
       this.escortBlocked=0;
       Object.assign(s.player,{x:local.x,z:local.z,vx:0,vz:0});
@@ -301,7 +323,7 @@ export class CareerMarch {
       return {right:{right:.095,height:1.04+lift,forward:.29},
         left:{right:-.095,height:1.06+lift,forward:.29},open:true};
     }
-    if (!this.joined || v.guard || v.fall) return;
+    if (!this.joined || v.guard || v.fall || this.state.session.field.player.rescue) return;
     const kind = v.action?.kind ?? v.selected;
     const right = arcadeGrip(v);
     let left;
@@ -311,6 +333,7 @@ export class CareerMarch {
       left = {right:right.right+.32*barrel.right, height:right.height+.32*barrel.height,
         forward:right.forward+.32*barrel.forward};
     }
+    left=lighterPose(v.action,right,left) ?? left;
     return {right,left,open:!!v.action?.spent && kind!=='nova' && kind!=='pad'};
   }
 }

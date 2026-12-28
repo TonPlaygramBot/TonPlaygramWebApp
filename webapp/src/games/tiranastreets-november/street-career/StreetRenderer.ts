@@ -1,3 +1,5 @@
+import {frameIncomingRound} from './city/rubberRoundPresentation.mjs';
+import {VenueMediaGroup} from './city/VenueMediaGroup';
 import {NeutralVenueVisit} from './city/NeutralVenueGuest';
 import {guestAllowed,guestAnchors} from './city/venueGuestPolicy.mjs';
 import {PyramidCrown} from './PyramidCrown';
@@ -53,8 +55,11 @@ export class StreetRenderer extends CityRenderer {
   private entrance?:CareerEntrance;
   private pyramidCrown?:PyramidCrown;
   private venueGuest?:NeutralVenueVisit;
+  private mediaGroup?:VenueMediaGroup;
   private readonly reduceMotion=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   marchPose?:MarchPose;
+  incomingRound:ReturnType<typeof import('../revolucion/supportKart.mjs').rubberFocus> = null;
+  get calmRoundView() { return !!this.reduceMotion?.matches || this.settings.shake===0; }
   private vehicleTransfer?:ReturnType<typeof sampleVehicleTransfer>;
   private royaleWeather?:RoyaleWeatherCondition;
   get royaleWeatherName(){return this.royaleWeather?.name;}
@@ -285,11 +290,12 @@ export class StreetRenderer extends CityRenderer {
     // district's grip layer, and only while on foot.
     const march = !car && !glide ? this.marchPose : undefined;
     const escort=march?.escort;
-    const yaw=escort && !firstPerson ? escort.yaw : pose.yaw;
+    const retreat=march?.retreat;
+    const yaw=!firstPerson ? escort?.yaw ?? retreat?.yaw ?? pose.yaw : pose.yaw;
     // On the sliding step only the visible body boards. The Career camera
     // and street collider remain on the pavement throughout the transfer.
     const step=!firstPerson && escort?.door;
-    this.bodyRig.update(actor, march?{...p,weapon:'',speed:escort?.speed??p.speed,
+    this.bodyRig.update(actor, march?{...p,weapon:'',speed:escort?.speed??retreat?.speed??p.speed,
       x:step ? step.x : p.x,z:step ? step.z : p.z}:p,
       march?{...pose,yaw,y:pose.y+(step ? escort.rise : 0),guard:march.guard}:pose, state.elapsed, dt, transfer?.car??car,
       firstPerson,undefined,glide?chute:undefined,state.mode==='royale-local-3d',this.royalePickupTimes.get(state),undefined,march);
@@ -455,8 +461,11 @@ export class StreetRenderer extends CityRenderer {
     // need not rebuild its projection matrix every rendered frame.
     if (this.camera.fov !== previousFov || this.camera.near !== previousNear)
       this.camera.updateProjectionMatrix();
-    if (!car && !aircraft && !craft)
-      this.bodyRig.setEyeView(!glide && (this.eyeView || this.cameraInsidePlayer), this.camera);
+    if (!car && !aircraft && !craft) {
+      const closeUp=state.mode==='solo' && this.marchPose && !this.calmRoundView &&
+        frameIncomingRound(this.camera,this.incomingRound,sim.world);
+      this.bodyRig.setEyeView(!closeUp && !glide && (this.eyeView || this.cameraInsidePlayer), this.camera);
+    }
     return true;
   }
   protected override presentVehicle(
@@ -530,7 +539,7 @@ export class StreetRenderer extends CityRenderer {
     const refreshLoot = performance.now();
     if (this.simulation && refreshLoot - this.lootAt >= 100) {
       this.lootAt = refreshLoot;
-      this.bodyRig.syncLoot(this.simulation.loot.filter(l=>!l.collected&&(l.x-this.simulation!.player.x)**2+(l.z-this.simulation!.player.z)**2<90**2).sort((a,b)=>((a.x-this.simulation!.player.x)**2+(a.z-this.simulation!.player.z)**2)-((b.x-this.simulation!.player.x)**2+(b.z-this.simulation!.player.z)**2)).slice(0,24), this.simulation.claimed);
+      this.bodyRig.syncLoot(this.simulation.streetKitOnly ? [] : this.simulation.loot.filter(l=>!l.collected&&(l.x-this.simulation!.player.x)**2+(l.z-this.simulation!.player.z)**2<90**2).sort((a,b)=>((a.x-this.simulation!.player.x)**2+(a.z-this.simulation!.player.z)**2)-((b.x-this.simulation!.player.x)**2+(b.z-this.simulation!.player.z)**2)).slice(0,24), this.simulation.claimed);
     }
   }
   override render(state: State | null, id: string, dt: number, lobby: boolean) {
@@ -588,7 +597,7 @@ export class StreetRenderer extends CityRenderer {
     // A user-approved cosmetic guest appears only at the recreational court,
     // with no simulation ID, and only in peaceful unarmed free roam.
     const guestDistance=p?Math.hypot(p.x-WEST_COURT.x,p.z-WEST_COURT.z):Infinity;
-    if(this.venueGuest&&guestDistance>48){this.venueGuest.dispose();this.venueGuest=undefined;}
+    if(this.venueGuest&&guestDistance>48){this.venueGuest.dispose();this.venueGuest=undefined;this.mediaGroup?.dispose();this.mediaGroup=undefined;}
     if(this.venueGuest||guestDistance<24){
       const sim=this.simulation;
       const calm=!!state&&!!p&&guestDistance<24&&!state.effects.some(e=>Math.hypot(e.x-WEST_COURT.x,e.z-WEST_COURT.z)<30)&&
@@ -604,6 +613,22 @@ export class StreetRenderer extends CityRenderer {
       }
       const anchors=permitted&&sim&&this.venueGuest?guestAnchors(sim.world,groundHeight,this.venueGuest.count,clear):null;
       this.venueGuest?.update(permitted,anchors,state?.elapsed||0,!!this.reduceMotion?.matches);
+      // Keep the leisure group entirely outside encounters, targets and
+      // network state. Each companion needs their own clear patch of paving.
+      if(this.venueGuest?.meetsFriends && this.venueGuest.group.visible && sim && state && p){
+        if(!this.mediaGroup){
+          this.mediaGroup=new VenueMediaGroup();
+          this.scene.add(this.mediaGroup.group);
+        }
+        this.mediaGroup.update(anchors?.[0]??null,state.elapsed,!!this.reduceMotion?.matches,
+          index=>this.humans.venueCitizen(index),(x,z)=>{
+            if(Math.hypot(p.x-x,p.z-z)<.85 ||
+               state.npcs.some(n=>Math.hypot(n.x-x,n.z-z)<1.1) ||
+               state.traffic.some(c=>Math.hypot(c.x-x,c.z-z)<2.5))return null;
+            const base=groundHeight(x,z),y=sim.world.surface(x,z,base+.35);
+            return Math.abs(y-base)<.35 && sim.world.clearance({x,y:y+.02,z},1.95,.47) ? y : null;
+          });
+      }else if(this.mediaGroup)this.mediaGroup.group.visible=false;
     }
     this.details.update(
       state?.elapsed || 0,
@@ -650,6 +675,7 @@ export class StreetRenderer extends CityRenderer {
   override destroy() {
     if (this.disposed) return;
     this.venueGuest?.dispose();this.venueGuest=undefined;
+    this.mediaGroup?.dispose();this.mediaGroup=undefined;
     this.entrance?.dispose();
     this.pyramidCrown?.dispose();
     this.pyramidCrown=undefined;

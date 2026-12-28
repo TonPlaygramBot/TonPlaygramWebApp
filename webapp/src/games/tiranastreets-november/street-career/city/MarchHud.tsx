@@ -46,7 +46,7 @@ export function MarchBanner({game, march, hall}: Props & {hall?:{name:string;ent
   </section>;
 }
 
-type Bag=Pick<March,'kit'|'ammo'|'busy'>;
+type Bag=Pick<March,'kit'|'ammo'|'busy'|'throwSeconds'>;
 const count = (march:Bag, kind:March['kit']) => kind === 'pad' ? '∞' : march.ammo[kind];
 
 // Reuse Career's quick rail and thumb layout. The event inventory belongs to
@@ -67,11 +67,11 @@ export function MarchGear({game, march, street=false}: {game:StreetCareerRuntime
   return <div className="ts-weapon-switcher ts-weapon-quickhud tsc-carried-gear">
     <section aria-label="Revolucion gear" className="tsc-carried-panel">
       <strong className="tsc-carried-count">
-        {items[march.kit].title} · {count(march, march.kit)} · {march.busy ? 'In use' : ready ? 'Hold + drag' : 'Switch gear'}
+        {items[march.kit].title} · {count(march, march.kit)} · {march.throwSeconds ? `Lësho · ${march.throwSeconds}s` : march.busy ? 'In use' : ready ? 'Hold + drag' : 'Switch gear'}
       </strong>
       <div className="ts-weapon-rail" role="group" aria-label="Revolucion quick select">
         {street && <button type="button" aria-label="Return to Career gear" className="ts-weapon-all tsc-switch-kit"
-          onClick={()=>game.toggleStreetKit()}><span aria-hidden="true">⇄</span><small>Gear</small></button>}
+          onClick={()=>game.toggleStreetKit()}><span aria-hidden="true">⇄</span><small>Hands</small></button>}
         {swapOrder.map((kind, i)=>{
           const {icon: Icon, title} = items[kind];
           const ammo = count(march, kind);

@@ -1,3 +1,5 @@
+import {throwSeconds} from '../../revolucion/festivalIgnition.mjs';
+import { districts } from '../../revolucion/districtLocations.mjs';
 import type { StreetRenderer } from '../StreetRenderer';
 import type { StreetSimulation, StreetIntent } from '../StreetSimulation.mjs';
 import type { Point } from '../../shared/engine.mjs';
@@ -13,7 +15,7 @@ export type MarchStatus = {
   serial:number; district:number; name:string; phase:'gathering'|'riot'|'recovery'; distance:number;
   joined:boolean; escorted?:boolean; canJoin:boolean; loading:boolean; near:boolean; rounds:number;
   progress:number; targetDistance?:number; target?:Point & {id:string;name:string};
-  hint?:string; kit:Kit; ammo:Record<string,number>; health:number; stamina:number; busy:boolean;
+  hint?:string; kit:Kit; ammo:Record<string,number>; health:number; stamina:number; busy:boolean; throwSeconds?:number;
 };
 
 const load = async () => {
@@ -24,9 +26,10 @@ const load = async () => {
 };
 
 // One cast, one camera and one interactive street. Adjacent streets borrow
-// the same pose atlas and vehicle geometry. Other unexpired visits sleep.
+// the same pose atlas and vehicle geometry. Offscreen districts sleep until disposal.
 export class CareerDistricts {
   private flow?:ReturnType<CareerMarch['createFlow']>;
+  private readonly patrolHits={rubber:0,canister:0};
   private visits = new Map<number,CareerMarch>();
   private readonly nearby:CareerMarch[] = [];
   private readonly frames:District[] = [];
@@ -54,13 +57,14 @@ export class CareerDistricts {
   }
 
   private visit(site:Site, March:typeof CareerMarch) {
-    let march=this.visits.get(site.serial);
+    let march=this.visits.get(site.district);
     if (!march) {
       march=new March(site,this.renderer.quality==='battery'?30:60);
+      if (march.state.session?.field) march.state.session.field.patrolHits=this.patrolHits;
       if (this.renderer.simulation) march.fitStreet(this.renderer.simulation.world);
-      this.visits.set(site.serial,march);
+      this.visits.set(site.district,march);
     }
-    march.event=site;
+    march.updateEvent(site);
     return march;
   }
 
@@ -103,8 +107,6 @@ export class CareerDistricts {
   }
 
   private syncStreet(events:Site[], player:Point, site?:Site) {
-    for (const key of this.visits.keys())
-      if (!events.some(e=>e.serial===key)) this.visits.delete(key);
     if (!site) {
       if (this.site) this.clear();
       return;
@@ -183,6 +185,7 @@ export class CareerDistricts {
   // A held control must be lifted before firing the Career weapon again.
   filter(intent:StreetIntent) {
     if (!intent.fire) this.suppressed=false;
+    else if (this.active?.joined && this.active.state.session?.field?.player.rescue) this.suppressed=true;
     if (this.suppressed) intent.fire=false;
     const m=this.active;
     if (!m?.joined) return;
@@ -285,7 +288,10 @@ export class CareerDistricts {
     const m=this.active;
     if (!this.view || !m) return;
     const v=m.state.duel.player;
-    this.renderer.marchPose=m.joined ? {hands:m.hands(),escort:m.escortPose(),guard:!!v.guard,fall:v.fall,health:v.health} : undefined;
+    const body=m.state.player;
+    const retreat=m.state.session?.field?.player.rescue==='retreat' && (body.vx || body.vz) ?
+      {speed:Math.hypot(body.vx,body.vz),yaw:Math.atan2(-body.vx,-body.vz)+districts[m.event.district].yaw} : undefined;
+    this.renderer.marchPose=m.joined ? {retreat,hands:m.hands(),escort:m.escortPose(),guard:!!v.guard,fall:v.fall,health:v.health} : undefined;
     if (this.flow?.walkers.length) this.view.update(m.state,dt,m.joined,this.frames,this.flow.walkers);
     else this.view.update(m.state,dt,m.joined,this.frames);
   }
@@ -300,6 +306,10 @@ export class CareerDistricts {
       e.phase==='gathering' ? 'The crowd is gathering' :
       !m?.joined ? (!canVisit?'Approach on foot':this.optedOut===e.district?'Watching · Join to return':'Walk into the crowd to take part') :
       m.escorted ? 'Escorted to the van' :
+      u?.field?.player.rescue==='retreat' ? 'Moving to the ambulance' :
+      u?.field?.player.rescue==='treatment' ? 'Receiving first aid' :
+      u?.field?.player.rescue==='aboard' ? 'In the ambulance' :
+      u?.field?.player.rescue ? 'Waiting for medical assistance' :
       s?.contact.risk ? 'Hold Guard · break contact' :
       s?.duel.messageTime ? s.duel.message :
       u?.crowd.line?.notice ? u.crowd.line.notice :
@@ -310,7 +320,7 @@ export class CareerDistricts {
       distance:m?.joined && target ? meters(player,target) : marchDistance(e,player),joined:!!m?.joined,escorted:!!m?.escorted,loading:this.preparing,
       canJoin:!m?.joined && canVisit && this.eligible(player),rounds:u?.rounds??0,progress:u?.progress??0,
       near:!!u?.near,target,targetDistance:target?meters(player,target):undefined,hint,
-      kit:(m?.kit??'chalk') as Kit,ammo:{...v?.ammo},health:v?.health??100,stamina:s?.stamina??100,busy:!!v?.action};
+      kit:(m?.kit??'chalk') as Kit,ammo:{...v?.ammo},health:v?.health??100,stamina:s?.stamina??100,busy:!!v?.action,throwSeconds:throwSeconds(v?.action)};
   }
 
   clear() {

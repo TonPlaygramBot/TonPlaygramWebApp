@@ -1,4 +1,5 @@
 import type {CareerKit} from './city/CareerKit';
+import {incomingRound,roundClock} from './city/rubberRoundPresentation.mjs';
 import {CareerDistricts,type MarchStatus} from './city/CareerDistricts';
 import {ECONOMY_PROPERTIES} from './cityEconomyCatalog.mjs';
 import {CityMarkers} from './city/CityMarkers';
@@ -36,7 +37,6 @@ import { WEAPONS, WEAPON_BY_ID, STARTER_WEAPON, ensureStarterWeapons } from '../
 import {loadWeaponStoreAccount,type WeaponStoreAccount,type PackReceipt} from '../weaponStoreApi';
 import {saveCareerPack} from './packDelivery.mjs';
 import {careerStorage,matchesCareerAccount,selectedCareerAccount} from './careerStorage.mjs';
-import {applyStartingLoadout,selectedStartingLoadout,DEFAULT_LOADOUT} from '../startingLoadout.mjs';
 import { collideDetailPosts } from '../../tirana-street-detail/sharedRoadDetails.mjs';
 import { CityAudio } from '../audio';
 import { StreetRenderer } from './StreetRenderer';
@@ -59,7 +59,6 @@ import {buildMapGraph,findMapRoute} from '../map/mapCore.mjs';
 type Destination = Point & {name:string;id?:string;available?:boolean};
 import {
   createCampaign,
-  STREET_SAVE_KEY,
   type StreetProfile,
   type StoragePort
 } from './campaignCore.mjs';
@@ -299,6 +298,8 @@ export class StreetCareerRuntime {
         if (action === 'pause') {
           this.pause();
           this.openPanel('journal');
+        } else if (this.simulation.streetKitOnly && (action==='arsenal'||action==='holster')) {
+          this.toggleStreetKit();
         } else if (action === 'arsenal') {
           this.pause();
           this.openPanel('arsenal');
@@ -312,10 +313,7 @@ export class StreetCareerRuntime {
       campaign.apply(this.state.players.local, this.profile.loadout);
       ensureStarterWeapons(this.state.players.local);
     }
-    let savedCareer=true;
-    try{savedCareer=!!this.storage?.getItem(STREET_SAVE_KEY);}catch{/* preserve uncertain saves */}
-    const freshKit=!royalePreview&&!savedCareer&&!this.storyPreview&&!this.profile.active&&!this.profile.explore&&!this.profile.completed.length;
-    if(freshKit)applyStartingLoadout(this.state.players.local,selectedStartingLoadout()||DEFAULT_LOADOUT,true);
+    this.simulation.holsterLegacyWeapon();
     this.profile.loadout=campaign.saveExplore(this.profile,this.state.players.local).loadout;
     this.simulation.body.combat = this.state.players.local.weapon?'ready':'unarmed';
     if (this.profile.active && !this.storyPreview)
@@ -422,7 +420,8 @@ export class StreetCareerRuntime {
   }
   /** Construction and full world resets share the preview activity gate. */
   private createSimulation() {
-    return new StreetSimulation(this.state,undefined,{civicWalk:!this.storyPreview&&!this.royalePreview});
+    const career=!this.storyPreview&&!this.royalePreview;
+    return new StreetSimulation(this.state,undefined,{civicWalk:career,streetKitOnly:career});
   }
   private newRun(id: string, difficulty: string, restore = false) {
     this.s65Trip?.reset();
@@ -507,6 +506,7 @@ export class StreetCareerRuntime {
     if(this.state.players.local.health<=0 || this.state.players.local.arrest)this.newRun(FREE_ROAM.id,'normal');
     else this.switchMission(FREE_ROAM.id,'normal');
     campaign.apply(this.state.players.local,this.profile.loadout);
+    this.simulation.holsterLegacyWeapon();
     if(this.owner)this.grantWeapons([...this.ownedWeapons],this.owner);
     rollbackPickupState(this.simulation,this.profile.worldPickups);
     this.persist();
@@ -681,7 +681,7 @@ export class StreetCareerRuntime {
   }
   carryWeapon(index:number,id:string) {
     const p=this.state.players.local;
-    if(this.storyPreview||this.disposed||!this.ready||this.paused||p.health<=0||p.finished||p.failed||
+    if(this.simulation.streetKitOnly||this.storyPreview||this.disposed||!this.ready||this.paused||p.health<=0||p.finished||p.failed||
        this.simulation.lanaSki?.current||this.simulation.arrest.locked||this.simulation.arrest.resisting||
        this.simulation.body.action||p.carId||p.aircraftId)return false;
     if(!assignCarriedSlot(p,index,id,WEAPON_BY_ID))return false;
@@ -693,7 +693,7 @@ export class StreetCareerRuntime {
   action(action: string, targetId?: string | null) {
     if (this.marches?.active?.escorted) return false;
     if (this.marches?.joined && /^(?:equip:|buy:|aim$|guard$|punch$|kick$|reload$|holster$|fire$)/.test(action)) return false;
-    if (this.streetKit?.active && /^(equip:|holster$|buy:)/.test(action)) this.holsterStreetKit();
+    if (this.simulation.streetKitOnly && /^(?:equip:|buy:|aim$|reload$|holster$|fire$|detonate$|flight-lock$)/.test(action)) return false;
     if (this.storyPreview && /^(buy:|equip:)/.test(action)) return false;
     if (this.disposed || !this.ready) return false;
     if(action==='royale-cue-ally'){
@@ -813,8 +813,9 @@ export class StreetCareerRuntime {
     if (this.streetKit || this.loadingKit || Date.now()<this.retryKitAt) return;
     this.loadingKit=true;
     void import('./city/CareerKit').then(({CareerKit})=>{
-      if (this.disposed || this.state.missionId!==FREE_ROAM.id) return;
+      if (this.disposed || !this.simulation.streetKitOnly) return;
       const bag=this.streetKit=new CareerKit(this.renderer);
+      this.simulation.streetKit=bag;
       if (this.marches?.joined && this.marches.active) {
         const m=this.marches.active;
         bag.kit=m.kit;
@@ -848,6 +849,7 @@ export class StreetCareerRuntime {
   private cityState?:State;
   private updateDistricts() {
     if (this.royalePreview || this.storyPreview) return;
+    this.prepareStreetKit();
     if (this.state.missionId !== FREE_ROAM.id) {
       if (this.cityMarkers) this.cityMarkers.group.visible = false;
       if (this.cityState) applyCityTraffic(this.cityState, []);
@@ -858,7 +860,6 @@ export class StreetCareerRuntime {
     this.cityAt = this.state.elapsed + .75;
     this.cityState = this.state;
     const now = Date.now();
-    this.prepareStreetKit();
     this.marches ??= new CareerDistricts(this.renderer);
     const events=this.marches.sync(openCityEvents(now,this.profile.city),this.state.players.local);
     if (this.destination?.id?.startsWith('march-')) {
@@ -913,6 +914,15 @@ export class StreetCareerRuntime {
     this.emit();
     return true;
   }
+  private get canCarryKit() {
+    const sim=this.simulation,p=sim.player;
+    // Kit selection is an on-foot action, including during city jobs and
+    // inside buildings. District participation keeps its own stricter gate.
+    return this.ready && !this.disposed && sim.streetKitOnly && this.state.phase==='active' &&
+      p.health>0 && !p.failed && !p.finished && !p.carId && !p.aircraftId && !sim.lanaSki?.current &&
+      (!p.arrest || p.arrest.phase==='pursuit') && sim.body.interaction==='free' &&
+      !sim.body.resting && !sim.access.travel && !sim.access.binoculars && !sim.access.parachute.open;
+  }
   private get canMarch() {
     const p=this.state.players.local;
     return this.canVisit && !p.carId && !p.aircraftId && (!p.arrest || p.arrest.phase==='pursuit') && p.health>0 &&
@@ -953,7 +963,7 @@ export class StreetCareerRuntime {
   selectMarchKit(kind:string) {
     if (this.paused || this.disposed) return false;
     if (this.marches?.joined) return !!this.marches.active?.select(kind);
-    return this.canMarch && !!this.streetKit?.select(kind);
+    return this.canCarryKit && !!this.streetKit?.select(kind);
   }
   private stepSimulation(dt: number) {
     const p = this.state.players.local;
@@ -1054,7 +1064,7 @@ export class StreetCareerRuntime {
         );
       if (event.kind === 'dead' || event.kind === 'arrest-down')
         this.input.releaseAll();
-      if (event.kind === 'arsenal') {
+      if (event.kind === 'arsenal' && !this.simulation.streetKitOnly) {
         this.pause();
         this.openPanel('arsenal');
       }
@@ -1065,12 +1075,21 @@ export class StreetCareerRuntime {
       this.audio.street(event.kind,event.at);
     }
   }
+  private rubberFocus() {
+    const p=this.state.players.local;
+    if (!this.marches?.joined || this.royalePreview || this.storyPreview ||
+        this.paused || !this.ready || document.hidden || this.graphicsError ||
+        p.carId || p.aircraftId || p.health<=0) return null;
+    return incomingRound(this.marches.active,this.state.mode,this.renderer.calmRoundView);
+  }
+
   private loop = (now: number) => {
     if (this.disposed) return;
-    const dt = this.last
+    const delta = this.last
       ? Math.min(0.15, Math.max(0, (now - this.last) / 1000))
       : 0;
     this.last = now;
+    const dt=roundClock(this.rubberFocus(),delta);
     const p = this.state.players.local;
     if (!this.paused && this.ready) {
       if (this.simulation.body.resting && !this.allowRest) this.simulation.body.resting = false;
@@ -1133,6 +1152,9 @@ export class StreetCareerRuntime {
         if(this.clubDraw && this.paused) this.clubDraw(this.renderer.renderer, this.renderDelta);
         else {
           const dt=this.paused ? 0 : this.renderDelta;
+          // Resample after simulation so a dodge, impact or exit takes
+          // effect on the very next visible frame.
+          this.renderer.incomingRound=this.rubberFocus();
           this.marches?.draw(dt);
           this.streetKit?.draw();
           this.renderer.render(this.state,'local',dt,false);
@@ -1157,7 +1179,7 @@ export class StreetCareerRuntime {
     const match=this.royaleMatch,royale=match?.snapshot();
     this.publish({
       streetBag:this.streetKit?.status(),
-      kitAvailable:!!this.streetKit && this.canMarch,
+      kitAvailable:!!this.streetKit && this.canCarryKit,
       march:this.marches?.status(this.state.players.local,this.canMarch),
       economy: this.simulation.economy,
       radio: this.radio.snapshot(),

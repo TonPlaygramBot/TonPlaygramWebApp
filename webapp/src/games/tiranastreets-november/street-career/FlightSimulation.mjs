@@ -32,6 +32,7 @@ export class FlightSimulation {
     const extra=sites.map((site,i)=>{const roofY=sim.world.surface(site.x,site.z);return {id:`tirana-rooftop-helicopter-${i+2}`,...site,kind:'helicopter',roofAccess:true,homeX:site.x,homeZ:site.z,roofY,y:roofY+.65,careerManaged:true,heading:Math.PI,speed:0,verticalSpeed:0,pilot:null,airborne:false,nextMissile:0,health:220,missiles:0,civilian:true,roll:0,pitch:0};});
     sim.state.helicopters=[h,...extra].filter(Boolean);
     this.aircraft = [...sim.state.helicopters,sim.state.jet];
+    if (sim.streetKitOnly) for (const aircraft of this.aircraft) aircraft.civilian = true;
     this.view='pilot';
     this.lock={enabled:false,targetId:null,progress:0,label:'',distance:0};
     this.lockCheck=0;
@@ -176,6 +177,6 @@ export class FlightSimulation {
   objective() {
     const a=this.current;
     return a ? {title:`${a.kind==='jet'?'Fighter jet':'Helicopter'} · ${Math.round(a.y-groundHeight(a.x,a.z))} m`,
-      detail:`${a.civilian?'Commercial helicopter':a.missiles+' missiles'} · Stick steers and moves · UP / DOWN altitude · ${a.civilian?'HOVER holds position':'LOCK tracks a vehicle in the reticle'}`,training:false} : null;
+      detail:`${a.civilian?'Unarmed aircraft':a.missiles+' missiles'} · Stick steers and moves · UP / DOWN altitude · ${a.civilian?'HOVER holds position':'LOCK tracks a vehicle in the reticle'}`,training:false} : null;
   }
 }

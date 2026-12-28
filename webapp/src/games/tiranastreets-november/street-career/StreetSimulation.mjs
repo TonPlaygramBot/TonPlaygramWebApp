@@ -9,7 +9,7 @@ import {MarketDelivery} from './marketDelivery.mjs';
 import {BuildingAccessSimulation} from './BuildingAccessSimulation.mjs';
 import {CityEconomySimulation} from './CityEconomySimulation.mjs';
 import {ReneaResponseSimulation} from './ReneaResponseSimulation.mjs';
-import {PolicePursuit} from './PolicePursuit.mjs';
+import {PolicePursuit, isOfficer} from './PolicePursuit.mjs';
 import {ArrestSimulation} from './ArrestSimulation.mjs';
 import {createMissionDirector, extractionSeconds, operationEscapeSeconds, recoverOperationIntel, updateMissionDirector} from './missionDirectorCore.mjs';
 import {operationTarget} from './operationRoute.mjs';
@@ -81,8 +81,14 @@ export const TUTORIAL = [
 /** Owns player intent, action timelines and adapters into the existing city loop.
  * All timers are simulation seconds; presentation never commits gameplay. */
 export class StreetSimulation {
-  constructor(state, world, {civicWalk=true}={}) {
+  constructor(state, world, {civicWalk=true, streetKitOnly=false}={}) {
     this.state = state;
+    // Local Career owns this policy. The shared city engine, story preview
+    // and Battle Royale continue to use their original equipment.
+    this.streetKitOnly = streetKitOnly && state.mode === 'solo';
+    if (this.streetKitOnly) {
+      for (const npc of state.npcs) if (isOfficer(npc)) npc.weapon = null;
+    }
     if (world === undefined) {
       world = new StreetWorld(undefined,true,state.mode);
       if (civicWalk && state.mode === 'solo' && state.missionId === FREE_ROAM.id) {
@@ -116,6 +122,7 @@ export class StreetSimulation {
     this.arrest = new ArrestSimulation(this);
     this.throwables = new ThrowableSimulation(this);
     this.equipment = new EquipmentSimulation(this);
+    this.holsterLegacyWeapon();
     this.body.combat = this.player.weapon ? 'ready' : 'unarmed';
     this.job = {
       parcel: false,
@@ -157,7 +164,10 @@ export class StreetSimulation {
           ),
         firePlayer: () => this.fire(),
         fireNPC: (n,p,scale) => this.fireNPC(n,p,scale),
-        officerAction: (n,p,dt,env) => this.arrest.officer(n,p,dt,env),
+        // The city hook runs after injury/traffic handling and before
+        // ranged tactics for any hostile actor with an active target.
+        officerAction: (n,p,dt,env) => this.streetKitOnly && n.kind==='gang'
+          ? this.crewAction(n,p,dt,env) : this.arrest.officer(n,p,dt,env),
         damageAmount: (target, amount, attacker) =>
           this.guardDamage(target, amount, attacker),
         onDamage: (target, attacker) => this.damaged(target, attacker),
@@ -166,7 +176,21 @@ export class StreetSimulation {
       }
     };
   }
+  holsterLegacyWeapon() {
+    if (!this.streetKitOnly) return;
+    const p = this.player, b = this.body;
+    // Old checkpoints may select a gun. Preserve its slot, ownership and ammo.
+    if (p.weapon) p.holsteredWeapon = p.weapon;
+    p.weapon = '';
+    p.reloadAt = 0;
+    if (b.action?.kind === 'reload') b.action = null;
+    b.aim = false;
+    b.combat = 'unarmed';
+  }
   placeMissionCrew() {
+    if (this.streetKitOnly && this.mission.type==='combat') {
+      for (const npc of this.state.npcs) if (npc.kind==='gang') npc.weapon=null;
+    }
     if(!this.mission.operation)return;
     const center=this.mission.combatZone,placed=[];
     const clear=q=>this.world.clearance({...q,y:groundHeight(q.x,q.z)+.08},1.78,.36)&&placed.every(n=>dist(n,q)>1.4);
@@ -194,6 +218,7 @@ export class StreetSimulation {
       if(car)this.marketDelivery.enter(car);
     }
     this.placeMissionCrew();
+    this.holsterLegacyWeapon();
     cancelActions(this.player,this.body);this.approved=-1;
     this.job={parcel:false,vehicleId:this.player.carId||null,defend:0,stage:0,tutorial:[...this.body.tutorial],director:createMissionDirector({lastHealth:this.player.health,lastDamageAt:this.player.lastDamage})};
     this.state.streetMission={id:this.mission.id,director:this.job.director};
@@ -267,6 +292,7 @@ export class StreetSimulation {
   }
   step(dt) {
     if (this.paused) return;
+    if (this.streetKitOnly && (this.player.weapon || this.player.reloadAt)) this.holsterLegacyWeapon();
     control(this.state, 'local', {
       ...this.intent,
       fire: !this.lanaSki?.current&&this.intent.fire,
@@ -345,7 +371,9 @@ export class StreetSimulation {
         const player=this.player;
         this.dispatch.tick(dt,player,player.carId ? s.cars.find(c=>c.id===player.carId) : null);
       }
-      this.reneaResponse.step(dt);
+      // Only the original ground roster responds. The helicopter would
+      // otherwise keep replacing casualties with new armed crews.
+      if (!this.streetKitOnly) this.reneaResponse.step(dt);
     }
     if(this.arrest.locked){this.lanaSki?.returnToBank();return;}
     const p = this.player,
@@ -712,7 +740,7 @@ export class StreetSimulation {
         90,
         'objective'
       );
-    for (const l of this.loot)
+    if (!this.streetKitOnly) for (const l of this.loot)
       if (!l.collected && !this.claimed.has(l.id) && (!l.expiresAt || l.expiresAt > this.state.elapsed)) {
         const w = WEAPON_BY_ID.get(l.weapon);
         const ammoOnly = l.kind === 'ammo', inventory = p.inventory[l.weapon];
@@ -758,7 +786,7 @@ export class StreetSimulation {
         { enabled: !reason, disabledReason: reason, side, occupied }
       );
     }
-    for(const shop of this.state.shops || [this.state.shop]){
+    if (!this.streetKitOnly) for(const shop of this.state.shops || [this.state.shop]){
       if(!shop || dist(p,shop)>9)continue;
       const inside = dist(p,shop)<4;
       const entrance = {x:shop.x,z:shop.z+(inside?0:3),y:inside?(shop.y??groundHeight(shop.x,shop.z))+.9:groundHeight(shop.x,shop.z+3)+.9};
@@ -895,7 +923,7 @@ export class StreetSimulation {
       );
       if (allowRest && !jump.enabled && !reason && this.canRest())
         list.push(b.resting ? a('rise', 'RISE') : a('rest', 'LIE DOWN'));
-      if (p.weapon && p.weapon!=='punch') {
+      if (!this.streetKitOnly && p.weapon && p.weapon!=='punch') {
         const w = WEAPON_BY_ID.get(p.weapon),
           inv = p.inventory[p.weapon];
         list.push(
@@ -925,10 +953,10 @@ export class StreetSimulation {
             'toggle'
           )
         );
-      list.push(
-        a('holster', p.weapon ? 'HOLSTER' : 'DRAW', true, '', 'toggle')
+      if (!this.streetKitOnly) list.push(
+        a('holster', p.weapon ? 'HOLSTER' : 'DRAW', true, '', 'toggle'),
+        a('detonate','DETONATE',this.equipment.charges.length>0)
       );
-      list.push(a('detonate','DETONATE',this.equipment.charges.length>0));
       const vault = planVault(this.world, {x:p.x,y:b.y,z:p.z}, b.yaw, b.height, () => this.cars());
       if (vault)
         list.push(a('vault', vault.climb ? 'CLIMB' : 'VAULT', true, !b.grounded ? 'Land first' : ''));
@@ -1139,7 +1167,35 @@ export class StreetSimulation {
       if(!p.weapon||p.weapon==='punch')this.arrest.resistHit(target);
     }
   }
+  crewAction(n,p,dt,env) {
+    const now=this.state.elapsed;
+    const goal=this.track(n,p);
+    if (!goal || p.arrest || p.carId || p.aircraftId) {
+      n.anim='idle';n.speed=0;
+      return true;
+    }
+    if (goal!==p || dist(n,p)>1.6 ||
+        Math.abs(this.body.y-groundHeight(n.x,n.z))>1 || !env.pursuit.canReach(n,p)) {
+      env.pursuit.move(n,goal,Math.min(3.8,Math.max(0,dist(n,goal)-1.1)*3),dt,env);
+      return true;
+    }
+    // Match the existing humanoid jab/cross cadence. A sidestep, cover or
+    // stagger interrupts the windup before the contact frame.
+    if (n.anim!=='fight') {
+      n.defenseStartedAt=now;
+      n.nextCounterAt=now+.3;
+    }
+    n.anim='fight';n.speed=0;
+    n.heading=Math.atan2(n.x-p.x,n.z-p.z);
+    if (now>=n.nextCounterAt) {
+      n.nextCounterAt+=.9;
+      n.punchedAt=now;
+      this.damage(p,6,n);
+    }
+    return true;
+  }
   fireNPC(n,p,scale=1) {
+    if (this.streetKitOnly) return;
     const now=this.state.elapsed,w=WEAPON_BY_ID.get(n.weapon);
     if(this.paused||this.player.arrest||!w||w.category==='melee'||n.health<=0||p.health<=0||now<(n.nextShot||0)||now<(n.hitUntil||0))return;
     if(n.loadedWeapon!==w.id){n.loadedWeapon=w.id;n.rounds=w.magazine;n.reloadUntil=0;}
@@ -1172,6 +1228,7 @@ export class StreetSimulation {
     else if(hit.kind!=='air'){this.combat.emit('hit',hit.point,{objectId:hit.objectId,hitKind:hit.kind,nx:hit.normal?.x,ny:hit.normal?.y,nz:hit.normal?.z,weapon:w.id,owner:n.id});const car=cars.find(c=>c.id===hit.objectId);if(car)this.combat.damageVehicle(car,w.damage,n,'bullet');}
   }
   fire() {
+    if (this.streetKitOnly) return;
     const p = this.player,
       b = this.body,
       w = WEAPON_BY_ID.get(p.weapon),

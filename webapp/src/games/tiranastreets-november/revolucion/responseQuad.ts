@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { Batch } from './streetCoachwork';
-import { quadCentre } from './supportKart.mjs';
+import { quadCentre, pilotSeat, rearSeat } from './quadSeats.mjs';
 
 // The FNSH units use the existing district anchors. Everything below is in
 // metres along the centre of the saddle, facing local -Z.
@@ -8,8 +8,7 @@ const tyre=.324, axle=.727, track=.503;
 const rubber=0x151a20, dark=0x202934, steel=0x5a6975, silver=0xb3c2cf;
 const navy=0x102944, blue=0x1755a1, white=0xe5eff3;
 export const handle={x:.313,y:1.114,z:-.577};
-export const pilotSeat={y:.874,z:-.119,step:.315,footZ:-.253};
-export const rearSeat={y:1.039,z:.421,step:.414,footZ:.229};
+export { pilotSeat, rearSeat };
 
 // A deep sidewall, staggered tread blocks, recessed spokes and a centre
 // cap. This is the only tyre geometry built for all four wheel positions.
@@ -134,5 +133,5 @@ export function createResponseQuad(stripe:number) {
     for(const wheel of wheels) wheel.rotation.x=spin;
     lamp.material.color.setHex(away?0x263a56:aim>0?stripe:0x4278df);
   }
-  return {root,frame,move};
+  return {root,frame,move,paint};
 }

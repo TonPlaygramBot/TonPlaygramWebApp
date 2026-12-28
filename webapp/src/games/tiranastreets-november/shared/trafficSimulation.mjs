@@ -1,6 +1,6 @@
 import {byRoadStart} from './roadOrder.mjs';
 import {cityFleet} from '../../tirana-city-source/trafficFleet.mjs';
-import {trafficDiversions,openExits} from './trafficDiversions.mjs';
+import {trafficDiversions,openExits,diversionDistance} from './trafficDiversions.mjs';
 import {clearStreetPoint} from './streetSafety.mjs';
 import {roundaboutGap} from './junctionControl.mjs';
 import {scheduledActorStep} from './actorSchedule.mjs';
@@ -408,11 +408,20 @@ export function updateTraffic(state,dt,onImpact){
     if(through && avoid?.has(through))through=null;
     if(d<.35&&!through){
       const reserved=state.junctionReservations[car.next];if(reserved?.id===car.id)delete state.junctionReservations[car.next];
-      const old=car.node;car.node=car.next;
-      let options=plan && g.links[car.node].some(option=>avoid.has(option))
-        ? openExits(plan,g.links[car.node],old,bus) :
-        g.links[car.node].filter(e=>e.to!==old&&(!bus||e.busLane));
-      if(!options.length)options=g.links[car.node].filter(e=>!bus||e.busLane);
+      const old=car.node, exits=g.links[car.next];
+      const diverted=plan && exits.some(option=>avoid.has(option));
+      let options=diverted ? openExits(plan,exits,old,bus,car) :
+        exits.filter(e=>e.to!==old&&(!bus||e.busLane));
+      if(!options.length && diverted){
+        // Wait on the last legal edge. Never invent a reverse one-way edge
+        // or roll a new route seed every frame while the street is closed.
+        car.speed=car.vx=car.vz=0;
+        car.braking=true;
+        car.trafficReason='traffic-officer';
+        continue;
+      }
+      car.node=car.next;
+      if(!options.length)options=exits.filter(e=>!bus||e.busLane);
       const offset=nextRandom(car)%Math.max(1,options.length),local=vehicles.near(car.x,car.z,36);
       let next,cost=Infinity;
       for(let i=0;i<options.length;i++){
@@ -436,10 +445,14 @@ export function updateTraffic(state,dt,onImpact){
     // Drivers already committed to a closed approach stop short of the
     // officer. Don't trap a vehicle whose centre was inside when it closed.
     let diversionGap=Infinity;
-    const entry=plan && plan.blocked.get(e);
-    if(entry>0) {
-      const remaining=d-e.len*(1-entry);
-      if (remaining>=0) {
+    if (plan) {
+      let remaining=diversionDistance(plan,e,car,goal,d);
+      // A one-way feeder with no legal onward lane needs room for the
+      // whole vehicle before the junction, especially an articulated bus.
+      if (!through && d<32 && avoid.has(e) && !plan.blocked.has(e) &&
+          !openExits(plan,g.links[car.next],car.node,bus,car).length)
+        remaining=Math.min(remaining,d);
+      if (remaining<Infinity) {
         diversionGap=Math.max(0,remaining-vehicleSize(car).length*.5-.8);
         target=Math.min(target,Math.sqrt(4*diversionGap));
       }

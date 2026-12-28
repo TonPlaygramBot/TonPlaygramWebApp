@@ -8,7 +8,7 @@ import {GameModeBoundary} from '../shared/GameModeBoundary';
 import './player-picker.css';
 const PlayerPreview=lazy(()=>import('./PlayerPreview').then(m=>({default:m.PlayerPreview})));
 type Manifest={players:Record<string,unknown>};
-export function PlayerPicker({onStart,onBack}:{onStart:()=>void;onBack:()=>void}) {
+export function PlayerPicker({onStart,onBack,chooseWeapons=false}:{onStart:()=>void;onBack:()=>void;chooseWeapons?:boolean}) {
   const [step,setStep]=useState<'character'|'weapons'>('character');
   const scrollArea=useRef<HTMLDivElement>(null);
   useEffect(()=>{if(scrollArea.current)scrollArea.current.scrollTop=0;},[step]);
@@ -53,7 +53,12 @@ export function PlayerPicker({onStart,onBack}:{onStart:()=>void;onBack:()=>void}
     else if(loadout.length<3)setLoadout([...loadout,id]);
     else setMessage('Remove one selected weapon to choose another.');
   };
-  const start=()=>{if(!ready||!asset||!validStartingLoadout(loadout))return;selectPlayerAsset(asset);selectStartingLoadout(loadout);onStart();};
+  const start=()=>{
+    if(!ready||!asset||(chooseWeapons&&!validStartingLoadout(loadout)))return;
+    selectPlayerAsset(asset);
+    if(chooseWeapons)selectStartingLoadout(loadout);
+    onStart();
+  };
   return <GameModeBoundary onBack={onBack}><main className="tirana-player-picker" aria-label="Play Tirana 27 as Turi">
     <div ref={scrollArea} className="player-picker-scroll"><div className="player-picker-shell">
       <button className="player-back" onClick={step==='weapons'?()=>setStep('character'):onBack}>← Back</button>
@@ -93,7 +98,7 @@ export function PlayerPicker({onStart,onBack}:{onStart:()=>void;onBack:()=>void}
       </section>}
     </div></div>
     <footer className="player-picker-footer"><div className="player-picker-shell">
-      <button className="player-continue" disabled={!ready||(step==='weapons'&&!validStartingLoadout(loadout))} onClick={step==='character'?()=>setStep('weapons'):start}>{step==='character'?'Next · Choose weapons':`Continue as ${character.label} · ${loadout.length}/3`}</button>
+      <button className="player-continue" disabled={!ready||(step==='weapons'&&!validStartingLoadout(loadout))} onClick={chooseWeapons&&step==='character'?()=>setStep('weapons'):start}>{!chooseWeapons?`Continue as ${character.label}`:step==='character'?'Next · Choose weapons':`Continue as ${character.label} · ${loadout.length}/3`}</button>
     </div></footer>
   </main></GameModeBoundary>;
 }

@@ -52,7 +52,7 @@ export default function BlackwaterNovember() {
       <Link to="/games/tiranastreets/lobby">Return to Tirana 27 lobby</Link>
     </main>;
   }
-  if (!playerReady) return <PlayerPicker onStart={() => setPlayerReady(true)} onBack={onExit} />;
+  if (!playerReady) return <PlayerPicker chooseWeapons={royale || storyPreview} onStart={() => setPlayerReady(true)} onBack={onExit} />;
   if(royale&&RoyaleCity)return <GameModeBoundary onBack={onExit}>
     <Suspense fallback={<TiranaLoading onBack={onExit}/>}><RoyaleCity onExit={onExit}/></Suspense>
   </GameModeBoundary>;

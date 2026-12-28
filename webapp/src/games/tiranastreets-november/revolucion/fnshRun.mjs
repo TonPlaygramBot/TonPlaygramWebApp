@@ -1,3 +1,4 @@
+import { recognized } from './marchIdentity.mjs';
 import { unavailableOfficer } from './evacuation.mjs';
 
 const advanceTime=2.65, returnBy=6;
@@ -52,14 +53,23 @@ function start(crowd,frame,reactive,clear) {
   // Prefer front-row FNSH actors from the existing roster. Call a bay
   // attendant only if the free part of the line cannot make up the group.
   officers.sort((a,b)=>Number(a.fleetSlot>=0)-Number(b.fleetSlot>=0) || b.z-a.z || a.id-b.id);
+  // Select a witnessed offender before a closer bystander. Do not
+  // redirect the player camera or manufacture an arrest without contact.
+  const city=!!s.session.config?.career;
+  const incidents=new Set();
+  if (city && reactive) for (const e of s.duel.effects) {
+    if (e.age>=0 && e.age<.9 && e.author>=0 && e.kind!=='bloom' &&
+        (e.result==='hit' || e.result==='blocked') && crowd.agents[e.target]?.side<0)
+      incidents.add(e.author);
+  }
   const runners=[], seen=new Set();
   const limit=Math.ceil(crowd.agents.length/25)+(reactive ? 3 : 1);
   for (const a of officers) {
     let choice, best=Infinity;
     for (const p of walkers) {
       const dz=p.z-a.z, dx=p.x-a.x;
-      if (dz<1.35 || dz>10 || Math.abs(dx)>Math.min(4,dz) || seen.has(p.id)) continue;
-      const score=dz+Math.abs(dx)*1.35;
+      if (dz<1.35 || dz>(city ? 13 : 10) || Math.abs(dx)>Math.min(4,dz) || seen.has(p.id)) continue;
+      const score=dz+Math.abs(dx)*1.35-(incidents.has(p.id)?40:recognized(s,p)?20:0);
       if (score<best && clear(s,a,p)) { choice=p; best=score; }
     }
     if (!choice) continue;
@@ -87,7 +97,7 @@ function start(crowd,frame,reactive,clear) {
     if (!nearest || !clear(s,p,nearest)) continue;
     // Some of the front row hesitate and take only a half-step back.
     // Their own body, balance and contact clocks still decide the outcome.
-    if (seen.has(p.id) && (p===runners[0].choice || p.id%3===0)) {
+    if (seen.has(p.id) && (city ? incidents.has(p.id) : p===runners[0].choice || p.id%3===0)) {
       p.rush={role:'yield',x:p.x,z:Math.min(2.75,p.z+.48),delay:.18,speed:.76};
       clock.members.push(p.id);
       continue;

@@ -100,7 +100,7 @@ export function createTrucks(stage, district = -1, free = true, career = false) 
     ...bay, fixedPost, career, id: bay.model + (bay.reserveUnit ? '-2' : '-1'),
     fire: /** @type {ReturnType<typeof import('./vehicleFire.mjs').ignition>|null} */ (null),
     charred:false,
-    rescueJet: /** @type {{type:string,target:ReturnType<typeof import('./vehicleFire.mjs').ignition>,x:number,z:number,y:number,age:number}|null} */ (null),
+    rescueJet: /** @type {{type:string,target?:ReturnType<typeof import('./vehicleFire.mjs').ignition>,patient?:number,x:number,z:number,y:number,age:number}|null} */ (null),
     homeZ: bay.z, colour: 0, painted: false, energy: truckCapacity,
     formation: /** @type {{front:number,rear:number,goal:number,speed:number,holding:boolean}|null} */ (null),
     guardRun: /** @type {{span:number,start:number,progress:number,back:boolean}|null} */ (null),

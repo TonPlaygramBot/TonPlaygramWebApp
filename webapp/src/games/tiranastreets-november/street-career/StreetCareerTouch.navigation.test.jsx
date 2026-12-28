@@ -211,7 +211,7 @@ async function cityHud(run) {
   const root=createRoot(host);
   localPlayer={x:89,z:500,health:100,cash:0,armor:0,inventory:{}};
   const show=value=>act(()=>publish({
-    ready:true,paused:game.paused,assetErrors:[],body:{stamina:100},economy:{},objective:{title:'Explore'},
+    ready:true,paused:game.paused,kitAvailable:true,assetErrors:[],body:{stamina:100},economy:{},objective:{title:'Explore'},
     state:game.state,settings:{walkingView:'shoulder'},actions:[{id:'punch',label:'Punch',enabled:true,visible:true}],
     march:value
   }));
@@ -293,7 +293,8 @@ it('joins and leaves on the street with the same camera, joystick, inventory and
   expect(game.marchInput).toHaveBeenLastCalledWith('action',false);
   expect(input.touch).toMatchObject({y:1,fire:false});
   expect(byLabel('Punch')).toBeTruthy();
-  expect(byLabel('Manage carried gear')).toBeTruthy();
+  expect(byLabel('Manage carried gear')).toBeNull();
+  expect(byLabel('Use Revolucion gear')).toBeTruthy();
   expect(host.querySelector('.tsc-world')).toBe(camera);
   expect(game).toBe(runtime);
   key('KeyT');
@@ -440,10 +441,10 @@ it('swaps the free-roam bag and Revolucion rail without opening a mission, pausi
   globalThis.IS_REACT_ACT_ENVIRONMENT=true;
   const host=document.body.appendChild(document.createElement('div'));
   const root=createRoot(host);
-  localPlayer={x:1800,z:600,speed:0,health:100,cash:0,armor:0,inventory:{}};
-  const show=streetBag=>act(()=>publish({
+  localPlayer={x:1800,z:600,speed:0,index:0,health:100,cash:0,armor:0,inventory:{}};
+  const show=(streetBag,missionId)=>act(()=>publish({
     ready:true,body:{stamina:100},economy:{},objective:{title:'Explore'},kitAvailable:true,streetBag,
-    state:{elapsed:1,players:{local:localPlayer}},settings:{walkingView:'shoulder'},actions:[]
+    state:{missionId,elapsed:1,players:{local:localPlayer}},settings:{walkingView:'shoulder'},actions:[]
   }));
   try {
     await act(async()=>{root.render(<StreetCareerGame onExit={()=>{}}/>);});
@@ -465,8 +466,14 @@ it('swaps the free-roam bag and Revolucion rail without opening a mission, pausi
     expect(game.selectMarchKit).toHaveBeenLastCalledWith('flare');
     act(()=>host.querySelector('[aria-label="Return to Career gear"]').click());
     expect(game.toggleStreetKit).toHaveBeenCalledTimes(2);
+    localPlayer.inventory.ak47VolleyAttack={ammo:17,reserve:30};
+    localPlayer.carriedSlots=['ak47VolleyAttack',null,null];
     show();
-    expect(host.querySelector('[aria-label="Manage carried gear"]')).toBeTruthy();
+    expect(host.querySelector('[aria-label="Manage carried gear"]')).toBeNull();
+    expect(host.querySelector('[aria-label="Use Revolucion gear"]')).toBeTruthy();
+    show({kit:'ink',ammo:{chalk:6,ink:5,flare:2,nova:3,bloom:1},busy:false},chapter.id);
+    expect(host.querySelectorAll('button[data-kit]')).toHaveLength(6);
+    expect(host.querySelector('[data-action="march-fire"]')).toBeTruthy();
     expect(game.paused).toBe(false);
   } finally {
     act(()=>root.unmount());

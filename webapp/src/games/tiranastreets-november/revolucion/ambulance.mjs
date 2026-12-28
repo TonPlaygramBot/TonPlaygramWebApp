@@ -1,4 +1,5 @@
 import { cameraBlocked } from './arcadePhysics.mjs';
+import { routeToVan } from './custody.mjs';
 
 // Local street metres. The ambulance reverses into the stop, loads through
 // the rear and leaves along its approach instead of turning into the crowd.
@@ -12,6 +13,7 @@ const ease = (x, a, b) => {
 export function createAmbulance() {
   return {
     phase:'idle', patient:-1, loaded:false, age:0, x:0, z:0, yaw:0,
+    walkIn:false, treatment:0, stalled:0, path:/** @type {{x:number,z:number}[]} */([]),
     start:0, stop:0, door:0, direction:1, patientX:0, patientZ:0,
     cot:{x:0,y:0,z:0,yaw:0,carrying:false,fold:0}
   };
@@ -19,10 +21,10 @@ export function createAmbulance() {
 
 // Field teams retain their queue and decide when first aid is finished.
 // Capture the hand-off once. Later calls must not move this patient's bed.
-export function dispatchAmbulance(a, id, point) {
+export function dispatchAmbulance(a, id, point, walkIn=false) {
   if (a.phase!=='idle' || !Number.isInteger(id) || id < -1 ||
       !Number.isFinite(point?.x) || !Number.isFinite(point.z)) return false;
-  Object.assign(a,createAmbulance(),{phase:'arrive', patient:id, patientX:point.x, patientZ:point.z});
+  Object.assign(a,createAmbulance(),{phase:'arrive', walkIn, patient:id, patientX:point.x, patientZ:point.z});
   return true;
 }
 
@@ -37,9 +39,18 @@ function onRoute(p,x,lo,hi) {
 function chooseStop(s,a) {
   let best=Infinity;
   const field=s.session.field;
+  // A walking patient meets the existing crew behind the last visible
+  // marchers. Keep a clear approach from the entrance (+Z), even at Toptani.
+  if (a.walkIn) {
+    for (const p of s.session.crowd.agents) {
+      if (p.side===1 && !p.hidden && p.visible!==false && !p.held && !p.boarding)
+        a.patientZ=Math.max(a.patientZ,p.z+.9);
+    }
+  }
   for (const dir of [1,-1]) {
+    if (a.walkIn && dir<0) continue;
     const stop=a.patientZ+dir*stopOffset;
-    const distance=Math.min(10,dir>0 ? 9-stop : stop+71);
+    const distance=Math.min(10,a.walkIn ? 15-stop : dir>0 ? 9-stop : stop+71);
     if (distance<3) continue;
     const start=stop+dir*distance, rear=stop-dir*2.9, nose=start+dir*2.5;
     const lo=Math.min(rear,nose), hi=Math.max(rear,nose);
@@ -63,6 +74,10 @@ function chooseStop(s,a) {
       a.start=a.z=start;
       a.stop=stop;
     }
+  }
+  if (a.walkIn && Number.isFinite(best)) {
+    a.path=routeToVan(s,s.player,{x:a.x,z:a.stop-4.05});
+    if (!a.path.length) return false;
   }
   return Number.isFinite(best);
 }
@@ -94,6 +109,43 @@ function collect(a,t) {
   a.door=ease(t,arrival,2.04)*(1-ease(t,4.36,aboard));
 }
 
+// Track the player's actual progress; the host Career motor can veto
+// a requested step at a fence. Never warp through it or lock controls.
+function meetCrew(s,a,dt) {
+  const p=s.session.field.player, b=s.player;
+  a.z=a.start+(a.stop-a.start)*ease(a.age,0,arrival);
+  a.door=ease(a.age,arrival,arrival+.38);
+  yieldLane(s,a,dt);
+  const next=a.path[0];
+  if (next) {
+    const dx=next.x-b.x,dz=next.z-b.z,d=Math.hypot(dx,dz);
+    if (d<.09) a.path.shift();
+    else {
+      const moved=Math.hypot(b.x-a.patientX,b.z-a.patientZ);
+      a.stalled=moved<dt*.35 ? a.stalled+dt : 0;
+      a.patientX=b.x; a.patientZ=b.z;
+      const scale=Math.min(3.5, d/dt)/d;
+      b.vx=dx*scale; b.vz=dz*scale;
+      const q={x:b.x+b.vx*dt,z:b.z+b.vz*dt};
+      if (!cameraBlocked(s,b,q,.25)) Object.assign(b,q);
+      if (a.stalled<1.5 && a.age<35) return;
+      a.phase='idle';
+      return 'complete';
+    }
+  }
+  b.vx=b.vz=0;
+  if (a.path.length || a.age<arrival+.38) return;
+  a.phase='treatment';
+  p.rescue='treatment';
+  a.treatment+=dt;
+  a.door=1-ease(a.treatment,2,2.45);
+  a.z=a.stop+(a.start-a.stop)*ease(a.treatment,2.45,3.8);
+  if (a.treatment>=3.8) {
+    a.phase='idle';
+    return 'complete';
+  }
+}
+
 /** @returns {'boarded'|'complete'|undefined} */
 export function stepAmbulance(s,a,dt) {
   if (a.phase==='idle' || s.paused || s.outcome || s.tour?.walking || !(dt>0) || !Number.isFinite(dt)) return;
@@ -103,6 +155,7 @@ export function stepAmbulance(s,a,dt) {
     return 'complete';
   }
   a.age+=dt;
+  if (a.walkIn) return meetCrew(s,a,dt);
   const t=a.age+1e-8;
   if (t<arrival) {
     a.z=a.start+(a.stop-a.start)*ease(t,0,arrival);

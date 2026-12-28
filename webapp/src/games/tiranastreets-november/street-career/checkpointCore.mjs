@@ -161,6 +161,7 @@ export function restoreCheckpoint(sim, checkpoint, apply) {
   if(aircraft){q.y=checkpoint.aircraft.y;q.x=checkpoint.aircraft.x;q.z=checkpoint.aircraft.z;}
   if (!sim.world.clearance(q, aircraft?1.3:1.78,aircraft?1.5:.32)) return false;
   apply(p, checkpoint.player);
+  if (sim.streetKitOnly) sim.holsterLegacyWeapon();
   Object.assign(p, {
     x: q.x,
     z: q.z,

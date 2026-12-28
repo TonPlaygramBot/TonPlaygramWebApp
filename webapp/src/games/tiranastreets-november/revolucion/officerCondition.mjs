@@ -7,7 +7,7 @@ const fatigue = { pad:22, chalk:36, ink:36, bloom:16, flare:44, nova:24 };
 // 66 resolve, with a separate grace period and a lower exit threshold.
 const floor = 45;
 export const flareRetreat = 5.6;
-const burnDelay = 3;
+export const burnDelay = 3;
 const burnCost = 36;
 export const fireLimit = 3;
 export const novaBraceTime = .58;

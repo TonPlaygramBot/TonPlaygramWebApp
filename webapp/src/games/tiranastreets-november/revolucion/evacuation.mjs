@@ -1,5 +1,6 @@
 // Short, non-graphic recovery in Free Protest. All parties remain indexed
 // by the crowd. There are no temporary actors or timers outside its clock.
+import { requestRescue } from './fieldRescue.mjs';
 import { dropEquipment } from './equipmentDrops.mjs';
 import { canBoard, handoff, rendezvous, startBoarding, stepBoarding } from './vanBoarding.mjs';
 export { handoff };
@@ -11,7 +12,7 @@ const spacing=.78;
 const distance2=(a,b)=>(a.x-b.x)**2+(a.z-b.z)**2;
 
 export function rescueState() {
-  return {knockedOut:0, limping:false, supportGrip:0, equipmentDropped:false,
+  return {knockedOut:0, withdrawn:false, limping:false, supportGrip:0, equipmentDropped:false,
     legHit:/** @type {import('./arcadePhysics.mjs').LegHit|null} */(null),
     extraction:0, careTime:0, recruitAt:0, routeAge:0, delivered:false,
     boarding:0, shuttleSeat:false, shuttlePath:false, boardX:0, boardZ:0, boarded:false, leaving:false, boardRise:0, duck:0,
@@ -20,11 +21,17 @@ export function rescueState() {
 }
 
 export function unavailableOfficer(a) {
-  return !!(a?.limping || a?.knockedOut || a?.equipmentDropped || a?.evac || a?.boarding);
+  return !!(a?.mounted || a?.withdrawn || (a?.side<0 && a.rescue) || a?.limping || a?.knockedOut || a?.equipmentDropped || a?.evac || a?.boarding);
+}
+
+// Keep the struck leg even if the same hit exhausted the balance meter.
+// A helper may only start the limp after releasing the original patient.
+export function careerKneeHit(s,hit) {
+  return !!s.session?.config?.career && hit?.height<=.56;
 }
 
 export function legInjury(s,a,hit={side:1,height:.5,angle:0}) {
-  if (a?.unit==='fnsh') startRescue(s,a,hit);
+  if (a?.unit==='fnsh' || careerKneeHit(s,hit)) startRescue(s,a,hit);
 }
 
 export function knockDown(s,a) {
@@ -60,7 +67,8 @@ function startRescue(s,a,hit) {
 
 function free(a,s) {
   const c=s.contact,v=a.duel;
-  return a.side<0 && v && !v.gripHit && !a.boarding && !a.knockedOut && !a.limping && !a.held && !a.paired && !a.hidden && a.visible!==false &&
+  return a.side<0 && !a.mounted && !a.withdrawn && !a.rescue && v && !v.gripHit && !a.boarding &&
+    !a.knockedOut && !a.limping && !a.held && !a.paired && !a.hidden && a.visible!==false &&
     !a.extinguishing && !v.flareCue && !a.injury && !a.eyeSting && !a.slipping && !a.relocating && !a.divert && !a.lightStep &&
     !v.withdraw && !v.rejoin && !v.action && !v.stun && !v.fall && !v.reaction && !v.reach &&
     v.health>35 && a.stamina>18 && a.state!=='stumble' && a.state!=='recover' &&
@@ -82,7 +90,8 @@ function releaseCrew(p,agents,s=undefined) {
       // injured shoulder, including two contacts in the same fixed tick.
       interrupted=true;
       v.rejoin=0;
-      if (hit.head || v.fall) knockDown(s,a);
+      if (careerKneeHit(s,hit.legHit)) legInjury(s,a,hit.legHit);
+      else if (hit.head || v.fall) knockDown(s,a);
       else if (hit.legHit) legInjury(s,a,hit.legHit);
       // Give the interrupted carry one full recruitment cycle before
       // the newly injured helper can request the same colleagues.
@@ -168,7 +177,7 @@ function advance(p,agents,s,dt,rankZ) {
   }
   const sn=Math.sin(p.yaw), c=Math.cos(p.yaw);
   let together=true;
-  p.supportGrip=1;
+  p.supportGrip=p.crew.length ? 1 : 0;
   for (const id of p.crew) {
     const a=agents[id], g=a.lineGoal;
     g.x=p.x-spacing*c*a.evac.wing;
@@ -222,14 +231,29 @@ export function stepRescue(crowd,frame,dt,nearby,clear) {
     })) releaseCrew(p,crowd.agents,s);
     else if (!p.crew.length && crowd.tick>=p.recruitAt && p.extraction>2 && (crowd.tick+p.id)%8===0)
       recruit(crowd,p,s,nearby,clear);
-    const resting=p.crew.length && advance(p,crowd.agents,s,dt,rankZ);
+    const career=s.session.config?.career;
+    // Walk unaided only after giving a nearby shoulder the first chance.
+    // The rear-only route and the door queue stay the same in both cases.
+    const solo=career && p.limping && !p.crew.length && p.careTime>=1;
+    const resting=(p.crew.length || solo) && advance(p,crowd.agents,s,dt,rankZ);
     // Once the door is reserved, only its clock may release these actors,
     // including a group that reached the kerb on its last travel tick.
     if (p.boarding) continue;
     // The initial recovery window remains bounded if a team never gets
     // there. An established grip buys travel time, also bounded in case
     // a moving obstruction closes a previously clear route.
-    const travelling=!resting && p.crew.length && p.routeAge>0 && p.careTime<maxJourney;
+    const travelling=!resting && (p.crew.length || solo) && p.routeAge>0 && p.careTime<maxJourney;
+    // A destroyed van, a line already beyond the bay or a blocked carry
+    // must not turn into recovery on the spot or a walk back into the crowd.
+    if (career && (p.careTime>=maxJourney || p.careTime>=duration && (!travelling || s.duel.van?.charred))) {
+      if (requestRescue(s,p.id,'evacuation')) {
+        releaseCrew(p,crowd.agents);
+        p.limping=false;
+        p.legHit=null;
+        p.extraction=p.knockedOut=0;
+      } else p.extraction=Math.max(p.extraction,2.3);
+      continue;
+    }
     p.extraction=Math.max(travelling?2.3:0,p.extraction-dt);
     if (!p.limping) {
       p.knockedOut=p.extraction;
@@ -254,7 +278,8 @@ export function rescueVelocity(a,frame,dt) {
   if (!(dt>0)) return;
   const p=a.evac && (frame.blockers ?? frame.recovery)?.session.crowd.agents[a.evac.patient];
   const x=a.lineGoal.x-a.x,z=a.lineGoal.z-a.z;
-  const speed=Math.min(5,(p?3.65:a.limping?1.08:1.38)/Math.max(.01,Math.hypot(x,z)));
+  const walking=a.limping && !a.crew?.length ? .76 : 1.08;
+  const speed=Math.min(5,(p?3.65:a.limping?walking:1.38)/Math.max(.01,Math.hypot(x,z)));
   const mix=1-Math.exp(-12*dt);
   a.vx+=(x*speed-a.vx)*mix;
   a.vz+=(z*speed-a.vz)*mix;

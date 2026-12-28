@@ -463,7 +463,7 @@ export class MarchAudio {
         bed.start();
         this.artRequest = new AbortController();
         const {signal} = this.artRequest;
-        // Use the recorded blast on Flaka impacts only. Keep the generated
+        // Flaka and Career smoke grenades share this clip. Keep the generated
         // transient until decoding succeeds and for offline play.
         void this.loadRecording(ctx,signal,bombSound,3.3).then(buffer=>{
           if (buffer && !signal.aborted) this.clips.set('flare',buffer);

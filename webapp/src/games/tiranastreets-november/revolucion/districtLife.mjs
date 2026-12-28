@@ -7,6 +7,7 @@ import { createTrucks, moveTrucks } from './waterCycle.mjs';
 import { createField, resetField } from './fieldTeams.mjs';
 import { mediaBay } from './newsroom.mjs';
 import { custodyBayFor, vanPose } from './parkedVan.mjs';
+import { stepRescues } from './fieldRescue.mjs';
 import { recoverOfficer } from './officerCondition.mjs';
 import { toptaniIndex } from './toptani.mjs';
 import { openingFocus } from './crowdLayout.mjs';
@@ -60,7 +61,7 @@ export function leaveGathering(s) {
     v.action = null;
     v.brain = v.surge = undefined;
     v.reach = v.guard = v.yieldTime = v.panelHit = v.stun = v.reaction = v.slow = 0;
-    if (!a.knockedOut) v.fall=0;
+    if (!a.knockedOut && !a.rescue) v.fall=0;
     v.novaBrace = 0;
     v.prevX = v.prevZ = undefined;
     v.panelDown = false;
@@ -120,7 +121,7 @@ export function advanceDistrict(record, time, delta, visitor, driving) {
       a.duel.panelRest = Math.max(0,a.duel.panelRest-delta);
       a.duel.rest = Math.max(0,a.duel.rest-delta);
     }
-    if (!driving || a.boarding) continue;
+    if (!driving || a.boarding || a.rescue || a.withdrawn) continue;
     // People make space for a passing kart, including a slow or parked one.
     const dx = a.x - visitor.x, dz = a.z - visitor.z;
     const along = dx * visitor.dx + dz * visitor.dz;
@@ -134,10 +135,11 @@ export function advanceDistrict(record, time, delta, visitor, driving) {
   }
   // The neighbouring district has no live player, inputs or arrest owner.
   // Give its existing rescue team the district's own street and van.
-  const recovery=record.van ? {session:{crowd,field:record.field,mode:record.mode},duel:{van:record.van},
+  const recovery=record.van ? {session:{crowd,field:record.field,mode:record.mode,config:record.config},player:absent,duel:{van:record.van},
     trucks,elapsed:time,contact:{}} : undefined;
   stepCrowd(crowd,{mode:'free',stage:0,district:record.index,player:absent,camera:visitor,trucks,hazards:dry,recovery,
     focus:director.focus,event:director.event,tension:record.tension,time},delta);
+  if (recovery && record.config?.career) stepRescues(recovery,delta);
   direct(record,undefined,delta);
 }
 

@@ -196,11 +196,22 @@ export function createAmbulanceView(createPerson?: Factory) {
     }
     parked.update(a,time,calm);
     if (worker) worker.group.visible=false;
-    if (!createPerson || a.phase!=='collect' || a.door<.35) return;
+    const treating=a.phase==='treatment';
+    if (!createPerson || (!treating && a.phase!=='collect') || a.door<.35) return;
     if (!worker) {
       worker=createPerson('marcher',7);
       worker.outfit?.assign(7,true);
       group.add(worker.group);
+    }
+    if (treating) {
+      worker.group.visible=true;
+      worker.group.position.set(a.x+.73,0,a.z-4.05);
+      worker.group.rotation.y=PI/2;
+      care.aiding=.94;
+      const pose=worker.outfit?.volunteer;
+      if (pose) pose.pose(care,time,0,0,0,calm,false,true);
+      else worker.animate(time,0,0,-1,0,true,care.aiding);
+      return;
     }
     const c=a.cot;
     const step=1-T.MathUtils.smoothstep(Math.abs(c.z-a.z),2.51,3.08);

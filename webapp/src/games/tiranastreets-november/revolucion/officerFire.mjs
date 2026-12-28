@@ -1,4 +1,6 @@
-import { clearHose } from './arcadePhysics.mjs';
+import { requestRescue } from './fieldRescue.mjs';
+import { burnDelay } from './officerCondition.mjs';
+import { clearHose, clearOutlet } from './arcadePhysics.mjs';
 import { advanceFire } from './vehicleFire.mjs';
 import { readyTruck, suspendTruck, flowSeconds } from './waterCycle.mjs';
 import { unavailableOfficer } from './evacuation.mjs';
@@ -50,7 +52,8 @@ function crewResponse(s,roster,unit,dt) {
   helper.closing=false;
   const dx=helper.x-fire.x,dz=helper.z-fire.z;
   const c=Math.cos(fire.yaw),sn=Math.sin(fire.yaw);
-  const width=unit.halfWidth ?? 1.14, depth=unit.halfDepth ?? 3.19;
+  const width=unit.halfWidth ?? (unit.riders ? .68 : 1.14);
+  const depth=unit.halfDepth ?? (unit.riders ? 1.04 : 3.19);
   const u=Math.max(-width,Math.min(width,dx*c-dz*sn));
   const v=Math.max(-depth,Math.min(depth,dx*sn+dz*c));
   const x=fire.x+u*c+v*sn,z=fire.z+v*c-u*sn;
@@ -67,16 +70,60 @@ function crewResponse(s,roster,unit,dt) {
   return helper;
 }
 
+// A prolonged flame can use one parked outlet after the colleague's
+// initial response window. It never creates an offensive water patch.
+function officerResponse(s,roster,dt) {
+  const trucks=s.trucks ?? [];
+  for (const t of trucks) {
+    const id=t.rescueJet?.patient;
+    if (id==null) continue;
+    const p=roster[id];
+    if (!burning(p) || !t.water || !t.energy || t.fire || t.charred || t.offStreet ||
+        t.state!=='parked' || t.visible===false || square(t,p)>22**2 || !clearOutlet(s,p,t)) t.rescueJet=null;
+  }
+  for (const p of roster) {
+    if (p.side>0) break;
+    if (!(p.duel?.flareAge>=burnDelay) || !clear(p)) continue;
+    if (p.duel.flareCue>0) {
+      let source=trucks.find(t=>t.rescueJet?.patient===p.id);
+      if (!source) {
+        let best=22**2;
+        for (const t of trucks) {
+          const d=square(t,p);
+          if (d<best && !t.charred && readyTruck(t) &&
+              !s.hazards?.some(h=>h.type==='water' && h.source===t.model) && clearOutlet(s,p,t)) {
+            best=d;
+            source=t;
+          }
+        }
+        if (!source) continue;
+        source.rescueJet={type:'rescue',patient:p.id,x:p.x,z:p.z,y:1.25,age:0};
+      }
+      const jet=source.rescueJet;
+      jet.x=p.x;
+      jet.z=p.z;
+      const used=Math.min(dt,source.water*flowSeconds);
+      source.water=Math.max(0,source.water-used/flowSeconds);
+      jet.age+=used;
+      if (jet.age>=1.2-1e-9) p.duel.flareCue=0;
+      if (source.water<1e-8 || !p.duel.flareCue) source.rescueJet=null;
+    }
+    if (!p.duel.flareCue) requestRescue(s,p.id,'burn');
+  }
+}
+
 function vehicleResponse(s,roster,dt,personal,assigned) {
   const vans=s?.duel?.van, trucks=s?.trucks;
   const cars=s?.session?.field?.streetCars;
-  if (!trucks || !(cars?.some(c=>c.fire) || vans?.fire || vans?.custody?.fire || trucks.some(t=>t.fire || t.rescueJet))) {
+  const quads=s?.session?.field?.supportKarts;
+  if (!trucks || !(cars?.some(c=>c.fire) || quads?.some(k=>k.fire) || vans?.fire || vans?.custody?.fire ||
+      trucks.some(t=>t.fire || t.rescueJet?.target))) {
     // An unstreamed Career car can finish burning on the host clock.
     if (assigned) assigned.extinguishing=null;
     return;
   }
   // Jobs stay in the district, including Career's slower bystander ticks.
-  const units=[...trucks,vans,vans?.custody,...(cars ?? [])].filter(u=>u?.fire);
+  const units=[...trucks,vans,vans?.custody,...(cars ?? []),...(quads ?? [])].filter(u=>u?.fire);
   // Finish the current job before taking another. Array order can change
   // if a second fire starts on a truck earlier in the fleet.
   let assignment=assigned?.extinguishing?.vehicle;
@@ -124,7 +171,7 @@ function vehicleResponse(s,roster,dt,personal,assigned) {
       suspendTruck(unit,s.hazards ?? []);
     }
   }
-  for (const t of trucks) if (t.rescueJet && !units.some(u=>u.fire===t.rescueJet.target)) t.rescueJet=null;
+  for (const t of trucks) if (t.rescueJet && t.rescueJet.patient==null && !units.some(u=>u.fire===t.rescueJet.target)) t.rescueJet=null;
   for (const a of roster) if (a.extinguishing?.vehicle &&
       !units.some(u=>u.fire===a.extinguishing.vehicle)) a.extinguishing=null;
 }
@@ -132,17 +179,23 @@ function vehicleResponse(s,roster,dt,personal,assigned) {
 export function stepOfficerFire(crowd,frame,dt,visible) {
   if (!(dt>0) || frame.blockers?.paused) return;
   const s=frame.blockers, roster=crowd.agents;
+  const district=s ?? frame.recovery;
+  const career=district?.session?.config?.career;
+  if (career && !district.outcome && !district.tour?.walking) officerResponse(district,roster,dt);
+  // Don't interrupt an extinguisher if no working truck could take over.
+  const needsHelper=p=>burning(p) && !(career && p.duel.flareAge>=burnDelay &&
+    district.trucks?.some(t=>t.rescueJet?.patient===p.id));
   let helper, patient, first, assigned;
   for (const a of roster) {
     if (a.side>0) break;
-    if (!first && burning(a)) first=a;
+    if (!first && needsHelper(a)) first=a;
     if (!a.extinguishing) continue;
     if (a.extinguishing.vehicle) {
       assigned=a;
       continue;
     }
     const p=roster[a.extinguishing.target];
-    if (!helper && s && burning(p) && ready(s,a) && square(a,p)<12**2 && visible(s,a,p)) {
+    if (!helper && s && needsHelper(p) && ready(s,a) && square(a,p)<12**2 && visible(s,a,p)) {
       helper=a;
       patient=p;
     } else a.extinguishing=null;
@@ -157,7 +210,7 @@ export function stepOfficerFire(crowd,frame,dt,visible) {
     let nearest=10**2;
     for (const p of roster) {
       if (p.side>0) break;
-      if (!burning(p) || p.duel.flareCue<.7) continue;
+      if (!needsHelper(p) || p.duel.flareCue<.7) continue;
       for (const a of roster) {
         if (a.side>0) break;
         const distance=square(a,p);

@@ -1,3 +1,4 @@
+import {advanceGesture,beginIgnition,lighterPose,throwSeconds} from '../../revolucion/festivalIgnition.mjs';
 import { gripPoint, kits, startArcade } from '../../revolucion/arcade.mjs';
 import { arcadeGrip, inkGesture, novaFrame } from '../../revolucion/arcadeGrip.mjs';
 import { novaFlight, novaPulses, novaSkyHeight, pulseInterval } from '../../revolucion/nova.mjs';
@@ -12,6 +13,7 @@ export class CareerKitSimulation {
   constructor() {
     this.duel=startArcade(null,{officers:[],support:[],followers:[]});
     this.duel.pebbles=true;
+    this.duel.player.careerLighter=true;
     this.kit=/** @type {import('../../revolucion/arcade.mjs').Kit} */ ('chalk');
     this.ammo=this.duel.player.ammo;
     this.held=this.tap=this.suppressed=false;
@@ -25,7 +27,7 @@ export class CareerKitSimulation {
     return this.active || !!(d.shots.length || d.zones.length || d.effects.length);
   }
   status() {
-    return this.active ? {kit:this.kit,ammo:{...this.ammo},busy:!!this.duel.player.action} : undefined;
+    return this.active ? {kit:this.kit,ammo:{...this.ammo},busy:!!this.duel.player.action,throwSeconds:throwSeconds(this.duel.player.action)} : undefined;
   }
   select(kind) {
     if (!Object.hasOwn(kits,kind) || this.duel.player.action?.spent) return false;
@@ -81,12 +83,13 @@ export class CareerKitSimulation {
       const v=novaFrame(p);
       left={right:right.right+.32*v.right,height:right.height+.32*v.height,forward:right.forward+.32*v.forward};
     }
+    left=lighterPose(p.action,right,left) ?? left;
     return {right,left,open:!!p.action?.spent && p.selected!=='pad' && p.selected!=='nova'};
   }
   step(sim,dt) {
     if (sim.paused || !(dt>0) || !this.visible) return;
     const {player:p,body:b,state}=sim,d=this.duel;
-    if (state.mode!=='solo' || state.missionId!=='free-roam' || state.phase!=='active') {
+    if (state.mode!=='solo' || (!sim.streetKitOnly && state.missionId!=='free-roam') || state.phase!=='active') {
       this.holster();
       d.shots.length=d.effects.length=d.zones.length=0;
       return;
@@ -114,11 +117,12 @@ export class CareerKitSimulation {
     if (this.tap && !p.action && sim.body.stamina>=spec.cost && this.ammo[kind]!==0) {
       p.action={id:++d.serial,author:-1,kind,age:0,phase:'wind',time:this.elapsed,...spec,
         charge:0,spent:false,resolved:false,targets:[],hand:null,pulses:0};
+      beginIgnition(p);
       if (kind==='ink' || kind==='chalk') p.action.recovery=.14;
     }
     const a=p.action;
     if (!a) return;
-    a.age+=dt;
+    advanceGesture(a,this.held,dt);
     if (kind==='ink' && this.held && !a.spent) {
       a.age=Math.min(a.wind,a.age);
       a.charge=Math.min(1,a.charge+dt/.85);

@@ -171,7 +171,7 @@ type Unit = ReturnType<typeof createSupportKarts>[number];
 export function createResponseKartView(police:{responder():T.Group},kind:Unit['kind']) {
   const gas=kind==='gas';
   const stripe=gas ? 0x39d6cc : 0xffac21;
-  const {root,frame,move}=createResponseQuad(stripe);
+  const {root,frame,move,paint}=createResponseQuad(stripe);
   const seat={body:frame,yaw:0,steer:0,speed:0,time:0};
   const driver=police.responder(), operator=police.responder();
   root.name=gas?'FNSH · Gaz':'FNSH · Gomë';
@@ -184,7 +184,9 @@ export function createResponseKartView(police:{responder():T.Group},kind:Unit['k
   function update(k:Unit,calm:boolean,away:boolean) {
     root.position.set(k.x,0,k.z);
     root.rotation.y=k.yaw;
-    move(k.distance,calm,away,k.aim);
+    driver.visible=operator.visible=!k.disabled;
+    paint.color.setScalar(k.charred ? .095 : k.fire ? Math.max(.1,1-k.fire.age*.13) : 1);
+    move(k.distance,calm,away || k.disabled,k.aim);
     launcher(k,calm,away);
   }
   return {root,frame,update,detach(){

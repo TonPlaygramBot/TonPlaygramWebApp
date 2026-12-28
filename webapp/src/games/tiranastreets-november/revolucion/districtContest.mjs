@@ -25,7 +25,7 @@ function measure(s,zone,dt) {
   let march=0, police=0, m=0, p=0;
   zone.marchAway=zone.policeAway=0;
   for (const a of u.crowd.agents) {
-    if (a.helper) continue;
+    if (a.helper || a.mounted) continue;
     const value=contribution(a);
     if (a.side>0) {
       m++;

@@ -15,11 +15,15 @@ export { novaPulses, pulseInterval } from './nova.mjs';
 export const droneRestY = .43;
 const descent = .88;
 const settle = .24;
+// The district owns one flying slot and two replacements for this encounter.
+// Reuse the same scene object only after the falling wreck has settled.
+export const droneReserve = 2;
+export const droneDelay = 9;
 
 export function createDroneState(live) {
   return {
     x:0, y:5.1, z:-14, yaw:0, active:live, painted:false, energy:3,
-    flight:'hover', dropHeight:0, dropAge:0, dropX:0, drift:0, landedAt:-Infinity
+    flight:'hover', replacementsUsed:0, dropHeight:0, dropAge:0, dropX:0, drift:0, landedAt:-Infinity
   };
 }
 
@@ -44,12 +48,21 @@ function advanceDrop(d,dt) {
 }
 
 export function moveDrone(s,dt) {
-  if (!(dt>0)) return;
+  if (!(dt>0) || s.paused || s.outcome) return;
   const d=s.duel.drone;
   if (d.flight!=='hover') {
     const descending=d.flight==='falling';
     advanceDrop(d,dt);
     if (descending && d.flight!=='falling') d.landedAt=s.elapsed;
+    if (s.session.config?.career && d.flight==='grounded' && !d.energy &&
+        d.replacementsUsed<droneReserve && Number.isFinite(d.landedAt) &&
+        s.elapsed-d.landedAt>=droneDelay && !s.tour?.walking &&
+        s.session.director.event!=='disperse' && !(s.session.crowd.line?.time>0)) {
+      Object.assign(d,createDroneState(true),{
+        replacementsUsed:d.replacementsUsed+1,
+        x:d.replacementsUsed ? -7 : 7, y:11, z:-55
+      });
+    }
     return;
   }
   if (!d.active || !d.energy || d.painted) return;
@@ -57,7 +70,8 @@ export function moveDrone(s,dt) {
   const follow=1-Math.exp(-dt*1.45);
   d.x+=(Math.sin(s.elapsed*.47)*4.25-d.x)*follow;
   d.z+=(Math.max(-62,Math.min(-8,focus.z-4))-d.z)*follow;
-  d.y=5.1+.28*Math.sin(s.elapsed*2);
+  const hover=5.1+.28*Math.sin(s.elapsed*2);
+  d.y=d.replacementsUsed ? d.y+(hover-d.y)*follow : hover;
   d.yaw=s.elapsed*.56;
   // Turi can still see this flight when stepping just outside a gathering.
   // Keep its district copy current until the player joins another street.

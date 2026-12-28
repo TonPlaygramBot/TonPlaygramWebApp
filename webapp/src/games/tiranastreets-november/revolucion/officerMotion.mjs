@@ -51,7 +51,7 @@ export function stepOfficerMotion(a,c,dt,player) {
   if (rebase) m.sprint=m.stride=m.lateral=m.pivot=m.settle=0;
   const moving=grounded && !rebase && dist>.00001;
   if (!a.limping) m.limpDistance=0;
-  else if (moving && (a.supportGrip || a.boarding)) m.limpDistance+=dist;
+  else if (moving && (a.supportGrip || a.boarding || (a.routeAge && !a.crew?.length))) m.limpDistance+=dist;
   const speed=moving ? Math.min(dist/dt,Math.hypot(a.vx,a.vz)+.3) : 0;
   const sin=Math.sin(a.yaw), cos=Math.cos(a.yaw);
   const side=moving ? (dx*cos-dz*sin)/dist : 0;
@@ -108,12 +108,12 @@ export function officerCue(out,a,c,elapsed,calm) {
   if (out.legHit) {
     // Sit onto the sound leg, then hop in short steps. For the first
     // 60% of each step its boot travels back exactly as far as the body
-    // advances. Only move it forward while the colleague bears weight.
+    // advances. A walking helper limits this motion until the grip settles.
     out.bend=ramp(a.careTime/.18)*ramp(a.extraction/.55);
     if (!m || calm) return;
     const length=.56, phase=(m.limpDistance/length+.3)%1;
     const flight=Math.max(0,(phase-.6)/.4);
-    const stride=m.stride*out.bend*(a.boarding ? 1 : out.supportGrip);
+    const stride=m.stride*out.bend*(a.boarding || (a.routeAge && !a.crew?.length) ? 1 : out.supportGrip);
     out.plant=length*(phase-.3-ramp(flight))*stride;
     out.hop=Math.sin(Math.PI*flight)**2*stride;
     out.compress=Math.sin(Math.PI*Math.min(1,phase/.6))**2*stride;

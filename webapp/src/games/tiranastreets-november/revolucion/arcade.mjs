@@ -1,9 +1,12 @@
+import {beginIgnition, advanceGesture} from './festivalIgnition.mjs';
 // Color clash is opt-in. Its IDs are independent of street art, the shared
 // rally ball, and the save file. Positions are in the local street frame.
 import { noteHeat, noteIncident, regroupLoad } from './recovery.mjs';
 import { pressureOfficer, recoverOfficer } from './officerCondition.mjs';
 import { debit } from './impactCost.mjs';
-import { knockDown, legInjury, unavailableOfficer } from './evacuation.mjs';
+import { ignition } from './vehicleFire.mjs';
+import { seats, quadCentre } from './quadSeats.mjs';
+import { careerKneeHit, knockDown, legInjury, unavailableOfficer } from './evacuation.mjs';
 import { arcadeGrip } from './arcadeGrip.mjs';
 import { createVan } from './parkedVan.mjs';
 import { sweep, clearPath, exposedHelper } from './arcadePhysics.mjs';
@@ -31,7 +34,7 @@ export const kits = {
 };
 /** @typedef {keyof typeof kits} Kit */
 /** @typedef {{x:number,y:number,z:number}} Spot */
-/** @typedef {{id:number,author:number,kind:Kit,age:number,phase:'wind'|'active'|'follow'|'recover',charge:number,wind:number,active:number,follow:number,recovery:number,spent:boolean,resolved:boolean,targets:number[],time:number,hand:Spot|null,group?:boolean,round?:number,lead?:boolean,point?:Spot,combo?:number,pulses?:number,novaBeat?:number,volley?:{id:number,scored:boolean},variant?:'press'|'jab'|'feint'|'mist'}} Action */
+/** @typedef {{id:number,author:number,kind:Kit,age:number,ignition?:number,skin?:number,releasing?:boolean,phase:'wind'|'active'|'follow'|'recover',charge:number,wind:number,active:number,follow:number,recovery:number,spent:boolean,resolved:boolean,targets:number[],time:number,hand:Spot|null,group?:boolean,round?:number,lead?:boolean,point?:Spot,combo?:number,pulses?:number,novaBeat?:number,volley?:{id:number,scored:boolean},variant?:'press'|'jab'|'feint'|'mist'}} Action */
 /** @typedef {ReturnType<typeof pose>} ArcadePose */
 /** @typedef {{x:number,z:number,facing:number,life:number,panelZ?:number}} PaintMark */
 /** @typedef {{id:number,author:number,age:number,kind:Kit,material:string,result:string,dx:number,dz:number,target:number|null,time:number,points:number,novaBeat?:number,airburst?:boolean,head?:boolean,leg?:boolean,group?:boolean,pebble?:boolean,paint?:PaintMark,variant?:'press'|'jab'|'feint'|'mist',vehicle?:number,van?:boolean,drone?:boolean,obstacle?:number,panelReset?:boolean} & Spot} Effect */
@@ -43,7 +46,7 @@ const isFirst = s => s.session ? s.session.camera.kind === 'first' : s.view.enab
 
 export function pose(facing) {
   return {
-    selected: /** @type {Kit|null} */ (null), action: /** @type {Action|null} */ (null),
+    careerLighter:false, selected: /** @type {Kit|null} */ (null), action: /** @type {Action|null} */ (null),
     brain: /** @type {import('./arcadeMind.mjs').ArcadeBrain|undefined} */ (undefined),
     surge: /** @type {import('./surgeZone.mjs').Surge | undefined} */ (undefined),
     gripHit: /** @type {{head:boolean, legHit:import('./arcadePhysics.mjs').LegHit|null}|null} */ (null),
@@ -199,6 +202,7 @@ function start(s, state, author, kind) {
   state.guard = 0;
   state.action = { id:++s.duel.serial, author, kind, age:0, phase:'wind', time:s.elapsed,
     ...spec, charge:0, spent:false, resolved:false, targets:[], hand:null };
+  beginIgnition(state);
   // Shorten only the idle tail of the player's two arcade gestures.
   // Contact, release, interruption and the NPC response clock are unchanged.
   if (author === -1 && s.duel.pebbles && (kind === 'chalk' || kind === 'ink'))
@@ -379,9 +383,41 @@ function stoneFlight(duel,kind) {
   return kind==='chalk' || (kind==='ink' && !!duel.pebbles);
 }
 
+// Transfer the actual seat IDs to the street grid exactly once. A
+// stranded ATV stays solid and cannot silently acquire a new crew.
+function dismount(s,action,c) {
+  const k=s.session.field.supportKarts[c.quad];
+  const burning=action.kind==='flare';
+  if (!burning && !(c.rider!=null && stoneFlight(s.duel,action.kind))) return;
+  const x=k.x-quadCentre;
+  if (burning && !k.charred && !k.fire) k.fire=ignition({x,z:k.z,yaw:k.yaw},c);
+  if (k.disabled) return;
+  k.disabled=true;
+  k.speed=k.aim=k.recoil=0;
+  k.phase='disabled';
+  k.round.active=false;
+  k.targetId=null;
+  for (let i=0;i<k.riders.length;i++) {
+    const a=s.duel.actors[k.riders[i]];
+    if (!a?.mounted) continue;
+    a.mounted=a.inTransit=a.hidden=false;
+    a.visible=true;
+    a.x=x+(i ? -1.4 : 1.4);
+    a.z=k.z-seats[i].z;
+    a.duel.prevX=a.x;
+    a.duel.prevZ=a.z;
+    if (a.id===c.rider) c.target=a.id;
+    else if (burning) {
+      pressureOfficer(s,a,action,false);
+      noteHeat(s,a);
+    }
+  }
+}
+
 function impact(s, action, c) {
   if (action.resolved) return;
   const d = s.duel;
+  if (c.quad!=null) dismount(s,action,c);
   const blocked = c.material === 'shield';
   const a = c.target === -1 ? s.player : d.actors[c.target];
   const target = c.target === -1 ? d.player : a?.duel;
@@ -393,7 +429,7 @@ function impact(s, action, c) {
   const canAffect = !target?.fall && !target?.withdraw && !target?.rejoin;
   const pebble = d.pebbles && action.kind === 'ink';
   const kit = kits[pebble ? 'chalk' : action.kind];
-  const marked = markStreet(s,action,c);
+  const marked = c.quad!=null || markStreet(s,action,c);
   function consequence(first=true) {
     if (pressureOfficer(s,a,action,blocked)) interrupt(s,a,a.duel);
     if (helping) {
@@ -404,10 +440,11 @@ function impact(s, action, c) {
     }
     // A depleted balance or health meter can also start a fall on an
     // ordinary body hit. Give it the same single kit and rescue as a KO.
-    const collapse=a?.unit==='fnsh' && target?.fall>0;
+    const collapse=(a?.unit==='fnsh' || s.session?.config?.career && a?.faction==='police') && target?.fall>0;
     const limb=(c.head || c.leg) && stoneFlight(d,action.kind);
     if (first && canAffect && !blocked && (collapse || limb)) {
-      if (collapse || c.head) knockDown(s,a);
+      if (limb && careerKneeHit(s,c.legHit)) legInjury(s,a,c.legHit);
+      else if (collapse || c.head) knockDown(s,a);
       else legInjury(s,a,c.legHit);
       if (unavailableOfficer(a)) interrupt(s,a,target);
     }
@@ -619,7 +656,7 @@ function animate(s, actor, p, dt) {
   const kit = kits[a.kind];
   const hold = a.author === -1 && a.kind === 'ink' && s.duel.held && !a.spent;
   if (hold) a.charge = Math.min(1, a.charge + dt / .85);
-  a.age += dt;
+  advanceGesture(a,s.duel.held,dt);
   if (a.age < a.wind || hold) {
     a.age = Math.min(a.wind, a.age);
     return;

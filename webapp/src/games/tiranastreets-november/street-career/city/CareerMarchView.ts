@@ -4,7 +4,7 @@ import type { begin } from '../../revolucion/campaign.mjs';
 import { districts } from '../../revolucion/districtLocations.mjs';
 import { createDrone, loadCrowd, poseDrone } from '../../revolucion/cast';
 import { loadPolice } from '../../revolucion/police';
-import { createDynamicCast } from '../../revolucion/dynamicCast';
+import { careerCastCapacity, createDynamicCast } from '../../revolucion/dynamicCast';
 import { createGearModels } from '../../revolucion/gearModels';
 import { createGearDisplays } from '../../revolucion/gearDisplays';
 import { createDistrictFleet } from '../../revolucion/districtFleet';
@@ -32,6 +32,7 @@ import {WORLD} from '../../shared/world.mjs';
 import {squareFlagDisplaySite,squareFlagDisplayVisible} from './squareFlagDisplay.mjs';
 import {SquareFlagHaze} from './SquareFlagHaze';
 
+const reporters=[17,4,11];
 type March = ReturnType<typeof begin>;
 type Reporter = ReturnType<Awaited<ReturnType<typeof loadCrowd>>['createPerson']>;
 
@@ -74,7 +75,7 @@ export class CareerMarchView {
   private readonly eye = new T.PerspectiveCamera();
   private readonly look = new T.Vector3();
   private readonly shade = shadowTemplate();
-  private readonly shadows = new T.InstancedMesh(this.shade.geometry, this.shade.material, 100);
+  private readonly shadows = new T.InstancedMesh(this.shade.geometry, this.shade.material, careerCastCapacity + reporters.length);
   private readonly matrix = new T.Matrix4();
   private readonly fleet = createWaterFleet(this.shade);
   private readonly support = createSupportFleet(this.shade);
@@ -146,7 +147,7 @@ export class CareerMarchView {
     this.root.add(this.karts.group, this.ambulance.group);
     // The field crew shares the existing cast's reporter rigs, cameras and
     // mixers. No duplicate local-player model or Turi textures are needed.
-    for (const seed of [17,4,11]) {
+    for (const seed of reporters) {
       const reporter = crowd.createPerson('reporter', seed);
       reporter.group.name = 'Career · press ' + seed;
       reporter.group.visible = false;

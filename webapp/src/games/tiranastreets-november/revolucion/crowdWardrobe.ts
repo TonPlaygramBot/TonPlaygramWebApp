@@ -100,7 +100,7 @@ function protectiveWear(source:Headgear, finish:ReturnType<typeof createCostumeF
     mask.position.z=hooded?.04:.022;
     goggles.scale.set(hooded?1.21:1.12,hooded?1.39:1.1,hooded?1.17:1.13);
     goggles.position.z=hooded?.009:.004;
-    mask.visible=goggles.visible=true;
+    rig.visible=mask.visible=goggles.visible=true;
     helmet.visible=hooded;
     rinse(0);
   },rinse};
@@ -591,7 +591,7 @@ export function crowdWardrobe(source:T.Group|undefined, owned:T.Object3D[]) {
       if(!featured && storyTone!=null) coat(marchColour(id));
       protect(featured);
     }
-    return {assign,clear,rinse:(elapsed:number)=>gear?.rinse(elapsed),get volunteer(){return helper;}};
+    return {assign,clear,cover:(show:boolean)=>{if(gear)gear.rig.visible=show;},rinse:(elapsed:number)=>gear?.rinse(elapsed),get volunteer(){return helper;}};
   }
   outfitFor.shareHeadgear=(models:Headgear)=>{shared=models;};
   outfitFor.detach=()=>{

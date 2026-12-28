@@ -163,6 +163,14 @@ export class SharedHumans {
     const stage=this.dead||this.neutralSoloScope===false?'unavailable':mounted?'mounted':reservation.isClosed()?'closed':!url?'unpinned':this.failed.has(url)?'failed':this.sources.has(url)?'waiting':'loading';
     return {identity:profile?.identity??reservation.preferredIdentity(),locked,stage};
   }
+  // Borrow ordinary city assets via the same decode queue. Callers clone
+  // the skeleton only and never dispose the shared buffers or maps.
+  venueCitizen(index:number) {
+    const asset=this.cast.find(a=>a.id==='tirana-citizen-'+index);
+    if(!asset || this.dead || !asset.url.startsWith('/'))return;
+    this.request(asset);
+    return this.sources.get(asset.url)?.scene;
+  }
   private request(asset:SharedAsset){
     if(this.requested.has(asset.url)||this.dead||this.neutralInFlight.has(asset.url))return;
     if(neutralDetailProfileForUrl(asset.url)){

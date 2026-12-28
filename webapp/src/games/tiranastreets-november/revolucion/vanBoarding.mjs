@@ -98,6 +98,16 @@ export function stepBoarding(p,crowd,s,dt,releaseCrew) {
         delete van.doorOwner;
       }
     }
+    if (p.withdrawn) {
+      // A medical passenger stays off the grid. Helpers still finish
+      // backing away before releasing this door to the next patient.
+      if (!p.crew.length) {
+        if (van.doorOwner===p.id) delete van.doorOwner;
+        p.limping=false;
+        p.boarding=p.extraction=0;
+      }
+      return;
+    }
     if (van.charred ? van.doorOwner!=null :
         p.shuttleSeat && van.withdrawal || t<enter+shut+treatment || !canBoard(van,s.elapsed)) return;
     van.doorOwner=p.id;
@@ -136,6 +146,10 @@ export function stepBoarding(p,crowd,s,dt,releaseCrew) {
   crowd.evacuated++;
   p.knockedOut=p.duel.fall=0;
   p.equipmentDropped=false;
+  if (s.session?.config?.career) {
+    p.withdrawn=p.inTransit=true;
+    return;
+  }
   p.duel.health=Math.max(p.duel.health,65);
   p.stamina=Math.max(p.stamina,60);
   p.duel.balance=p.balance=72;

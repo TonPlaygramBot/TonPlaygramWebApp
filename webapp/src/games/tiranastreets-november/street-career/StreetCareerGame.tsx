@@ -312,7 +312,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
   const march = !storyPreview && !mission && !view?.paused && !club && !view?.economy.robbery
     ? view?.march : undefined;
   const participating = march?.joined && !gearDisabled && !driving && !riding && !flying ? march : undefined;
-  const streetBag=!gearDisabled && !mission && !riding && !driving && !flying && !club ? view?.streetBag : undefined;
+  const streetBag=!gearDisabled && !riding && !driving && !flying && !club ? view?.streetBag : undefined;
   const carried=participating ?? streetBag;
   // The map always advertises the market pickup. Only a leg currently
   // tracked by the HUD occupies the street prompt.
@@ -495,10 +495,24 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
           {!participating&&!driving&&!flying&&!riding&&<AccessEquipmentControls actions={view.actions} onAction={id=>{runtime.current?.action(id);}}/>}
           {participating?.escorted ? null : carried && runtime.current ?
             <MarchGear game={runtime.current} march={carried} street={!participating}/> :
+            !storyPreview ? !gearDisabled && !club && !driving && !flying && !riding && (view.kitAvailable || status) &&
+              <div className="ts-weapon-switcher ts-weapon-quickhud tsc-carried-gear">
+                <section className="tsc-carried-panel" aria-label="Street gear">
+                  {status && <strong key={status.key} className="tsc-carried-count tsc-action-status" role="progressbar"
+                    aria-label={status.label} aria-valuenow={Math.floor(status.fraction*100)}>
+                    {status.label}<i aria-hidden="true" style={{transform:'scaleX('+status.fraction+')'}}/>
+                  </strong>}
+                  {view.kitAvailable && <div className="ts-weapon-rail">
+                    <button type="button" aria-label="Use Revolucion gear" aria-keyshortcuts="Q H"
+                      onClick={()=>runtime.current?.toggleStreetKit()} className="ts-weapon-all tsc-switch-kit">
+                      <span aria-hidden="true">⇄</span><small>Gear</small>
+                    </button>
+                  </div>}
+                </section>
+              </div> :
             !driving && !flying && !riding && <CarriedWeaponHud
             status={status} slots={p.carriedSlots || []} active={p.weapon || ''}
             disabled={gearDisabled}
-            onStreetKit={view.kitAvailable && !mission && !club ? ()=>runtime.current?.toggleStreetKit() : undefined}
             items={Object.entries(p.inventory).flatMap(([id, ammo]) => {
               const w = WEAPON_BY_ID.get(id);
               return w && id!=='fpsGunAttack' && w.category!=='equipment' ? [{id, label: w.label, icon:({punch:'✊',egg:'🥚',tomato:'🍅'} as Record<string,string>)[id], category:w.category, thumbnail: `/assets/tirana-streets/weapon-thumbnails/${id}.webp`,
@@ -564,7 +578,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
             {view.settings.showPerformance ? <output className="tsc-performance" aria-label="Performance statistics">{view.fps} FPS · p95 {view.metrics.p95} ms · {view.metrics.drawCalls} draws · {Math.round(view.metrics.triangles/1000)}k tris</output> : flying ? `${aircraft?.kind === 'jet' ? 'Fighter jet' : 'Helicopter'} · ${Math.round(aircraft?.y || 0)} m · ${Math.round(p.speed * 3.6)} km/h` : driving
               ? `Steer: ${view.settings.leftHanded?'right':'left'} stick · Pedals: ${view.settings.leftHanded?'left':'right'}`
               : `Move: ${view.settings.leftHanded?'right':'left'} stick · Look: drag the view`}
-            {!carried && !driving && !flying && p.weapon && (
+            {storyPreview && !carried && !driving && !flying && p.weapon && (
               <small>
                 {WEAPON_BY_ID.get(p.weapon)?.label} ·{' '}
                 {p.inventory[p.weapon]?.ammo || 0}/
@@ -686,7 +700,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                       <progress aria-label="Job completion" max={1} value={objective.progress ?? p.index / Math.max(1, mission.stops.length)}/>
                       <button onClick={() => setPanel('map')}>SHOW ROUTE</button>
                     </section>}
-                    <p>{journalPage==='operations'?'District operations bring combat, recovered weapons and extraction into your city campaign. Travel to each target with your existing vehicle and equipment.':'Walk, drive, fly and build your story. Jobs and district operations share one character, inventory and city.'}</p>
+                    <p>{journalPage==='operations'?'Use Revolucion gear on foot during district operations. Travel to each target with your existing vehicle.':'Walk, drive, fly and build your story. Jobs and district operations share one character, inventory and city.'}</p>
                     {journalPage==='jobs'&&board&&!mission&&!view.profile.active&&!view.economy.robbery&&
                       <DispatchBoard board={board} player={p} onSelect={choice=>{
                         if(!runtime.current?.dispatchAction(choice))return false;
@@ -799,11 +813,11 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                       <p>Drag the view to look around. Double-tap the scenery to level the camera without changing direction.</p>
                       <p>Explore urban Tirana, from the center to Blloku, Ali Demi, Kinostudio and the western neighborhoods. Jobs, traffic and combat share this city.</p>
                       <p>
-                        WASD / arrows · Mouse drag to look · F fire · Space jump · X vault / climb
-                        · C crouch · Shift sprint · Z aim · V kick · B guard · E
-                        interact · R reload · H draw / holster · N camera · [ / ] radio station · M radio on/off · Esc pause.
-                        Aircraft: steering stick controls direction and speed; UP climbs,
-                        DOWN descends. Land and stop to exit and rearm. Drag to aim missiles.
+                        WASD / arrows · Mouse drag to look · F use gear or punch · Space jump · X vault / climb
+                        · C crouch · Shift sprint · V kick · B guard · E interact · Q / H switch between hands and Revolucion gear
+                        · N camera · [ / ] radio station · M radio on/off · Esc pause.
+                        Aircraft: steering stick controls direction and speed. UP climbs,
+                        DOWN descends. Land and stop to exit.
                       </p>
                       <p>Join Revolucion on foot from the street or Tirana Live. Use 1–6 for gear, F to use it, T to rally or push and G to guard. Leave to return to Career controls.</p>
                       <label>Control layout <select aria-label="Control layout" value={view.settings.leftHanded?'left':'standard'} onChange={e=>runtime.current?.setSettings({leftHanded:e.target.value==='left'})}>
@@ -900,7 +914,9 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                 ) : (
                   <CityMap
                     player={p}
-                    state={view.state}
+                    // Hide inactive gun destinations only in the map. The scene
+                    // still needs those buildings to match their collisions.
+                    state={storyPreview ? view.state : {...view.state,shops:[],shop:null}}
                     route={view.route}
                     large
                     destination={view.destination}

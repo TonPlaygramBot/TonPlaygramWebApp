@@ -108,10 +108,10 @@ test('Career and the live kit use the same hands, one action and one ammo debit 
     const hands = march.hands();
     assert.deepEqual(hands.right,arcadeGrip(player));
     if (kit==='ink') assert.deepEqual(hands.left,inkGesture(player).anchor);
-    else if (kit==='nova') {
-      const barrel = novaFrame(player);
-      for (const axis of ['right','height','forward'])
-        assert.ok(Math.abs(hands.left[axis]-hands.right[axis]-.32*barrel[axis])<1e-6);
+    else if (kit==='nova' || kit==='flare') {
+      assert.equal(hands.left.glow,true);
+      assert.ok(hands.left.lid>.98);
+      assert.ok(hands.left.right<hands.right.right);
     } else assert.equal(hands.left,undefined);
     const id = player.action.id;
     march.input('fire',false);
@@ -120,6 +120,11 @@ test('Career and the live kit use the same hands, one action and one ammo debit 
     assert.equal(player.action.spent,true);
     assert.equal(march.select('chalk'),false);
     assert.equal(march.hands().open,kit!=='pad' && kit!=='nova');
+    if (kit==='nova') {
+      const barrel=novaFrame(player), support=march.hands();
+      for (const axis of ['right','height','forward'])
+        assert.ok(Math.abs(support.left[axis]-support.right[axis]-.32*barrel[axis])<1e-6);
+    } else if (kit==='flare') assert.equal(march.hands().left,undefined);
     if (kit!=='pad') {
       ammo[kit]--;
       assert.ok(state.duel.shots.some(shot=>shot.action.id===id && shot.kind===kit));
@@ -137,6 +142,24 @@ test('Career and the live kit use the same hands, one action and one ammo debit 
     assert.deepEqual(player.ammo,ammo);
     assert.equal(session.crowd.agents[0],actor);
     assert.equal(state.trucks[0],truck);
+  }
+});
+
+test('Career and the live kit retain same-tick taps for the two festival props',()=>{
+  for (const kit of ['flare','nova']) {
+    const {march,position,motion,advance,player}=visit();
+    assert.ok(march.join(position,motion.yaw,0));
+    assert.ok(march.select(kit));
+    advance();
+    const stock=player.ammo[kit];
+    march.input('fire',true);
+    march.input('fire',false);
+    advance(Math.ceil(kits[kit].wind/dt)-1);
+    assert.equal(player.ammo[kit],stock);
+    assert.ok(player.action.ignition>0);
+    advance();
+    assert.equal(player.ammo[kit],stock-1);
+    assert.equal(player.action.spent,true);
   }
 });
 

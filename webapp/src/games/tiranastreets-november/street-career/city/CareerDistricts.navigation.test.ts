@@ -124,6 +124,25 @@ it('only an active event can be joined and recovery waits for voluntary exit',as
   city.dispose();
 });
 
+it('requires a fresh press after care even when held through the ambulance handoff',async()=>{
+  const {city}=fixture(), p=at(1);
+  city.sync([event],p);
+  await flush();
+  expect(city.join(event.serial,p,false,.5)).toBe(true);
+  const march=city.active!, patient=march.state.session!.field.player;
+  const initial=patient.rescue;
+  Object.assign(patient,{rescue:{phase:'treatment'}});
+  city.filter(intent(true));
+  expect(march.hands()).toBeUndefined();
+  patient.rescue=initial;
+  city.filter(intent(true));
+  expect(march.fire).toBe(false);
+  city.filter(intent());
+  city.filter(intent(true));
+  expect(march.fire).toBe(true);
+  city.dispose();
+});
+
 it('captures a short tap, cancels interrupted gestures and cannot leak fire into Career on exit',async()=>{
   const {city,renderer}=fixture();
   const p={...at(1),health:90,carId:''};
@@ -157,5 +176,30 @@ it('captures a short tap, cancels interrupted gestures and cannot leak fire into
   city.filter(next);
   expect(next.fire).toBe(true);
   expect(p.health).toBe(90);
+  city.dispose();
+});
+
+it('keeps one physical roster when the calendar changes while the district is unloaded',async()=>{
+  const {city}=fixture();
+  city.sync([event],at(0));
+  await flush();
+  const m=city.active!;
+  const s=m.state;
+  s.trucks[0].energy=0;
+  s.duel.van!.charred=true;
+  s.duel.drone.replacementsUsed=2;
+  s.session!.crowd.agents[0].withdrawn=true;
+  s.tour!.contest!.zones[event.district].owner='police';
+  city.sync([],{x:9999,z:9999,y:0});
+  const next={...event,serial:event.serial+7};
+  city.sync([next],at(0));
+  await flush();
+  expect(city.active).toBe(m);
+  expect(city.active!.event.serial).toBe(next.serial);
+  expect(m.owner).toBe('');
+  expect(s.duel.drone.replacementsUsed).toBe(2);
+  expect(s.duel.van!.charred).toBe(true);
+  expect(s.session!.crowd.agents[0].withdrawn).toBe(true);
+  expect(s.trucks[0].energy).toBe(0);
   city.dispose();
 });
