@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "purpose": "Neutral fictional cosmetic assets; not active NPCs or game scenarios.",
+  "autoload": false,
+  "assets": [
+    {
+      "file": "hooded-costume.glb",
+      "sha256": "30a80ac897490f61b2af570f9a880717b3fc63755444e80d983389234112bf62",
+      "bytes": 3875632,
+      "triangles": 31614,
+      "joints": 52,
+      "animationClips": 0
+    },
+    {
+      "file": "bobi-costume.glb",
+      "sha256": "8b594e96a8197db96f5fb290031ed2a20219f351505ecb8318501bfda70ff197",
+      "bytes": 3435964,
+      "triangles": 32646,
+      "joints": 52,
+      "animationClips": 0
+    }
+  ]
+}

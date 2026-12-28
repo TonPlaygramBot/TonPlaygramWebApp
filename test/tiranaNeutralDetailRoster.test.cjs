@@ -58,7 +58,7 @@ test('Racing shared city optional pack excludes detailed neutral profiles and ve
  const {generateBuiltAppPack}=await import(pathToFileURL(path.join(root,'scripts/generate-app-pack-manifest.mjs')).href);
  const {pruneNativeGamePacks}=await import(pathToFileURL(path.join(root,'scripts/prune-native-game-packs.mjs')).href);
  const {VENUE_GUESTS}=await import(pathToFileURL(path.join(root,'src/games/tiranastreets-november/street-career/city/venueGuestCatalog.mjs')).href);
- const {guestAtVisit}=await import(pathToFileURL(path.join(root,'src/games/tiranastreets-november/street-career/city/venueGuestPolicy.mjs')).href);
+ const {guestAtVisit,GUEST_PAIRS}=await import(pathToFileURL(path.join(root,'src/games/tiranastreets-november/street-career/city/venueGuestPolicy.mjs')).href);
  const shared=GAME_PACK_DEFINITIONS.find(p=>p.id==='shared-tirana-city');assert.ok(shared);
  assert.ok(shared.roots.includes('assets/tirana-streets'));assert.ok(shared.excludeRoots.includes('assets/tirana-streets/vehicle-collection'));
  assert.ok(shared.excludeRoots.includes('assets/tirana-streets/population/venue-guests'));
@@ -78,7 +78,7 @@ test('Racing shared city optional pack excludes detailed neutral profiles and ve
  const city='/assets/tirana-streets/example.glb',vehicle='/assets/tirana-streets/vehicle-collection/example.glb';
  fixture(city,'ordinary city');fixture(vehicle,'ordinary vehicle');
  for(const p of m.NEUTRAL_DETAIL_PROFILES)fixture(p.asset.url,'optional neutral fixture');
- for(const a of VENUE_GUESTS){
+ for(const a of [...VENUE_GUESTS,...GUEST_PAIRS.flat()]){
   // Use the exact authored guest bytes, not an empty directory or a wildcard-only check.
   const bytes=fs.readFileSync(path.join(root,'public',a.url));
   assert.equal(bytes.length,a.bytes);
@@ -101,12 +101,12 @@ test('Racing shared city optional pack excludes detailed neutral profiles and ve
  visit('racing-royal');
  assert.ok(race.has(city));assert.ok(race.has(vehicle));
  for(const p of m.NEUTRAL_DETAIL_PROFILES)assert.ok(!race.has(p.asset.url),p.asset.url);
- for(const a of VENUE_GUESTS)assert.ok(!race.has(a.url),a.url);
+ for(const a of [...VENUE_GUESTS,...GUEST_PAIRS.flat()])assert.ok(!race.has(a.url),a.url);
  assert.ok(!race.has(banner),banner);
  const {manifest:home}=await generateBuiltAppPack(dir);
  const homeAssets=new Map(home.assets.map(a=>[a.url,a]));
  assert.equal(homeAssets.get(banner)?.sha256,createHash('sha256').update(bannerBytes).digest('hex'));
- for(const a of VENUE_GUESTS){
+ for(const a of [...VENUE_GUESTS,...GUEST_PAIRS.flat()]){
   const entry=homeAssets.get(a.url);assert.ok(entry,a.url);
   assert.equal(entry.sourceUrl,a.url);assert.equal(entry.size,a.bytes);
   assert.equal(entry.sha256,a.sha256);assert.equal(entry.nativeRemovable,false);
