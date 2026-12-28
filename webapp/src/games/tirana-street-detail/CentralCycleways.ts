@@ -10,7 +10,7 @@ type Blocked=(x:number,z:number,pad:number)=>boolean;
 
 // One 20 m repeat per travel pattern. Increasing V follows OSM way order.
 // Canvas textures flip vertically, so the upward arrow is on the right.
-function finish(twoWay:boolean,neutral=false){
+function finish(twoWay:boolean,neutral=false,shared=false){
  const canvas=document.createElement('canvas');
  canvas.width=128;canvas.height=1024;
  const c=canvas.getContext('2d');
@@ -22,18 +22,27 @@ function finish(twoWay:boolean,neutral=false){
  c.fillStyle=shade;c.fillRect(0,0,128,1024);
  c.fillStyle=c.strokeStyle='#edeade';
  for(const x of [3,121])c.fillRect(x,0,4,1024);
- if(twoWay)for(let y=0;y<1024;y+=128)c.fillRect(62,y+38,4,54);
+ if(twoWay&&!shared)for(let y=0;y<1024;y+=128)c.fillRect(62,y+38,4,54);
  const stencil=(x:number,angle:number)=>{
   c.save();c.translate(x,512);c.rotate(angle);
   if(!twoWay)c.scale(1.38,1);
   c.lineJoin='round';c.lineCap='round';c.lineWidth=3.5;
-  c.beginPath();c.moveTo(0,-39);c.lineTo(0,-86);c.moveTo(-11,-69);c.lineTo(0,-86);c.lineTo(11,-69);c.stroke();
+  if(!shared){c.beginPath();c.moveTo(0,-39);c.lineTo(0,-86);c.moveTo(-11,-69);c.lineTo(0,-86);c.lineTo(11,-69);c.stroke();}
   for(const dx of [-15,15]){c.beginPath();c.ellipse(dx,16,8.5,14,0,0,2*Math.PI);c.stroke();}
   c.beginPath();c.moveTo(-15,16);c.lineTo(-5,-10);c.lineTo(1,16);c.closePath();
   c.lineTo(11,-5);c.lineTo(15,16);c.moveTo(11,-5);c.lineTo(9,-16);c.lineTo(16,-16);
   c.moveTo(-10,-15);c.lineTo(-3,-15);c.stroke();c.restore();
  };
- if(twoWay){stencil(95,0);stencil(33,Math.PI);}else stencil(64,0);
+ if(shared){
+  // Shared asphalt gets paired walking and cycling symbols without a
+  // divider or directional arrows that would imply separate lanes.
+  stencil(89,0);
+  c.strokeStyle='#edeade';c.lineCap='round';c.lineWidth=5;
+  c.beginPath();c.ellipse(41,502,4,5,0,0,2*Math.PI);c.stroke();
+  c.beginPath();c.moveTo(40,513);c.lineTo(34,527);c.lineTo(24,542);
+  c.moveTo(34,527);c.lineTo(46,542);c.moveTo(28,523);c.lineTo(40,513);
+  c.lineTo(49,524);c.stroke();
+ }else if(twoWay){stencil(95,0);stencil(33,Math.PI);}else stencil(64,0);
  // Subtle stable aggregate and chips, shared between all paths.
  let seed=270;
  for(let i=0;i<8500;i++){
@@ -97,14 +106,14 @@ export class CentralCycleways {
  private readonly paths:CyclePath[];
  private readonly jobs=new CellWorkQueue();
  private readonly loaded=new Map<CyclePath,T.Group>();
- private readonly materials=new Map<boolean,T.MeshStandardMaterial>();
+ private readonly materials=new Map<boolean|'shared',T.MeshStandardMaterial>();
  private context?:CycleContext;
  private reviewed?:ReturnType<typeof reviewedFinish>;
  private retired=false;
  private kerb?:T.BufferGeometry;
  private concrete?:T.MeshStandardMaterial;
  constructor(private world:object,private details:RoadDetails,private blocked?:Blocked,private roadY=.09,private myslymNeutral=false){
-  this.paths=cyclePaths(details.sideTracks?.length?[...details.cycles,...details.sideTracks]:details.cycles);
+  this.paths=cyclePaths([...details.cycles,...(details.sideTracks??[]),...(details.parkCycles??[])]);
   this.group.name='Tirana: surveyed cycle paths';
  }
  private *prepare(){
@@ -117,18 +126,19 @@ export class CentralCycleways {
   const root=new T.Group();root.name=path.way;
   root.userData={twoWay:path.twoWay,tiles:plan.tiles,gaps:plan.skipped,kerbs:plan.kerbs.length};
   if(plan.positions.length){
-   if(!this.materials.has(path.twoWay))this.materials.set(path.twoWay,finish(path.twoWay));
+   const key=path.shared?'shared':path.twoWay;
+   if(!this.materials.has(key))this.materials.set(key,finish(path.twoWay,path.shared,path.shared));
    yield;
    const g=new T.BufferGeometry();
    g.setAttribute('position',new T.Float32BufferAttribute(plan.positions,3));
    g.setAttribute('uv',new T.Float32BufferAttribute(plan.uv,2));g.computeVertexNormals();
-   let material=this.materials.get(path.twoWay)!;
+   let material=this.materials.get(key)!;
    if(plan.finish?.some(Boolean)){
     this.reviewed??=reviewedFinish(material);
     if(this.reviewed.map){g.setAttribute('cycleFinish',new T.Uint8BufferAttribute(plan.finish,1));material=this.reviewed.material;}
    }
    const surface=new T.Mesh(g,material);
-   surface.receiveShadow=true;surface.name='Asphalt and directional paint';root.add(surface);
+   surface.receiveShadow=true;surface.name=path.shared?'Shared pedestrian and bicycle path':'Asphalt and directional paint';root.add(surface);
   }
   if(plan.kerbs.length){
    this.kerb??=edging();this.concrete??=new T.MeshStandardMaterial({vertexColors:true,roughness:.9});

@@ -1,3 +1,4 @@
+import {lakeCycling} from './lakeCycleways.mjs';
 import {paintDepth} from './paintJoins.mjs';
 import {CITY_COMPLETION} from '../tirana-city-completion/data.mjs';
 import {STREET_NAMES} from './streetNameData.mjs';
@@ -36,6 +37,7 @@ export const STREET_DETAILS={...existing,
   posts:Object.freeze([]),
   decals:Object.freeze([...existing.decals,...cyclePaint]),
   cycles,
+  parkCycles:Object.freeze(lakeCycling(WORLD.roads)),
   // Keep projected side tracks separate from independently mapped paths.
   sideTracks:Object.freeze(myslymTrack(WORLD.roads,cycles)),
   accuracy:'OSM cycling centrelines and side tags; missing widths and marking style are authored. Metal roadside railings retained; concrete bollards removed.'};

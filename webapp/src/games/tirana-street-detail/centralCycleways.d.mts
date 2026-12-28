@@ -1,5 +1,5 @@
 import type {Decal} from './roadDetailCore.mjs';
-export type CyclePath={way:string;district:boolean;box:number[];twoWay:boolean};
+export type CyclePath={way:string;district:boolean;shared?:boolean;park?:boolean;box:number[];twoWay:boolean};
 export type CycleContext={readonly roads:Function;readonly buildings:Function;readonly crossings:Function};
 type Planned={positions:number[];uv:number[];finish?:number[];kerbs:{x:number;y:number;z:number;yaw:number;length:number}[];skipped:number;tiles:number};
 export function detailedPath(s:{kind:string;surface?:string;way:string}):boolean;

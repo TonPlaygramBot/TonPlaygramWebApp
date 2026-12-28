@@ -1,3 +1,4 @@
+import {parkWaterMask} from './lakeCycleways.mjs';
 // © OpenStreetMap contributors, ODbL. Albania extract and projection in
 // docs/tirana-central-cycleways.md. Keep the traffic graph and source snapshot intact.
 import {bounds,inside} from '../tirana-city-completion/placementCore.mjs';
@@ -71,7 +72,7 @@ export function cyclePaths(segments){
   if(!paths.has(s.way))paths.set(s.way,[]);
   paths.get(s.way).push(frame(s));
  }
- return Array.from(paths,([way,sections])=>({way,sections,district:!!sections[0].district,twoWay:sections[0].oneway===0,
+ return Array.from(paths,([way,sections])=>({way,sections,park:sections[0].park,shared:sections[0].shared,district:!!sections[0].district,twoWay:sections[0].oneway===0,
   box:bounds(sections.flatMap(s=>[s.a,s.b]))}));
 }
 
@@ -154,7 +155,7 @@ export function* cycleContext(world,paths,paint,transit=[],cycles=[]){
     Math.max(r.a[1],r.b[1])<z0-reach||Math.min(r.a[1],r.b[1])>z1+reach)continue;
   const box=boundsOfRoad(r);
   if(!local(box)||!near(box))continue;
-  roads.push({a:r.a,b:r.b,w:r.w,walk:r.walk,tags:r.tags,
+  roads.push({a:r.a,b:r.b,w:r.w,walk:r.walk,tags:r.tags,way:r.way,
    asphalt:r.walk?null:roadRing(r,r.w+.04,.1,bends),apron:raisedMask(r,bends)});
  }
  for(let i=0;i<world.buildings.length;i++){
@@ -191,6 +192,7 @@ export function* cycleContext(world,paths,paint,transit=[],cycles=[]){
  }
  const circle=p=>[p.x-p.radius,p.z-p.radius,p.x+p.radius,p.z+p.radius];
  return {
+  water:paths.some(p=>p.park)?parkWaterMask(world):undefined,
   obstructions:yield* cycleIndex(fixtures,circle),
   adjacent:yield* cycleIndex(cycles.filter(s=>!s.district),s=>boundsOfRoad({...s,w:s.width})),
   roads:yield* cycleIndex(roads,boundsOfRoad),
@@ -264,7 +266,10 @@ export function* buildCyclePath(path,context,blocked=()=>false,roadY=.09,reviewe
    // Additional corridors use the original physical positions, including
    // on roads with a second, previously rendered lane. Leave a gap at
    // street furniture or an older lane rather than painting both.
-   if((path.district&&(
+   // Leave the existing surface exposed at other paths, road margins
+   // and water. Keep the entire tile clear, including the outside of bends.
+   if((path.park&&(context.water(x,z,pad)||roads.some(r=>r.way!==s.archiveWay&&
+     segmentDistance(x,z,r.a,r.b)<r.w/2+pad+(r.walk?0:1.9))))||(path.district&&(
     context.obstructions(x,z,pad).some(p=>nearFurniture(p,tile))||
     context.adjacent(x,z,pad).some(p=>segmentDistance(x,z,p.a,p.b)<p.width/2+pad)
    ))||furniture.some(p=>nearFurniture(p,tile))||blocked(x,z,pad)||context.crossings(x,z,pad+1.3).some(c=>Math.hypot(x-c.x,z-c.z)<c.radius+pad+1.3)||
@@ -287,7 +292,7 @@ export function* buildCyclePath(path,context,blocked=()=>false,roadY=.09,reviewe
 
    // Low, broken visual edging only where a parallel carriageway leaves
    // room. Clear pedestrian accesses, service drives and the race ribbon.
-   if(step<1.3||j===0||j===count-1||roads.some(r=>across(r)&&segmentDistance(x,z,r.a,r.b)<r.w/2+pad+2))continue;
+   if(path.park||step<1.3||j===0||j===count-1||roads.some(r=>across(r)&&segmentDistance(x,z,r.a,r.b)<r.w/2+pad+2))continue;
    const parallel=roads.filter(r=>r.asphalt&&!across(r));
    if(!parallel.length)continue;
    const margin=(a,b)=>Math.min(...parallel.map(r=>segmentDistance(a,b,r.a,r.b)-r.w/2));
