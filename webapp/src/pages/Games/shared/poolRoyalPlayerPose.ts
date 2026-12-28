@@ -250,15 +250,15 @@ export function bridgeCueClearance(human: HumanRig, cue: BridgeCue, sideShift = 
   return Math.sqrt(distanceSq) - cue.radius;
 }
 
-function bridgeCueSections(human: HumanRig, cue: BridgeCue) {
-  human.modelRoot.updateMatrixWorld(true);
+function bridgeCueSections(human: HumanRig, cue: BridgeCue, sampled = false) {
+  if (!sampled) updateBridgeSkin(human, false);
   const skin = bridgeSkin(human);
   const axis = cue.tip.clone().sub(cue.back).normalize();
   const side = new THREE.Vector3(axis.z, 0, -axis.x).normalize();
   const up = new THREE.Vector3().crossVectors(axis, side).normalize();
-  for (const { mesh, indices, points, palmCount } of skin.patches) {
+  for (const { points, palmCount } of skin.patches) {
     for (let n = 0; n < palmCount; n++) {
-      const v = mesh.getVertexPosition(indices[n], points[n]).applyMatrix4(mesh.matrixWorld).sub(cue.back);
+      const v = points[n].sub(cue.back);
       v.set(v.dot(side), v.dot(up), 0);
     }
   }
@@ -266,7 +266,7 @@ function bridgeCueSections(human: HumanRig, cue: BridgeCue) {
 }
 
 function fitBridgeChannel(human: HumanRig, cue: BridgeCue, bridge: THREE.Vector3,
-  clothY: number, style: BridgeStyle) {
+  clothY: number, style: BridgeStyle, sampled: boolean) {
   const axis = cue.tip.clone().sub(cue.back).normalize();
   const along = bridge.clone().sub(cue.back).dot(axis);
   const height = cue.back.y + axis.y * along - clothY;
@@ -279,7 +279,7 @@ function fitBridgeChannel(human: HumanRig, cue: BridgeCue, bridge: THREE.Vector3
   // Clip to the cue's vertical band once and reject distant faces before
   // paying for the exact closest-point test at each lateral offset.
   const limit = cue.radius + .0008 * CFG.humanScale;
-  const sections = bridgeCueSections(human, cue).filter(({ a, b, c }) =>
+  const sections = bridgeCueSections(human, cue, sampled).filter(({ a, b, c }) =>
     Math.min(a.y, b.y, c.y) <= limit && Math.max(a.y, b.y, c.y) >= -limit);
   if (!sections.length) return 0;
   const origin = new THREE.Vector3(), closest = new THREE.Vector3();
@@ -429,15 +429,17 @@ export function refinePoolRoyalBridge(human: HumanRig, bridgeTarget: THREE.Vecto
   // A parallel cushion bridge deliberately raises the outside fingers.
   poseBridgeFingers(human, channel, style, Boolean(cue), Boolean(cue && !cue.bridgeRoll));
   // Settle the skinned finger pads onto the cloth or cushion and resolve
-  // the arm at its real length after each correction.
+  // the arm at its real length after each correction. Project this same
+  // skin sample onto the shaft only if the wrist hasn't moved since then.
+  let sampled = false;
   for (let i = 0; i < 4; i++) {
     const clearance = surfaceY + 0.0014 * CFG.humanScale - bridgeSkinBounds(human).min.y;
-    if (Math.abs(clearance) < 0.0005) break;
+    if (Math.abs(clearance) < 0.0005) { sampled = true; break; }
     wrist.y += clearance;
     place();
   }
   if (cue && (bridgeMotion || human.poseT > 0.95)) {
-    const shift = fitBridgeChannel(human, cue, bridgeTarget, surfaceY, style);
+    const shift = fitBridgeChannel(human, cue, bridgeTarget, surfaceY, style, sampled);
     wrist.addScaledVector(side, shift);
     // On a level cue we can still slide the wrist back after fitting it.
     // On a raised cue sliding now would lose contact with the shaft.
