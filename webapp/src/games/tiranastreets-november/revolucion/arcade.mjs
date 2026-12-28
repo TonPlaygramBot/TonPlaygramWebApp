@@ -1,3 +1,4 @@
+import {beginIgnition, advanceGesture} from './festivalIgnition.mjs';
 // Color clash is opt-in. Its IDs are independent of street art, the shared
 // rally ball, and the save file. Positions are in the local street frame.
 import { noteHeat, noteIncident, regroupLoad } from './recovery.mjs';
@@ -33,7 +34,7 @@ export const kits = {
 };
 /** @typedef {keyof typeof kits} Kit */
 /** @typedef {{x:number,y:number,z:number}} Spot */
-/** @typedef {{id:number,author:number,kind:Kit,age:number,phase:'wind'|'active'|'follow'|'recover',charge:number,wind:number,active:number,follow:number,recovery:number,spent:boolean,resolved:boolean,targets:number[],time:number,hand:Spot|null,group?:boolean,round?:number,lead?:boolean,point?:Spot,combo?:number,pulses?:number,novaBeat?:number,volley?:{id:number,scored:boolean},variant?:'press'|'jab'|'feint'|'mist'}} Action */
+/** @typedef {{id:number,author:number,kind:Kit,age:number,ignition?:number,skin?:number,releasing?:boolean,phase:'wind'|'active'|'follow'|'recover',charge:number,wind:number,active:number,follow:number,recovery:number,spent:boolean,resolved:boolean,targets:number[],time:number,hand:Spot|null,group?:boolean,round?:number,lead?:boolean,point?:Spot,combo?:number,pulses?:number,novaBeat?:number,volley?:{id:number,scored:boolean},variant?:'press'|'jab'|'feint'|'mist'}} Action */
 /** @typedef {ReturnType<typeof pose>} ArcadePose */
 /** @typedef {{x:number,z:number,facing:number,life:number,panelZ?:number}} PaintMark */
 /** @typedef {{id:number,author:number,age:number,kind:Kit,material:string,result:string,dx:number,dz:number,target:number|null,time:number,points:number,novaBeat?:number,airburst?:boolean,head?:boolean,leg?:boolean,group?:boolean,pebble?:boolean,paint?:PaintMark,variant?:'press'|'jab'|'feint'|'mist',vehicle?:number,van?:boolean,drone?:boolean,obstacle?:number,panelReset?:boolean} & Spot} Effect */
@@ -45,7 +46,7 @@ const isFirst = s => s.session ? s.session.camera.kind === 'first' : s.view.enab
 
 export function pose(facing) {
   return {
-    selected: /** @type {Kit|null} */ (null), action: /** @type {Action|null} */ (null),
+    careerLighter:false, selected: /** @type {Kit|null} */ (null), action: /** @type {Action|null} */ (null),
     brain: /** @type {import('./arcadeMind.mjs').ArcadeBrain|undefined} */ (undefined),
     surge: /** @type {import('./surgeZone.mjs').Surge | undefined} */ (undefined),
     gripHit: /** @type {{head:boolean, legHit:import('./arcadePhysics.mjs').LegHit|null}|null} */ (null),
@@ -201,6 +202,7 @@ function start(s, state, author, kind) {
   state.guard = 0;
   state.action = { id:++s.duel.serial, author, kind, age:0, phase:'wind', time:s.elapsed,
     ...spec, charge:0, spent:false, resolved:false, targets:[], hand:null };
+  beginIgnition(state);
   // Shorten only the idle tail of the player's two arcade gestures.
   // Contact, release, interruption and the NPC response clock are unchanged.
   if (author === -1 && s.duel.pebbles && (kind === 'chalk' || kind === 'ink'))
@@ -654,7 +656,7 @@ function animate(s, actor, p, dt) {
   const kit = kits[a.kind];
   const hold = a.author === -1 && a.kind === 'ink' && s.duel.held && !a.spent;
   if (hold) a.charge = Math.min(1, a.charge + dt / .85);
-  a.age += dt;
+  advanceGesture(a,s.duel.held,dt);
   if (a.age < a.wind || hold) {
     a.age = Math.min(a.wind, a.age);
     return;

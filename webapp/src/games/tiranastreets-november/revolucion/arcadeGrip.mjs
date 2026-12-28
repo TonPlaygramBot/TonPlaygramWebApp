@@ -1,3 +1,4 @@
+import {sparkAt} from './festivalIgnition.mjs';
 // Shared by the hand rig, the game prop and the simulated contact. These are
 // coordinates in the performer's frame, positive forward along local -Z.
 import { chorusInterval, pulseInterval } from './nova.mjs';
@@ -104,7 +105,8 @@ export function arcadeGrip(pose, calm = false) {
     const flare = kind === 'flare';
     // An asymmetric anticipation arc leads into a continuous release.
     // Hand speed peaks just before the object becomes independent.
-    const u = unit(age/Math.max(.001,wind));
+    const lead = action.ignition==null ? 0 : sparkAt;
+    const u = unit((age-lead)/Math.max(.001,wind-lead));
     const tuck = Math.sin(Math.PI*smooth(u*1.1));
     const out = u*u*u;
     const travel = contact*(1-sweep);
