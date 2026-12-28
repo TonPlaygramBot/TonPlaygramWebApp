@@ -10,7 +10,7 @@ import { BOARD_SCALE, fitCamera, pickPoint } from './perspective.mjs';
 export const ROLL_TIME = 900,
   MOVE_TIME = 320;
 function setup(host, props) {
-  const { seat, finish, dice, opponent } = props.current;
+  const { seat, finish, dice, opponent, localRival } = props.current;
   const low = navigator.deviceMemory <= 4 || navigator.hardwareConcurrency <= 4;
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
   const scene = new T.Scene(),
@@ -43,6 +43,7 @@ function setup(host, props) {
     low,
     playerSeat: seat,
     opponentName: opponent,
+    localRival,
     tableColor: palette.felt,
     chairColor: palette.chair
   });
@@ -203,7 +204,7 @@ export default function Table(props) {
       host.current.replaceChildren();
       setFailed(true);
     }
-  }, [props.seat, props.finish, props.dice, props.opponent, retry]);
+  }, [props.seat, props.finish, props.dice, props.opponent, props.localRival, retry]);
   return (
     <div className="bgm-table" ref={host}>
       {failed && (

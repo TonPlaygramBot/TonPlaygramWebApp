@@ -1,3 +1,17 @@
+import {
+  MODEL_SCALE,
+  STOOL_SCALE,
+  BOARD,
+  LAYOUT_SCALE_FACTOR,
+  TABLE_LAYOUT_SCALE_FACTOR,
+  RAW_BOARD_SIZE,
+  BOARD_SCALE,
+  BOARD_MODEL_SPAN_BIAS,
+  CHAIR_SIZE_FACTOR,
+  TABLE_RADIUS,
+  SEAT_THICKNESS,
+  TABLE_HEIGHT
+} from '../../games/chess/duelDimensions.mjs';
 import { duelTableFit, duelBoardShape } from '../../games/chess/duelTableFit.js';
 import { boardSurfaceY, createVeneerTile, mountBoardFinish } from '../../games/chess/boardCraft.ts';
 import { loadLocalRivals, detachRival } from '../../games/shared/localRivals.mjs';
@@ -212,15 +226,10 @@ const BOARD_COLOR_BASE_OPTIONS = Object.freeze([
   }
 ]);
 
-const MODEL_SCALE = 0.55;
-const STOOL_SCALE = 1.5 * 1.05;
 const CARD_SCALE = 0.95;
 
-const BOARD = { N: 8, tile: 4.2, rim: 3, baseH: 0.8 };
 const PIECE_Y = 1.2; // baseline height for meshes
 const PIECE_PLACEMENT_Y_OFFSET = 0.24; // Lower tokens slightly so they stay grounded on the board after shrinking.
-const LAYOUT_SCALE_FACTOR = 0.7225;
-const TABLE_LAYOUT_SCALE_FACTOR = 0.84; // Slightly enlarge the board/chair footprint so board + pieces read bigger in portrait.
 const PIECE_SCALE_FACTOR = 0.73 * LAYOUT_SCALE_FACTOR * 1.5 * 0.82 * 1.34; // Keep pieces readable but slightly smaller so the board has more air on portrait screens.
 const PIECE_FOOTPRINT_RATIO = 0.86;
 const BOARD_GROUP_Y_OFFSET = 0.012; // keep the chess board visibly above the tabletop surface.
@@ -228,24 +237,13 @@ const BOARD_MODEL_Y_OFFSET = -0.12;
 const BOARD_VISUAL_Y_OFFSET = -0.03;
 const BOARD_SURFACE_DROP = 0.05;
 
-const RAW_BOARD_SIZE = BOARD.N * BOARD.tile + BOARD.rim * 2;
-const BOARD_SCALE = 0.0359 * LAYOUT_SCALE_FACTOR * TABLE_LAYOUT_SCALE_FACTOR * 0.77;
 const BOARD_DISPLAY_SIZE = RAW_BOARD_SIZE * BOARD_SCALE;
-const BOARD_MODEL_SPAN_BIAS = 1.18;
 const HIGHLIGHT_VERTICAL_OFFSET = 0.18;
 const PIECE_SELECTION_LIFT = 0.18;
 
-const TABLE_SIZE_FACTOR = 0.8 * LAYOUT_SCALE_FACTOR * TABLE_LAYOUT_SCALE_FACTOR;
-const CHAIR_SIZE_FACTOR = 0.8 * LAYOUT_SCALE_FACTOR * TABLE_LAYOUT_SCALE_FACTOR;
 const CHAIR_FOOTPRINT_SHRINK = 0.9; // Make chair bodies slightly bigger while preserving overall style.
-const TABLE_RADIUS = 2.74 * MODEL_SCALE * TABLE_SIZE_FACTOR;
 const SEAT_DEPTH = 0.95 * MODEL_SCALE * STOOL_SCALE * CHAIR_SIZE_FACTOR * CHAIR_FOOTPRINT_SHRINK;
-const SEAT_THICKNESS = 0.09 * MODEL_SCALE * STOOL_SCALE * CHAIR_SIZE_FACTOR;
 const BACK_HEIGHT = 0.68 * MODEL_SCALE * STOOL_SCALE * CHAIR_SIZE_FACTOR;
-const BASE_TABLE_HEIGHT = 1.08 * MODEL_SCALE;
-const CHAIR_BASE_HEIGHT = BASE_TABLE_HEIGHT - SEAT_THICKNESS * 0.85;
-const STOOL_HEIGHT = CHAIR_BASE_HEIGHT + SEAT_THICKNESS;
-const TABLE_HEIGHT = STOOL_HEIGHT + 0.05 * MODEL_SCALE;
 const COFFEE_TABLE_01_REFERENCE_RADIUS = TABLE_RADIUS;
 const COFFEE_TABLE_01_REFERENCE_HEIGHT = TABLE_HEIGHT;
 const TABLE_MODEL_TARGET_DIAMETER = COFFEE_TABLE_01_REFERENCE_RADIUS * 2;

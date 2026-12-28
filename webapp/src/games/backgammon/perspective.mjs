@@ -1,9 +1,10 @@
 import { MathUtils, Vector3 } from 'three';
+import { DUEL_METRES } from '../chess/duelDimensions.mjs';
 import { BED, BAR, DISC, OFF, checkerPosition, pointAt } from './layout.mjs';
 
-// The scene's table and chairs stay at their calibrated size. Dice, chips,
-// guides and the case share a single local coordinate system inside this rim.
-export const BOARD_SCALE = 0.9;
+// Match the framed Chess board across its widest edge. Keep the folding
+// case at 5:4 and all pick rays, dice, labels and chips in its local units.
+export const BOARD_SCALE = DUEL_METRES.caseWidth / 1.4;
 
 export function fitCamera(camera, width, height, angle) {
   // Both seats are already oriented towards local point 1 by the board.
@@ -11,8 +12,11 @@ export function fitCamera(camera, width, height, angle) {
   // Keep the local arms in view, clipping the head behind the forearms.
   camera.near = angle === 0 ? 0.82 : 0.025;
   if (angle === 0) {
-    camera.position.set(0, 1.28, 1.21);
-    camera.lookAt(0, 0.045, 0.15);
+    // Leave room above the other seat in portrait. Blend back toward the
+    // case in landscape, where the vertical limit is the board itself.
+    const portrait = MathUtils.smoothstep(height / width, 1, 1.36);
+    camera.position.set(0, 1.28 - 0.11 * portrait, 1.21);
+    camera.lookAt(0, 0.045, 0.15 - 0.285 * portrait);
   } else {
     const pitch = MathUtils.degToRad(angle === 1 ? 86 : 53);
     camera.position.set(0, 3.35 * Math.sin(pitch), 3.35 * Math.cos(pitch));

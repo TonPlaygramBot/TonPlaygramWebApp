@@ -14,21 +14,25 @@ import {
 import { createSnakeHumanInteraction } from '../../utils/snakeHumanInteraction.ts';
 import { applyWoodTextures, WOOD_FINISH_PRESETS } from '../../utils/woodMaterials.js';
 import { buildArenaChair } from '../shared/arenaFurniture.js';
-import { boardOctagon, boardSeatDistance, SNAKE_SEATING } from '../shared/boardTableLayout.js';
+import { SNAKE_SEATING } from '../shared/boardTableLayout.js';
+import { duelTableFit, duelBoardShape } from '../chess/duelTableFit.js';
+import { DUEL_METRES } from '../chess/duelDimensions.mjs';
+import { loadLocalRivals, detachRival } from '../shared/localRivals.mjs';
 import { duelReadout } from '../shared/arenaReadout.js';
 import { installTonPlayGramArena } from '../shared/tonPlayGramArena.js';
 import { discardSnakeDetailedModel } from '../snake/detailedOpponent.mjs';
 
 const FLOOR = -SNAKE_SEATING.tableHeight;
 const SEAT_HEIGHT = SNAKE_SEATING.seatY;
-const TABLE_RADIUS = 1.01;
+const TABLE_RADIUS = DUEL_METRES.tableRadius;
+const fit = duelTableFit(0, FLOOR);
 const OPPONENT = {
   id: 'rpm-current',
   modelUrls: [READY_PLAYER_ME_MODEL_URL],
   preserveMaterials: true
 };
 
-const backgammonTop = boardOctagon(TABLE_SHAPE_OPTIONS, 0.91);
+const backgammonTop = duelBoardShape(TABLE_SHAPE_OPTIONS.find((shape) => shape.id === 'classicOctagon'));
 
 function buildTable(arena, tableColor, low) {
   const table = createMurlanStyleTable({
@@ -66,7 +70,10 @@ function buildTable(arena, tableColor, low) {
 }
 
 function seatPlayer(template, seat) {
-  const restored = createRestoredSeatedHumanActor(template, seat);
+  const restored = createRestoredSeatedHumanActor(template, seat, {
+    targetHeight: fit.playerHeight,
+    visualScaleMultiplier: 1
+  });
   if (!restored) throw Error('Missing seated character bones');
   const { actor, rig } = restored;
   applyLudoSeatedHumanPose(rig, 'idle', 1, 0, {}, { idleBreathAmp: 0 });
@@ -78,7 +85,7 @@ function seatPlayer(template, seat) {
   actor.position.y += FLOOR - soles;
   actor.position.z += -0.065 - hips.z;
   actor.updateMatrixWorld(true);
-  const hands = createSnakeHumanInteraction(actor, { relaxArms: false });
+  const hands = createSnakeHumanInteraction(actor, { relaxArms: false, tableGrip: true });
   if (!hands) {
     actor.removeFromParent();
     throw Error('Missing seated hand rig');
@@ -97,7 +104,8 @@ function seatPlayer(template, seat) {
     gaze = 0,
     pitch = 0,
     focus = 0;
-  return {
+  let restHeight = { left: 0.076, right: 0.076 };
+  const player = {
     actor,
     pose(dt, time, active, activity, target) {
       const action = active && activity !== 'idle';
@@ -121,7 +129,7 @@ function seatPlayer(template, seat) {
         palm.copy(forward).multiplyScalar(0.405 + weight * 0.28 - distance);
         palm.addScaledVector(right, side === 'right' ? 0.19 - weight * (0.065 + gaze * 0.27) : -0.205);
         palm.y =
-          0.076 +
+          restHeight[side] +
           weight * (0.055 + 0.075 * (1 - weight)) +
           (side === 'right' ? roll * (0.05 + 0.025 * Math.sin(time * 23)) : 0);
         hands.reach(side, palm, rotations[side], false);
@@ -130,6 +138,9 @@ function seatPlayer(template, seat) {
     },
     dispose: hands.dispose
   };
+  player.pose(0, 0, false, 'idle', palm);
+  restHeight = hands.measureTableRest(0, 0.003);
+  return player;
 }
 
 export function createArena(
@@ -139,6 +150,7 @@ export function createArena(
     camera,
     low = false,
     playerSeat = 0,
+    localRival = false,
     opponentName = 'Rival',
     tableColor = '#0f6a2f',
     chairColor = '#8b1538'
@@ -154,7 +166,7 @@ export function createArena(
   group.add(focus);
   scene.add(group);
   const table = buildTable(group, tableColor, low);
-  const distance = [1, -1].map((z) => boardSeatDistance(table, new THREE.Vector3(0, 0, z), z > 0));
+  const distance = [1, -1].map((z) => fit.distance(table.getOuterRadius(new THREE.Vector2(0, z)), z > 0));
   const venue = installTonPlayGramArena(scene, renderer, {
     game: 'Backgammon',
     reflections: !low,
@@ -179,6 +191,11 @@ export function createArena(
 
   // The table, chairs and crowd render immediately. Load each local rig
   // independently so a slow or missing model never blocks play.
+  // One verified source per local match. Keep the standard model for
+  // network play, data saver, limited devices or a failed rig/texture load.
+  const rivals = localRival && !low
+    ? loadLocalRivals('backgammon', [1], localRival === true ? undefined : localRival)
+    : null;
   const seats = [TURI_CHARACTER, OPPONENT].map((option, index) => {
     const seat = new THREE.Group();
     seat.name = index ? 'Opponent' : 'Turi';
@@ -187,29 +204,47 @@ export function createArena(
     seat.add(chairTemplate.clone());
     group.add(seat);
     const entry = { last: 0 };
-    loadSeatedHumanTemplate({
-      option,
-      renderer,
-      targetHeight: SNAKE_SEATING.playerHeight,
-      visualScaleMultiplier: 1,
-      createLoader: () => new GLTFLoader(),
-      maxAnisotropy: low ? 1 : 4,
-      cacheTemplate: false
-    })
-      .then((template) => {
-        if (disposed) return discardSnakeDetailedModel(template);
-        entry.template = template;
-        entry.player = seatPlayer(template, seat);
-        entry.player.pose(1, time + index, active === index, 'idle', focus.position);
-      })
-      .catch((error) => {
-        if (!disposed) console.warn('Unable to seat Backgammon player', option.id, error);
+    entry.ready = (async () => {
+      if (index && rivals) {
+        await rivals.ready;
+        if (disposed) return;
+        const detail = rivals.take(1);
+        if (detail) {
+          try {
+            entry.player = seatPlayer(detail.root, seat);
+            entry.player.pose(1, time + index, active === index, 'idle', focus.position);
+            entry.detailed = true;
+            return;
+          } catch (error) {
+            entry.player?.dispose();
+            detachRival(entry.player?.actor);
+            entry.player = null;
+            console.warn('Keeping standard Backgammon opponent', error);
+          }
+        }
+      }
+      const template = await loadSeatedHumanTemplate({
+        option,
+        renderer,
+        targetHeight: fit.playerHeight,
+        visualScaleMultiplier: 1,
+        createLoader: () => new GLTFLoader(),
+        maxAnisotropy: low ? 1 : 4,
+        cacheTemplate: false
       });
+      if (disposed) return discardSnakeDetailedModel(template);
+      entry.template = template;
+      entry.player = seatPlayer(template, seat);
+      entry.player.pose(1, time + index, active === index, 'idle', focus.position);
+    })().catch((error) => {
+      if (!disposed) console.warn('Unable to seat Backgammon player', option.id, error);
+    });
     return entry;
   });
 
   const eye = new THREE.Vector3();
   return {
+    ready: Promise.all(seats.map((entry) => entry.ready)),
     update(dt = 0, turnSeat, activity = 'idle', target) {
       if (disposed) return;
       active = turnSeat === playerSeat ? 0 : 1;
@@ -234,7 +269,13 @@ export function createArena(
       disposed = true;
       venue.dispose();
       table.dispose();
-      seats.forEach(({ player }) => player?.dispose());
+      seats.forEach(({ player, detailed }) => {
+        player?.dispose();
+        // The seat owns only its cloned skeleton. The verified source owns
+        // the shared materials, mesh buffers and decoded image bitmaps.
+        if (detailed) detachRival(player.actor);
+      });
+      rivals?.dispose();
       // Templates share meshes and textures with their independent skeletons.
       discardSnakeDetailedModel(group, ...seats.map(({ template }) => template));
     }

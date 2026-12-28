@@ -44,7 +44,8 @@ function tap(local, seat, game) {
 }
 
 test('Backgammon keeps the smaller folding case and all 15 checker positions in the frustum', () => {
-  assert.equal(BOARD_SCALE, 0.9);
+  // Physical width of the framed Chess board in metres, including the inlay.
+  assert.ok(Math.abs(1.4 * BOARD_SCALE - 0.95) < 0.001);
   // Same molded checker profile, rotation and off-tray scale as board.js.
   const disc = createMoldedTokenGeometry(0.044, 0.0198, 1, 36);
   disc.computeBoundingBox();
