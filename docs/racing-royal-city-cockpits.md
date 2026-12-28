@@ -29,9 +29,15 @@ times are retained, so older personal records may be shorter than new-course run
 
 ## Driver view
 
+The live kart roster uses Turi's head position or the fitted kart eye for the
+helmet driver. Both the garage and the race use the selected chassis. Starting
+a session no longer fetches `cockpits/kart.glb`.
+
+### Archived Blender cabin prototype
+
 The vehicle collection's `driverSeat` is a pelvis/seat socket. The camera now sits
 0.62 m above that socket, with the native asset transform applied. Military cars
-and karts retain their authored eye sockets. Driver mode loads the fitted Blender
+and karts retain their authored eye sockets. The prototype loads the fitted Blender
 cabin, and hides the local exterior's materials so opaque source glass cannot
 cover the camera. Chase mode restores the original exterior and camera behaviour.
 Steering and speed/RPM needles animate. The camera remains attached to its seat
@@ -43,7 +49,7 @@ seats, trim, door panels, pedals and centre console as appropriate. These are
 fitted game interiors, not scanned or exact manufacturer interiors.
 
 - Editable sources: `assets-source/racing-cockpits/*.blend`
-- Runtime exports: `webapp/public/assets/kart-royale/cockpits/*.glb`
+- Reference exports: `webapp/public/assets/kart-royale/cockpits/*.glb`
 - Rebuild: `blender -b --python tools/blender/racing_cockpits.py`
 - Route authoring: `node tools/build-racing-city-circuits.mjs`
 
