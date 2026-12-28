@@ -50,12 +50,14 @@ function wideClearVisor(model,head){
  const bandMat=new T.MeshStandardMaterial({color:0x22282d,roughness:.68,metalness:0,side:T.DoubleSide});
  function mesh(name,geometry,material){const o=new T.Mesh(geometry,material);o.name=name;o.castShadow=false;o.receiveShadow=true;group.add(o);return o;}
  const cy=1.743,steps=84,rings=8;
- const curveZ=x=>.162-5.2*x*x;
+ const curveZ=x=>.151-10*x*x;
  // A single continuous lens, broad upper edge and raised lower-center nose cutout.
  // The contour is deliberately upright, with a smooth brow and cheek edge.
  const outline=[[-.072,1.740],[-.069,1.757],[-.060,1.767],[-.035,1.770],[0,1.770],[.035,1.770],[.060,1.767],[.069,1.757],[.072,1.740],[.066,1.722],[.048,1.716],[.026,1.719],[.013,1.729],[0,1.735],[-.013,1.729],[-.026,1.719],[-.048,1.716],[-.066,1.722]];
- const loop=new T.CatmullRomCurve3(outline.map(([x,y])=>new T.Vector3(x,y,curveZ(x))),true,'centripetal');
+ const loop=new T.CatmullRomCurve3(outline.map(([x,y])=>new T.Vector3(x,y,.162-5.2*x*x)),true,'centripetal');
  const edge=[],seal=[],pts=[],indices=[],colors=[];
+ // Rear soft gasket surface stations in mm, measured on exact Iris source skin.
+ const rearMm=[86.6,84.7,84.9,86.8,90.1,94.2,100.9,109.3,114.9,119.4,122.4,125.3,127.7,130.1,131.9,133.4,134.5,135.9,136.8,137.4,137.8,138.2,138.1,138.0,137.7,136.8,136.0,134.6,132.4,130.3,128.1,125.7,122.1,118.3,114.0,106.9,100.5,94.9,90.8,88.0,86.5,86.2,87.2,89.3,92.4,96.1,99.9,104.7,109.4,113.2,116.2,118.5,120.8,122.9,125.4,127.9,130.1,133.0,135.3,138.8,141.6,143.7,144.4,144.0,144.3,143.1,140.6,137.5,133.9,131.2,128.9,126.6,124.2,122.2,120.3,117.9,115.2,112.3,108.6,104.9,100.3,96.5,93.2,89.9];
  // Spectral coating sampled left-to-right from the approved multicolor visual:
  // violet-blue, cyan, green, amber, red and magenta. Alpha preserves eyes.
  const spectral=[0x8759e6,0x33adf8,0x09c9cc,0x2cbd59,0xe7d632,0xf47c2d,0xe63c67,0x9a49c7].map(c=>new T.Color(c));
@@ -65,7 +67,7 @@ function wideClearVisor(model,head){
   const c=spectral[i].clone().lerp(spectral[i+1],t-i);
   return c;
  }
- for(let k=0;k<steps;k++){const q=loop.getPointAt(k/steps);edge.push(q);seal.push(q.clone().add(new T.Vector3(0,0,-.001)));}
+ for(let k=0;k<steps;k++){const q=loop.getPointAt(k/steps);q.z=curveZ(q.x);edge.push(q);seal.push(q.clone().add(new T.Vector3(0,0,-.001)));}
  for(let i=0;i<=rings;i++)for(let k=0;k<steps;k++){
   const r=i/rings,e=edge[k],x=r*e.x,y=cy+(e.y-cy)*r,z=curveZ(x)+.0015*(1-r*r);pts.push(x,y,z);colors.push(...visorColor(x,y).toArray());
  }
@@ -73,11 +75,23 @@ function wideClearVisor(model,head){
  const lensGeo=new T.BufferGeometry();lensGeo.setAttribute('position',new T.Float32BufferAttribute(pts,3));lensGeo.setAttribute('color',new T.Float32BufferAttribute(colors,3));lensGeo.setIndex(indices);lensGeo.computeVertexNormals();
  const lens=mesh('Transparent continuous visor lens',lensGeo,clear);lens.renderOrder=2;
  mesh('Soft dark visor gasket',new T.TubeGeometry(new T.CatmullRomCurve3(seal,true,'centripetal'),100,.0027,8,true),gasket);
- mesh('Thin wraparound visor rim',new T.TubeGeometry(new T.CatmullRomCurve3(edge,true,'centripetal'),100,.00135,6,true),rimMat);
+ mesh('Thin wraparound visor rim',new T.TubeGeometry(new T.CatmullRomCurve3(edge,true,'centripetal'),100,.00135,6,true),rimMat); 
+ // Add the dark flexible skirt that closes the previous visible air gap.
+ // The back pad is sized from the measured scan, not an intersecting rigid lens.
+ const back=seal.map((q,k)=>new T.Vector3(q.x,q.y,rearMm[k]/1000));
+ const skirtPos=[],skirtIdx=[];
+ for(let k=0;k<steps;k++){
+  const f=seal[k],r=back[k];skirtPos.push(f.x,f.y,f.z,r.x,r.y,r.z);
+  const a=k*2,b=((k+1)%steps)*2;skirtIdx.push(a,a+1,b,a+1,b+1,b);
+ }
+ const skirtGeo=new T.BufferGeometry();skirtGeo.setAttribute('position',new T.Float32BufferAttribute(skirtPos,3));skirtGeo.setIndex(skirtIdx);skirtGeo.computeVertexNormals();
+ gasket.side=T.DoubleSide;mesh('Face-fitted flexible visor gasket skirt',skirtGeo,gasket);
+ mesh('Soft rear contact pad',new T.TubeGeometry(new T.CatmullRomCurve3(back,true,'centripetal'),100,.0013,6,true),gasket);
+
  // Curved exposed strap sections tuck behind the side hair. The obscured
  // rear portion is not rendered, avoiding hair/scalp intersections and float.
  for(const sign of [-1,1]){
-  const path=[[.072,.135],[.079,.115],[.082,.101],[.085,.092]];
+  const path=[[.072,.0992],[.077,.096],[.082,.094],[.085,.092]];
   const curve=new T.CatmullRomCurve3(path.map(([x,z],i)=>new T.Vector3(sign*x,cy-.002+.002*Math.sin(i/(path.length-1)*Math.PI),z)),false,'centripetal');
   const bandPoints=[],bandIndices=[],segments=24;
   for(let i=0;i<=segments;i++){
