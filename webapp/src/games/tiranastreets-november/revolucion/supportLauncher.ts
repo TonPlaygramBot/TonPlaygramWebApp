@@ -131,6 +131,7 @@ export function createSupportLauncher(kart:T.Group,passenger:Passenger,driver:T.
   }
 
   return (k:Unit,calm:boolean,away:boolean)=>{
+    item.visible=!k.disabled;
     if (round) {
       round.visible=!away && !!k.round?.active;
       if (round.visible) round.position.set(k.round.x-k.x,k.round.y,k.round.z-k.z).applyAxisAngle(up,-k.yaw);

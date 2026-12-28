@@ -1,3 +1,5 @@
+import { startContest } from '../../revolucion/districtContest.mjs';
+import { startLight } from '../../revolucion/mistLight.mjs';
 import { DistrictFlow } from './districtFlow.mjs';
 import { begin, step } from '../../revolucion/campaign.mjs';
 import { preset } from '../../revolucion/session.mjs';
@@ -36,12 +38,27 @@ export class CareerMarch {
     });
     this.joined = false;
     this.escortBlocked = 0;
+    /** @type {import('../../revolucion/arcade.mjs').Kit} */
     this.kit = 'chalk';
     this.pending = 0;
     this.ambient = district(event.district, s.session, s.trucks);
     this.ambient.van = s.duel.van;
     this.action = this.tap = this.guard = this.fire = false;
     this.retarget();
+  }
+  // The timetable rotates objectives, never the seven physical rosters.
+  // Keep even a destroyed vehicle, the drone allowance and withdrawn IDs.
+  updateEvent(site) {
+    if (site.serial!==this.event.serial) {
+      const s=this.state, u=s.session, t=s.tour;
+      t.contest=startContest(districts.length);
+      t.completed.length=0;
+      t.rounds[t.district]=u.rounds=u.progress=s.duel.score=0;
+      u.exhausted=false;
+      s.outcome='';
+      this.retarget();
+    }
+    this.event=site;
   }
   createFlow() { return new DistrictFlow(); }
   retarget() {
@@ -60,7 +77,7 @@ export class CareerMarch {
       return world.clearance(p,1.78,.32);
     };
     for (const a of actors) {
-      if (clear(a)) continue;
+      if (a.mounted || a.inTransit || clear(a)) continue;
       search: for (let r=.4;r<=2.01;r+=.4) {
         for (let i=0;i<12;i++) {
           const angle=i*Math.PI/6;
@@ -140,6 +157,7 @@ export class CareerMarch {
     leaveCustody(s);
     if (s.outcome==='arrested') s.outcome='';
     resetLiveContact(s);
+    duel.light=startLight();
     leaveGathering(s);
     this.ambient = s.tour.life.records[this.event.district];
     // Keep actor identities, ammunition, pickups, rounds and health.

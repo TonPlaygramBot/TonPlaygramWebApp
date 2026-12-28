@@ -17,7 +17,7 @@ const watching = s => {
 
 function ready(s,a) {
   const v=a?.duel;
-  return v && a.faction==='police' && !a.extinguishing && !unavailableOfficer(a) && !a.fallingBack && !a.dispersing && !a.relocating &&
+  return v && !a.hidden && a.visible!==false && a.faction==='police' && !a.extinguishing && !unavailableOfficer(a) && !a.fallingBack && !a.dispersing && !a.relocating &&
     !a.paired && !a.held && !a.injury && !a.eyeSting && !a.slipping && !a.distress &&
     a.state!=='stumble' && a.state!=='recover' && a.stamina>=22 && a.balance>22 &&
     !v.withdraw && !v.rejoin && !v.reach && !v.painted && !v.stun && !v.fall &&
@@ -45,7 +45,8 @@ export function observeContact(s,dt) {
     if (cue.id<=c.observedSerial || cue.age>dt+1e-6 || cue.age<0 || cue.author!==-1 ||
         cue.group || cue.kind==='bloom' || (cue.result!=='hit' && cue.result!=='blocked')) continue;
     const subject=u.crowd.agents[cue.target];
-    if (subject?.faction!=='police' || unavailableOfficer(subject) || subject.fallingBack) continue;
+    if (subject?.faction!=='police' || subject.fallingBack || subject.hidden ||
+        unavailableOfficer(subject) && !u.config?.career) continue;
     c.observedSerial=cue.id;
     if (!watching(s) || !openContact(s,subject,s.player)) return;
     c.incidentAt=s.elapsed;
@@ -62,7 +63,7 @@ export function observeContact(s,dt) {
     });
     if (witness>=0) {
       c.observedAt=s.elapsed;
-      if (square(subject,s.player)>1.65**2 || subject.duel.withdraw || subject.duel.painted)
+      if (unavailableOfficer(subject) || square(subject,s.player)>1.65**2 || subject.duel.withdraw || subject.duel.painted)
         c.observedBy=witness;
     }
     return;

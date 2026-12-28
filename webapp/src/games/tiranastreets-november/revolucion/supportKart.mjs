@@ -36,12 +36,15 @@ export function createSupportKart() {
 
 // Local -Z is forward. Preserve the existing fleet and avoidance anchors,
 // with the tandem saddle centred on the path shared by the four tyres.
-export const quadCentre = .33;
+import { quadCentre } from './quadSeats.mjs';
+export { quadCentre };
 export const rearShoulder = {x:quadCentre+.125,z:.255};
 
 /** @param {'gas'|'rubber'} kind */
 function patrolKart(kind,x,z) {
   return {kind,x,z,yaw:Math.PI,speed:0,distance:0,phase:'idle',
+    riders:/** @type {number[]} */ ([]), disabled:false, charred:false, height:.9,
+    fire:/** @type {ReturnType<typeof import('./vehicleFire.mjs').ignition>|null} */ (null),
     aim:0,recoil:0,cooldown:0,age:0,targetId:/** @type {number|null} */ (null),
     targetX:x-rearShoulder.x,targetY:kind==='gas' ? capsuleRestY : 1.02,targetZ:z+6,
     round:{active:false,x:0,y:0,z:0,vx:0,vy:0,vz:0,life:0}};
@@ -178,7 +181,7 @@ function warn(s,k,other) {
     if (k.kind==='gas' && !clearLanding(s,a.x,a.z)) continue;
     // When either passenger could respond, leave the right flank to
     // the closer kart. Never assign the same person to both at once.
-    if (k.kind==='gas' && !other.cooldown && other.targetId===null &&
+    if (k.kind==='gas' && !other.disabled && !other.cooldown && other.targetId===null &&
         (a.x-other.x+rearShoulder.x)**2+(a.z-other.z+rearShoulder.z)**2<distance &&
         visible(s,other,i,a)) continue;
     best=distance;
@@ -261,11 +264,17 @@ function patrol(s,dt) {
   const junction=s.tour.district===toptaniIndex;
   const post=junction ? -57.8 : director.focus.z-5.5;
   const goal=Math.max(-69,Math.min(post,rear-2.75));
-  const pair=field.supportKarts ??= createSupportKarts(goal,junction);
+  if (!field.supportKarts) {
+    const pair=field.supportKarts=createSupportKarts(goal,junction);
+    let seat=0;
+    for (const a of crowd.agents) if (a.mounted) pair[Math.floor(seat++/2)].riders.push(a.id);
+  }
+  const pair=field.supportKarts;
   const hold=!Number.isFinite(rear) || crowd.line?.time>0 || s.contact.risk || s.contact.respite ||
     director.event==='calm' || director.event==='disperse' ||
     camera.kind==='spectator' || camera.kind==='overview';
   for (const k of pair) {
+    if (k.disabled || k.charred || k.fire) continue;
     k.cooldown=Math.max(0,k.cooldown-dt);
     // Stop aiming to make room for a rank moving back. Do not fire
     // through the formation from a stranded kart or chase a lost rank.

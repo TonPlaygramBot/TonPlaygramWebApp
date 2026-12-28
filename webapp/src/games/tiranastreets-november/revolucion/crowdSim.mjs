@@ -60,8 +60,10 @@ export function nearbyActors(crowd, observer, radius, visit) {
 }
 
 export function createCrowd(count = 60, seed = 27, tension = 45, district = 0, free = false, career = false) {
-  const size = crowdCount(count);
-  const officers = officerCount(size, district);
+  const seats = career && free ? 4 : 0;
+  const size = crowdCount(count) + seats;
+  const rank = officerCount(size-seats, district);
+  const officers = rank + seats;
   const layout = crowdLayout(district);
   const junction = free && district===toptaniIndex;
   const focus = openingFocus(district,free);
@@ -73,7 +75,8 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0, f
     const police = id < officers;
     const index = police ? id : id - officers;
     const side = police ? -1 : 1;
-    const total = police ? officers : size - officers;
+    const mounted = police && id>=rank;
+    const total = police ? rank : size - officers;
     const width = Math.min(police ? layout.width : 14, Math.ceil(Math.sqrt(total * (police ? layout.aspect : 1.65))));
     const row = Math.floor(index / width);
     const lane = index % width - (Math.min(width, total - row * width) - 1) / 2;
@@ -85,14 +88,14 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0, f
     const x = offset;
     // Keep the first row clear of the rails and the last clear of the cab.
     const z = focus + side * ((police ? rankGap || (junction ? 1.95 : 1.75) : 1.75) + depth);
-    const unit = police ? gatheringUnit(layout,index,free) : 'civilian';
+    const unit = mounted ? 'fnsh' : police ? gatheringUnit(layout,index,free) : 'civilian';
     return {
       id, faction: /** @type {'marcher'|'police'} */ (police ? 'police' : 'marcher'),
       lightStep: /** @type {import('./crowdLights.mjs').LightStep | undefined} */ (undefined),
       duel: /** @type {import('./arcade.mjs').ArcadePose | undefined} */ (undefined),
       unit: /** @type {CrowdUnit} */ (unit), side, offset, depth, swayWidth: police ? layout.sway : .87,
       motion:free && police ? officerMotion(id,x,z) : undefined,
-      gait:police ? undefined : marcherGait(id,x,z), travelling:false, inTransit:false,
+      gait:police ? undefined : marcherGait(id,x,z), travelling:false, mounted, inTransit:false, hidden:mounted, visible:!mounted,
       postX:offset, postDepth:depth, stance:0, rankGap:police ? rankGap : 0,
       x, z, vx: 0, vz: 0, yaw: police ? Math.PI : 0,
       goal: { x, z }, phase: random() * Math.PI * 2, pace: 1.45 + random() * 1.15,
@@ -114,8 +117,8 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0, f
       held: false, heldTime: 0, paired: false, fleetSlot: -1, attendingBay:false
     };
   });
-  if (free) assignPosts(agents,officers,layout);
-  chooseVisitors(agents,free ? createTrucks(0,district,true,career) : undefined);
+  if (free) assignPosts(agents,rank,layout);
+  chooseVisitors(seats ? agents.filter(a=>!a.mounted) : agents,free ? createTrucks(0,district,true,career) : undefined);
   return {
     rankGap, run:free ? runClock() : null,
     agents, kit:equipmentState(), evacuated:0, takenIn:0, transfers:[],
@@ -868,7 +871,7 @@ export function stepCrowd(crowd, frame, dt) {
     a.touching = a.startled = false;
     // The passage runs outside the street grid. Neither project a person
     // back onto the kerb nor insert an out-of-range cell into the row above.
-    if (a.inTransit || a.boarding || a.rescue) {
+    if (a.mounted || a.inTransit || a.boarding || a.rescue) {
       a.cell=next[a.id]=-1;
       a.playerTouch=false;
       a.neighbours=a.impact=0;
@@ -911,7 +914,7 @@ export function stepCrowd(crowd, frame, dt) {
     heads[a.cell] = a.id;
   }
   for (const a of agents) {
-    if (a.inTransit || a.boarding || a.rescue) {
+    if (a.mounted || a.inTransit || a.boarding || a.rescue) {
       if (a.motion) stepOfficerMotion(a,frame.blockers?.contact,dt,frame.player);
       metrics.tension+=a.tension;
       metrics.meanMorale+=a.morale;

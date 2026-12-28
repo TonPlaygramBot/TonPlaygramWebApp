@@ -24,7 +24,7 @@ const load = async () => {
 };
 
 // One cast, one camera and one interactive street. Adjacent streets borrow
-// the same pose atlas and vehicle geometry. Other unexpired visits sleep.
+// the same pose atlas and vehicle geometry. Offscreen districts sleep until disposal.
 export class CareerDistricts {
   private flow?:ReturnType<CareerMarch['createFlow']>;
   private visits = new Map<number,CareerMarch>();
@@ -54,13 +54,13 @@ export class CareerDistricts {
   }
 
   private visit(site:Site, March:typeof CareerMarch) {
-    let march=this.visits.get(site.serial);
+    let march=this.visits.get(site.district);
     if (!march) {
       march=new March(site,this.renderer.quality==='battery'?30:60);
       if (this.renderer.simulation) march.fitStreet(this.renderer.simulation.world);
-      this.visits.set(site.serial,march);
+      this.visits.set(site.district,march);
     }
-    march.event=site;
+    march.updateEvent(site);
     return march;
   }
 
@@ -103,8 +103,6 @@ export class CareerDistricts {
   }
 
   private syncStreet(events:Site[], player:Point, site?:Site) {
-    for (const key of this.visits.keys())
-      if (!events.some(e=>e.serial===key)) this.visits.delete(key);
     if (!site) {
       if (this.site) this.clear();
       return;

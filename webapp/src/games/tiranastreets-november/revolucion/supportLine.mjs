@@ -55,6 +55,8 @@ function strained(line,trucks) {
 function countInjuries(line,agents) {
   line.marchersHurt=line.officersHurt=0;
   for (const a of agents) {
+    // Boarded patients are absent from the grid but still count as losses.
+    if (a.side<0 && a.withdrawn) { line.officersHurt++; continue; }
     if (a.hidden || a.visible===false || a.held || a.helper) continue;
     if (a.knockedOut || a.limping || a.injury>0 || a.duel?.health<=48 || a.condition?.load>=.24 ||
         a.duel?.withdraw>0 && a.duel.flareCue>0) {
@@ -197,7 +199,7 @@ function followVehicle(t,line,frame,dt) {
 
 function freeForLine(a,s,recallPatrols) {
   const c=s?.contact;
-  return (a.unit==='fnsh' || recallPatrols) && !a.extinguishing && !a.boarding && !a.evac && !a.knockedOut && !a.limping && !a.paired && !a.held && !a.hidden && a.visible!==false &&
+  return (a.unit==='fnsh' || recallPatrols) && !a.rescue && !a.extinguishing && !a.boarding && !a.evac && !a.knockedOut && !a.limping && !a.paired && !a.held && !a.hidden && a.visible!==false &&
     !a.relocating && !a.duel?.action && !a.duel?.reach && !a.duel?.withdraw &&
     a.id!==c?.ownerId && a.id!==c?.attendingId && a.id!==c?.replyId &&
     a.id!==c?.approachId && !c?.responders?.some(r=>r.id===a.id);

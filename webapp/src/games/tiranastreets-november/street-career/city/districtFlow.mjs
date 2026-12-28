@@ -7,6 +7,9 @@ import { vanPose, custodyBayFor } from '../../revolucion/parkedVan.mjs';
 import { groundHeight } from '../../../tirana-east/terrainCore.mjs';
 
 const pyramid=1;
+// At most one departing detail per district. Capping at two districts
+// used to cancel the third street's evacuation even after a line broke.
+const groupSize=6, capacity=districts.length*groupSize*2;
 const rails=railFrames(districts[4]);
 const gates=[
   {district:1,depth:69,name:'Kryeministria'},
@@ -84,21 +87,31 @@ export class DistrictFlow {
   // jobs, and the remaining officers hold the rear rather than charging back.
   depart(m) {
     const s=m.state, {line,agents}=s.session.crowd;
-    if (!line.recallPatrols || line.departed || this.walkers.length>=24) return;
+    if (!line.recallPatrols || line.departed || this.walkers.length>=capacity) return;
     line.departed=true;
     const from=m.event.district, next=nextGathering(from,this.events);
     const gate=closestGate(from,s.session.director.focus);
     const destination=districts[next].short;
     line.notice='FNSH → '+gate.name+' · Turma → '+destination;
     const slots=[0,0];
-    for (const a of agents) {
+    const guards=this.walkers.filter(w=>w.police && w.dest===gate.district).length;
+    // A healthy shield bearer leads. Never send an injured actor to
+    // replace a retired colleague or pull a medic from a casualty.
+    const ordered=agents.slice().sort((a,b)=>Number(b.unit==='fnsh')-Number(a.unit==='fnsh'));
+    for (const a of ordered) {
       const police=a.side<0,index=police?0:1;
-      if (slots[index]>=6 || this.walkers.length>=24 || !available(a,s) ||
-          (police ? !a.fallingBack || a.unit!=='fnsh' : a.supportFor>=0 || a.aiding || a.patient>=0)) continue;
+      if (slots[index]>=groupSize || this.walkers.length>=capacity || !available(a,s) ||
+          (police ? !a.fallingBack || a.duel.health<=48 || a.condition?.load>=.24 :
+            a.supportFor>=0 || a.aiding || a.patient>=0)) continue;
       const n=slots[index]++;
       const dest=police?gate.district:next;
       const route=police?gate.points:routePreview(from,a,next,false).points;
-      const end=toWorld(dest,{x:(n%3-1)*1.65+(police?0:3.2),z:police?-gate.depth+1.8*Math.floor(n/3):-6-1.8*Math.floor(n/3)});
+      const post=guards+n;
+      // Fill from the centre out. A second detail takes the next row.
+      const end=toWorld(dest,police ? {
+        x:[-.52,.52,-1.56,1.56,-2.6,2.6][post%groupSize],
+        z:-gate.depth+1.2*Math.floor(post/groupSize)
+      } : {x:(n%3-1)*1.65+3.2,z:-6-1.8*Math.floor(n/3)});
       const points=route.slice(1,police?-1:undefined);
       points.push(end);
       const start=toWorld(from,a);
@@ -118,7 +131,7 @@ export class DistrictFlow {
   near(p) { return this.walkers.some(w=>gap(w,p)<95); }
 
   step(sim,dt,active,nearby) {
-    if (active?.joined) this.depart(active);
+    if (active) this.depart(active);
     if (!this.walkers.length) return;
     this.elapsed+=dt;
     if (this.elapsed+1e-8<1/15) return;
@@ -127,11 +140,12 @@ export class DistrictFlow {
     for (let i=this.walkers.length-1;i>=0;i--) {
       const w=this.walkers[i];
       w.age+=delta;
-      if (w.age>600 || w.arrived && w.age>90 && gap(w,sim.player)>100) {
+      if (!w.police && (w.age>600 || w.arrived && w.age>90 && gap(w,sim.player)>100)) {
         this.walkers.splice(i,1);
         continue;
       }
       if (w.arrived || w.age<w.delay) continue;
+      if (w.age>600) { w.speed=0; continue; }
       const dest=active?.event.district===w.dest?active:nearby.find(m=>m.event.district===w.dest);
       const goal=w.points[w.slot];
       const last=w.slot===w.points.length-1;
@@ -151,6 +165,11 @@ export class DistrictFlow {
       if (reachedGroup || remaining<(last ? .55 : 1.6) || w.stuck>1.2 && remaining<3.8) {
         if (!last) { w.slot++; w.closest=Infinity; w.stuck=0; continue; }
         w.arrived=true;
+        if (w.police) {
+          w.pose.shield=w.pose.unit==='fnsh' ? 1 : 0;
+          w.pose.stance=1;
+          w.pose.fallingBack=false;
+        }
         w.speed=0;
         w.age=0;
         w.yaw=districts[w.dest].yaw+(w.police?Math.PI:0);

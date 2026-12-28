@@ -3,7 +3,9 @@
 import { noteHeat, noteIncident, regroupLoad } from './recovery.mjs';
 import { pressureOfficer, recoverOfficer } from './officerCondition.mjs';
 import { debit } from './impactCost.mjs';
-import { knockDown, legInjury, unavailableOfficer } from './evacuation.mjs';
+import { ignition } from './vehicleFire.mjs';
+import { seats, quadCentre } from './quadSeats.mjs';
+import { careerKneeHit, knockDown, legInjury, unavailableOfficer } from './evacuation.mjs';
 import { arcadeGrip } from './arcadeGrip.mjs';
 import { createVan } from './parkedVan.mjs';
 import { sweep, clearPath, exposedHelper } from './arcadePhysics.mjs';
@@ -379,9 +381,41 @@ function stoneFlight(duel,kind) {
   return kind==='chalk' || (kind==='ink' && !!duel.pebbles);
 }
 
+// Transfer the actual seat IDs to the street grid exactly once. A
+// stranded ATV stays solid and cannot silently acquire a new crew.
+function dismount(s,action,c) {
+  const k=s.session.field.supportKarts[c.quad];
+  const burning=action.kind==='flare';
+  if (!burning && !(c.rider!=null && stoneFlight(s.duel,action.kind))) return;
+  const x=k.x-quadCentre;
+  if (burning && !k.charred && !k.fire) k.fire=ignition({x,z:k.z,yaw:k.yaw},c);
+  if (k.disabled) return;
+  k.disabled=true;
+  k.speed=k.aim=k.recoil=0;
+  k.phase='disabled';
+  k.round.active=false;
+  k.targetId=null;
+  for (let i=0;i<k.riders.length;i++) {
+    const a=s.duel.actors[k.riders[i]];
+    if (!a?.mounted) continue;
+    a.mounted=a.inTransit=a.hidden=false;
+    a.visible=true;
+    a.x=x+(i ? -1.4 : 1.4);
+    a.z=k.z-seats[i].z;
+    a.duel.prevX=a.x;
+    a.duel.prevZ=a.z;
+    if (a.id===c.rider) c.target=a.id;
+    else if (burning) {
+      pressureOfficer(s,a,action,false);
+      noteHeat(s,a);
+    }
+  }
+}
+
 function impact(s, action, c) {
   if (action.resolved) return;
   const d = s.duel;
+  if (c.quad!=null) dismount(s,action,c);
   const blocked = c.material === 'shield';
   const a = c.target === -1 ? s.player : d.actors[c.target];
   const target = c.target === -1 ? d.player : a?.duel;
@@ -393,7 +427,7 @@ function impact(s, action, c) {
   const canAffect = !target?.fall && !target?.withdraw && !target?.rejoin;
   const pebble = d.pebbles && action.kind === 'ink';
   const kit = kits[pebble ? 'chalk' : action.kind];
-  const marked = markStreet(s,action,c);
+  const marked = c.quad!=null || markStreet(s,action,c);
   function consequence(first=true) {
     if (pressureOfficer(s,a,action,blocked)) interrupt(s,a,a.duel);
     if (helping) {
@@ -404,10 +438,11 @@ function impact(s, action, c) {
     }
     // A depleted balance or health meter can also start a fall on an
     // ordinary body hit. Give it the same single kit and rescue as a KO.
-    const collapse=a?.unit==='fnsh' && target?.fall>0;
+    const collapse=(a?.unit==='fnsh' || s.session?.config?.career && a?.faction==='police') && target?.fall>0;
     const limb=(c.head || c.leg) && stoneFlight(d,action.kind);
     if (first && canAffect && !blocked && (collapse || limb)) {
-      if (collapse || c.head) knockDown(s,a);
+      if (limb && careerKneeHit(s,c.legHit)) legInjury(s,a,c.legHit);
+      else if (collapse || c.head) knockDown(s,a);
       else legInjury(s,a,c.legHit);
       if (unavailableOfficer(a)) interrupt(s,a,target);
     }
