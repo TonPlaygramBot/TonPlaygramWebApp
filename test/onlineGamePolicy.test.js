@@ -213,6 +213,15 @@ describe('online game policy', () => {
     }
   );
 
+  test.each([['elimination', 2], ['tournament', 2], ['regular', 3]])(
+    'rejects retired Air Hockey arena or seat count (%s, %i)', (arena, maxPlayers) => {
+      expect(validateSeatTableRequest({
+        gameType: 'airhockey', stake: 100, maxPlayers,
+        matchMeta: { arena, winScore: 11, mode: 'online', token: 'TPG' }
+      }).ok).toBe(false);
+    }
+  );
+
   test('keeps Air Hockey score and arena selections in its queue', () => {
     expect(
       validateSeatTableRequest({

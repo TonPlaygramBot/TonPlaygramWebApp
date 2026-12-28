@@ -82,3 +82,32 @@ test.each(['/purchase', '/purchase-v2'])('%s leaves a stale mixed purchase untou
     else process.env.MONGO_URI = original;
   }
 });
+
+test.each(['/purchase', '/purchase-v2'])('%s retires only the old Air Hockey table items before debit', async path => {
+  const original = process.env.MONGO_URI;
+  process.env.MONGO_URI = 'memory';
+  const { accountId } = createMemoryUser({ balance: 500 });
+  try {
+    const purchase = router.stack.find(layer => layer.route?.path === path).route.stack.at(-1).handle;
+    const puck = { slug: 'airhockey', type: 'puck', optionId: 'volt', price: 220 };
+    const req = { auth: { accountId }, body: { accountId, bundle: { items: [puck] } } };
+    const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
+    for (const type of ['field', 'table', 'tableBase', 'cushionCloth']) {
+      req.body.bundle.items = [puck, { slug: 'airhockey', type, optionId: 'retired', price: 100 }];
+      res.status.mockClear();
+      await purchase(req, res);
+      expect(res.status).toHaveBeenCalledWith(410);
+      expect(findMemoryUser({ accountId })).toMatchObject({ balance: 500, transactions: [] });
+    }
+    req.body.bundle.items = [puck];
+    await purchase(req, res);
+    const saved = findMemoryUser({ accountId });
+    expect(saved.balance).toBe(280);
+    expect(saved.transactions).toHaveLength(1);
+    expect(saved.airHockeyInventory.puck).toEqual(expect.arrayContaining(['carbon', 'volt']));
+  } finally {
+    deleteMemoryUser(accountId);
+    if (original === undefined) delete process.env.MONGO_URI;
+    else process.env.MONGO_URI = original;
+  }
+});

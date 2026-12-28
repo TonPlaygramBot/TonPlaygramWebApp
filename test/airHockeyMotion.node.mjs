@@ -16,7 +16,7 @@ function part(start, end) {
 }
 const body = [
   part('const AIR_HOCKEY_FIXED_STEP_SECONDS', 'const AIR_HOCKEY_VARIANT'),
-  part('const TABLE_SCALE =', 'const camera = new THREE.PerspectiveCamera'),
+  part('const PLAYFIELD =', 'const camera = new THREE.PerspectiveCamera'),
   part('const S = {', 'const ray ='),
   part('let announcedDrag =', 'const SPEED_BOOST ='),
   part('const SPEED_BOOST =', 'const drag ='),

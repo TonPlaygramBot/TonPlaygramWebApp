@@ -121,3 +121,55 @@ test('touch drag holds one pointer across halfway, then stops and recovers after
   surface.emit('pointerdown', {});
   assert.equal(moves.at(-1), 580);
 });
+
+test('the rail corners stay on screen and in the correct touch plane through both views and lift limits', async () => {
+  const { fitArenaCamera } = await import('../webapp/src/components/airHockey/arenaCamera.mjs');
+  const table = arenaTableMetrics(field);
+  const camera = new THREE.PerspectiveCamera(42, 1, .1, 1200);
+  const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -D.surfaceY);
+  const ray = new THREE.Raycaster();
+  for (const [width, height] of [[320, 568], [390, 844], [430, 932], [844, 390]]) {
+    for (const lift of [.45, 1, 1.85, null]) {
+      const topView = lift === null;
+      const top = width > height ? 8 : 121;
+      const bottom = width > height ? 8 : topView ? 88 : 146;
+      fitArenaCamera(camera, table, { width, height, top, bottom, topView, lift, surfaceY: D.surfaceY, centerZ: 0 });
+      for (const end of [-1, 1]) {
+        const corner = new THREE.Vector3(table.outerWidth / 2, D.surfaceY + 2.7, end * table.outerLength / 2);
+        const ndc = corner.project(camera);
+        assert.ok(Math.abs(ndc.x) < 1);
+        const screenY = height * (1 - ndc.y) / 2;
+        assert.ok(screenY >= top && screenY <= height - bottom);
+        const x = field.w * .42, z = field.h * .42 * end;
+        ray.setFromCamera(new THREE.Vector3(x, D.surfaceY, z).project(camera), camera);
+        const hit = ray.ray.intersectPlane(plane, new THREE.Vector3());
+        near(hit.x, x);
+        near(hit.z, z);
+      }
+    }
+  }
+});
+
+test('deck contact shading follows all three moving pieces and releases the shared finish and hardware', () => {
+  const player = new THREE.Group(), opponent = new THREE.Group(), puck = new THREE.Group();
+  const goals = new THREE.MeshStandardMaterial();
+  const table = buildAirHockeyArenaTable(field, goals, {
+    player, opponent, puck, malletRadius: field.w * .072, puckRadius: field.w * .0285
+  });
+  const find = name => table.group.getObjectByName(name);
+  const shader = { ...THREE.ShaderLib.standard, uniforms: {} };
+  find('air-hockey-playing-plane').material.onBeforeCompile(shader);
+  assert.equal(shader.uniforms.home.value, player.position);
+  assert.equal(shader.uniforms.away.value, opponent.position);
+  assert.equal(shader.uniforms.disc.value, puck.position);
+  assert.match(shader.fragmentShader, /outgoingLight \*= occlusion/);
+  const grain = find('outer side rail').material.roughnessMap;
+  assert.equal(grain, find('side satin inlay').material.roughnessMap);
+  const parts = table.group.children.filter(o => o.isInstancedMesh);
+  assert.equal(parts.length, 3);
+  let disposals = 0;
+  for (const resource of [...parts, grain]) resource.addEventListener('dispose', () => disposals++);
+  table.dispose();
+  assert.equal(disposals, parts.length + 1);
+  goals.dispose();
+});
