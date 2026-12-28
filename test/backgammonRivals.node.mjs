@@ -94,3 +94,33 @@ test('limited devices and remote seats skip detail, invalid bytes retain the sta
     (call) => call.arguments[0] === READY_PLAYER_ME_MODEL_URL
   ).length, 4);
 });
+
+test('a discarded match cannot start a detailed download after the first paint', async (t) => {
+  t.mock.method(GLTFLoader.prototype, 'loadAsync', async function (url) {
+    this.register(() => ({ name: 'EXT_texture_webp', loadTexture: async () => new T.Texture() }));
+    const file = bytes(url);
+    return this.parseAsync(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength), '');
+  });
+  let paint;
+  const firstPaint = new Promise((resolve) => { paint = resolve; });
+  let fetches = 0;
+  const localRival = {
+    ...source,
+    fetcher: async (url) => { fetches++; return source.fetcher(url); }
+  };
+  const scene = new T.Scene();
+  const discarded = createArena(scene, { firstPaint, localRival });
+  discarded.dispose();
+  const live = createArena(scene, { firstPaint, localRival });
+  assert.equal(fetches, 0);
+  paint();
+  await Promise.all([discarded.ready, live.ready]);
+  try {
+    assert.equal(fetches, 1);
+    const opponent = scene.getObjectByName('Opponent');
+    assert.ok(opponent.children.some((node) => node.userData.arenaDetail));
+    assert.equal(scene.getObjectsByProperty('name', 'snake-right-palm').length, 2);
+  } finally {
+    live.dispose();
+  }
+});

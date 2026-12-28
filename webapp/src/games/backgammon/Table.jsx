@@ -37,7 +37,12 @@ function setup(host, props) {
     return die;
   });
   const palette = FINISHES[finish];
+  // Keep shader setup and the pack-cache lookup out of the same task.
+  // A discarded React mount must not claim a high-detail opponent.
+  let painted;
+  const firstPaint = new Promise((resolve) => { painted = resolve; });
   const arena = createArena(scene, {
+    firstPaint,
     camera,
     renderer,
     low,
@@ -164,6 +169,10 @@ function setup(host, props) {
       action === 'idle' || !target ? null : gaze.copy(target).multiplyScalar(BOARD_SCALE)
     );
     renderer.render(scene, camera);
+    if (painted) {
+      painted();
+      painted = null;
+    }
     prevTick = now;
   }
   frame = requestAnimationFrame(tick);
@@ -176,6 +185,7 @@ function setup(host, props) {
       canvas.onlostpointercapture =
         null;
     arena.dispose();
+    painted?.();
     board.dispose();
     const resources = new Set();
     pair.forEach((die) =>

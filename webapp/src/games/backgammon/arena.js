@@ -151,6 +151,7 @@ export function createArena(
     low = false,
     playerSeat = 0,
     localRival = false,
+    firstPaint,
     opponentName = 'Rival',
     tableColor = '#0f6a2f',
     chairColor = '#8b1538'
@@ -193,9 +194,7 @@ export function createArena(
   // independently so a slow or missing model never blocks play.
   // One verified source per local match. Keep the standard model for
   // network play, data saver, limited devices or a failed rig/texture load.
-  const rivals = localRival && !low
-    ? loadLocalRivals('backgammon', [1], localRival === true ? undefined : localRival)
-    : null;
+  let rivals;
   const seats = [TURI_CHARACTER, OPPONENT].map((option, index) => {
     const seat = new THREE.Group();
     seat.name = index ? 'Opponent' : 'Turi';
@@ -205,6 +204,11 @@ export function createArena(
     group.add(seat);
     const entry = { last: 0 };
     entry.ready = (async () => {
+      if (index && localRival && !low) {
+        if (firstPaint) await firstPaint;
+        if (disposed) return;
+        rivals = loadLocalRivals('backgammon', [1], localRival === true ? undefined : localRival);
+      }
       if (index && rivals) {
         await rivals.ready;
         if (disposed) return;
