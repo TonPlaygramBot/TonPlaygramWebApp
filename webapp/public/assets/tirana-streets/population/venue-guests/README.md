@@ -46,3 +46,5 @@ political action, violence, or simulation participation is added. All ten
 guest GLBs are excluded from the Racing shared-city download; the Home/native
 complete manifest retains them. Ten isolated loader/idle/disposal checks and
 seven pack/policy/asset tests pass; this is not a live city or S25 test.
+
+Follow-on: two additional distinct owner-approved neutral guests (Arber and Moku), $0.40 each, 22 body joints, 44,000 triangles; Moku is normalized to 1.55m as requested and was converted from T-pose to a neutral A-pose with measured bind error <0.3 micrometres. Owner-approved compound Baca banner and neutral Ani sign, Hekuran neck placard, enlarged two-hand Agron flag and single-hand Arben flag are fitted isolated visual props. No speech, political targeting, treatment interaction or combat. All 12 exact assets pass the isolated loader, policy and packaging checks; no full Career or device verification.

@@ -85,6 +85,8 @@ test('Racing shared city optional pack excludes detailed neutral profiles and ve
   assert.equal(createHash('sha256').update(bytes).digest('hex'),a.sha256);
   fixture(a.url,bytes);
  }
+ const banner='/assets/tirana-streets/population/venue-guests/props/baca-banner.png';
+ const bannerBytes=fs.readFileSync(path.join(root,'public',banner));fixture(banner,bannerBytes);
  process.env.GAME_PACK_CDN_BASE_URL='https://cdn.example.invalid';
  const catalog=await generateBuiltGamePacks(dir);
  const packs=new Map(catalog.packs.map(p=>[p.id,p]));
@@ -100,8 +102,10 @@ test('Racing shared city optional pack excludes detailed neutral profiles and ve
  assert.ok(race.has(city));assert.ok(race.has(vehicle));
  for(const p of m.NEUTRAL_DETAIL_PROFILES)assert.ok(!race.has(p.asset.url),p.asset.url);
  for(const a of VENUE_GUESTS)assert.ok(!race.has(a.url),a.url);
+ assert.ok(!race.has(banner),banner);
  const {manifest:home}=await generateBuiltAppPack(dir);
  const homeAssets=new Map(home.assets.map(a=>[a.url,a]));
+ assert.equal(homeAssets.get(banner)?.sha256,createHash('sha256').update(bannerBytes).digest('hex'));
  for(const a of VENUE_GUESTS){
   const entry=homeAssets.get(a.url);assert.ok(entry,a.url);
   assert.equal(entry.sourceUrl,a.url);assert.equal(entry.size,a.bytes);
