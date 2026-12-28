@@ -7,6 +7,10 @@ import { kits } from '../webapp/src/games/tiranastreets-november/revolucion/arca
 import { novaPulses } from '../webapp/src/games/tiranastreets-november/revolucion/nova.mjs';
 import { CombatSimulation } from '../webapp/src/games/tiranastreets-november/street-career/CombatSimulation.mjs';
 
+import { StreetWorld } from '../webapp/src/games/tiranastreets-november/street-career/spatialCore.mjs';
+import { WORLD } from '../webapp/src/games/tiranastreets-november/shared/world.mjs';
+import { careerFixtureSolids } from '../webapp/src/games/tiranastreets-november/street-career/city/careerFixtureSolids.mjs';
+
 function street(stop='air') {
   const kit=new CareerKitSimulation();
   const player={id:'local',x:0,z:0,health:86,weapon:'pistol',wanted:0,inventory:{pistol:{ammo:5}}};
@@ -133,4 +137,67 @@ test('one bag follows Turi through a march, pause, cancelled gestures and explic
   sim.player.carId='driver';
   run(1,true);
   assert.equal(kit.active,false);
+});
+
+test('mapped bins and booths stop the walker and throws on the same rotated faces',t=>{
+  const fixtures=Array.from(careerFixtureSolids(WORLD));
+  const bins=fixtures.filter(s=>s.id.startsWith('bin:'));
+  const kiosks=fixtures.filter(s=>s.id.startsWith('kiosk:'));
+  t.diagnostic(JSON.stringify({bins:bins.length,kiosksAndCoolers:kiosks.length}));
+  assert.ok(bins.length>=600 && kiosks.length>=34);
+  assert.equal(new Set(fixtures.map(s=>s.id)).size,fixtures.length);
+  for (const s of fixtures) {
+    // Some mapped recycling stations have adjacent containers. Check
+    // each individual face without putting the ray inside its neighbour.
+    const world=new StreetWorld([s],false);
+    const [a,b,c]=s.p,x=(a[0]+c[0])/2,z=(a[1]+c[1])/2,y=s.baseY+s.h*.6;
+    const d=Math.hypot(b[0]-a[0],b[1]-a[1]);
+    const dir={x:(a[1]-b[1])/d,y:0,z:(b[0]-a[0])/d};
+    const from={x:(a[0]+b[0])/2-dir.x*.1,y,z:(a[1]+b[1])/2-dir.z*.1};
+    const hit=world.cast(from,dir,1);
+    assert.equal(hit.objectId,s.id);
+    assert.ok(Math.abs(hit.distance-.1)<1e-6);
+    assert.equal(world.clearance({x,y:s.baseY+.08,z},1.7),false);
+    assert.equal(world.fracture(s.id,hit.point,1),null);
+  }
+});
+
+test('swept stones, slingshot and Flaka stop at the first face and only ignite eligible contacts',()=>{
+  const wall=(id,z)=>({id,fixture:true,baseY:5,h:2,p:[[-1,z],[1,z],[1,z-.2],[-1,z-.2]]});
+  for (const kind of ['chalk','ink','flare']) for (const id of ['wall','trunk:lake-wood/1','bin:node/1','kiosk:node/2','signal:node/2']) {
+    const {kit,sim,state,run}=street();
+    sim.world=new StreetWorld([wall(id,-3),wall('bin:hidden',-3.25)],false);
+    kit.select(kind);
+    run(1,true);run(54);
+    const hits=state.effects.filter(e=>e.kind==='hit');
+    assert.equal(hits.length,1);
+    const [hit]=hits;
+    assert.deepEqual([hit.weapon,hit.objectId,hit.nz],[kind,id,1]);
+    assert.ok(Math.abs(hit.z+3)<1e-7 && hit.incident.z<0);
+    const burns=kind==='flare' && /^(trunk|bin|kiosk):/.test(id);
+    assert.equal(sim.combat.fixtureFires.size,burns?1:0);
+    assert.deepEqual(sim.combat.fireSources(sim.player).map(p=>p.z),burns?[hit.z]:[]);
+    kit.holster();state.elapsed+=10;sim.combat.step(1/60);
+    assert.equal(sim.combat.fixtureFires.size,0);
+  }
+});
+
+test('Flaka stops civilian traffic including motorbikes, keeps a local burn and leaves one charred wreck',()=>{
+  for(const bikeType of ['street-motorcycle','city-scooter',undefined,'city-bicycle']){
+    const {kit,sim,state,car,run}=street('car');
+    Object.assign(car,{bikeType,npcDriver:true,speed:7});
+    kit.select('flare');run(1,true);run(55);
+    if (bikeType==='city-bicycle') {assert.equal(sim.combat.fires.size,0);continue;}
+    assert.ok(car.burning && !car.speed);
+    const fire=sim.combat.fires.get(car.id),source=sim.combat.fireSources(sim.player)[0];
+    assert.ok(Math.abs(source.z+2)<1e-7);
+    car.x+=2;
+    assert.ok(Math.abs(sim.combat.fireSources(sim.player)[0].x-source.x-2)<1e-7);
+    state.elapsed=fire.started+4;sim.combat.step(1/60);
+    assert.ok(Math.abs(fire.street.fire.age-4)<1e-6);
+    state.elapsed=fire.until;sim.combat.step(1/60);sim.combat.step(1/60);
+    assert.ok(!car.burning && car.charred && car.destroyed);
+    assert.equal(state.effects.filter(e=>e.kind==='vehicle-disabled').length,1);
+    assert.equal(state.effects.filter(e=>e.kind==='vehicle-explosion').length,0);
+  }
 });

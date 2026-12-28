@@ -257,7 +257,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.neighbourhood.update(seconds,viewer,battery);
     if(viewer)this.residents.update(seconds,viewer,battery,this.streetLife.seats,this.transit.seats,this.neighbourhood.publicSeats);
     this.cityCompletion.update(seconds,viewer,battery,this.cullFarTrees?camera:undefined);
-    this.facadeCompletion.update(seconds,viewer,battery,camera?this.panoramaViewer:undefined);
+    this.facadeCompletion.update(seconds,viewer,battery,camera?this.panoramaViewer:undefined,this.neighbourhood.mapped.hasWall);
     this.tabakeve.update(seconds,viewer,battery);
     this.monuments.update(viewer,battery);
     this.junctionDetails.update(viewer,battery,seconds);

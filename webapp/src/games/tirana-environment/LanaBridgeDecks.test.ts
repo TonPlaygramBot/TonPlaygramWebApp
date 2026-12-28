@@ -24,7 +24,7 @@ test('Lana curb and slab edges follow the relief beneath the visible parapet fee
   const seen=new WeakSet<T.InstancedMesh>();
   const faces:{matrix:T.Matrix4;geometry:T.BufferGeometry}[]=[];
   const shared=new Set<T.BufferGeometry>();
-  let seconds=0,checked=0,worst=0,original=0;
+  let seconds=0,checked=0,worst=0,original=0,shoulders=0;
   for(const r of crossings) {
     const dx=r.b[0]-r.a[0],dz=r.b[1]-r.a[1],length=Math.hypot(dx,dz);
     const x=r.a[0]+dx/2,z=r.a[1]+dz/2;
@@ -36,19 +36,24 @@ test('Lana curb and slab edges follow the relief beneath the visible parapet fee
         const matrix=new T.Matrix4();
         mesh.getMatrixAt(i,matrix);
         const y=matrix.elements[13];
-        if(Math.abs(y+.16)<.001||Math.abs(y-.19)<.001)faces.push({matrix,geometry:mesh.geometry});
+        if(Math.abs(y+.16)<.001||Math.abs(y-.19)<.001||Math.abs(y-.148)<.001)faces.push({matrix,geometry:mesh.geometry});
       }
     });
     const posts=new Set(bridgeRailSections(r,clearRoadSegment).flatMap(s=>[s.a.join(','),s.b.join(',')]));
     if(!posts.size)continue;
     for(const side of [-1,1]){
-      // Pedestrian posts sit on the slab, vehicle bridge posts on the curb.
+      // Highway shoulder posts rest on asphalt where OSM explicitly excludes a sidewalk.
+      const shoulder=!r.walk&&'tags' in r&&(r.tags as {sidewalk?:string}|undefined)?.sidewalk==='no';
       const offset=r.walk ? 0 : side*(r.w/2+.64);
       const face=faces.find(({matrix:{elements:m}})=>
-        Math.abs(m[13]-(r.walk?-.16:.19))<.001 &&
+        Math.abs(m[13]-(r.walk?-.16:shoulder?.148:.19))<.001 &&
         Math.hypot(m[12]-x-offset*dz/length,m[14]-z+offset*dx/length)<.002);
       if(!face)throw Error('Missing deck at '+[x,z]);
       const {matrix,geometry}=face;
+      if(shoulder){
+        expect(matrix.elements[5]).toBeCloseTo(.016,5);
+        shoulders++;
+      }
       shared.add(geometry);
       const {position,normal}=geometry.attributes;
       const edge:T.Vector3[]=[];
@@ -69,7 +74,7 @@ test('Lana curb and slab edges follow the relief beneath the visible parapet fee
       for(const post of posts){
         const [px,pz]=post.split(',').map(Number);
         if(((px-x)*dz-(pz-z)*dx)*side<=0)continue;
-        const base=cityAltitude(px,pz)+(r.walk?.14:.24);
+        const base=cityAltitude(px,pz)+(r.walk?.14:shoulder?.156:.24);
         const j=edge.findIndex(q=>(q.x-px)*dx+(q.z-pz)*dz>=0);
         const i=j<0?edge.length-1:Math.max(1,j);
         original=Math.max(original,Math.abs(base-at(px,pz,first,last)));
@@ -79,6 +84,7 @@ test('Lana curb and slab edges follow the relief beneath the visible parapet fee
     }
   }
   console.log('Lana bridge edge lift',{crossings:crossings.length,checked,original,worst});
+  expect(shoulders).toBeGreaterThan(0);
   expect(checked).toBeGreaterThan(2200);
   expect(original).toBeGreaterThan(.08);
   expect(worst).toBeLessThan(.009);

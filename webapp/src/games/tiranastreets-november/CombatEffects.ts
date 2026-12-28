@@ -20,7 +20,7 @@ type Fragment={phase:'fall'|'bounce'|'roll';remaining:number};
 type Particle = {
   p:T.Vector3;v:T.Vector3;age:number;life:number;size:number;spin:number;floor:number;kind:number;
   trace?:{from:T.Vector3;distance:number};rendered?:boolean;caseLength?:number;
-  landing?:Landing;settled?:boolean;finish?:Finish;fragment?:Fragment
+  landing?:Landing;settled?:boolean;flame?:boolean;finish?:Finish;fragment?:Fragment
 };
 type Pool = {mesh:T.InstancedMesh;alpha:T.InstancedBufferAttribute;items:Particle[];free:Particle[];capacity:number};
 const flat=(_x:number,_z:number)=>0;
@@ -45,6 +45,7 @@ export class CombatEffects {
   private viewRotation=new T.Quaternion();
   private lastEvent=0;
   private emission=0;
+  private flamePhase=new T.InstancedBufferAttribute(new Float32Array(64),1);
   private readonly blastRingGeometry=new T.RingGeometry(.88,1,24).rotateX(-Math.PI/2);
   private readonly reducedMotion=typeof window!=='undefined'?window.matchMedia?.('(prefers-reduced-motion: reduce)'):undefined;
   private readonly blastRings=Array.from({length:3},()=>{
@@ -72,13 +73,31 @@ export class CombatEffects {
       if(kind===7)geometry.computeVertexNormals();
       const material=kind===2||kind===3||kind===7 ? new T.MeshStandardMaterial({roughness:kind===7?.12:kind===3?.3:.95,metalness:kind===3?.75:0,transparent:true,depthWrite:kind!==7,side:kind===7?T.DoubleSide:T.FrontSide})
         : new T.MeshBasicMaterial({transparent:true,depthWrite:false,blending:kind===0||kind===4?T.AdditiveBlending:T.NormalBlending,side:T.DoubleSide});
+      if(kind===0)geometry.setAttribute('flamePhase',this.flamePhase);
       material.onBeforeCompile=shader=>{
         shader.vertexShader='attribute float particleAlpha; varying float vParticleAlpha;\n'+shader.vertexShader;
         shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvParticleAlpha=particleAlpha;');
+        // Only sustained fire uses an upright, curling silhouette. Muzzle
+        // flashes and blast bursts share the same draw and keep their falloff.
+        if(kind===0){
+          shader.vertexShader='attribute float flamePhase; varying float vFlame;\n'+shader.vertexShader.replace(
+            '#include <begin_vertex>','#include <begin_vertex>\nvFlame=flamePhase;');
+          shader.fragmentShader='varying float vFlame;\n'+shader.fragmentShader;
+        }
         shader.fragmentShader='varying float vParticleAlpha;\n'+shader.fragmentShader;
         shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
           diffuseColor.a *= vParticleAlpha;
-          ${billboard?'float r=length(vUv-.5)*2.; diffuseColor.a*=(1.-smoothstep(.25,1.,r)); if(diffuseColor.a<.015)discard;':''}`);
+          ${kind===0?`if(vFlame>0.){
+            float h=vUv.y;
+            float bend=h*(.16*sin(8.*h-vFlame)+.08*sin(19.*h-vFlame*1.7));
+            float x=abs(vUv.x-.5+bend);
+            float width=(1.-h)*(.42+.08*sin(h*17.+vFlame));
+            float edge=(1.-smoothstep(.52*width,width+.045,x))*smoothstep(.01,.24,h);
+            diffuseColor.a*=edge*(1.-smoothstep(.55,1.,h))*.78;
+            diffuseColor.rgb=mix(vec3(1.,.42,.055),vec3(.91,.036,.002),clamp(h+x*1.5,0.,1.));
+            if(diffuseColor.a<.015)discard;
+          }else` : ''}
+          ${billboard?'{float r=length(vUv-.5)*2.; diffuseColor.a*=(1.-smoothstep(.25,1.,r)); if(diffuseColor.a<.015)discard;}':''}`);
       };
       // Billboard smoke and flame use UVs even without a texture map.
       if(billboard)material.defines={USE_UV:''};
@@ -95,7 +114,7 @@ export class CombatEffects {
   private particle(kind:number,at:Point,v:Point,life:number,size:number,floor=0) {
     const pool=this.pools[kind],p=pool.free.pop()??pool.items.shift()!;
     p.p.set(at.x,at.y,at.z);p.v.set(v.x,v.y,v.z);p.age=0;p.life=life;p.size=size;p.spin=Math.random()*Math.PI*2;p.floor=floor;p.rendered=false;p.caseLength=undefined;
-    p.settled=false;p.finish=undefined;
+    p.settled=false;p.finish=undefined;p.flame=false;
     if(p.fragment){p.fragment.phase='fall';p.fragment.remaining=-1;}
     pool.items.push(p);
     return p;
@@ -357,8 +376,9 @@ export class CombatEffects {
     this.emission+=dt;
     if(this.emission>.075){this.emission=0;
       for(const at of fires.slice(0,battery?4:8)){
-        this.particle(0,{x:at.x+(Math.random()-.5),y:at.y,z:at.z+(Math.random()-.5)},{x:0,y:2.2,z:0},.65,.6+Math.random(),at.y-1);
-        this.particle(1,at,{x:.25,y:1.9,z:0},4,1.1,at.y-1);
+        this.particle(0,{x:at.x+(Math.random()-.5)*.54,y:at.y+.32,z:at.z+(Math.random()-.5)*.54},
+          {x:.12,y:1.4,z:0},.65,.48+Math.random()*.38,at.y-1).flame=true;
+        this.particle(1,{x:at.x,y:at.y+.88,z:at.z},{x:.25,y:1.6,z:0},3.3,.72,at.y-1);
       }
 
     }
@@ -396,7 +416,9 @@ export class CombatEffects {
         if(p.p.distanceToSquared(camera.position)>range*range)continue;
         this.transform.position.copy(p.p);
         this.transform.quaternion.copy(camera.quaternion);
-        if(k<2||k===5)this.transform.scale.setScalar(p.settled?p.size:p.size*(1+t*(k===0?1.3:2.5)));
+        if(k===0)this.flamePhase.setX(count,p.flame?1+p.spin+t*6:0);
+        if(p.flame)this.transform.scale.set(p.size*(1-.52*t),p.size*(1.95-.4*t),1);
+        else if(k<2||k===5)this.transform.scale.setScalar(p.settled?p.size:p.size*(1+t*(k===0?1.3:2.5)));
         else if(k===3){
           const tilt=p.settled?0:p.fragment?.phase==='roll'?p.fragment.remaining/rollDuration:1;
           this.transform.rotation.set(Math.sin(p.spin)*tilt,p.spin*.7,Math.cos(p.spin)*tilt);
@@ -431,6 +453,7 @@ export class CombatEffects {
         const alpha=k===3?Math.min(1,(1-t)*3):k===6?1-.45*t:k===4?Math.max(.3,1-t):(1-t)*(k===1||k===5?.45:k===7?.78:1);
         pool.mesh.setColorAt(count,this.color);pool.alpha.setX(count,alpha);count++;
       }
+      if(k===0 && count)this.flamePhase.needsUpdate=true;
       pool.mesh.count=count;
       pool.mesh.instanceMatrix.needsUpdate=true;if(pool.mesh.instanceColor)pool.mesh.instanceColor.needsUpdate=true;pool.alpha.needsUpdate=true;
     }

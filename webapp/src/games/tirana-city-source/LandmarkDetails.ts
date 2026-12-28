@@ -6,6 +6,26 @@ type Add=(color:number,geometry:T.BufferGeometry)=>void;
 type Box=(color:number,x:number,y:number,z:number,w:number,h:number,d:number,yaw?:number)=>void;
 type Wall=(e:FacadeEdge,color:number,u:number,y:number,w:number,h:number,d:number,offset?:number)=>void;
 
+// OSM way 293898197, entrance=yes nodes 5890353500, 12077042686 and
+// 2974748806. Each node is the seam between two existing facade segments.
+// See docs/tirana-corridor-fronts.md. This is exterior trim only.
+const tegEntrances=[[3115.912,4991.177],[3134.679,4942.352],[3296.938,4908.143]] as const;
+function tegDoors(edges:FacadeEdge[],wall:Wall,frame:number){
+ for(const [x,z] of tegEntrances){
+  const left=edges.find(e=>e.b[0]===x&&e.b[1]===z);
+  const right=edges.find(e=>e.a[0]===x&&e.a[1]===z);
+  if(!left||!right||Math.min(left.length,right.length)<1.4||left.nx*right.nx+left.nz*right.nz<.98)continue;
+  for(const edge of [left,right]){
+   const u=(distance:number)=>edge===left?edge.length-distance:distance;
+   wall(edge,0x294756,u(.57),1.4,1.14,2.72,.08,.28);
+   wall(edge,frame,u(.57),2.79,1.14,.11,.15,.33);
+   for(const d of [.039,1.1])wall(edge,frame,u(d),1.4,.075,2.72,.1,.35);
+   wall(edge,frame,u(.57),1.06,1.14,.066,.08,.37);
+   wall(edge,frame,u(.17),1.26,.052,.66,.1,.41);
+  }
+ }
+}
+
 /** Batched facade details; colours and bay spacing are photo interpretations.
  * No per-window materials, textures, lights or animation loops. */
 export function landmarkDetails(profile:ReferenceProfile,edges:FacadeEdge[],height:number,add:Add,box:Box,wall:Wall,centre:{x:number;z:number}) {
@@ -157,8 +177,11 @@ export function landmarkDetails(profile:ReferenceProfile,edges:FacadeEdge[],heig
      }
     }else{
      wall(e,0x55595b,e.length/2,y,e.length,.55,.12,.1);
-     if(y<3)wall(e,glass,e.length/2,y,e.length-.4,3.2,.1,.19);
-     for(let u=4;u<e.length;u+=8)wall(e,white,u,height/2,.16,height-.3,.15,.22);
+     if(y<3){
+      wall(e,glass,e.length/2,y,e.length-.4,3.2,.1,.19);
+      // Full-height fins need one pass, even on a three-band wall.
+      for(let u=4;u<e.length-.08;u+=8)wall(e,white,u,height/2,.16,height-.3,.15,.22);
+     }
     }
    }
    continue;
@@ -272,8 +295,9 @@ export function landmarkDetails(profile:ReferenceProfile,edges:FacadeEdge[],heig
   }
  }
  if(style==='teg'){
-  // One entrance treatment on a long outward wall. Position/depth are authored
-  // until a georeferenced entrance survey is available; footprint is unchanged.
+  tegDoors(edges,wall,white);
+  // Retain the original canopy as scenery. None of the three mapped door
+  // nodes identifies which entrance has the photographed canopy.
   const e=[...edges].filter(e=>e.length>22).sort((a,b)=>b.nz-a.nz||b.length-a.length)[0];
   if(e){
    const u=e.length/2,w=Math.min(26,e.length-2),h=height-.7;

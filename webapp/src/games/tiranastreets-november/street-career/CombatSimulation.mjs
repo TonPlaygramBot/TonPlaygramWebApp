@@ -1,3 +1,4 @@
+import { burnSeconds, ignition } from '../revolucion/vehicleFire.mjs';
 import { exitPoint } from './vehicleCore.mjs';
 import { reportCrime } from '../shared/cityLife.mjs';
 import { groundHeight } from '../../tirana-east/terrainCore.mjs';
@@ -10,6 +11,7 @@ export class CombatSimulation {
     this.sim = sim;
     this.missiles = [];
     this.fires = new Map();
+    this.fixtureFires = new Map();
     this.serial = 0;
     this.injuryFeedback = new WeakMap();
   }
@@ -78,6 +80,44 @@ export class CombatSimulation {
     // A single transition produces one blast. Wrecks cannot explode repeatedly.
     this.blast({ x: car.x, y: groundHeight(car.x, car.z) + .8, z: car.z }, 7, 70, owner, car.id);
   }
+  // Only a swept first contact can create damage. Never infer a target
+  // from a splash radius or re-trace past a wall to a nearby fixture.
+  streetImpact(hit,weapon,dir,car) {
+    const {point,objectId,kind,normal}=hit;
+    const fixture=kind==='wall' && /^(?:bin:|trunk:|kiosk:|piramida-kiosk-)/.test(objectId);
+    this.emit('hit',point,{weapon,objectId,hitKind:kind,nx:normal?.x??-dir.x,
+      ny:normal?.y??-dir.y,nz:normal?.z??-dir.z,incident:dir});
+    if (weapon!=='flare') return;
+    const now=this.sim.state.elapsed,until=now+burnSeconds;
+    if (fixture) {
+      if (this.fixtureFires.has(objectId) || this.fixtureFires.size>=12) return;
+      this.fixtureFires.set(objectId,{...point,until});
+      reportCrime(this.sim.state,this.sim.player,25);
+    } else if (car) {
+      // Civilian traffic brakes on ignition in updateTraffic. Keep occupied
+      // player cars, emergency units, pedal cycles and passenger buses intact.
+      if (car.driver || car.forceVehicle || car.service || car.model==='tirana-bus' ||
+          car.bikeType && !['city-scooter','street-motorcycle'].includes(car.bikeType) ||
+          car.destroyed || car.burning || this.fires.has(car.id)) return;
+      const street={fire:ignition({x:car.x,z:car.z,yaw:car.heading},point)};
+      car.burning=true;
+      car.speed=car.vx=car.vz=0;
+      const c=Math.cos(car.heading),s=Math.sin(car.heading),dx=point.x-car.x,dz=point.z-car.z;
+      const contact={x:c*dx-s*dz,z:s*dx+c*dz,y:point.y-groundHeight(car.x,car.z)};
+      this.fires.set(car.id,{car,street,contact,started:now,until});
+    } else return;
+    this.emit('ignite',point,{objectId,weapon});
+  }
+  fireSources(viewer) {
+    const sources=[...this.fixtureFires.values()];
+    for (const {car,contact} of this.fires.values()) {
+      const c=Math.cos(car.heading),s=Math.sin(car.heading);
+      sources.push(contact ? {x:car.x+c*contact.x+s*contact.z,z:car.z-s*contact.x+c*contact.z,
+        y:groundHeight(car.x,car.z)+contact.y} : {x:car.x,z:car.z,y:groundHeight(car.x,car.z)+.8});
+    }
+    const distance=p=>(p.x-viewer.x)**2+(p.z-viewer.z)**2;
+    return sources.sort((a,b)=>distance(a)-distance(b));
+  }
   impact(hit, amount = 32, explosive = false) {
     const car = this.sim.cars().find(c => c.id === hit.objectId);
     if (car) this.damageVehicle(car, amount, this.sim.player, explosive ? 'explosive' : 'bullet');
@@ -127,11 +167,17 @@ export class CombatSimulation {
       } else if (m.age > 8) this.missiles.splice(i, 1);
       else Object.assign(m, pointAlong(m, m.direction, travel));
     }
+    for (const [id, fire] of this.fixtureFires)
+      if (this.sim.state.elapsed>=fire.until) this.fixtureFires.delete(id);
     for (const [id, fire] of this.fires) {
       if (fire.street) {
         // A Flaka fire can be put out by the district responders. The
         // deadline still applies if the player leaves the streamed area.
         const car=fire.car;
+        // The district owns its own suppression clock. Free-roam contacts
+        // instead advance from the host clock, even after the bag is closed.
+        if (fire.contact && fire.street.fire)
+          fire.street.fire.age=this.sim.state.elapsed-fire.started;
         if (fire.street.fire && this.sim.state.elapsed<fire.until) continue;
         if (fire.street.charred || fire.street.fire) {
           fire.street.charred=car.charred=true;

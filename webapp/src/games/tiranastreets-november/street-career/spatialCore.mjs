@@ -1,6 +1,7 @@
 import {PYRAMID,pyramidWalk} from './pyramidWalk.mjs';
 import {planVault} from './wallTraversal.mjs';
 import {mappedPerimeterSolids} from '../../tirana-environment/mappedPerimeterPlan.mjs';
+import {careerFixtureSolids} from './city/careerFixtureSolids.mjs';
 import {royaleFixtureSolids} from './royaleFixtureSolids.mjs';
 import {fitInternationalHotelSolids} from '../../tirana-city-source/internationalHotelVolumes.mjs';
 import {petroRaisedLandingHeight} from '../../tirana-tabakeve/petroRaisedLanding.mjs';
@@ -63,7 +64,7 @@ const edgeHasMaterial=(b,a,c,q)=>{
  return solidAt(b,q[0]+nx,q[1]+nz)||solidAt(b,q[0]-nx,q[1]-nz);
 };
 const NO_ROYALE_STAIRS = Object.freeze([]);
-let cachedHomeStairs;
+let cachedHomeStairs, cachedCareerFixtures;
 let cachedRoyaleStairs, cachedFixtures;
 export class StreetWorld {
   constructor(
@@ -105,6 +106,10 @@ export class StreetWorld {
       for (const panel of mappedPerimeterSolids(WORLD)) this.indexSolid(panel);
       cachedFixtures ??= Array.from(royaleFixtureSolids());
       for (const stem of cachedFixtures) this.indexSolid(stem);
+    }
+    if (usingStandardWorld && mode==='solo') {
+      cachedCareerFixtures ??= Array.from(careerFixtureSolids(WORLD));
+      for (const fixture of cachedCareerFixtures) this.indexSolid(fixture);
     }
     this.residentialRoofStairs = usingStandardWorld && (mode==='solo'||mode==='royale-local-3d')
       ? (cachedHomeStairs ??= Object.freeze(buildResidentialRoofStairs(WORLD,this,{ground:groundHeight,inside:insidePolygon})))

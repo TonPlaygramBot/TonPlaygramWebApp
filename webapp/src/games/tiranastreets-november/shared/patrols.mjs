@@ -2,7 +2,7 @@ import {byRoadStart} from './roadOrder.mjs';
 import {roadsidePoint,clearRoadSegment} from './streetSafety.mjs';
 import {forceWeaponFor} from './uploadedWeapons.mjs';
 /** Fixed patrol routes, not officers teleported around the camera. */
-export function createFootPatrols(world,spawn,count=32,spread=false) {
+export function createFootPatrols(world,spawn,count=32,spread=false,collide) {
   const routes=[];
   const roads=byRoadStart(world.roads.filter(r=>!r.walk&&!r.bridge&&!r.tunnel&&
     Math.hypot(r.b[0]-r.a[0],r.b[1]-r.a[1])>24),spawn);
@@ -24,6 +24,15 @@ export function createFootPatrols(world,spawn,count=32,spread=false) {
     const a=roadsidePoint({x:r.a[0]*.8+r.b[0]*.2,z:r.a[1]*.8+r.b[1]*.2},.45,true);
     const b=roadsidePoint({x:r.a[0]*.2+r.b[0]*.8,z:r.a[1]*.2+r.b[1]*.8},.45,true);
     if(!a||!b||!clearRoadSegment([a.x,a.z],[b.x,b.z],.45))return false;
+    // A clear carriageway alone does not exclude riverside railings or seats.
+    // Reject the whole route instead of displacing either end of the pair.
+    if(collide){
+      const n=Math.max(1,Math.ceil(Math.hypot(b.x-a.x,b.z-a.z)/.4));
+      for(let i=0;i<=n;i++){
+        const t=i/n;
+        if(collide({x:a.x+(b.x-a.x)*t,z:a.z+(b.z-a.z)*t},.45))return false;
+      }
+    }
     routes.push([a,b]);
     return true;
   };

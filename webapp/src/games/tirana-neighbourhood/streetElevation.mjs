@@ -386,6 +386,123 @@ export function streetElevation(building, length, rows, start) {
    cap(cream);
    break;
   }
+  // Paired views in docs/tirana-corridor-fronts.md. Dimensions below
+  // describe the visible rhythm on one retained face per building.
+  case '173614256':{ // Asllan Rusi. Recessed upper strip under projecting ribs.
+   const pitch=length/32;
+   band(3.48,.18,.42,.38,0xd1d0c4);
+   for(let j=0;j<32;j++){
+    const u=(j+.5)*pitch;
+    add(u,4.91,.052,pitch-.18,2.38,.06,0x495962);
+    glazing(u,4.91);
+    add(u,4.92,.31,.18,2.79,.64,wall);
+    add(u,6.24,.51,.23,.26,1.12,0x9f9e95);
+   }
+   cap(0x777c7e);
+   break;
+  }
+  case '463111206':{ // Spitali i Traumës, low wing adjoining the gate.
+   const y=rows[1].y;
+   for(const f of [.19,.5,.81]){
+    const u=length*f;
+    pane(u,y,2.08,1.52,0xccc9bf);
+    add(u,y-.62,.22,1.91,.21,.06,dark);
+   }
+   cap(0x918e86);
+   break;
+  }
+  case '454115131':{ // Casa Italia. Broad display grid and charcoal spandrels.
+   const pitch=length/5;
+   upper(y=>{
+    band(y-1.25,.13,.59,.15,0x333d44);
+    for(let j=0;j<5;j++){
+     const u=(j+.5)*pitch;
+     pane(u,y+.1,pitch-.27,2.17,0xd3cfc5);
+    }
+   });
+   for(let j=1;j<5;j++)add(j*pitch,h/2+1.6,.21,.32,h-3.34,.38,0xd5cfc0);
+   cap(0x4c5b5c);
+   break;
+  }
+  case '289794187':{ // Terminal Center: the metal shade at the glass end.
+   upper(y=>{
+    for(let j=0;j<8;j++)pane((j+.5)*length/8,y,length/8-.11,2.57,0x7e8e91);
+    for(const dy of [-1.36,-1.19,-1.02])band(y+dy,.29,.068,.51,0x9d9e91);
+   });
+   for(let j=1;j<8;j++)add(j*length/8,h/2+1.6,.34,.12,h-3.34,.58,0xc6c6bd);
+   cap(0xa19e93);
+   break;
+  }
+  case '1175780292':{ // Warm apartment block beyond the tyre shop.
+   for(const f of [.31,.66])add(f*length,h/2+1.6,.026,length*.18,h-3.36,.052,0x804a41);
+   upper(y=>{
+    for(const f of [.055,.109,.265,.312,.36,.61,.66,.71,.94])pane(f*length,y,1.27,1.81,0xd0b19a);
+    for(const f of [.187,.49,.822]){
+     const u=f*length;
+     pane(u,y,3.94,2.36);
+     add(u,y-1.09,.37,4.2,.72,.64,0xd7c6ab);
+     add(u,y-.67,.62,4.23,.07,.12,0x675f58);
+    }
+   });
+   cap(0x874f40);
+   break;
+  }
+  case '1222377843':{ // White balcony ribbons over dark Laprakë cladding.
+   upper((y,i)=>{
+    for(let j=0;j<4;j++){
+     const pitch=length/4,u=(j+.5)*pitch;
+     pane(u,y,4.26,2.32,0x41494f);
+     pane(u-pitch*.34,y,1.83,1.97,0x383e45);
+     const inset=(i+j)%2;
+     add(u,y-.88,.43,4.46,.82,.095,0x82969d);
+     add(u,y-.44,.43,4.54,.065,.12,dark);
+     add(u,y-1.24,.31,pitch-.02,.57,.62,0xe1e2df);
+     add(u+(inset?1:-1)*pitch*.364,y-.70,.31,pitch*.267,.56,.62,0xe1e2df);
+    }
+   });
+   cap(light);
+   break;
+  }
+  case '1290356267':{ // End by the Komuna e Parisit underpass.
+   const cream=0xd8ceb8;
+   upper((y,i)=>{
+    for(const f of [.23,.62]){
+     const u=f*length;
+     pane(u,y,4.5,2.14,0x736659);
+     terrace(u,y,5.51,cream,0x4a4542);
+     if(f===.23&&i>1)shutter(u,y,4.24,1.35,0xc9bda5);
+    }
+    pane(.90*length,y,1.85);
+   });
+   cap(0x8c867e);
+   break;
+  }
+  case '1177347031':{ // Ochre residential bays over the enclosed glass tier.
+   upper((y,i)=>{
+    if(i===1){
+     for(let j=0;j<5;j++)pane((j+.5)*length/5,y,length/5-.13,2.63,dark);
+     return;
+    }
+    for(const f of [.13,.82]){
+     pane(f*length,y,3.1,2.28,light);
+     terrace(f*length,y,3.64,light,0x393736,true);
+    }
+    for(const f of [.37,.54])pane(f*length,y,1.88,1.72,0xb58a73);
+   });
+   cap(light);
+   break;
+  }
+  case '479939690':{ // Sauk. Three grouped panels above the blue glazing.
+   for(const f of [.175,.5,.825]){
+    const u=f*length;
+    pane(u,rows[1].y,5.56,1.68,0x686e70);
+    add(u,rows[2].y,.14,4.73,1.72,.16,0xe0ded4);
+    for(const j of [-1,0,1])add(u+j*1.49,rows[2].y,.26,1.42,1.47,.10,0xe8c355);
+   }
+   band(6.32,.21,.16,.45,0x454e54);
+   cap(0x4f5a60);
+   break;
+  }
   default: return [];
  }
  return parts;

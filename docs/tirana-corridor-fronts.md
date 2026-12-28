@@ -1,0 +1,44 @@
+# Street elevations on the west and south approaches
+
+The retained 3.2 m shells below have no recorded height. Each row uses the
+minimum number of visible exterior tiers in the linked street views. The
+game uses its existing 3.2 m pitch for each tier. Heights, finish colours
+and the spacing of details are visual estimates. A facade tier can be a
+section of a high hall or a display band. These counts cannot establish
+the actual number of occupied floors.
+
+The original footprints, map tags, entrances and shop placements remain
+unchanged. Close details use the existing street trim and glass batches
+only above the ground tier. The edge index starts at zero on the retained
+game ring. Other edges retain their usual finish.
+
+| OSM way | Location | Tiers | Edge | Observations | Street views |
+| --- | --- | ---: | ---: | --- | --- |
+| [173614256 v12](https://www.openstreetmap.org/way/173614256/history/12) | Asllan Rusi sports hall, Dritan Hoxha | 2 | 5 | Two exterior bands. A screened base and a recessed upper strip with pale vertical ribs below projecting rafters. This does not establish an internal floor count | [2026-02-22](https://panoramax.xyz/#pic=8c8ff29f-afeb-48a3-a669-5ae7234f6f4d) · [2026-02-22](https://panoramax.xyz/#pic=554856a6-520e-4e68-9560-6aff85f3e0c0) |
+| [463111206 v1](https://www.openstreetmap.org/way/463111206/history/1) | Spitali i Traumës, entrance wing west of the gate | 2 | 0 | Pale two-tier wing beside the entrance canopy. A dark horizontal sill below paired upper windows and a turn to the side wall distinguish the wing from the taller hospital behind | [2026-02-22](https://panoramax.xyz/#pic=6b3fa44f-64a6-4224-bb54-c222e5314bc0) · [2026-02-22](https://panoramax.xyz/#pic=294bb054-a475-44fb-9500-32579752458d) |
+| [454115131 v7](https://www.openstreetmap.org/way/454115131/history/7) | Casa Italia, west wing | 6 | 9 | Five rows of display glass and sign panels above the shops. Five broad bays separated by pale piers. Excludes the rooftop boards and the separate tall glass wing east of the canopy | [2026-02-22](https://panoramax.xyz/#pic=94fa48b4-7a2a-454e-a247-e5712d309f65) · [2026-02-22](https://panoramax.xyz/#pic=bdcae49d-d91c-45d7-8b0b-aad3ca8ff19e) |
+| [289794187 v6](https://www.openstreetmap.org/way/289794187/history/6) | Terminal Center, across from the bus terminal | 5 | 2 | Five visible glass tiers on the louvred end behind the fuel canopy. The curved blue building farther along the road is excluded | [2026-02-22](https://panoramax.xyz/#pic=da457956-10a4-484a-ac76-b4a2271f46b4) · [2026-02-22](https://panoramax.xyz/#pic=ab31a5ac-8673-4015-945a-f997c123a1ad) |
+| [1175780292 v2](https://www.openstreetmap.org/way/1175780292/history/2) | Apartment block on the Casa Italia approach | 7 | 5 | Six upper rows above the shops, with pale balcony stacks between brick red panels. The closer view shows the base hidden by the tyre shop in the farther view | [2026-02-22](https://panoramax.xyz/#pic=300fc428-0da6-4fb1-b482-a9c3bc0a28d3) · [2026-02-22](https://panoramax.xyz/#pic=5f14db2a-b59d-4421-996d-58299a7faecc) |
+| [1222377843 v11](https://www.openstreetmap.org/way/1222377843/history/11) | Laprakë apartments northeast of the hospital | 8 | 12 | Glazed base and seven rows with white balcony ribbons on charcoal cladding, seen between two brick walls. Top cropped. The way uses the same ring with a different starting node | [2026-02-17](https://panoramax.xyz/#pic=8db95116-a73f-4133-ba5e-d004d8172ce1) · [2026-02-17](https://panoramax.xyz/#pic=f7b6dacd-c2ae-4535-a74f-7a06953d4a71) |
+| [1290356267 v1](https://www.openstreetmap.org/way/1290356267/history/1) | Komuna e Parisit, ring underpass | 6 | 1 | Six tiers visible on the end above the retaining wall. Pale horizontal balcony edges, dark railings and a narrow ochre return. Hidden lower levels excluded | [2026-02-08](https://panoramax.xyz/#pic=c0ca211f-d5d0-4583-9462-bb854165c6e9) · [2026-02-08](https://panoramax.xyz/#pic=c9eac63b-0e41-4e8e-8761-a74133004ed3) |
+| [1177347031 v3](https://www.openstreetmap.org/way/1177347031/history/3) | Sulejman Delvina, Dinamo approach | 5 | 3 | Dark shopfront, enclosed glass tier and three visible residential tiers on the ochre block with white balcony reveals. The peach corner farther down the road is separate | [2026-02-24](https://panoramax.xyz/#pic=d41256c3-c539-4355-95f8-2a5ed6aa940c) · [2026-02-24](https://panoramax.xyz/#pic=e44bf220-bcec-402d-9acc-607eddaf7059) |
+| [479939690 v4](https://www.openstreetmap.org/way/479939690/history/4) | Sauk, Elbasan road bend | 3 | 1 | Three openings high on the grey panelled frontage. Blue glazing over the open base, then three groups of yellow panels below the parapet | [2026-02-28](https://panoramax.xyz/#pic=25366727-8ac8-42e8-a3d0-375bcb060ab0) · [2026-02-28](https://panoramax.xyz/#pic=0f74914a-0c1f-45d3-9f05-1dce3af2b2b0) |
+
+The [Geofabrik Albania extract](https://download.geofabrik.de/europe/albania.html)
+dated 2026-12-26T21:21:21Z matches each retained ring to the centimetre,
+allowing a rotated start on way 1222377843. Map data © [OpenStreetMap
+contributors](https://www.openstreetmap.org/copyright), ODbL 1.0.
+Street photographs by IrdiIs on [Panoramax](https://panoramax.xyz/),
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+Only observations and links are included.
+
+## Tirana East Gate
+
+The landmark shell for [way 293898197](https://www.openstreetmap.org/way/293898197/history/22)
+already includes three vertices tagged `entrance=yes` in the same December
+extract. They are [5890353500 v2](https://www.openstreetmap.org/node/5890353500/history/2),
+[12077042686 v1](https://www.openstreetmap.org/node/12077042686/history/1)
+and [2974748806 v4](https://www.openstreetmap.org/node/2974748806/history/4).
+The paired glass panels meet on each vertex and follow the two adjoining
+walls. Their proportions and finish interpret the existing game materials.
+The existing canopy is an approximation. These details do not change access.
