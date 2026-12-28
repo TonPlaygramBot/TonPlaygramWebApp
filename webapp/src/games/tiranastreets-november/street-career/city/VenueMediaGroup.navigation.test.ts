@@ -24,6 +24,17 @@ it('keeps both companions together on clear ground, fits the phone to a private 
   expect(subject.group.visible).toBe(true);
   expect(subject.group.children.map(a=>a.name)).toEqual(['Ergi Qoku','Norest Reka']);
   const [ergi,norest]=subject.group.children;
+  const top=(root:T.Object3D)=>{
+    let result:T.BufferGeometry|undefined;
+    root.traverse(o=>{ if(o instanceof T.SkinnedMesh && o.name.includes('Outfit_Top'))result=o.geometry; });
+    return result!;
+  };
+  const borrowed=top(source(1)!),jacket=top(norest);
+  expect(jacket).not.toBe(borrowed);
+  expect(jacket.index!.count).toBeLessThan(borrowed.index!.count);
+  expect(jacket.boundingBox!.min.y).toBeGreaterThan(.95);
+  expect(borrowed.boundingBox!.min.y).toBeLessThan(.65);
+  const release=vi.fn();jacket.addEventListener('dispose',release);
   const phone=norest.getObjectByName('Phone') as T.Mesh;
   expect(phone.parent?.name.toLowerCase()).toContain('righthand');
   expect(source(1)?.getObjectByName('Phone')).toBeUndefined();
@@ -48,5 +59,6 @@ it('keeps both companions together on clear ground, fits the phone to a private 
   subject.dispose();
   expect(subject.group.children).toHaveLength(0);
   expect(disposed).toHaveBeenCalledTimes(1);
+  expect(release).toHaveBeenCalledTimes(1);
   expect(sharedDisposed).not.toHaveBeenCalled();
 },60000);

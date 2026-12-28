@@ -32,6 +32,39 @@ function patch(media:boolean) {
   return map;
 }
 
+// The bundled citizen top has three disconnected formal accessories.
+// Use only its calibrated layout. Future outfits keep their source cut.
+function streetJacket(original:T.BufferGeometry,padded:boolean) {
+  const src=original.index;
+  if (!src || original.attributes.position.count!==2251) return;
+  const g=original.clone(),pos=g.attributes.position;
+  const indices:number[]=[];
+  for(let i=0;i<src.count;i+=3){
+    const j=src.getX(i);
+    // Omit the boutonnière, bow tie and their seam islands.
+    if(j<86 || (j>=1888 && j<2123) || j>=2164)continue;
+    indices.push(j,src.getX(i+1),src.getX(i+2));
+  }
+  g.setIndex(indices);
+  const tint=new T.BufferAttribute(new Float32Array(pos.count*3),3);
+  for(let i=0;i<pos.count;i++){
+    const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i);
+    const hem=y<1.045 ? 1.045+(y-1.045)*.16 : y;
+    const body=(1-T.MathUtils.smoothstep(Math.abs(x),.16,.245))*
+      (1-T.MathUtils.smoothstep(hem,1.23,1.5));
+    const rib=padded ? Math.cos(68*hem) : 0;
+    const pad=padded ? body*(.12-.028*rib) : 0;
+    pos.setXYZ(i,x*(1+pad),hem,z*(1+pad*1.35));
+    const shade=(hem<1 || Math.abs(x)>.375 && y<1.13) ? .42 : .91-.08*rib;
+    tint.setXYZ(i,shade,shade,shade);
+  }
+  g.setAttribute('color',tint);
+  g.computeVertexNormals();
+  g.computeBoundingBox();
+  g.computeBoundingSphere();
+  return g;
+}
+
 // Borrow only regular, already licensed city rigs. The appearance and
 // props live on private bones. Never change a shared NPC texture or Turi.
 export function fitCompanion(source:T.Object3D,index:number) {
@@ -64,6 +97,13 @@ export function fitCompanion(source:T.Object3D,index:number) {
       node.material=node.material.clone();node.material.vertexColors=true;owned.add(node.material);
     }else if(node.name.includes('Outfit_Top')||node.name.includes('Outfit_Bottom')){
       node.material=node.material.clone();
+      if(node.name.includes('Outfit_Top')){
+        const jacket=streetJacket(node.geometry,norest);
+        if(jacket){
+          node.geometry=jacket;props.add(jacket);
+          node.material.vertexColors=true;
+        }
+      }
       node.material.color.set(node.name.includes('Bottom')?0x62728b:norest?0x165196:media?0x242d35:0x415d58);
       owned.add(node.material);
     }
@@ -93,7 +133,7 @@ export function fitCompanion(source:T.Object3D,index:number) {
     if(!media)g.rotateY(Math.PI);
     prop(bones.get('spine2')??bones.get('spine1')!,'Jacket badge',g,
       new T.MeshStandardMaterial({map,alphaTest:.45,roughness:.8}),
-      v(0,role.height*.747,media ? .116:-.211));
+      v(0,role.height*.747,media ? .146:-.224));
   }
   solveHumanoidLimb(root,bones,'left',v(.29,role.height*.5,.09));
   solveHumanoidLimb(root,bones,'right',index?v(-.31,1.19,.38):v(-.28,.94,.13));
