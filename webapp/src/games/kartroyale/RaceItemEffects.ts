@@ -17,6 +17,21 @@ type ImpactPresentation = {
   dispose():void;
 };
 
+// These batches overwrite every visible instance, so intermediate frames
+// can be discarded even when the renderer skips an upload.
+function publishPrefix(attribute:T.InstancedBufferAttribute,count:number){
+  attribute.clearUpdateRanges();
+  attribute.addUpdateRange(0,count*attribute.itemSize);
+  attribute.needsUpdate=true;
+}
+
+export function publishRaceInstances(mesh:T.InstancedMesh,colors=mesh.instanceColor){
+  mesh.visible=mesh.count>0;
+  if(!mesh.visible)return;
+  publishPrefix(mesh.instanceMatrix,mesh.count);
+  if(colors)publishPrefix(colors,mesh.count);
+}
+
 // Keep the fins, painted bands, nose and inset exhaust in one draw per fleet.
 function makeArcadeRocket(){
   const profile=[[0,-.43],[.085,-.43],[.105,-.46],[.12,-.45],[.12,-.34],
@@ -167,7 +182,7 @@ export class RaceItemEffects {
   private batch(geometry:T.BufferGeometry,max:number,transparent=false,
     material:T.Material=new T.MeshBasicMaterial({transparent,opacity:transparent?.7:1,depthWrite:!transparent,toneMapped:false,side:T.DoubleSide})){
     const mesh=new T.InstancedMesh(geometry,material,max);
-    mesh.count=0;mesh.frustumCulled=false;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);return mesh;
+    mesh.count=0;mesh.visible=false;mesh.frustumCulled=false;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);return mesh;
   }
   private put(mesh:T.InstancedMesh,x:number,y:number,z:number,sx:number,sy:number,sz:number,color:T.ColorRepresentation,rx=0,ry=0){
     if(mesh.count>=mesh.instanceMatrix.count)return;
@@ -311,10 +326,7 @@ export class RaceItemEffects {
       }
     }
     if(!reduced)this.aviationImpact?.update(T.MathUtils.clamp(elapsed,0,.1));
-    for(const mesh of this.layers){
-      if(!mesh.count)continue;
-      mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
-    }
+    for(const mesh of this.layers)publishRaceInstances(mesh);
   }
   dispose(){
     this.trails.clear();this.lastRocketHit.clear();this.aviationImpact?.dispose();

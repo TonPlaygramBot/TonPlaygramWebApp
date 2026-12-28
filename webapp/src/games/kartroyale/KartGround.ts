@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { publishRaceInstances } from './RaceItemEffects';
 import { ROAD_SURFACE_Y } from './roadFeel.mjs';
 import type { Racer } from './simulation.mjs';
 import { racingContactDepth, racingTyreSlip, racingTyresDown, type TyrePatch } from './raceWetContact.mjs';
@@ -60,6 +61,7 @@ const batch=(capacity:number,material:T.MeshBasicMaterialParameters)=>{
   const mesh=new T.InstancedMesh(new T.PlaneGeometry(1,1).rotateX(-Math.PI/2),
     new T.MeshBasicMaterial({transparent:true,depthWrite:false,...material}),capacity);
   mesh.count=0;
+  mesh.visible=false;
   mesh.frustumCulled=false;
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
   return mesh;
@@ -77,6 +79,7 @@ export class KartGround {
   readonly rubber=batch(trailBudget,{map:rubberMap(),color:0x101010,opacity:.64});
   private transform=new T.Object3D();
   private tail=0;
+  private firstDirty=Infinity;
   private changed=false;
   readonly brakeSpill?:ReturnType<typeof batch>;
   readonly patches=new Map<string,readonly TyrePatch[]>();
@@ -92,6 +95,8 @@ export class KartGround {
     this.shade.geometry.setAttribute('color',this.shadeColors);
     this.shade.name='Kart tyre and chassis contact';
     this.rubber.name='Rear tyre traces';
+    // Keep unsubmitted segments until Three has actually sent the buffer.
+    this.rubber.instanceMatrix.onUpload(()=>{this.firstDirty=Infinity;});
     this.shade.renderOrder=1;
   }
 
@@ -201,6 +206,7 @@ export class KartGround {
           m.scale.set(width,1,length+.008);
           m.updateMatrix();
           this.rubber.setMatrixAt(patch.liveSegment%trailBudget,m.matrix);
+          this.firstDirty=Math.min(this.firstDirty,patch.liveSegment);
           this.changed=true;
           if(drawTrace){
             patch.liveSegment=-1;
@@ -211,14 +217,21 @@ export class KartGround {
     }
   }
   end(){
-    if(this.brakeSpill?.count)this.brakeSpill.instanceMatrix.needsUpdate=true;
-    if(this.shade.count){
-      this.shade.instanceMatrix.needsUpdate=true;
-      this.shadeColors.needsUpdate=true;
-    }
+    if(this.brakeSpill)publishRaceInstances(this.brakeSpill);
+    publishRaceInstances(this.shade,this.shadeColors);
     if(this.changed){
+      this.rubber.visible=true;
       this.rubber.count=Math.min(trailBudget,this.tail);
-      this.rubber.instanceMatrix.needsUpdate=true;
+      // Live strips can be extended in place. Transfer from the oldest
+      // edited segment to the head, splitting only at the ring boundary.
+      const matrix=this.rubber.instanceMatrix;
+      const count=Math.min(trailBudget,this.tail-this.firstDirty);
+      const start=count===trailBudget?0:this.firstDirty%trailBudget;
+      const first=Math.min(count,trailBudget-start);
+      matrix.clearUpdateRanges();
+      matrix.addUpdateRange(start*matrix.itemSize,first*matrix.itemSize);
+      if(first<count)matrix.addUpdateRange(0,(count-first)*matrix.itemSize);
+      matrix.needsUpdate=true;
     }
   }
 }
