@@ -14,6 +14,7 @@ import {sweptVehicleConflict,parkedVehicleObstacle} from './trafficAwareness.mjs
 import {crowdNeighbors,separateCrowd} from './crowdBehavior.mjs';
 import {shopLayout} from './shopLayout.mjs';
 import {registerPedestrianDefense,pedestrianDefenseIntent} from './pedestrianDefense.mjs';
+import {crossingWaypoint} from './pedestrianCrossing.mjs';
 import {steerNPC,friendlyInFiringLane} from './npcNavigation.mjs';
 import {createFootPatrols} from './patrols.mjs';
 import {footDuty,noticePassersby} from './streetDuty.mjs';
@@ -639,7 +640,8 @@ export function updateCityLife(state, dt, env, mission) {
       const nearbyPeople=peopleGrid.near(n.x,n.z,10),neighbors=crowdNeighbors(n,nearbyPeople);
       const intent=greetingIntent(n,state.elapsed,nearVehicles,env.clear)??
         pedestrianIntent(n,state,nearVehicles,nearbyPeople,env.world,neighbors,players,env.clear,
-          vehicleSize,canRest,planBeforeTraffic?steer:undefined);
+          vehicleSize,canRest,planBeforeTraffic?steer:undefined,
+          canRest?goal=>crossingWaypoint(n,goal,state.elapsed,walkClear):undefined);
       n.speed=0;
       if(intent.speed>0)walkTo(intent.goal,intent.speed,.4);
       else if(Number.isFinite(intent.glance)){

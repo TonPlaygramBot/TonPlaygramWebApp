@@ -123,7 +123,7 @@ export function rememberPedestrianThreat(n,source,time,duration=10){
 /** Stay on connected walking paths; crossing vehicles get right of way before
  * stepping off a kerb. A threat changes the route goal, not world position. */
 export function pedestrianIntent(n,state,nearVehicles,nearPeople,world,neighbors=crowdNeighbors(n,nearPeople),
-  players=Object.values(state.players),canSee=()=>true,measureVehicle,canRest,steer){
+  players=Object.values(state.players),canSee=()=>true,measureVehicle,canRest,steer,guide){
   const time=state.elapsed;
   if(!n.path?.length)return {goal:n,speed:0,anim:'idle'};
   if (n.cityHost && time >= n.panicUntil) {
@@ -220,6 +220,10 @@ export function pedestrianIntent(n,state,nearVehicles,nearPeople,world,neighbors
       n.restUntil=0; // Keep the chosen exit and run the traffic checks below.
     }
     n.behavior='walk';
+    if(guide){
+      goal=guide(goal);
+      if(!goal){n.behavior='wait';return {goal:n,speed:0,anim:'idle'};}
+    }
   }
   let speed=panic?3.8:n.motion==='cycle'?4.2:n.role==='child'?1.9:1.05+(hash(n)%5)*.12;
   ({goal,speed}=crowdSteering(n,goal,speed,neighbors));
