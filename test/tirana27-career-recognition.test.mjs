@@ -59,7 +59,7 @@ test('only the seen unmasked author gets a local ID, never a nearby bystander or
   const person=crowd.find(a=>openFace(a));
   assert.ok(person);
   Object.assign(person,{visible:true,x:0,z:-9});
-  s.duel.effects.push(cue(person.id));
+  s.duel.effects.push({...cue(person.id),group:true});
   observeContact(s,1/60);
   assert.deepEqual(crowd.filter(a=>recognized(s,a)).map(a=>a.id),[person.id]);
   person.supplies.mask=true;

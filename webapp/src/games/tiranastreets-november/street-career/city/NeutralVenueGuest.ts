@@ -86,7 +86,10 @@ export class NeutralVenueGuest {
    if(!this.decorations){
     let mapsValid=false;
     decoded.traverse(o=>{if(o instanceof T.SkinnedMesh&&o.material instanceof T.MeshStandardMaterial){
-     const dim=(t:T.Texture|null,side:number)=>t?.image?.width===side&&t?.image?.height===side;
+     const dim=(t:T.Texture|null,side:number)=>{
+      const image=t?.image as {width?:number;height?:number}|undefined;
+      return image?.width===side && image.height===side;
+     };
      mapsValid=!!(dim(o.material.map,1536)&&dim(o.material.normalMap,512)&&dim(o.material.roughnessMap,512)&&dim(o.material.metalnessMap,512));
     }});
     if(!mapsValid)throw Error('Pair texture integrity/budget mismatch');

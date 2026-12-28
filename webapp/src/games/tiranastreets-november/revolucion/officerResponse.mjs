@@ -46,10 +46,11 @@ export function observeContact(s,dt) {
     // Recognize only an author actually seen at an identified contact.
     // Face cover never cancels the immediate reaction to a visible attack.
     for (const e of d.effects) {
-      if (e.age<0 || e.age>dt+1e-6 || e.author<0 || e.group || e.kind==='bloom' ||
+      if (e.age<0 || e.age>dt+1e-6 || e.author<0 || e.kind==='bloom' ||
           (e.result!=='hit' && e.result!=='blocked')) continue;
       const officer=u.crowd.agents[e.target], person=u.crowd.agents[e.author];
-      if (officer?.side<0 && person?.side>0 && openFace(person) && !officer.fallingBack &&
+      if (officer?.side<0 && person?.side>0 && !person.hidden && person.visible!==false && openFace(person) &&
+          !officer.hidden && officer.visible!==false && !officer.fallingBack &&
           !unavailableOfficer(officer) && square(officer,person)<13**2 &&
           facesContact(-officer.yaw,officer,person) && openContact(s,officer,person))
         person.identifiedUntil=s.elapsed+12;

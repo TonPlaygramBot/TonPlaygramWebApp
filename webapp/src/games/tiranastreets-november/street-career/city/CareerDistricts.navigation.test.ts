@@ -124,6 +124,25 @@ it('only an active event can be joined and recovery waits for voluntary exit',as
   city.dispose();
 });
 
+it('requires a fresh press after care even when held through the ambulance handoff',async()=>{
+  const {city}=fixture(), p=at(1);
+  city.sync([event],p);
+  await flush();
+  expect(city.join(event.serial,p,false,.5)).toBe(true);
+  const march=city.active!, patient=march.state.session!.field.player;
+  const initial=patient.rescue;
+  Object.assign(patient,{rescue:{phase:'treatment'}});
+  city.filter(intent(true));
+  expect(march.hands()).toBeUndefined();
+  patient.rescue=initial;
+  city.filter(intent(true));
+  expect(march.fire).toBe(false);
+  city.filter(intent());
+  city.filter(intent(true));
+  expect(march.fire).toBe(true);
+  city.dispose();
+});
+
 it('captures a short tap, cancels interrupted gestures and cannot leak fire into Career on exit',async()=>{
   const {city,renderer}=fixture();
   const p={...at(1),health:90,carId:''};

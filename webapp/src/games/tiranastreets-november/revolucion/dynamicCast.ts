@@ -211,7 +211,7 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
   const civilian = bakeBody(people.find(person => person.seed % 6 === 3)!);
   const palette = new Map<number, THREE.InstancedMesh>();
   const fabrics = new Set<THREE.Texture>();
-  function dressed(source: THREE.Material, role?: string) {
+  function dressed(source: THREE.Material, role?: string): THREE.Material {
     const outfit = distantOutfit(source,role);
     fabrics.add(outfit.map);
     materials.add(outfit);
@@ -847,7 +847,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       const {actor} = entry;
       const {group} = actor;
       group.visible = true;
-      if ('seed' in actor) actor.outfit?.cover(!openFace(a));
+      if ('seed' in actor) actor.outfit?.cover?.(!openFace(a));
       if ('seed' in actor) actor.outfit?.rinse(a.eyeSting && a.help && !a.rescue ? a.help : 0);
       if (a.wet || rain) wet.push(group);
       group.position.set(pose.x,floor+(custody?.rise ?? a.boardRise),pose.z);
