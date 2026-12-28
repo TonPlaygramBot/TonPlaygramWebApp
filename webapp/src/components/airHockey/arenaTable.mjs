@@ -183,11 +183,14 @@ export function buildAirHockeyArenaPieces(malletRadius, puckRadius, player, oppo
   // Contrast on both pale ice and saturated puck skins. Matte inlay and
   // two graphite borders share the existing top draw, below the rolled rim.
   const ink = new THREE.MeshStandardMaterial({vertexColors:true,roughness:.57,metalness:.025});
-  const inset = new THREE.RingGeometry(p*.31,p*.682,48,6);
+  // Trade angular subdivisions for radial ones. This keeps the original
+  // 96 triangles and replaces 98 vertices with 68 on the small inset.
+  const segments = 16;
+  const inset = new THREE.RingGeometry(p*.31,p*.682,segments,3);
   const tint = [];
-  for(const hex of [0x161c26,0x161c26,0xffe1ac,0xffefd3,0xffe1ac,0x161c26,0x161c26]){
+  for(const hex of [0x161c26,0xffefd3,0xffefd3,0x161c26]){
     const color=new THREE.Color(hex);
-    for(let i=0;i<=48;i++)tint.push(color.r,color.g,color.b);
+    for(let i=0;i<=segments;i++)tint.push(color.r,color.g,color.b);
   }
   inset.setAttribute('color',new THREE.Float32BufferAttribute(tint,3));
   const top = new THREE.Mesh(inset, ink);

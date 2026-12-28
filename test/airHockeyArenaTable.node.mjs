@@ -74,7 +74,9 @@ test('new mallets and puck sit on the deck with geometry matching exact hit radi
   assert.equal(pieces.puckGroup.children.length,2);
   const rgb=mark.geometry.attributes.color;
   assert.equal(rgb.count,mark.geometry.attributes.position.count);
-  assert.ok(rgb.getY(3*49)-rgb.getY(0)>.69);
+  assert.ok(mark.geometry.index.count / 3 <= 96);
+  const middle = rgb.getY(Math.floor(rgb.count / 2));
+  assert.ok(middle - Math.max(rgb.getY(0), rgb.getY(rgb.count - 1)) > .69);
   assert.ok(mark.material.roughness>.45);
   let disposed=0;
   mark.material.addEventListener('dispose',()=>disposed++);
