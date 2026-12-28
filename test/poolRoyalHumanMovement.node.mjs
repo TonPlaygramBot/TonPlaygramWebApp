@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import * as THREE from '../webapp/node_modules/three/build/three.module.js';
 import { CFG } from '../webapp/src/pages/Games/shared/poolRoyalReferenceHuman.ts';
 import { PoolRoyalHumanPlayers } from '../webapp/src/pages/Games/shared/PoolRoyalHumanPlayers.ts';
-import { crossesPoolRoyalTable, poolRoyalWalkRoute, shortestPoolRoyalTurn,
+import { LIVE_BILLIARD_WALK_PACE, crossesPoolRoyalTable, poolRoyalWalkRoute, shortestPoolRoyalTurn,
   createPoolRoyalMovement, advancePoolRoyalMovement } from '../webapp/src/pages/Games/shared/poolRoyalHumanMovement.ts';
 import { loadPoseModel } from './fixtures/poolRoyalPoseTrace.mjs';
 import { readPoolRoyalMetrics } from '../scripts/read-pool-royal-metrics.mjs';
@@ -64,12 +64,13 @@ test('a brisk walk to the opposite rail turns into the corner before changing di
   const start = new THREE.Vector3(0, 0, 8 + .215 * unit);
   const end = start.clone().negate();
   const [corner] = poolRoyalWalkRoute(start, end, 8, 16);
-  for (const fps of [20, 30, 60, 120]) {
+  for (const fps of [20, 30, 60, 120]) for (const pace of [1.6, LIVE_BILLIARD_WALK_PACE]) {
     const movement = createPoolRoyalMovement(start, 0);
     let anticipated = false, brisk = 0;
-    for (let i = 0; i < fps * 6; i++) {
+    const deadline = pace === LIVE_BILLIARD_WALK_PACE ? 4.5 : 6;
+    for (let i = 0; i < fps * deadline; i++) {
       const before = movement.root.clone();
-      const motion = advancePoolRoyalMovement(movement, end, Math.PI, 8, 16, 1 / fps, 0, false, 1.6);
+      const motion = advancePoolRoyalMovement(movement, end, Math.PI, 8, 16, 1 / fps, 0, false, pace);
       assert.equal(crossesPoolRoyalTable(before, motion.root, 4 + .18 * unit, 8 + .18 * unit), false);
       const facing = new THREE.Vector3(-Math.sin(motion.yaw), 0, -Math.cos(motion.yaw));
       if (motion.speed > unit) {

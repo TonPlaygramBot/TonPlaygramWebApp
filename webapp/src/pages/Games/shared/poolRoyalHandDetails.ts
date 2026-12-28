@@ -1,12 +1,50 @@
 import * as THREE from 'three';
 import type { HumanRig } from './poolRoyalReferenceHuman.ts';
 
+/** Soften quantised hand highlights over one ring of neighbouring vertices.
+ * UV-split vertices with the same normal share a result. Leave the original
+ * positions, joint weights and sharp creases untouched. */
+function smoothHandNormals(mesh: THREE.SkinnedMesh) {
+  const { index, attributes: { position, normal } } = mesh.geometry;
+  if (!index || !position || !normal || !(normal.array instanceof Int8Array)) return;
+  const sums = new Map<string, THREE.Vector3>();
+  const normals: THREE.Vector3[] = [], adjacent: THREE.Vector3[] = [];
+  for (let i = 0; i < normal.count; i++) {
+    const n = new THREE.Vector3().fromBufferAttribute(normal, i).normalize();
+    const key = `${position.getX(i)},${position.getY(i)},${position.getZ(i)},${n.x},${n.y},${n.z}`;
+    const sum = sums.get(key) ?? new THREE.Vector3();
+    sums.set(key, sum);
+    adjacent.push(sum);
+    normals.push(n);
+  }
+  const blend = (a: number, b: number) => {
+    // At 30 degrees or more retain the original normal across the fold.
+    const weight = THREE.MathUtils.smoothstep(normals[a].dot(normals[b]), .866, 1);
+    if (!weight) return;
+    adjacent[a].addScaledVector(normals[b], weight);
+    adjacent[b].addScaledVector(normals[a], weight);
+  };
+  for (let i = 0; i < index.count; i += 3) {
+    const a = index.getX(i), b = index.getX(i + 1), c = index.getX(i + 2);
+    blend(a, b); blend(b, c); blend(c, a);
+  }
+  const smooth = new THREE.Int16BufferAttribute(new Int16Array(normal.count * 3), 3, true);
+  const axis = new THREE.Vector3();
+  normals.forEach((n, i) => {
+    n.lerp(axis.copy(adjacent[i]).normalize(), .28).normalize();
+    smooth.setXYZ(i, n.x, n.y, n.z);
+  });
+  // The original geometry may also be in use by a different scene.
+  mesh.geometry = mesh.geometry.clone().setAttribute('normal', smooth);
+}
+
 /** Turi already has a detailed hand mesh and skin normal map. Let the table
  * light pick out its creases in the close shot without changing the cue fit. */
 export function prepareTuriCueHands(human: HumanRig) {
   human.model!.traverse(object => {
     const material = (object as THREE.SkinnedMesh).material as THREE.MeshStandardMaterial;
     if (material?.name !== 'Turi original hands' || !material.userData.humanSurfacePrepared) return;
+    if (object instanceof THREE.SkinnedMesh) smoothHandNormals(object);
     if (material.normalMap) {
       material.normalScale.set(Math.sign(material.normalScale.x) * .9, Math.sign(material.normalScale.y) * .9);
     }
