@@ -27,7 +27,7 @@ export class RaceCombatEffects {
   private batch(geometry:T.BufferGeometry,max:number,transparent=false){
     const material=new T.MeshBasicMaterial({toneMapped:false,transparent,opacity:transparent?.8:1,depthWrite:!transparent,side:T.DoubleSide});
     const mesh=new T.InstancedMesh(geometry,material,max);
-    mesh.count=0;mesh.frustumCulled=false;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    this.finish(mesh,0);mesh.frustumCulled=false;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
     return mesh;
   }
   private put(mesh:T.InstancedMesh,index:number,x:number,y:number,z:number,sx:number,sy:number,sz:number,color:string,rx=0,ry=0,rz=0){
@@ -36,7 +36,11 @@ export class RaceCombatEffects {
     mesh.setMatrixAt(index,this.transform.matrix);mesh.setColorAt(index,this.color.set(color));return index+1;
   }
   private finish(mesh:T.InstancedMesh,count:number){
-    mesh.count=count;mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
+    mesh.count=count;
+    mesh.visible=count>0;
+    if(!count)return;
+    mesh.instanceMatrix.needsUpdate=true;
+    if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
   }
   update(state:RaceCombatState,racers:Racer[],track:Track){
     let shots=0,pickups=0,rings=0,warnings=0,shields=0,fragments=0,pulses=0;
@@ -78,7 +82,7 @@ export class RaceCombatEffects {
     }
     this.finish(this.shots,shots);this.finish(this.pickups,pickups);this.finish(this.rings,rings);this.finish(this.warnings,warnings);this.finish(this.shields,shields);this.finish(this.pulses,pulses);this.finish(this.fragments,fragments);
   }
-  clear(){for(const mesh of [this.shots,this.pickups,this.rings,this.warnings,this.shields,this.pulses,this.fragments])mesh.count=0;}
+  clear(){for(const mesh of [this.shots,this.pickups,this.rings,this.warnings,this.shields,this.pulses,this.fragments])this.finish(mesh,0);}
   dispose(){
     this.group.removeFromParent();
     for(const mesh of [this.shots,this.pickups,this.rings,this.warnings,this.shields,this.pulses,this.fragments]){

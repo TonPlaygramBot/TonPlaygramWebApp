@@ -88,10 +88,16 @@ export class TyreSmoke {
     );
     this.mesh = new T.Points(this.geometry, this.material);
     this.mesh.frustumCulled = false;
+    this.setRange(0, 0);
+  }
+  private setRange(start: number, count: number) {
+    this.geometry.setDrawRange(start, count);
+    this.mesh.visible = count > 0;
   }
   update(dt: number, racers: Racer[], wetSurface?:(x:number,z:number)=>number, patches?:ContactMap) {
     if (!(dt > 0)) return;
     dt = Math.min(dt, 0.1);
+    const startCursor = this.cursor;
     const present = new Set(racers.map((r) => r.id));
     for (const id of this.credits.keys())
       if (!present.has(id)) {this.credits.delete(id);this.drySide.delete(id);}
@@ -200,6 +206,10 @@ export class TyreSmoke {
       }
       this.credits.set(r.id, credit);
     }
+    // Even a quiet frame must track landings, wet entries and fractional emission credit.
+    const emitted = this.cursor !== startCursor;
+    if (!emitted && this.geometry.drawRange.count === 0) return;
+    let first = COUNT, last = -1;
     for (let i = 0; i < COUNT; i++) {
       this.age[i] += dt;
       const age = this.age[i],
@@ -210,17 +220,29 @@ export class TyreSmoke {
       this.alpha[i]=age<life?Math.min(1,age*(spray?40:isLanding?24:12))*(1-age/life)*(spray?.36+.42*energy:isLanding?.60:damage?.49:.36):0;
       this.size[i]=(spray?.052+.06*energy:isLanding?.18:damage?.20:.15)+Math.min(age,life)*(spray?.39:isLanding?1.1:damage?.64:.77);
       if(spray&&age<life)this.velocity[k+1]-=9.81*dt;
-      if (this.alpha[i] > 0)
+      if (this.alpha[i] > 0) {
+        if (first === COUNT) first = i;
+        last = i;
         for (let j = 0; j < 3; j++)
           this.positions[k + j] += this.velocity[k + j] * dt;
+      }
     }
-    for (const key of ['position', 'opacity', 'size', 'kind'])
-      this.geometry.attributes[key].needsUpdate = true;
+    if (last < 0) {
+      this.setRange(0, 0);
+      return;
+    }
+    // Keep slot order for blending and seed selection, including across a wrap.
+    this.setRange(first, last - first + 1);
+    const attributes = this.geometry.attributes;
+    attributes.position.needsUpdate = true;
+    attributes.opacity.needsUpdate = true;
+    attributes.size.needsUpdate = true;
+    if (emitted) attributes.kind.needsUpdate = true;
   }
   clear() {
     this.age.fill(10);
     this.alpha.fill(0);
-    this.geometry.attributes.opacity.needsUpdate = true;
+    this.setRange(0, 0);
     this.credits.clear();this.wetCredits.clear();this.wetTyres.clear();
     this.airborne.clear();this.rolling.clear();this.drySide.clear();
   }

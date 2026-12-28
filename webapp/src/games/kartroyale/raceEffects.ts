@@ -17,7 +17,7 @@ export class RaceEffects {
   private impacts = new Map<string,{x:number;y:number;z:number;nx:number;nz:number;strength:number;age:number;material:keyof RaceEffects['materialColors']}>();
   constructor(_camera: T.PerspectiveCamera, private readonly reducedMotion = false, lamps?:RaceHeadlights) {
     this.smoke = new TyreSmoke(reducedMotion, lamps);
-    this.sparks.count=0;this.sparks.frustumCulled=false;this.sparks.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    this.sparks.count=0;this.sparks.visible=false;this.sparks.frustumCulled=false;this.sparks.instanceMatrix.setUsage(T.DynamicDrawUsage);
     this.group.add(this.smoke.mesh,this.sparks);
   }
   crash(racer:Racer){
@@ -60,8 +60,13 @@ export class RaceEffects {
         this.sparks.setColorAt(n++,hot?this.ember:this.materialColors[impact.material]);
       }
     }
-    this.sparks.count=n;this.sparks.instanceMatrix.needsUpdate=true;if(this.sparks.instanceColor)this.sparks.instanceColor.needsUpdate=true;
+    this.sparks.count=n;
+    this.sparks.visible=n>0;
+    if(n>0){
+      this.sparks.instanceMatrix.needsUpdate=true;
+      if(this.sparks.instanceColor)this.sparks.instanceColor.needsUpdate=true;
+    }
   }
-  clear(){this.impacts.clear();this.sparks.count=0;this.smoke.clear();}
+  clear(){this.impacts.clear();this.sparks.count=0;this.sparks.visible=false;this.smoke.clear();}
   dispose(){this.group.removeFromParent();this.smoke.dispose();this.sparks.geometry.dispose();(this.sparks.material as T.Material).dispose();this.sparks.dispose();}
 }
