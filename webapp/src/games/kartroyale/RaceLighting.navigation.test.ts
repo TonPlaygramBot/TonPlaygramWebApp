@@ -11,7 +11,7 @@ it('filters one small outdoor probe per weather, releases stale probes and resto
   const scene=new T.Scene(),sky=new RaceSky();
   scene.fog=new T.FogExp2(0xffffff,.0017);
   const renderer={toneMapping:T.ACESFilmicToneMapping,toneMappingExposure:.96,
-    extensions:{has:(name:string)=>name==='EXT_color_buffer_float'}} as T.WebGLRenderer;
+    extensions:{has:(name:string):boolean=>name==='EXT_color_buffer_float'}} as T.WebGLRenderer;
   const targets=Array.from({length:4},()=>new T.WebGLRenderTarget(1,1));
   const clean=targets.map(t=>vi.spyOn(t,'dispose'));
   let i=0;
