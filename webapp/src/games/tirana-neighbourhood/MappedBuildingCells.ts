@@ -32,6 +32,7 @@ type Point={x:number;z:number};
 type Front={bucket:Bucket;a:number[];b:number[]};
 type Footprint={building:any;bounds:number[];order:number};
 type District={key:string;buildings:Footprint[];bounds:number[];root?:T.Group;ready?:boolean;used:number};
+const FIRST_SHELL_RADIUS=180;
 const SHELL_RADIUS=2200, RETAIN_RADIUS=2700, DISTRICT_CACHE=64;
 // Bounded original modular shell pilot: at most eight owned district
 // reservations, one whole near ordinary building in each. Far and scenery
@@ -329,8 +330,27 @@ export class MappedBuildingCells {
     // Keep isolated singletons on the direct path.
     const batch:ShellBatch|undefined=footprints.length-start>1?{indices:[],normals:[],uv:[]}:undefined;
     const panelBefore=panelBudget?.remaining;
-    for(let i=start;i<Math.min(start+128,footprints.length);i++){
-     appendBuildingShell(footprints[i].building,positions,colors,facades,windows,this.partyWalls,batch,undefined,this.reviewedPaintResponse,this.modularShellHigh&&footprints[i].distance<=330?panelBudget:undefined);if((i-start)%8===7)yield;
+    const end=Math.min(start+128,footprints.length);
+    const publish=(mesh:T.Mesh,to:number)=>{
+     mesh.receiveShadow=true;mesh.geometry.computeBoundingBox();
+     if(!mesh.parent)root.add(mesh);
+     this.shadowCastersDirty=true;
+     if(!d.root){d.root=root;root.visible=this.selectedDistricts.has(d);this.group.add(root);this.districtCache.add(d);}
+     for(let i=start;i<to;i++)this.mountedWalls.set(String(footprints[i].building.id),root);
+    };
+    let firstMesh:T.Mesh|undefined;
+    for(let i=start;i<end;i++){
+     appendBuildingShell(footprints[i].building,positions,colors,facades,windows,this.partyWalls,batch,undefined,this.reviewedPaintResponse,this.modularShellHigh&&footprints[i].distance<=330?panelBudget:undefined);
+     if((i-start)%8===7&&end!==8){
+      // The typed attributes are a snapshot. Keep accumulating in the same
+      // arrays and swap the geometry in place once the full batch is ready.
+      // A modular panel needs its downgrade fallback before it can be shown.
+      if(i===7&&end>8&&footprints[0].distance<=FIRST_SHELL_RADIUS&&panelBefore===panelBudget?.remaining){
+       firstMesh=new T.Mesh(shellGeometry(positions,colors,facades,windows,batch),this.wall);
+       publish(firstMesh,i+1);
+      }
+      yield;
+     }
     }
     let geometry:T.BufferGeometry|undefined,fallback:T.BufferGeometry|undefined,fallbackBytes=0;
     if(batch&&panelBefore===1&&panelBudget?.remaining===0){
@@ -365,16 +385,18 @@ export class MappedBuildingCells {
       }else{panelBudget.remaining=-1;geometry=plain;}
      }
     }
-    const mesh=new T.Mesh(geometry??shellGeometry(positions,colors,facades,windows,batch),this.wall);
+    const complete=geometry??shellGeometry(positions,colors,facades,windows,batch);
+    const mesh=firstMesh??new T.Mesh(complete,this.wall);
+    if(firstMesh){
+     const initial=mesh.geometry;
+     mesh.geometry=complete;
+     initial.dispose();
+    }
     if(fallback){
      this.modularFallbacks.set(d,{mesh,geometry:fallback,bytes:fallbackBytes});
      this.modularFallbackBytes+=fallbackBytes;
     }
-    mesh.receiveShadow=true;mesh.geometry.computeBoundingBox();root.add(mesh);
-    this.shadowCastersDirty=true;
-    if(!d.root){d.root=root;root.visible=this.selectedDistricts.has(d);this.group.add(root);this.districtCache.add(d);}
-    for(let i=start;i<Math.min(start+128,footprints.length);i++)
-     this.mountedWalls.set(String(footprints[i].building.id),root);
+    publish(mesh,end);
     yield;
    }
    d.ready=true;this.trimDistrictCache();
@@ -391,7 +413,10 @@ export class MappedBuildingCells {
   // shells under the local cells exist so trim never appears in mid-air.
   this.nearbyShells=selected.filter(d=>distanceToBounds(viewer,d.bounds)<=detailRadius+170);
   for(const d of selected)d.used=this.frame;
-  this.districtJobs.sync(selected.filter(d=>!d.ready).map(d=>({key:d.key,create:()=>this.buildDistrict(d)})));
+  this.districtJobs.sync(selected.filter(d=>!d.ready).map(d=>({
+   key:d.key,startFirst:!d.root&&distanceToBounds(viewer,d.bounds)<=FIRST_SHELL_RADIUS,
+   create:()=>this.buildDistrict(d)
+  })));
   for(const d of this.districtCache){
    d.root!.visible=this.selectedDistricts.has(d);
    if(!d.root!.visible&&distanceToBounds(viewer,d.bounds)>RETAIN_RADIUS)this.releaseDistrict(d);

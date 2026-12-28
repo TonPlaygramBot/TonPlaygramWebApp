@@ -13,6 +13,7 @@ module.exports=async function roadFixture(load,three,roadCore,fixtureAltitude){
  return {
   groundFootprints:function*(){return new paving.PavingMasks();},
   dependencies:{
+   '../tirana-east/refineSurface':load('tirana-east/refineSurface.ts',{three}),
    './asphaltShoulder':shoulder,
    './closeStreetScan':load('tirana-neighbourhood/closeStreetScan.ts',{'./asphaltShoulder':shoulder}),
    './sidewalkTreeSoil':{},

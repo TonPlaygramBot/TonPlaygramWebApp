@@ -49,7 +49,7 @@ test.before(async()=>{
   './upperFacade':upper,
   // These synthetic shells have no tags and no window rows. Keep the
   // release/streaming fixture independent from the full map registries.
-  './lowRiseFacade':{lowRiseFinish:()=>0},
+  './lowRiseFacade':{lowRiseFinish:()=>0,lowRiseFront:()=>undefined},
   './upperWallFinish':{upperWallEligible:()=>false,UPPER_WALL:16},
   './facadePhotomaterials':load('tirana-neighbourhood/facadePhotomaterials.ts',{
    './streetSky':sky,'../tirana-city-source/CivicExteriorSites':civic,
@@ -541,4 +541,62 @@ test('a collapsed clipping triangle cannot remove an exterior kerb at a junction
    assert.ok(Math.abs(hits[0].point.z-3)<.0001);
   }finally{wall.geometry.dispose();wall.material.dispose();top.dispose();}
  }
+});
+
+test('one slice per side of an intersection publishes actual roofs before distant blocks',()=>{
+ const viewer={x:960,z:960};
+ const rows=[];
+ for(const sx of [-1,1])for(const sz of [-1,1])for(let i=0;i<130;i++){
+  const x=960+sx*(8+12*(i%12)),z=960+sz*(8+12*Math.floor(i/12));
+  rows.push({id:String(rows.length),p:[[x-3,z-3],[x+3,z-3],[x+3,z+3],[x-3,z+3]],h:9});
+ }
+ const layer=buildings(rows.toReversed()),step=()=>layer.update(viewer,true);
+ const districts=()=>layer.group.children.filter(child=>child.name.startsWith('Mapped block'));
+ const count=()=>rows.filter(b=>layer.hasWall(b.id)).length;
+ let released=0;
+ try{
+  for(let i=1;i<=4;i++){step();assert.equal(count(),i*8,'one generator per slice');}
+  for(const x of [952,968])for(const z of [952,968])assert.equal(roofAt(layer,x,z).length>0,true);
+  const partial=districts().map(d=>d.children[0]);
+  assert.equal(partial.length,4);
+  for(const mesh of partial)mesh.geometry.addEventListener('dispose',()=>released++);
+  drain(layer,step);
+  assert.equal(released,4);
+  assert.equal(count(),rows.length);
+  for(const d of districts()){
+   assert.equal(d.children.length,2,'same draw count for 130 buildings');
+   assert.ok(partial.includes(d.children[0]),'first mesh reused');
+  }
+  layer.update({x:9000,z:9000},true);
+  assert.equal(count(),0);
+  step();assert.equal(count(),8);
+  districts()[0].children[0].geometry.addEventListener('dispose',()=>released++);
+  layer.update({x:-9000,z:-9000},true);
+  assert.equal(count(),0);
+  assert.equal(released,5,'cancelled first slice released');
+ }finally{layer.dispose();}
+});
+
+test('district first slices share the time limit and cancel stale work',()=>{
+ const seen=[],closed=[];
+ function* work(id){
+  try{for(let i=0;i<4;i++){seen.push(id+i);yield;}}
+  finally{closed.push(id);}
+ }
+ const task=(key,startFirst)=>({key,startFirst,create:()=>work(key)});
+ const q=new CellWorkQueue();
+ try{
+  q.sync([task('far',false),task('A',true),task('B',true)]);
+  q.run(0,20,()=>0);
+  assert.deepEqual(seen,[]);
+  let time=0;
+  q.run(2,20,()=>time++);
+  assert.deepEqual(seen,['A0']);
+  q.sync([task('far',false),task('C',true)]);
+  assert.deepEqual(closed,['A']);
+  q.run(1,2,()=>0);
+  assert.deepEqual(seen,['A0','C0','far0']);
+ }finally{q.dispose();}
+ assert.deepEqual(closed,['A','far','C']);
+ assert.equal(q.length,0);
 });
