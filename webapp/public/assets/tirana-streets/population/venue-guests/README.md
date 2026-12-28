@@ -48,3 +48,20 @@ complete manifest retains them. Ten isolated loader/idle/disposal checks and
 seven pack/policy/asset tests pass; this is not a live city or S25 test.
 
 Follow-on: two additional distinct owner-approved neutral guests (Arber and Moku), $0.40 each, 22 body joints, 44,000 triangles; Moku is normalized to 1.55m as requested and was converted from T-pose to a neutral A-pose with measured bind error <0.3 micrometres. Owner-approved compound Baca banner and neutral Ani sign, Hekuran neck placard, enlarged two-hand Agron flag and single-hand Arben flag are fitted isolated visual props. No speech, political targeting, treatment interaction or combat. All 12 exact assets pass the isolated loader, policy and packaging checks; no full Career or device verification.
+
+Pair-only follow-up: the optional runtime catalog now includes 16 distinct
+civilian identities. Ana/Arvina, Llani/Andi, and Kristin/Armenisa are selected
+only as pairs; the four most recent full-detail rigged originals are preserved
+in the owner's private archive and not included in the web/native download.
+Pair variants retain exact surviving mesh attributes and 22-joint bind
+hierarchy. Each pair is <=44,000 combined triangles, <=8 MiB compressed
+transfer and <=32 MiB decoded mip textures (1536 color, 512 normal/MR).
+Load sequentially, never reveal a half pair, validate both terrain and
+clearance anchors, use reciprocal neutral facing and alternating small
+head gestures. No recording, voice, political action, arrest or physical
+interaction. No separate simulation IDs. One visit owns either one solo
+guest or one pair. Geometry/skin, actual texture-dimension stubs, 360 total
+paired idle pose samples, failed second-source hide and disposal passed.
+Racing excludes the complete optional guest directory and Home/native
+retains the exact runtime variant files. Full Career map and hardware
+rendering still pending; keep draft.
