@@ -7,6 +7,7 @@ const moduleFolder=new URL('../webapp/src/games/tirana-environment/',import.meta
 const textureFixture=data(`
 export const RepeatWrapping=1,SRGBColorSpace='display';
 export class Texture {
+ repeat={x:1,y:1,setScalar(n){this.x=this.y=n;return this;}};
  constructor(){this.source={data:undefined};this.disposals=0;globalThis.__surface.textures.push(this);}
  get image(){return this.source.data;}
  set image(x){this.source.data=x;}
@@ -49,6 +50,7 @@ test('original class waits for a real decode; stalled normal cannot hold decoded
  f.loaded('audited-building','diff');
  assert.equal(m.map,null);assert.equal(m.normalMap,null);
  const initial=m.updates;
+ assert.ok(f.textures.every(t=>t.repeat.x===1&&t.repeat.y===1));
  f.tick();assert.ok(m.map?.image?.decoded, "decoded albedo must bind despite the pending normal callback");assert.equal(m.normalMap,null);assert.equal(m.updates,initial+1);
  f.loaded('audited-building','nor_gl');f.failed('audited-building','rough');
  assert.ok(m.normalMap.image.decoded);assert.equal(m.roughnessMap,null);
