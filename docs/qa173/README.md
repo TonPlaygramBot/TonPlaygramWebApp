@@ -24,9 +24,13 @@ Pamjet vijnë nga i njëjti funksion `internationalHotelExterior`, me opsionin e
 | Pamja | Pa shtesën | Me shtesën |
 | --- | --- | --- |
 | Hoteli 390 × 844 | ![Hoteli bazë](hotel-base.jpg) | ![Hoteli me xhamat e rinj](hotel-new.jpg) |
-| Thirrje vizatimi dhe trekëndësha | 9 dhe 2 796 | 9 dhe 2 844 |
+| Thirrje vizatimi dhe trekëndësha | 9 dhe 2 796 | 9 dhe 2 902 |
 | Hyrja 360 × 800 | ![Hyrja bazë](lobby-base.jpg) | ![Hyrja me korniza](lobby-new.jpg) |
-| Thirrje vizatimi dhe trekëndësha | 8 dhe 2 794 | 12 dhe 3 358 |
+| Thirrje vizatimi dhe trekëndësha | 8 dhe 2 794 | 12 dhe 3 416 |
+
+**Hyrja kur GLB-ja vonohet ose mungon.** Te varianti i ri gjashtë ndarjet e derës zëvendësojnë pjesën qendrore të brezit të xhamit. Kornizat e thjeshta në thellësinë 27 mm ndajnë të njëjtat materiale me fasadën. Pjesa e pasme e modelit të hollësishëm fillon në 56 mm dhe mbulon variantin e thjeshtë. Kjo e mban numrin e thirrjeve në 8 nga afër deri në ngarkimin e GLB-së. Përkundrejt PR #27054 shtohen 58 trekëndësha. Fotoja e mëposhtme u mor në provën e izoluar të hotelit para shfaqjes së modelit të afërt.
+
+![Gjashtë ndarjet me modelin e afërt të fikur](lobby-wait.jpg)
 
 ![Tekstura S65 me të dhëna të kontrolluara](s65-texture.png)
 
@@ -57,3 +61,58 @@ CHROMIUM_PATH=/usr/bin/chromium node webapp/scripts/tirana/reviewCareerModels.mj
 node --test test/tiranaSoloCityWarmup.test.mjs test/tiranaAssetStreaming.test.mjs test/tiranaCityStartup.test.mjs test/tiranaCoreCityParseRetry.test.mjs
 npm --prefix webapp run test:navigation -- CareerEntrance InternationalHotelExterior OperaPorticoFinish OperaPalace CareerSurfaces curbScanMaterial asphaltMask CombatEffects LanaBanks S65Display
 ```
+
+## Verifikimi pas integrimit
+
+Gjendja e kontrolluar është `d2fdc99e` në `main`. Pema e skedarëve është e njëjtë me atë të `bd485101` në [PR #27054](https://github.com/TonPlaygramBot/TonPlaygramWebApp/pull/27054). Korrigjimet për anën e trupit dhe për llojin e pajisjes së marshimit janë vetëm deklarime tipesh.
+
+| Prova | Rezultati |
+| --- | --- |
+| Nxjerrja e OSM me Python | 4 nga 4 |
+| 12 skedarët Node për Blender, rajonin, gjurmët, sheshin, uljen, Piramidën dhe realizmin | 104 nga 104. Ulja në kullë në 56,21 m dhe në verandë në 11,80 m |
+| Parangarkimi dhe përdorimi i të dhënave të qytetit | 21 nga 21. Dy rastet e reja dështuan në bazë |
+| Kontrolli i identitetit dhe parangarkimit të personazhit | 12 nga 12 |
+| Hyrja e hotelit, grimcat dhe bimësia e Lanës | 24 nga 24 |
+| Pallati i Kulturës dhe hoteli | 3 te OperaPalace, 2 te InternationalHotelExterior dhe 2 te OperaPorticoFinish. Te portiku kontrolli i tabelave numerike tejkaloi afatin fillimisht. Kaloi pas krahasimit të drejtpërdrejtë |
+| Mercedes S65 | 2 nga 2 për udhëtimin dhe kabinën, me modelin benz.glb. Pa transmetim radio |
+| Shkarkimi, identiteti dhe dekodimi i Turit në Chromium lokal | 11 783 172 bajte, 3 rrjeta me skelet, 3 klipe. Kjo provë nuk përfshin qytetin |
+
+Për të izoluar një gabim të personazhit në shfletues përdor komandën më poshtë. Ajo thërret ngarkuesin e vërtetë me afatin, madhësinë dhe SHA-256 e Career. Nuk ndryshon skedarët e lojës.
+
+```sh
+CHROMIUM_PATH=/usr/bin/chromium node webapp/scripts/tirana/reviewCareerModels.mjs --player-only
+node --test test/tiranaCareerAppearanceGate.test.mjs test/tiranaCareerPlayerWarmup.test.mjs
+```
+
+`npm --prefix webapp run build` u ndal gjatë `vendor:external-assets` në hapin paraprak. Për metadatat e ArmChair_01 duheshin 3 917 bajte. Mbeteshin rreth 276 MiB hapësirë e lirë dhe skripti kërkonte rezervë 2 GiB. Nuk u ul rezerva e projektit.
+
+## Skena e Career në Chromium
+
+Këto janë pamje të kanavacës WebGL të faqes së lojës në versionin e PR #27054, përpara korrigjimit të dyerve gjatë ngarkimit. Hapëm lokalisht faqen `BlackwaterNovember.jsx` me React dhe BrowserRouter në rrugën e Career, me paketim esbuild për diagnostikim. Kamera dhe pozicioni i lojtarit u vendosën në pika të kontrolluara për çdo kuadër. Këndi vertikal ishte 74°, fara e motit 123, ora e simulimit 13:59, kthjellët. HUD-i i React është jashtë kanavacës. Gjatë provës nuk pati udhëtim të lirë, navigim në aplikacionin e plotë ose llogari reale.
+
+| Hoteli nga sheshi | Pallati i Kulturës |
+| --- | --- |
+| ![Hotel dhe kulla pas tij](career-square.jpg) | ![Kolonat e portikut](career-opera.jpg) |
+| Hyrja para korrigjimit | Pamja ajrore |
+| ![Fasada gjatë ngarkimit](career-door-before.jpg) | ![Sheshi nga lart](career-air.jpg) |
+
+Chromium me SwiftShader, 360 × 800 në emulim, profili ekonomik, kanavaca 324 × 720. Të dhënat janë lexime të veçanta të `renderer.info` për kuadrin e treguar, pas vizatimit të skenës.
+
+| Pamja | Kamera x, y, z në m | Synimi x, y, z në m | Thirrje | Trekëndësha | Tekstura |
+| --- | --- | --- | ---: | ---: | ---: |
+| Hotel | -9, 1.66, -184 | -15, 24, -248 | 261 | 1 011 700 | 84 |
+| Hyrje | -14, 1.68, -228 | -18, 3, -237 | 296 | 1 791 572 | 84 |
+| Opera | 3, 1.7, -123 | 80, 7, -139 | 293 | 1 027 291 | 98 |
+| Nga lart | -58, 160, 36 | -26, 1, -118 | 226 | 1 031 349 | 102 |
+
+Pamja e afërt tregoi një brez të mbyllur poshtë xhamave. Gjatë atij kuadri grupi i GLB-së së hyrjes ende nuk figuronte në skenë. Testi i ri me rreze dështoi në bazë poshtë pragut të dritares. Pamja ajrore ka boshllëqe në sfond. Nuk është verifikuar vazhdimësia e sektorëve gjatë drejtimit.
+
+Afatet e pritjes 10–60 sekonda u zgjatën vetëm në provën e skenës për të lejuar renderim në CPU. Në 390 × 844 baza raportoi AbortError dhe gabim të pamjes së personazhit. Kandidati arriti ndërfaqen e Career pas riprovimit, por nuk ruajti kuadër përpara afatit. Në 360 × 800 kalimi i dytë i orës arriti vetëm 16:04, me mjegull. Nuk kemi krahasim të plotë ditë/natë, shi, Android, Telegram, iOS, Galaxy S25 Ultra, FPS, p95, bajte të plota të rrjetit ose kohë të besueshme deri në komandën e parë.
+
+## Korrigjimi i hyrjes pas provës në qytet
+
+Përveç përmirësimit të fasadës, hyrja prej 22 604 bajtesh kërkon vendin e parë të lirë para objekteve të zakonshme në pritje. Nuk hapet kanal i katërt. Aktivizohet vetëm gjatë afrimit në Career. Testi mbajti tri shkarkime të zëna, vendosi në pritje edhe një objekt tjetër dhe konfirmoi që hyrja u kërkua përpara tij. U dekodua GLB-ja e projektit dhe u verifikua dukshmëria. Nuk është vërtetuar që radha e shkarkimeve ishte i vetmi shkak i vonesës gjatë fotografimit.
+
+- Kaluan 6 testet e CareerEntrance, 2 të InternationalHotelExterior dhe riprovimi i 21 testeve të ngarkimit të qytetit.
+- Kontrolli i plotë i TypeScript për Career kaloi pas korrigjimeve të tipeve. Pas ndryshimit të hyrjes kaloi edhe kontrolli i përqendruar i tri moduleve të prekura.
+- Për të përsëritur provën grafike me modelin e afërt të fikur, ndiq komandën e mësipërme për reviewCareerModels.mjs. Skedari i gjashtë është lobby-wait.jpg. Për të provuar mungesën e skedarit ose daljen gjatë shkarkimit përdor CareerEntrance.navigation.test.ts.
