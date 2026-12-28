@@ -10,7 +10,7 @@ import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {streetMapPng,streetTexturePng} from './streetTexturePng';
 import {buildFinishGltf,finishSVG,bicycleSVG,surfaceUV} from './finishAssets.mjs';
 import {cycleClearMount,ribbonExclusion,streetDetailProfile,type RoadDetails,type Decal,type Post} from './roadDetailCore.mjs';
-export type StreetDetailOptions={profile?:'fps'|'street'|'racing';textureSize?:1024|2048; stableParkSurfaces?:boolean; tabakeveArchFinish?:boolean; myslymCycleFinish?:boolean; useBasePaving?:boolean;track?:{points:readonly any[];width:number}};
+export type StreetDetailOptions={careerDetail?:boolean;profile?:'fps'|'street'|'racing';textureSize?:1024|2048; stableParkSurfaces?:boolean; tabakeveArchFinish?:boolean; myslymCycleFinish?:boolean; useBasePaving?:boolean;track?:{points:readonly any[];width:number}};
 type Nearby<A>=(viewer:{x:number;z:number},radius:number,limit:number)=>A[];
 type Batch={kind:string;mesh:T.InstancedMesh;near?:Nearby<Decal>;caps?:T.InstancedBufferAttribute};
 function nearbyIndex<A extends {x:number;z:number}>(items:readonly A[]):Nearby<A>{
@@ -89,21 +89,24 @@ function nearbySignals(paint:Map<string,Decal[]>){
 }
 // Actual street metres, independent of batch slot, district, time and
 // camera. Avoid a repeated eroded edge on every two-metre paint instance.
-function weatherPaint(material:T.MeshStandardMaterial,kind:string) {
+export function weatherPaint(material:T.MeshStandardMaterial,kind:string,careerDetail=false) {
+  const dash=kind==='dash';
+  const worn=careerDetail&&(dash||kind==='center'||kind==='edge');
   // Only joined shoulders have open ends. A pigment rim across their
   // mitres would reveal every instance boundary, especially on bends.
   const joined=kind==='edge';
   const bed=kind==='crossing-bed';
-  const stripe=joined||bed||kind==='zebra'||kind==='mapped-zebra'||kind==='center'||kind==='stop';
+  const stripe=dash||joined||bed||kind==='zebra'||kind==='mapped-zebra'||kind==='center'||kind==='stop';
   const varyings='varying vec2 vPaintMetres;'+(stripe?' varying vec4 vPaintBounds;':'');
-  material.customProgramCacheKey=()=> 'tirana-weathered-road-paint-v2-'+(joined?'line':bed?'bed':stripe?'stripe':'detail');
+  material.customProgramCacheKey=()=> 'tirana-weathered-road-paint-v2-'+(dash?'dash':joined?'line':bed?'bed':stripe?'stripe':'detail')+(worn?'-career-v1':'');
   material.onBeforeCompile=shader=>{
     shader.vertexShader=shader.vertexShader
       .replace('#include <common>','#include <common>\n'+varyings)
       .replace('#include <begin_vertex>',`#include <begin_vertex>
-         vPaintMetres=(instanceMatrix*vec4(transformed,1.)).xz;
+         ${dash?`vPaintMetres=position.xz;
+         vPaintBounds=vec4(uv,.065,abs(uv.y));`:`vPaintMetres=(instanceMatrix*vec4(transformed,1.)).xz;
          ${stripe?`vec2 sizeMetres=vec2(length(instanceMatrix[0].xz),length(instanceMatrix[2].xz));
-         vPaintBounds=vec4(position.xz*sizeMetres,.5*sizeMetres);`:''}`);
+         vPaintBounds=vec4(position.xz*sizeMetres,.5*sizeMetres);`:''}`}`);
     shader.fragmentShader=shader.fragmentShader
       .replace('#include <common>',`#include <common>
         ${varyings}
@@ -134,12 +137,17 @@ function weatherPaint(material:T.MeshStandardMaterial,kind:string) {
             ${stripe?`vec2 gap=vPaintBounds.zw-abs(vPaintBounds.xy);
             float rim=1.-smoothstep(0.,.019+pixel,${joined?'gap.x':'min(gap.x,gap.y)'});
             chip=max(chip,rim*smoothstep(.14,.6,grain+stain));`:''}
+            ${worn?`// Broken flakes cluster in short, irregular scuffs. Mitres stay open.
+            float rub=paintNoise(p*vec2(1.8,2.7));
+            float scuff=smoothstep(.48,.78,rub+.44*stain);
+            chip=max(chip,scuff*smoothstep(.26,.64,grain)*(.65+.35*rim));`:''}
             wear+=fine*(.58*chip+.21*(grain-.5));
           }
         }
+        ${dash?'if(vPaintBounds.x<-.5)wear=0.;':''}
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.042,.044,.045),clamp(wear,0.,1.));`)
       .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
-        roughnessFactor*=.82+.18*smoothstep(.1,.72,wear);`);
+        ${dash?'if(vPaintBounds.x>-.5)':''}roughnessFactor*=.82+.18*smoothstep(.1,.72,wear);`);
   };
 }
 
@@ -234,7 +242,7 @@ export class StreetDetailLayer {
       // Reuse the crossing batches to avoid a second scan of all city paint.
       if(kind==='crossing-bed'||kind==='mapped-zebra'||kind==='stop'||control||band)for(const p of items)crossingPaint.push(p);
       const material=new T.MeshStandardMaterial({color:colors[kind],vertexColors:band,map:map??null,roughness:.92,metalness:0,transparent:kind==='bicycle',alphaTest:control?.32:kind==='bicycle'?.1:0,depthWrite:kind!=='bicycle',polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
-      if(control||band||kind==='crossing-bed'||kind==='zebra'||kind==='mapped-zebra'||kind==='stop'||kind==='edge'||kind==='center')weatherPaint(material,kind);
+      if(control||band||kind==='crossing-bed'||kind==='zebra'||kind==='mapped-zebra'||kind==='stop'||kind==='edge'||kind==='center')weatherPaint(material,kind,options.careerDetail);
       // A shared plane spans the full width of the broadest crossing.
       // Retain short edge dashes as one quad and the same instance budget.
       let width=1,depth=1;

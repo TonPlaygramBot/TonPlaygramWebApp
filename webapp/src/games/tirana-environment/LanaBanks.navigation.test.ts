@@ -1,5 +1,6 @@
 import {describe,expect,it} from 'vitest';
 import * as T from 'three';
+import {linkStreetSky} from '../tirana-neighbourhood/streetSky';
 import {LanaBanks,LANA_TREES,seatBankTrees} from './LanaBanks';
 import {LANA_PLANTS,LANA_VERGE,LANA_TRUNK_LEVELS} from './lanaBankData.mjs';
 
@@ -50,6 +51,21 @@ describe('Lana promenade and river planting',()=>{
   bank.update(3,{x,z});
   expect(band.value.toArray()).toEqual([76,112]);
   bank.dispose();
+ });
+ it('shares the Career sun and weather while leaving other scenes on the original shader',()=>{
+  const sunDirection={value:new T.Vector3(1,.5,0)},weather={value:new T.Vector2()};
+  linkStreetSky(weather,{sunDirection});
+  for(const active of [true,false]){
+    const bank=new LanaBanks(undefined,active?weather:undefined);
+    bank.update(1,{x,z});
+    const leaves=bank.group.children[3] as T.InstancedMesh<T.BufferGeometry,T.MeshStandardMaterial>;
+    const shader={uniforms:{},vertexShader:T.ShaderLib.standard.vertexShader,fragmentShader:T.ShaderLib.standard.fragmentShader} as T.WebGLProgramParametersWithUniforms;
+    leaves.material.onBeforeCompile(shader,{} as T.WebGLRenderer);
+    expect(shader.uniforms.paneSun).toBe(active?sunDirection:undefined);
+    expect(shader.uniforms.lanaWeather).toBe(active?weather:undefined);
+    expect(shader.vertexShader.includes('tip*through*daylight')).toBe(active);
+    bank.dispose();
+  }
  });
  it('seats mapped trunks on the slope without moving a source point into concrete',()=>{
   const sample=LANA_TREES[0];

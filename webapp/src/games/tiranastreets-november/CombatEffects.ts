@@ -64,7 +64,7 @@ export class CombatEffects {
   private lightTime=[0,0];
   private cuts=Array.from({length:12},()=>new T.Vector4(0,-10000,0,0));
   private patched=new Map<T.Material,{compile:T.Material['onBeforeCompile'];key:T.Material['customProgramCacheKey']}>();
-  constructor(scene:T.Scene,private readonly paving?:PavingSource) {
+  constructor(scene:T.Scene,private readonly paving?:PavingSource,private readonly careerDetail=false) {
     this.group.name='Tirana:combat-effects';scene.add(this.group);const impactGroup=new T.Group();impactGroup.name='Ludo missile impacts';this.group.add(impactGroup);this.ludoImpact=new LudoImpactVisuals(impactGroup);
     for(let kind=0;kind<8;kind++) {
       const capacity=kind===7?72:kind===1?120:kind===2?160:kind===3?80:kind===4?48:64;
@@ -390,7 +390,7 @@ export class CombatEffects {
     }
     for(let k=0;k<this.pools.length;k++){
       const pool=this.pools[k];
-      if(k===6&&pool.items.length)this.viewRotation.copy(camera.quaternion).invert();
+      if((k===6||k===2&&this.careerDetail)&&pool.items.length)this.viewRotation.copy(camera.quaternion).invert();
       for(let i=pool.items.length-1;i>=0;i--){
         const p=pool.items[i],step=p.rendered||p.finish||k===3||k===6?dt:0;
         p.age+=step;
@@ -444,6 +444,15 @@ export class CombatEffects {
           this.transform.quaternion.setFromUnitVectors(this.trailUp,this.trailDirection);
           this.transform.scale.set(p.size,p.size,span.length);
         }
+        else if(this.careerDetail && k===2 && p.finish==='car' && t<.38 && !p.settled){
+          // Reuse the four moving slivers, with brief velocity-aligned
+          // highlights. The analytic bounce and impact location do not change.
+          const v=this.velocity.copy(p.v).applyQuaternion(this.viewRotation);
+          const length=Math.min(3.6,Math.hypot(v.x,v.y)*1.7);
+          const heat=1-t/.38;
+          this.transform.rotateZ(Math.atan2(v.y,v.x));
+          this.transform.scale.set(p.size*(1.45+length*heat),p.size*.72,p.size*.26);
+        }
         else if(p.finish||p.roadDebris){
           if(p.settled)this.transform.rotation.set(-Math.PI/2,0,p.spin);
           else this.transform.rotation.set(p.spin,p.spin*.7,p.spin*.3);
@@ -455,12 +464,24 @@ export class CombatEffects {
         if(p.finish){
           const style=finishes[p.finish];
           this.color.set(k===2||k===7?style.chip:style.haze);
+          if(this.careerDetail&&p.finish==='car'&&k===2&&!p.settled&&t<.38){
+            const heat=1-t/.38;
+            this.color.r+=heat*2.4;this.color.g+=heat*.82;this.color.b*=1-.72*heat;
+          }
         }else this.color.set(k===0?(t<.25?0xffedbc:t<.65?0xffa336:0xb13912):k===1?0x555559:k===2?0x82796b:k===3?0xe4b858:k===5?0xa79a84:k===6?0xb72a36:0xffd794);
         const alpha=k===3?Math.min(1,(1-t)*3):k===6?1-.45*t:k===4?Math.max(.3,1-t):(1-t)*(k===1||k===5?.45:k===7?.78:1);
         pool.mesh.setColorAt(count,this.color);pool.alpha.setX(count,alpha);count++;
       }
       if(k===0 && count)this.flamePhase.needsUpdate=true;
       pool.mesh.count=count;
+      if(this.careerDetail){
+        pool.mesh.visible=count>0;
+        if(!count)continue;
+        for(const attr of [pool.mesh.instanceMatrix,pool.mesh.instanceColor,pool.alpha]){
+          if(!attr)continue;
+          attr.clearUpdateRanges();attr.addUpdateRange(0,count*attr.itemSize);
+        }
+      }
       pool.mesh.instanceMatrix.needsUpdate=true;if(pool.mesh.instanceColor)pool.mesh.instanceColor.needsUpdate=true;pool.alpha.needsUpdate=true;
     }
     this.bloodMarks.update(dt,camera,battery);

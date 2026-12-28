@@ -3,6 +3,7 @@ import {COKO_FRONTAGE_PALETTE,installCokoFrontage,markCokoFrontage} from './coko
 import {BLLOKU_FRONTAGE_PALETTE,installBllokuFrontage,markBllokuFrontage} from './bllokuFrontageFinish';
 import {bllokuCubeCladding} from './bllokuCubeCladding';
 import {upperWindowCentres} from '../tirana-city-source/centralStoreys.mjs';
+import {weatherPaint} from '../tirana-street-detail/StreetDetailLayer';
 import {coversCrossing} from '../tirana-street-detail/sharedRoadDetails.mjs';
 import {CityRelief} from '../tirana-east/CityRelief';
 import {facadeFinish,installUpperGlass,paneCode} from '../tirana-neighbourhood/upperFacade';
@@ -140,7 +141,7 @@ export class CityRenderer {
   readonly atmosphere: CinematicAtmosphere;
   protected readonly streetGlassWeather={value:new THREE.Vector2()};
   private surfaceMaterials=new EnvironmentMaterials(true, true);
-  private readonly centralReliefQuality={value:0};
+  private readonly centralReliefQuality={value:0,careerDetail:false};
   private readonly baseParkMeshes:{mesh:THREE.Mesh;outline:number[][]}[]=[];
   private root: HTMLDivElement;
   private clock = 0;
@@ -170,20 +171,23 @@ export class CityRenderer {
   private readonly civilianRegistrations=new CivilianPlateRegistry();
   readonly collectionFleet = new CollectionVehicleVisuals({registrations:this.civilianRegistrations});
   readonly driverInterior = new DriverInterior();
- protected readonly urbanRoads=new UrbanRoadCells(true,true,squarePathContact(WORLD));
+  protected readonly urbanRoads:UrbanRoadCells;
   private worldTextures = new Set<THREE.Texture>();
   private manualUntil = 0;
   protected get manualLookActive() { return this.clock <= this.manualUntil; }
   private lastDriven?:{id:string;heading:number};
   private lastTarget = new THREE.Vector3(SPAWN.x, 0, SPAWN.z);
   private landmarkText: THREE.Sprite[] = [];
-  readonly referenceFacades = new ReferenceFacades(undefined,undefined,{civicWeather:this.streetGlassWeather,financeFinish:true,etcCurtainFinish:true,etcDowntownGlassFinish:true,operaPorticoFinish:true,mondialLighting:true,internationalHotel:true,commercialGlassFinish:true});
+  readonly referenceFacades: ReferenceFacades;
   readonly agedHousing = new AgedHousingLayer(undefined,true,undefined,true);
   private treePoints: Point[] = [];
   private mappedTreeCells: {group: THREE.Group; x:number; z:number}[] = [];
   readonly bikeFleet=new BikeVisuals();
-  constructor(root: HTMLDivElement, private readonly sceneryOnly = false) {
+  constructor(root: HTMLDivElement, private readonly sceneryOnly = false, protected readonly careerDetail = false) {
+    this.centralReliefQuality.careerDetail=careerDetail;
+    this.urbanRoads=new UrbanRoadCells(true,true,squarePathContact(WORLD),careerDetail);
     this.root = root;
+    this.referenceFacades = new ReferenceFacades(undefined,undefined,{careerDetail,civicWeather:this.streetGlassWeather,financeFinish:true,etcCurtainFinish:true,etcDowntownGlassFinish:true,operaPorticoFinish:true,mondialLighting:true,internationalHotel:true,commercialGlassFinish:true});
     this.renderer = createWebGLRenderer();
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -285,7 +289,7 @@ export class CityRenderer {
     this.scene.add(mesh);
     return mesh;
   }
-  private strip(a: number[], b: number[], w: number, y: number) {
+  private strip(a: number[], b: number[], w: number, y: number, bridge=false) {
     const dx = b[0] - a[0],
       dz = b[1] - a[1],
       length = Math.hypot(dx, dz);
@@ -296,7 +300,10 @@ export class CityRenderer {
     const positions = g.getAttribute("position"),
       uv = g.getAttribute("uv");
     for (let i = 0; i < positions.count; i++)
-      uv.setXY(i, positions.getX(i) / 8, positions.getZ(i) / 8);
+      if(this.careerDetail) {
+        // Distance from each edge in metres. Bridge paint retains its own finish.
+        uv.setXY(i, bridge ? -1 : (uv.getX(i)-.5)*w, (uv.getY(i)-.5)*(length+.2));
+      }else uv.setXY(i, positions.getX(i) / 8, positions.getZ(i) / 8);
     return g;
   }
   private merged(
@@ -326,6 +333,7 @@ export class CityRenderer {
         if(kind==='grass')this.baseParkMeshes.push({mesh,outline:p});
       }
     const white = this.material(0xe9e3c7);
+    if(this.careerDetail)weatherPaint(white,'dash',true);
     const paintGeo: THREE.BufferGeometry[] = [];
     for (const r of WORLD.roads) {
       if(r.neighbourhood || r.tunnel)continue;
@@ -338,7 +346,7 @@ export class CityRenderer {
             const n = Math.min(d + 3, len),
               a = r.a.map((v, i) => v + ((r.b[i] - v) * d) / len),
               b = r.a.map((v, i) => v + ((r.b[i] - v) * n) / len);
-            if (r.bridge || !coversCrossing(a,b,.13,.2)) paintGeo.push(this.strip(a, b, 0.13, 0.18));
+            if (r.bridge || !coversCrossing(a,b,.13,.2)) paintGeo.push(this.strip(a, b, 0.13, 0.18, !!r.bridge));
           }
       }
     }
@@ -455,7 +463,10 @@ export class CityRenderer {
       let centralReliefRows:number[]|undefined;
       if(!this.sceneryOnly&&key==='city'&&centralReliefPalette(paletteIndex)){
         const halfH=archetype?.halfHeight??.64;
-        centralReliefRows=roofEligible?upperWindowCentres(b,4,b.h-Math.max(1,halfH+.2),3.3):undefined;
+        const protectedWall=this.careerDetail&&(('siteUnderConstruction' in b&&b.siteUnderConstruction)||
+          b.visualHeightSource||['facade:colour','facade:color','facade:material','building:use','craft','religion']
+            .some(k=>b.tags?.[k]!=null));
+        centralReliefRows=roofEligible&&!protectedWall?upperWindowCentres(b,4,b.h-Math.max(1,halfH+.2),3.3):undefined;
         markCentralRelief(THREE,geo,b,archetype,centralReliefRows??[],halfH,roofEligible);
       }
       const cap=roofEligible?partitionCentralAnonymousRoof(THREE,geo):null;

@@ -221,8 +221,16 @@ export function pedestrianIntent(n,state,nearVehicles,nearPeople,world,neighbors
     }
     n.behavior='walk';
     if(guide){
-      goal=guide(goal);
-      if(!goal){n.behavior='wait';return {goal:n,speed:0,anim:'idle'};}
+      const waypoint=guide(goal);
+      if(!waypoint){
+        // Queue facing the crossing, periodically checking both approaches.
+        // Offset the look by actor so companions do not move in lockstep.
+        n.behavior='wait';
+        const glance=Math.atan2(n.x-goal.x,n.z-goal.z);
+        const scan=.43*Math.sin(time*1.9+(hash(n)%23)*.27);
+        return {goal:n,speed:0,anim:'idle',glance,scan};
+      }
+      goal=waypoint;
     }
   }
   let speed=panic?3.8:n.motion==='cycle'?4.2:n.role==='child'?1.9:1.05+(hash(n)%5)*.12;

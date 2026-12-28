@@ -269,3 +269,41 @@ float streetShutterHeight(vec2 bay,vec2 pane,vec2 aa,float seed) {
   return leaf*mix(.031,.021+.009*slat,inset)*(1.-smoothstep(.009,.024,pixel));
 }
 `;
+
+// A pair of open painted shutters beside an existing upper pane. The two
+// blades fit in the solid pier, leaving clearance for the neighbouring bay.
+// The relief goes through the host's bounded surface-gradient normal pass.
+export const careerShuttersGLSL=`
+void careerShutters(vec2 bay,vec2 pane,vec2 aa,float seed,float weight,
+                    inout vec3 plaster,inout float depth){
+ float width=min(pane.x,.389-pane.x);
+ float pixel=max(aa.x,aa.y);
+ float visibility=weight*(1.-smoothstep(.009,.032,pixel))
+                        *(1.-smoothstep(30.,86.,length(vViewPosition)));
+ if(width<.085||visibility<.001)return;
+ // Retain open piers between selected vertical stacks.
+ float style=mod(seed,5.);
+ float stack=mod(floor(bay.x)+floor(seed*.25),4.);
+ if(style>3.5||stack>2.5)return;
+ vec2 cell=fract(bay)-.5;
+ vec2 halfSize=vec2(.5*width,pane.y);
+ vec2 p=vec2(abs(cell.x)-pane.x-.069-halfSize.x,cell.y);
+ vec2 margin=halfSize-abs(p);
+ float edge=min(margin.x,margin.y);
+ float leaf=smoothstep(-pixel,pixel,edge);
+ float contact=smoothstep(-.024-pixel,.001+pixel,edge);
+ if(contact<.001)return;
+ float rail=min(abs(p.y),edge);
+ float inset=smoothstep(.009-pixel,.017+pixel,rail);
+ float period=2.*pane.y/20.;
+ float slat=fract((p.y+pane.y)/period);
+ float fine=1.-smoothstep(.16,.65,aa.y/period);
+ float lip=smoothstep(.04,.28,slat)*(1.-smoothstep(.8,1.,slat));
+ vec3 paint=style<1.5?vec3(.087,.154,.131):style<2.5?vec3(.245,.157,.102):vec3(.19,.233,.249);
+ float faded=fract(dot(floor(bay),vec2(.341,.725))+.183*seed);
+ vec3 color=paint*(.81+.32*faded)*mix(1.,.72+fine*(lip-.68)*.85,inset);
+ color*=.61+.39*smoothstep(.0,.012+pixel,edge);
+ plaster=mix(plaster,mix(plaster*(1.-.42*contact),color,leaf),visibility);
+ depth=max(depth,visibility*leaf*mix(.047,.031+.007*fine*slat,inset));
+}
+`;

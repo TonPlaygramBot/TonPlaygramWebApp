@@ -50,8 +50,8 @@ export class CityRenderer extends BaseCityRenderer {
   readonly weaponStore: WeaponStoreInterior;
   readonly buses?: BusVisuals;
   readonly cityStores=new CityStores();
-  constructor(root:HTMLDivElement, {sceneryOnly = false} = {}) {
-    super(root, sceneryOnly);
+  constructor(root:HTMLDivElement, {sceneryOnly = false, careerDetail = false} = {}) {
+    super(root, sceneryOnly, careerDetail);
     // Conservative launch scope: playable Tirana renderer with High quality
     // selected by the existing controls/governor, not the scenery adapter.
     this.allowOrdinaryCoating=!sceneryOnly;
@@ -76,7 +76,7 @@ export class CityRenderer extends BaseCityRenderer {
       parkingAsphalt:()=>this.urbanRoads.aerialLightingSurface,
       paving:this, leafLight:true, recordSidewalkRoots:true, riniaWaterFinish:true, riniaSeatFlags:true,
       // The campaign already has a scanned plaza surface on the city mesh.
-      useBasePaving: sceneryOnly, squareStoneFinish:true,squarePavingContact:true, tabakeveArchFinish:true, myslymCycleFinish:true, stableParkSurfaces:true, parkFinish:'leafy-lawn', supplementalTrees:sceneryOnly?soloStreetTrees:[...soloStreetTrees,...KAVAJE_21_CURBSIDE_TREES], photoFacades:true, modeledGlass:true, streetGlassWeather:this.streetGlassWeather, reviewedPaintResponse:true, cullFarTrees:true,bridgeCloseTreeDetail:true,compactTreeTransfer:true,sourceDistantBroadleaf:true,
+      useBasePaving: sceneryOnly, squareStoneFinish:true,squarePavingContact:true, tabakeveArchFinish:true, myslymCycleFinish:true, stableParkSurfaces:true, parkFinish:'leafy-lawn', supplementalTrees:sceneryOnly?soloStreetTrees:[...soloStreetTrees,...KAVAJE_21_CURBSIDE_TREES], photoFacades:true, modeledGlass:true, streetGlassWeather:this.streetGlassWeather, reviewedPaintResponse:true, careerDetail, cullFarTrees:true,bridgeCloseTreeDetail:true,compactTreeTransfer:true,sourceDistantBroadleaf:true,
       soloSignals:{fixtures:SOLO_SIGNAL_FIXTURES,phaseAt:phaseForSoloSignal},mapTree:withVerifiedTreeMetadata},{
       ...WORLD, parks:[...WORLD.parks, recreation.park],
       areas:[...WORLD.areas, recreation.skate, ...recreation.pitches]

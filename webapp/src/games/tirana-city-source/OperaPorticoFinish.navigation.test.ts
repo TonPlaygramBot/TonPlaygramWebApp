@@ -1,4 +1,5 @@
 // @vitest-environment node
+import assert from 'node:assert/strict';
 import {expect,it} from 'vitest';
 import * as T from 'three';
 import {WORLD as tirana} from '../tiranastreets-november/shared/world.mjs';
@@ -19,12 +20,12 @@ it('limits the Tirana 27 opt-in to sixteen existing pier fronts and the pale fas
     expect(meshes(after).map(m=>m.name)).toEqual(meshes(before).map(m=>m.name));
     for(const [i,stock] of meshes(before).entries()){
       const next=meshes(after)[i];
-      expect(next.geometry.attributes.position.array).toEqual(stock.geometry.attributes.position.array);
-      expect(next.geometry.attributes.normal.array).toEqual(stock.geometry.attributes.normal.array);
-      expect(next.geometry.index?.array).toEqual(stock.geometry.index?.array);
+      assert.deepEqual(next.geometry.attributes.position.array,stock.geometry.attributes.position.array);
+      assert.deepEqual(next.geometry.attributes.normal.array,stock.geometry.attributes.normal.array);
+      assert.deepEqual(next.geometry.index?.array,stock.geometry.index?.array);
       if(!stock.name.endsWith(':stone')){
-        expect(next.geometry.attributes.color.array).toEqual(stock.geometry.attributes.color.array);
-        expect(next.geometry.attributes.uv.array).toEqual(stock.geometry.attributes.uv.array);
+        assert.deepEqual(next.geometry.attributes.color.array,stock.geometry.attributes.color.array);
+        assert.deepEqual(next.geometry.attributes.uv.array,stock.geometry.attributes.uv.array);
         expect(next.material.customProgramCacheKey()).toBe(stock.material.customProgramCacheKey());
         continue;
       }
@@ -40,10 +41,38 @@ it('limits the Tirana 27 opt-in to sixteen existing pier fronts and the pale fas
       expect(tagged.every(j=>Math.abs(depth(j)+.046)<.001&&Math.abs(uv1.getX(j)-uv0.getX(j)-256)<.00005)).toBe(true);
       expect(recoloured).toHaveLength(44*2*6);
       expect(recoloured.every(j=>Math.abs(depth(j)-.137)<.001)).toBe(true);
-      expect(uv1.array.filter((_,j)=>j%2===1)).toEqual(uv0.array.filter((_,j)=>j%2===1));
+      assert.deepEqual(uv1.array.filter((_,j)=>j%2===1),uv0.array.filter((_,j)=>j%2===1));
       expect(next.material.customProgramCacheKey()).toBe('tirana27-opera-pier-stone-v1');
-      expect(next.material.map?.image.data).toEqual(stock.material.map?.image.data);
+      assert.deepEqual(next.material.map?.image.data,stock.material.map?.image.data);
     }
     expect(JSON.stringify(source)).toBe(existing);
   }finally{before.dispose();after.dispose();}
+},30000);
+
+
+it('shares the stone texture, shades the recess and keeps civic geometry intact only in Career',()=>{
+  const ids=new Set([OPERA_WAY,'175108137','236566880']);
+  const control=new ReferenceFacades(tirana,ids,{operaPorticoFinish:true,financeFinish:true});
+  const career=new ReferenceFacades(tirana,ids,{operaPorticoFinish:true,financeFinish:true,careerDetail:true});
+  const parts=(layer:ReferenceFacades,id:string)=>layer.group.children.find(o=>o.userData.osmWay===id)!
+    .children as T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>[];
+  try{
+    for(const id of ids){
+      const models=parts(career,id),reference=parts(control,id);
+      expect(models).toHaveLength(reference.length);
+      for(const [i,m] of models.entries()){
+        assert.deepEqual(m.geometry.attributes.position.array,reference[i].geometry.attributes.position.array);
+      }
+    }
+    const stone=(layer:ReferenceFacades)=>parts(layer,OPERA_WAY).find(m=>m.name.endsWith(':stone'))!;
+    expect(stone(control).material.bumpMap).toBeNull();
+    expect(stone(career).material.bumpMap).toBe(stone(career).material.map);
+    const original=stone(control).geometry.attributes.color.array;
+    expect(stone(career).geometry.attributes.color.array.some((c,i)=>c<original[i])).toBe(true);
+    const brick=(layer:ReferenceFacades,id:string)=>parts(layer,id).find(m=>m.material.name==='Career:brick');
+    const bank=brick(career,'236566880')!;
+    expect(brick(control,'236566880')).toBeUndefined();
+    expect(bank.material.bumpMap).toBeTruthy();
+    expect(brick(career,'175108137')!.material.bumpMap).toBe(bank.material.bumpMap);
+  }finally{career.dispose();control.dispose();}
 },30000);
