@@ -56,6 +56,22 @@ export function softenCanopySun(material:T.MeshStandardMaterial){
  material.customProgramCacheKey=()=>cache+':tirana-masked-leaf-light-v1';
 }
 
+// The painted alpha edge survives the cutout test on thin tips. Use the
+// primary sun *after* shadow attenuation and the already shaded leaf colour.
+// Directional lights are unrolled by Three, so only the first adds a rim.
+export const sunlitLeafEdges=T.ShaderChunk.lights_fragment_begin.replace(
+ /(getDirectionalLightInfo\([\s\S]*?RE_Direct\([^;]+;)/,
+ `$1
+  #if UNROLLED_LOOP_INDEX == 0
+    float leafBack = max(0., -dot(directLight.direction, geometryViewDir));
+    float leafMargin = saturate(1.7 * (1. - diffuseColor.a));
+    float leafGrazing = 1. - abs(dot(geometryNormal, geometryViewDir));
+    float leafRim = leafBack * leafBack * (.065 + .46 * leafMargin + .14 * leafGrazing * leafGrazing);
+    reflectedLight.directDiffuse += leafRim * directLight.color *
+      BRDF_Lambert(material.diffuseColor) * vec3(1.2, .76, .24);
+  #endif`
+);
+
 // The source plane texture includes its mottled bark. Superimpose a little
 // of the same fine vertical grain used by generated trunks, darkening the
 // foot at ground contact. Reuse the existing scene-owned texture.

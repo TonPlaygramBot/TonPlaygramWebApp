@@ -8,6 +8,7 @@ import { FootstepClock } from './recordedFootsteps.mjs';
 import {localCityCue, recordedMotorMix, uniqueCityCue} from './cityMixAudio.mjs';
 import {hasRecordedDoor, recordedVehicleTransition} from './recordedStreetAudio.mjs';
 import { recordedFootstepSurface } from './recordedFootstepSurface.mjs';
+import { vehicleWeight } from './street-career/vehiclePresentation.mjs';
 export class CityAudio {
   readonly sound = new SceneSound();
   private seen = 0;
@@ -30,14 +31,15 @@ export class CityAudio {
   async unlock() { await this.sound.unlock(); this.sync(); }
   update(speed: number, inCar: boolean) { this.sound.loop('car', 28 + Math.abs(speed) * 3, inCar ? .035 + Math.min(.08, Math.abs(speed) * .001) : 0, 240); }
   updateSoloVehicle(car: State['cars'][number] | undefined) {
-    const {hz,gain,cutoff,kind}=cityVehicleVoice(car);
+    const weight=vehicleWeight(car);
+    const {hz,gain,cutoff,kind}=cityVehicleVoice(car,weight);
     const occupant = car && hasRecordedDoor(kind) ? { id:car.id, combustion:kind === 'combustion' } : null;
     const cue = recordedVehicleTransition(this.carDoor, occupant);
     this.carDoor = occupant;
     if (cue.close) this.sound.foley('door-close',undefined,.68);
     if (cue.ignition) this.sound.foley('ignition',undefined,.38);
     const mix = cityVehicleMix(car, kind, this.rain);
-    if(!this.sound.recordedMotor(kind === 'combustion' ? recordedMotorMix(car) : null)){
+    if(!this.sound.recordedMotor(kind === 'combustion' ? recordedMotorMix(car,weight) : null)){
       this.sound.loop('car',hz,gain,cutoff,mix.wave);
       this.sound.loop('car-body',hz*.51,gain*mix.body,Math.min(185,cutoff),'triangle');
     }

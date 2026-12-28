@@ -85,3 +85,44 @@ test('glTF leaf shader accounts for the model dimensions and skips the wood',asy
   expect(wood.customDepthMaterial).toBeUndefined();
  }finally{layer.dispose();breeze.dispose();}
 });
+
+test.each([false,true])('the near leaf rim follows shadowed sun and alpha, with existing transmission %s',transmission=>{
+ const breeze=new CanopyBreeze(),map=new T.Texture(),geo=new T.PlaneGeometry();
+ const leaves=new T.MeshStandardMaterial({map,alphaTest:.27,side:T.DoubleSide});
+ const solid=new T.MeshStandardMaterial({map});
+ const batch=new T.InstancedMesh(geo,leaves,1);
+ try {
+  lightLeafCards(leaves);
+  if(transmission)softenCanopySun(leaves);
+  breeze.bind(batch);
+  breeze.paint(solid);
+  const key=leaves.customProgramCacheKey(),day=compile(leaves);
+  const fragment=day.fragmentShader;
+  expect(fragment).toMatch(/getDirectionalLightInfo\([\s\S]*getShadow\([\s\S]*RE_Direct\([\s\S]*leafBack = max\(0\., -dot\(directLight.direction, geometryViewDir\)\)/);
+  expect(fragment).toContain('1. - diffuseColor.a');
+  expect(fragment.match(/leafRim \* directLight.color/g)).toHaveLength(1);
+  expect(fragment).toContain('BRDF_Lambert(material.diffuseColor) * vec3(1.2, .76, .24)');
+  expect(fragment.includes('transmitted * directLight.color')).toBe(transmission);
+  expect(compile(solid).fragmentShader).not.toContain('leafRim');
+  expect(compile(batch.customDepthMaterial!).fragmentShader).not.toContain('leafRim');
+  expect(leaves.alphaTest).toBe(.27);
+  expect(leaves.transparent).toBe(false);
+  expect(leaves.depthWrite).toBe(true);
+  expect(leaves.map).toBe(map);
+  const version=leaves.version;
+  breeze.update(10,true,{x:0,z:0});
+  const lite=compile(leaves);
+  expect(lite.fragmentShader).not.toContain('leafRim');
+  expect(lite.fragmentShader).toContain('#include <lights_fragment_begin>');
+  expect(lite.fragmentShader.includes('transmitted * directLight.color')).toBe(transmission);
+  expect(Object.keys(day.uniforms)).toEqual(Object.keys(lite.uniforms));
+  expect(leaves.customProgramCacheKey()).not.toBe(key);
+  breeze.update(11,true,{x:0,z:0});
+  expect(leaves.version).toBe(version+1);
+  breeze.update(12,false,{x:0,z:0});
+  expect(leaves.customProgramCacheKey()).toBe(key);
+  expect(compile(leaves).fragmentShader).toBe(fragment);
+ } finally {
+  breeze.dispose();leaves.dispose();solid.dispose();batch.dispose();geo.dispose();map.dispose();
+ }
+});

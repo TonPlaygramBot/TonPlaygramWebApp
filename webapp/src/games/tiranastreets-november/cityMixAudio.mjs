@@ -1,3 +1,5 @@
+import {vehicleWeight} from './street-career/vehiclePresentation.mjs';
+
 // Only neutral Foley assignments; never vary by weapon model or infer real acoustics.
 const root = '/assets/tirana-street-audio/v2';
 export const CITY_MIX_AUDIO_FILES = Object.freeze({
@@ -48,15 +50,16 @@ export function uniqueCityCue(previous, time) {
 }
 const bounded=(x,lo,hi) => Math.min(hi,Math.max(lo,x));
 const ease=t=>t*t*(3-2*t);
-export function recordedMotorMix(car) {
+export function recordedMotorMix(car, weight = vehicleWeight(car)) {
   const speed=bounded(Number.isFinite(car?.speed)?Math.abs(car.speed):0,0,45);
   const acceleration=Number.isFinite(car?.acceleration)?car.acceleration:0;
   const forwardLoad=bounded(acceleration*Math.sign(car?.speed||1)/7,0,1);
   const rpm=bounded(Number.isFinite(car?.rpm)?(car.rpm-900)/5300:speed/27,0,1);
   const demand=ease(bounded(speed/23*.64+rpm*.24+forwardLoad*.12,0,1));
   const level=.125+Math.min(.05,speed*.0013)+forwardLoad*.02;
+  const pitch=1-.08*weight, brightness=1-.15*weight;
   return {
-    idle:{rate:.86+rpm*.22+demand*.16,gain:level*(1-demand),cutoff:660+speed*10},
-    drive:{rate:.79+rpm*.32+demand*.14,gain:level*demand,cutoff:840+speed*12+forwardLoad*200}
+    idle:{rate:(.86+rpm*.22+demand*.16)*pitch,gain:level*(1-demand),cutoff:(660+speed*10)*brightness},
+    drive:{rate:(.79+rpm*.32+demand*.14)*pitch,gain:level*demand,cutoff:(840+speed*12+forwardLoad*200)*brightness}
   };
 }

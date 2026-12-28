@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {cityVehicleVoice,cityVehicleMix,closestAudibleResponse} from './cityVehicleAudio.mjs';
+import {recordedMotorMix} from './cityMixAudio.mjs';
+import {cityAmbience} from './soloCityAmbience.mjs';
 
 test('combustion keeps its existing voice at idle, forward and reverse',()=>{
   for(const speed of [-12,0,12,40]){
@@ -51,4 +53,37 @@ test('ambient patrols stay quiet; only the nearest active response is audible',(
   const p={x:0,z:0};
   assert.deepEqual(closestAudibleResponse(p,units),{unit:units[4],distance:20});
   assert.equal(closestAudibleResponse(p,units,15),null);
+});
+
+test('heavier vehicles have a lower register in both motor paths without extra gain',()=>{
+  const car={model:'city-car',speed:16,rpm:3200,acceleration:3};
+  for(const model of ['van','suv','tirana-bus','armored']){
+    const heavy={...car,model};
+    assert.ok(cityVehicleVoice(heavy).hz<cityVehicleVoice(car).hz);
+    for(const layer of ['idle','drive']){
+      const a=recordedMotorMix(car)[layer],b=recordedMotorMix(heavy)[layer];
+      assert.ok(b.rate<a.rate&&b.cutoff<a.cutoff);
+      assert.equal(b.gain,a.gain);
+    }
+  }
+});
+
+test('rolling reacts to slip in either direction and fades to silence at rest or on exit',()=>{
+  const roll=(speed,slip,kind='combustion')=>cityVehicleMix({speed,slip},kind,.25);
+  const grip=roll(12,.01),slide=roll(12,-.25);
+  assert.ok(slide.rollGain>grip.rollGain&&slide.rollCutoff>grip.rollCutoff);
+  assert.deepEqual(slide,roll(12,.25));
+  assert.deepEqual(grip,roll(12,NaN));
+  assert.equal(roll(0,1).rollGain,0);
+  assert.equal(roll(12,1,'off').rollGain,0);
+});
+
+test('the central Lana bridge is audible between Rinia and Piramida, with cabin filtering',()=>{
+  const hear=(x,z,id)=>cityAmbience({x,z},{rain:0,daylight:1,hour:12},[],id,false,1.7);
+  const bridge=hear(75,410),cabin=hear(75,410,'car');
+  assert.equal(hear(-127.81,284.55).riverGain,0);
+  assert.ok(bridge.riverGain>cabin.riverGain&&cabin.riverGain>0);
+  assert.ok(bridge.riverCutoff>cabin.riverCutoff);
+  assert.ok(bridge.riverGain>hear(75,385).riverGain);
+  assert.equal(hear(98,516.09).riverGain,0);
 });

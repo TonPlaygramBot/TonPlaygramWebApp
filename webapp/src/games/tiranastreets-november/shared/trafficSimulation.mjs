@@ -395,23 +395,24 @@ export function updateTraffic(state,dt,onImpact){
     let e=g.links[car.node]?.find(e=>e.to===car.next);
     if(!e){e=g.links[car.node]?.[0];if(!e){car.speed=0;continue;}car.next=e.to;}
     const goal=lanePoint(e),dx=goal.x-car.x,dz=goal.z-car.z,d=Math.hypot(dx,dz);
-    const civilian=civilianDriver(car);
-    const careerDriver=civilian&&state.mode==='solo'&&car.model!=='tirana-bus';
+    const civilian=civilianDriver(car),bus=car.model==='tirana-bus';
+    const careerDriver=civilian&&state.mode==='solo'&&!bus;
     const link=civilian&&d<12?laneContinuation(g,e):null;
     let through=link&&(link.bendHeading==null||careerDriver)?link.next:null;
-    if(through&&car.model==='tirana-bus'&&!through.busLane)through=null;
+    if(through&&bus&&!through.busLane)through=null;
     if(!through&&careerDriver&&d<12)through=shortStraightLink(g,e);
     // Routine patrols obey the same closures. Dispatched emergency
     // vehicles follow their own response path outside this lane solver.
     const plan=car.npcDriver && !car.driver && !car.responding ? diversions : undefined;
-    if(through && plan?.avoid.has(through))through=null;
+    const avoid=bus ? plan?.busAvoid : plan?.avoid;
+    if(through && avoid?.has(through))through=null;
     if(d<.35&&!through){
       const reserved=state.junctionReservations[car.next];if(reserved?.id===car.id)delete state.junctionReservations[car.next];
       const old=car.node;car.node=car.next;
-      let options=plan && g.links[car.node].some(option=>plan.avoid.has(option))
-        ? openExits(plan,g.links[car.node],old,car.model==='tirana-bus') :
-        g.links[car.node].filter(e=>e.to!==old&&(car.model!=='tirana-bus'||e.busLane));
-      if(!options.length)options=g.links[car.node].filter(e=>car.model!=='tirana-bus'||e.busLane);
+      let options=plan && g.links[car.node].some(option=>avoid.has(option))
+        ? openExits(plan,g.links[car.node],old,bus) :
+        g.links[car.node].filter(e=>e.to!==old&&(!bus||e.busLane));
+      if(!options.length)options=g.links[car.node].filter(e=>!bus||e.busLane);
       const offset=nextRandom(car)%Math.max(1,options.length),local=vehicles.near(car.x,car.z,36);
       let next,cost=Infinity;
       for(let i=0;i<options.length;i++){
@@ -451,7 +452,7 @@ export function updateTraffic(state,dt,onImpact){
     // Slow before the current edge ends, so the next lane is reached without
     // high-speed right-angle slides. Long buses need a gentler approach.
     if(d<12&&!through)target=Math.min(target,Math.sqrt(2.4*d+4));
-    if(car.model==='tirana-bus'){
+    if(bus){
       const previousStop=car.stopTarget;
       const candidates=!car.stopTarget&&state.elapsed>=car.busStopAt?busPlatformsNear(car.x,car.z):BUS_STOPS;
       target=Math.min(target,mappedBusDwell(car,lanePoint(e,0),goal,e.w,candidates,state.elapsed));
