@@ -61,6 +61,7 @@ export class CityRenderer extends BaseCityRenderer {
     this.scene.add(this.imported.group,this.durresRails.group,this.kavajeRail.group);
     const {landmarks,issues}=resolveNativeLandmarks(WORLD);
     const replacement=replaceLegacyCityLandmarks(this.scene,landmarks,'tiranastreets');
+    this.staticView?.prepareBatches();
     this.nativeLandmarks=new NativeLandmarkLayer(landmarks,{pyramidConcrete:true, eyesFacade:true, weatheredClock:true, mosqueMasonry:true});
     this.scene.add(this.nativeLandmarks.group);
     this.scene.userData.tiranaLandmarks={issues,...replacement};
