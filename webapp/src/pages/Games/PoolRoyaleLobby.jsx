@@ -1,3 +1,4 @@
+import { rememberFriendSeat } from '../../utils/friendsTable.js';
 import { currencyLabel } from '../../utils/currencyDisplay.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -231,6 +232,7 @@ export default function PoolRoyaleLobby() {
     if (name) params.set('name', name);
     if (opponentName) params.set('opponent', opponentName);
     if (opponentAvatar) params.set('opponentAvatar', opponentAvatar);
+    rememberFriendSeat(params);
     navigate(`/games/poolroyale?${params.toString()}`);
   };
 
