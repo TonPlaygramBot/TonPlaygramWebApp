@@ -15,6 +15,7 @@ export class BuildingAccessVisuals {
  private rotors:T.Group[]=[];
  private equipment=new Map<string,T.Group>();
  private foyers:{site:AccessSite;root:T.Group}[]=[];
+ private sitesByBuilding=new Map<string,AccessSite>();
  private cutMaterials:{mesh:T.Mesh;original:T.Material|T.Material[];copies:T.Material[]}[]=[];
  private cutMeshes=new WeakSet<T.Mesh>();
  private cabin=new T.Group();
@@ -89,7 +90,10 @@ export class BuildingAccessVisuals {
   this.scene=scene;this.sim=sim;this.group.name='Tirana:playable-building-access';
   this.residenceGroup.name='Tirana:licensed-playable-residences';scene.add(this.residenceGroup);
   this.group.userData.accuracy='Public building identities; authored game interiors and equipment';
-  for(const site of sites)this.buildSite(site);
+  for(const site of sites){
+   this.sitesByBuilding.set(site.buildingId,site);
+   this.buildSite(site);
+  }
   this.buildCabin();this.buildCanopy();this.group.add(this.cabin,this.canopy);scene.add(this.group);this.bindBuildingCutouts();
  }
  private async loadResidence(site:AccessSite){
@@ -99,22 +103,10 @@ export class BuildingAccessVisuals {
    if(this.disposed){releaseResidentialBuilding(model);return;}
    model.userData.buildingId=site.buildingId;model.userData.residentialReplacement=true;model.visible=false;
    this.residenceModels.set(site.buildingId,{site,model});this.residenceGroup.add(model);
-   this.hideReplacedShells();this.bindBuildingCutouts();
+   this.bindBuildingCutouts();
   }catch(error){
    if(!this.disposed)this.residenceFailures.set(site.buildingId,`${site.name}: residential glTF could not load (${String(error)})`);
   }finally{this.pendingResidences.delete(site.buildingId);}
- }
- private hideReplacedShells(){
-  // Shells are isolated before batching. Do not hide unrelated buildings or
-  // collision-backed interior furniture when a residence finishes loading.
-  this.scene.traverse(object=>{
-   const id=String(object.userData.osmWay||object.userData.buildingId||'');
-   if(!this.residenceModels.has(id))return;
-   let ancestor:T.Object3D|null=object;
-   while(ancestor){if(ancestor===this.group||ancestor===this.residenceGroup)return;ancestor=ancestor.parent;}
-   if(!this.hiddenResidenceShells.has(object))this.hiddenResidenceShells.set(object,{visible:object.visible,buildingId:id});
-   object.visible=this.residenceModels.get(id)!.model.visible?false:this.hiddenResidenceShells.get(object)!.visible;
-  });
  }
  private updateResidenceVisibility(radius:number){
   // High quality is reserved for two nearby homes (one in battery mode).
@@ -287,12 +279,30 @@ export class BuildingAccessVisuals {
   const b=this.batch(this.canopy);for(const side of [-1,1])for(const front of [-1,1]){const start=new T.Vector3(side*.35,1.2,front*.2),end=new T.Vector3(side*2.6,4.3,front*1.4);const length=start.distanceTo(end);const g=new T.CylinderGeometry(.009,.009,length,4);g.applyQuaternion(new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),end.clone().sub(start).normalize())).translate(...start.add(end).multiplyScalar(.5).toArray());b.add(0xd6d0b3,g);}b.flush();this.canopy.visible=false;
  }
  private bindBuildingCutouts(){
-  const byId=new Map(this.sites.map(s=>[s.buildingId,s]));
-  this.scene.traverse(object=>{
-   if(!(object instanceof T.Mesh)||this.cutMeshes.has(object))return;
-   let ancestor:T.Object3D|null=object,site:AccessSite|undefined;
-   while(ancestor&&!site){if(ancestor===this.group||ancestor.name==='residential_entry_door')return;site=byId.get(String(ancestor.userData.osmWay||ancestor.userData.buildingId||''));ancestor=ancestor.parent;}
-   if(!site)return;const selected=site;
+  // Streamed shells can arrive after the first frame, even while hidden.
+  // Pass the closest mapped site down once instead of walking up from every
+  // mesh in the city. Only the tagged exterior switches to the residential LOD.
+  const visit=(object:T.Object3D,parentSite?:AccessSite,replacement=false)=>{
+   if(object===this.group)return; // Authored interiors stay intact.
+   const raw=object.userData.osmWay||object.userData.buildingId;
+   const id=raw?String(raw):undefined;
+   const insideResidence=replacement||object===this.residenceGroup;
+   if(id&&!insideResidence){
+    const entry=this.residenceModels.get(id);
+    if(entry){
+     const shell=this.hiddenResidenceShells.get(object)??{visible:object.visible,buildingId:id};
+     this.hiddenResidenceShells.set(object,shell);
+     object.visible=!entry.model.visible&&shell.visible;
+    }
+   }
+   const site=object.name==='residential_entry_door'?undefined:
+    (id?this.sitesByBuilding.get(id):undefined)??parentSite;
+   if(site&&object instanceof T.Mesh&&!this.cutMeshes.has(object))this.cutEntrance(object,site);
+   for(const child of object.children)visit(child,site,insideResidence);
+  };
+  visit(this.scene);
+ }
+ private cutEntrance(object:T.Mesh,selected:AccessSite){
    const volumes=siteVolumes(selected);
    const polygon=(p:number[][])=>p.map((a,i)=>{const b=p[(i+1)%p.length];return `((${(b[0]-a[0]).toFixed(5)})*(vAccessWorld.z-(${a[1].toFixed(5)}))-(${(b[1]-a[1]).toFixed(5)})*(vAccessWorld.x-(${a[0].toFixed(5)}))>=-0.001)`;}).join('&&');
    let discard=volumes.map(v=>`if(vAccessWorld.y>${v.minY.toFixed(4)}&&vAccessWorld.y<${v.h.toFixed(4)}&&(${polygon(v.p)}))discard;`).join('\n');
@@ -303,11 +313,10 @@ export class BuildingAccessVisuals {
     copy.customProgramCacheKey=()=>`building-access:${selected.id}:${material.customProgramCacheKey()}`;copy.needsUpdate=true;return copy;
    });
    object.material=Array.isArray(original)?copies:copies[0];this.cutMaterials.push({mesh:object,original,copies});this.cutMeshes.add(object);
-  });
  }
  update(time:number,sim=this.sim,residenceRadius=320){
   for(const platform of this.rotors)platform.rotation.y=-time*2*Math.PI/CAFE_REVOLUTION_SECONDS;
-  if(time-this.lastBind>3){this.lastBind=time;this.hideReplacedShells();this.bindBuildingCutouts();}
+  if(time-this.lastBind>3){this.lastBind=time;this.bindBuildingCutouts();}
   if(!sim)return;
   this.showRoofStairs(sim);
   const foyerRadius=residenceRadius<=120?72:135;
