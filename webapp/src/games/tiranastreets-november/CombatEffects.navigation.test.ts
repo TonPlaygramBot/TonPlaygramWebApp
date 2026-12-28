@@ -299,3 +299,16 @@ it('bounds material bursts on battery, expires hidden fragments, and reuses neut
   chips.mesh.getColorAt(0,color);
   expect(color.getHex()).toBe(0x82796b);
 });
+
+it('uses the bounded flame pool on active contacts and frees it when the burn expires',()=>{
+  const {fx}=setup();
+  const fires=Array.from({length:13},(_,x)=>({x,y:.8,z:-3}));
+  fx.update(.1,camera,fires,[],true);
+  const pool=fx['pools'][0],phase=pool.mesh.geometry.getAttribute('flamePhase');
+  expect(pool.mesh.count).toBe(4);
+  for(let i=0;i<pool.mesh.count;i++)expect(phase.getX(i)).toBeGreaterThan(0);
+  for(let i=0;i<250;i++)fx.update(.02,camera,[]);
+  expect(pool.mesh.count).toBe(0);
+  expect(fx['pools'][1].mesh.count).toBe(0);
+  expect(pool.free.length).toBe(pool.capacity);
+});

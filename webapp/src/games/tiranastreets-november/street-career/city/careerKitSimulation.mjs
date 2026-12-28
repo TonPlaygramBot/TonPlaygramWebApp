@@ -1,7 +1,6 @@
 import { gripPoint, kits, startArcade } from '../../revolucion/arcade.mjs';
 import { arcadeGrip, inkGesture, novaFrame } from '../../revolucion/arcadeGrip.mjs';
 import { novaFlight, novaPulses, novaSkyHeight, pulseInterval } from '../../revolucion/nova.mjs';
-import { burnSeconds, ignition } from '../../revolucion/vehicleFire.mjs';
 import { reportCrime } from '../../shared/cityLife.mjs';
 import { direction3 } from '../direction3.mjs';
 import { traceShot } from '../shotCore.mjs';
@@ -188,14 +187,14 @@ export class CareerKitSimulation {
   }
   contact(sim,a,hit,target,dir) {
     const d=this.duel,kind=a.kind,point=hit.point;
-    const car=hit.objectId && !target && sim.cars().find(c=>c.id===hit.objectId);
+    const car=hit.kind==='car' && !target && sim.cars().find(c=>c.id===hit.objectId);
     const material=target?'body':car?'metal':hit.kind==='ground'?'asphalt':hit.kind==='air'?'':'wall';
     const effect={...point,id:a.id,kind,age:0,time:this.elapsed,author:-1,target:null,material,
       points:0,result:'hit',dx:dir.x,dz:dir.z,pebble:kind==='ink',novaBeat:a.novaBeat,airburst:!material};
     if (d.effects.length>=24) d.effects.shift();
     d.effects.push(effect);
     d.sounds.push(effect);
-    if (kind==='bloom' || kind==='flare') {
+    if (kind==='bloom' || kind==='flare' && hit.kind==='ground') {
       if (d.zones.length>=6) d.zones.shift();
       d.zones.push({...point,id:a.id,author:-1,age:0,life:3.2,radius:1.6,
         kind:kind==='flare'?'flare':undefined,cosmetic:kind==='bloom'});
@@ -210,17 +209,14 @@ export class CareerKitSimulation {
       const amount=kits[kind].points;
       if (amount) sim.damage(target,amount,sim.player);
       reportCrime(sim.state,sim.player,target.kind==='gang'?4:55);
-    } else if (car) {
-      if (a.targets.includes(car.id)) return;
-      a.targets.push(car.id);
-      sim.combat.impact(hit,kits[kind].points||1,false);
-      if (kind==='flare' && !car.driver && !car.npcDriver && !car.destroyed && !car.burning &&
-          !car.bikeType && car.model!=='tirana-bus' && Math.abs(car.speed)<.1 && !sim.combat.fires.has(car.id)) {
-        car.burning=true;
-        const street={fire:ignition({x:car.x,z:car.z,yaw:car.heading},point)};
-        sim.combat.fires.set(car.id,{car,street,started:this.elapsed,until:this.elapsed+burnSeconds});
-        sim.combat.emit('ignite',point);
+    } else if (hit.kind!=='air') {
+      if (car) {
+        if (a.targets.includes(car.id)) return;
+        a.targets.push(car.id);
+        sim.combat.damageVehicle(car,kits[kind].points||1,sim.player,'bullet');
       }
+      if (kind==='chalk' || kind==='ink' || kind==='flare')
+        sim.combat.streetImpact(hit,kind,dir,car);
     }
   }
 }

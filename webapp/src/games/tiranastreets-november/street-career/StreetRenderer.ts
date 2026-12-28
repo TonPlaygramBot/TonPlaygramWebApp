@@ -491,7 +491,7 @@ export class StreetRenderer extends CityRenderer {
         this.cutCount=sim.world.fractures.length;
         this.combatEffects.fracture(this.scene,sim.world.fractures,[this.humans.group,this.bodyRig.weapon,this.airMobility.group,this.collectionFleet.group]);
       }
-      const fires=[...sim.combat.fires.values()].map(f=>({x:f.car.x,z:f.car.z,y:groundHeight(f.car.x,f.car.z)+.8}));
+      const fires=sim.combat.fireSources(this.camera.position);
       this.combatEffects.update(dt,this.camera,fires,sim.combat.missiles,this.quality==='battery');
       this.missileMeshes.update(sim.combat.missiles);
       this.pockets.update(sim);
