@@ -173,6 +173,8 @@ export function applyStreetWeathering(material:T.MeshStandardMaterial,amount:num
        silt=film*fade*(.54+.43*fleck+.34*seam.x);
       }
       vec3 foot=(1.-.46*contact*fade)*(1.-vec3(.29,.39,.49)*silt);
+      float wear=tiranaCopingWear(vPaving.x,vPaving.y,max(spread,fwidth(vPaving.y)));
+      foot*=1.-.38*wear;
       float hue=fract(floor(along)*.38197)-.5;
       return foot*vec3(1.42,1.43,1.41)*((1.-.49*wash)*(1.+fade*.23*hue-.59*seam.x+.09*seam.y));
      }
@@ -557,7 +559,7 @@ export function applyStreetWeathering(material:T.MeshStandardMaterial,amount:num
   }
   if(closeRange&&!treeRim)applyCloseStreetScan(shader,renderer,pavement,closeRange);
  };
- material.customProgramCacheKey=()=> `tirana-shared-street-weathering-${pavement?'v20-curb-relief':'v18'}-${pavement?'pavement':'asphalt'}-${Number(reviewStreetFinish)}-${Number(treeRim)}${pavement&&!treeRim&&pathScan?'-shared-asphalt-path-v1':''}${closeRange?(pavement?'-close-scan-v2':'-close-scan-v3'):''}${pavement?'-kerb-foot-v1':''}`;
+ material.customProgramCacheKey=()=> `tirana-shared-street-weathering-${pavement?'v20-curb-relief':'v18'}-${pavement?'pavement':'asphalt'}-${Number(reviewStreetFinish)}-${Number(treeRim)}${pavement&&!treeRim&&pathScan?'-shared-asphalt-path-v1':''}${closeRange?(pavement?'-close-scan-v2':'-close-scan-v3'):''}${pavement?'-kerb-foot-v1-coping-v1':''}`;
 }
 
 /** One surface owner for the complete city. Cheap asphalt reaches the horizon;

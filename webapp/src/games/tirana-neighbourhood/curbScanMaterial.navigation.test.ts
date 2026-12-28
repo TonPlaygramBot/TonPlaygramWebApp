@@ -155,3 +155,11 @@ it('limits near samples on mobile and retires the range on disposal',()=>{
  roads.setSurfaceDetail('high');
  expect(range.value).toBe(0);
 });
+
+it('aligns the worn edge on the coping and vertical face, fading before it becomes subpixel',()=>{
+ const {fragment}=shaderFor(true);
+ expect(fragment).toContain('tiranaCopingWear(p.x,lateral,pixel)');
+ expect(fragment).toContain('tiranaCopingWear(vPaving.x,vPaving.y,max(spread,fwidth(vPaving.y)))');
+ expect(fragment).toContain('pixel>=.022||fromRim>=.047');
+ expect(shaderFor(false).fragment).not.toContain('tiranaCopingWear(');
+});

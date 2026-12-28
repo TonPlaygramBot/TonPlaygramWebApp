@@ -214,6 +214,15 @@ vec2 tiranaCurbJoint(float cut,float pixel) {
  return vec2(gap,lip)*(1.-smoothstep(.007,.05,pixel));
 }
 
+// A broken edge catches light on top and darkens the exposed aggregate
+// below. Both UV charts use one continuous tangent across the coping.
+float tiranaCopingWear(float along,float fromRim,float pixel){
+ if(pixel>=.022||fromRim>=.047)return 0.;
+ float nick=tiranaStoneGrain(vec2(along*24.,fromRim*19.));
+ float exposed=1.-smoothstep(.002,.022+pixel,fromRim-.026*nick);
+ return exposed*smoothstep(-.16,.31,nick)*(1.-smoothstep(.006,.022,pixel));
+}
+
 vec3 tiranaPavingEdge(vec3 base,vec2 p,float profile,float lateral,out vec2 tilt) {
  tilt=vec2(0.);
  vec2 delta=fwidth(p);
@@ -258,6 +267,9 @@ vec3 tiranaPavingEdge(vec3 base,vec2 p,float profile,float lateral,out vec2 tilt
  tilt.x=.39*sign(block-.5)*seam.y*course;
  float hue=fract(floor(along)*.38197)-.5;
  vec3 granite=vec3(1.62,1.63,1.59)*(1.+.19*roll-.28*(1.-smoothstep(.023,.052,lateral)));
+ float wear=tiranaCopingWear(p.x,lateral,pixel);
+ granite*=1.+.32*wear;
+ tilt.y+=.29*wear;
  vec3 sett=vec3(.74,.72,.69);
  vec3 edge=mix(sett,granite,kerb)*(1.+detail*.23*hue-.63*seam.x+.12*seam.y);
  edge*=1.-vec3(.12,.10,.07)*stain*(.32+wave.x+joint);
