@@ -36,6 +36,7 @@ export class CareerMarch {
     });
     this.joined = false;
     this.escortBlocked = 0;
+    /** @type {import('../../revolucion/arcade.mjs').Kit} */
     this.kit = 'chalk';
     this.pending = 0;
     this.ambient = district(event.district, s.session, s.trucks);

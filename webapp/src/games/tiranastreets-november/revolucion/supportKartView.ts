@@ -24,7 +24,7 @@ function sit(person:T.Group,seat:KartSeat,atv?:typeof pilotSeat) {
   const bone=(name:string)=>root.getObjectByName(name) as T.Bone;
   const bones=new Map([['hips',bone('root')],['head',bone('head')]]);
   const shoes=[new T.Quaternion(),new T.Quaternion()];
-  const sides=['left','right'];
+  const sides=['left','right'] as const;
   sides.forEach((side,i)=>{
     const suffix=i?'R':'L';
     for (const [joint,source] of Object.entries({
