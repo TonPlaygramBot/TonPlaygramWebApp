@@ -1,3 +1,4 @@
+import {REVIEWED_CORRIDOR_LEVELS} from './reviewedCorridorLevels.mjs';
 import {REVIEWED_CORNER_LEVELS} from './reviewedCornerLevels.mjs';
 import {REVIEWED_STREET_LEVELS} from './reviewedStreetLevels.mjs';
 import {REVIEWED_WEST_LAKE_LEVELS} from './reviewedWestLakeLevels.mjs';
@@ -12,6 +13,7 @@ export const REVIEWED_BUILDING_HEIGHTS=Object.freeze({
  ...REVIEWED_CORNER_LEVELS,
  ...REVIEWED_STREET_LEVELS,
  ...REVIEWED_WEST_LAKE_LEVELS,
+ ...REVIEWED_CORRIDOR_LEVELS,
  ...PHOTO_CHECKED_OCCUPANCY,
  '404972899':{previous:12,anchor:[288.24,-222.82],vertices:65,version:4,levels:17,
   method:'name',label:'17 katëshi',evidence:'Mapped apartment name “17 katëshi”, no numeric height or levels tag'},

@@ -6,6 +6,15 @@ import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
 import {reviewedBuildingHeight} from '../tirana-city-source/reviewedBuildingHeights.mjs';
 
 const examples=[
+ {id:'173614256',edges:[5],levels:2,limit:160},
+ {id:'463111206',edges:[0],levels:2,limit:30},
+ {id:'454115131',edges:[9],levels:6,limit:160},
+ {id:'289794187',edges:[2],levels:5,limit:200},
+ {id:'1175780292',edges:[5],levels:7,limit:650},
+ {id:'1222377843',edges:[12],levels:8,limit:440},
+ {id:'1290356267',edges:[1],levels:6,limit:330},
+ {id:'1177347031',edges:[3],levels:5,limit:260},
+ {id:'479939690',edges:[1],levels:3,limit:60},
  {id:'732730001',edges:[0,3],levels:3,limit:90},
  {id:'424832544',edges:[10,11],levels:6,limit:700},
  {id:'1268839477',edges:[1],levels:4,limit:300},
@@ -43,7 +52,11 @@ for(const {id,edges,levels,limit} of examples){
    if(!selected)continue;
    assert.ok(parts.some(p=>p.bay));
    const visibleRows=new Set(parts.filter(p=>p.bay).map(p=>Math.floor(p.y/3.2)));
-   for(let i=1;i<levels;i++)assert.ok(visibleRows.has(i),id+' missing glazing on level '+i);
+   if(id==='479939690'){
+    // The nine upper panels on the Sauk frontage are opaque during both day and night.
+    assert.deepEqual([...visibleRows],[1]);
+    assert.equal(parts.filter(p=>p.color===0xe8c355&&p.y>6.4&&!p.bay).length,9);
+   }else for(let i=1;i<levels;i++)assert.ok(visibleRows.has(i),id+' missing glazing on level '+i);
    for(const p of parts){
     assert.ok(p.w>0&&p.h>0&&p.d>0);
     assert.ok(p.u-p.w/2>=-1e-8&&p.u+p.w/2<=edge.length+1e-8);
