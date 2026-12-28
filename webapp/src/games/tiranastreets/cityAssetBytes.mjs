@@ -37,14 +37,18 @@ export function createCityAssetByteCache({maxBytes = 40 * MiB, maxEntries = 6, m
     if (item.reload) rejectedParses.delete(item.key);
     return bytes;
   }
+  function armDeadline(item) {
+    item.timer=setTimeout(()=>item.controller.abort(),60000);
+    item.timer.unref?.();
+  }
   function pump() {
     while (active < Math.max(1,maxActive) && queue.length) {
       const item = queue.shift();
       if (item.controller.signal.aborted) {item.reject(aborted());continue;}
       active++;
-      const timer = setTimeout(() => item.controller.abort(), 60000); timer.unref?.();
+      armDeadline(item);
       download(item).then(item.resolve,item.reject).finally(() => {
-        clearTimeout(timer);active--;pump();
+        clearTimeout(item.timer);active--;pump();
       });
     }
   }
@@ -63,7 +67,9 @@ export function createCityAssetByteCache({maxBytes = 40 * MiB, maxEntries = 6, m
       return Promise.resolve(cached.bytes);
     }
     let request = pending.get(key);
-    if (!request) {
+    // A timed-out warm transfer can still be in the map until fetch rejects.
+    // Its finally handler already checks identity before dropping the entry.
+    if (!request || (priority && request.warming && request.controller.signal.aborted)) {
       request = {key,reload,warming,controller:new AbortController(),users:0,settled:false};
       const item = request;
       item.promise = new Promise((resolve,reject) => {item.resolve=resolve;item.reject=reject;}).finally(() => {
@@ -73,7 +79,15 @@ export function createCityAssetByteCache({maxBytes = 40 * MiB, maxEntries = 6, m
     }
     // A Play request can promote an already queued warm-up. Do not interrupt
     // active transfers, and retain FIFO ordering within both priority bands.
-    if(priority) request.warming=false;
+    if(priority && request.warming){
+      request.warming=false;
+      // Only the first live subscriber can renew an active prefetch. A queued
+      // request starts its regular deadline when it acquires a transfer lane.
+      if(request.timer!==undefined){
+        clearTimeout(request.timer);
+        armDeadline(request);
+      }
+    }
     if(priority&&!request.priority){
       const position=queue.indexOf(request);
       if(position>=0){

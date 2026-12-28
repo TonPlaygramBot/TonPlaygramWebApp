@@ -84,7 +84,10 @@ export function audit(world, source=null) {
   return {cellMetres:SIZE,bounds:world.bounds,origin:world.origin,totals,cellCount:rows.length,source:source?{name:source.name,license:source.license,captureDate:source.captureDate,sourceUrl:source.sourceUrl}:null,rows,queue,productionGeometryWritten:0};
 }
 if(process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
-  const game=await import('../webapp/src/games/tiranastreets/shared/world.mjs');
-  const source=process.argv[2]?JSON.parse(await readFile(process.argv[2],'utf8')):null;
+  const career=process.argv[2]==='--career';
+  const game=career?await import('../webapp/src/games/tiranastreets-november/shared/world.mjs'):
+    await import('../webapp/src/games/tiranastreets/shared/world.mjs');
+  const file=process.argv[career?3:2];
+  const source=file?JSON.parse(await readFile(file,'utf8')):null;
   console.log(JSON.stringify(audit(game.WORLD, source), null, 2));
 }

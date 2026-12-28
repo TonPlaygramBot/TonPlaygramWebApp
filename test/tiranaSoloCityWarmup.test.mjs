@@ -58,3 +58,46 @@ test('slow startup still reuses the warmed city and restores the normal cache li
   assert.equal(count,4);
   cache.clear();
 });
+
+test('the live city gets one full transfer window when it takes over an active warmup', async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const signals=[];
+  const cache=createCityAssetByteCache({fetcher:(_, {signal})=>new Promise((resolve,reject)=>{
+    signals.push(signal);
+    signal.addEventListener('abort',()=>reject(signal.reason),{once:true});
+  })});
+  const warm=warmSoloCity({load:cache.load});
+  t.mock.timers.tick(59000);
+  const live=cache.load(SOLO_CITY_PATH,{priority:true});
+  t.mock.timers.tick(1000);
+  assert.equal(signals[0].aborted,false);
+  t.mock.timers.tick(58000);
+  const second=cache.load(SOLO_CITY_PATH,{priority:true});
+  t.mock.timers.tick(1000);
+  assert.equal(signals.length,1);
+  assert.equal(signals[0].aborted,true);
+  assert.equal(await warm,false);
+  await assert.rejects(live,{name:'AbortError'});
+  await assert.rejects(second,{name:'AbortError'});
+  cache.clear();
+});
+
+test('play during a warmup abort never subscribes to the dying transfer', async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const bytes=new ArrayBuffer(20),header=new DataView(bytes);
+  header.setUint32(0,0x46546c67,true);header.setUint32(4,2,true);header.setUint32(8,20,true);
+  let calls=0;
+  const cache=createCityAssetByteCache({maxActive:1,fetcher:(_, {signal})=>{
+    if(++calls===1)return new Promise((resolve,reject)=>{
+      signal.addEventListener('abort',()=>reject(signal.reason),{once:true});
+    });
+    return Promise.resolve({ok:true,arrayBuffer:async()=>bytes});
+  }});
+  const warm=warmSoloCity({load:cache.load});
+  t.mock.timers.tick(60000);
+  const live=cache.load(SOLO_CITY_PATH,{priority:true});
+  assert.equal(await warm,false);
+  assert.equal(await live,bytes);
+  assert.equal(calls,2);
+  cache.clear();
+});

@@ -42,11 +42,13 @@ import { CombatEffects } from '../CombatEffects';
 import { SurfaceImpactMarks } from '../SurfaceImpactMarks';
 import { vehicleDamageAppearance } from './vehicleDamageAppearance.mjs';
 import { MissileVisuals } from '../MissileVisuals';
+import { CareerEntrance } from './CareerEntrance';
 import { BuildingAccessVisuals } from './BuildingAccessVisuals';
 import {pilotView,angleDifference} from './flightView.mjs';
 /** Unified street campaign presentation: full-body combat, driving and the
  * streamed city share one camera, effects budget and rendering lifecycle. */
 export class StreetRenderer extends CityRenderer {
+  private entrance?:CareerEntrance;
   private pyramidCrown?:PyramidCrown;
   private readonly reduceMotion=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   marchPose?:MarchPose;
@@ -200,14 +202,14 @@ export class StreetRenderer extends CityRenderer {
   private lootAt = -Infinity;
   metrics = { p95: 0, drawCalls: 0, triangles: 0, geometries: 0, textures: 0 };
   readonly details: ReturnType<typeof attachEnhancements>;
-  constructor(root: HTMLDivElement) {
-    super(root);
+  constructor(root: HTMLDivElement, {careerDetail=false} = {}) {
+    super(root, {careerDetail});
     this.aliDemiPitches = new AliDemiPitchLayer(this.scene, WORLD.origin);
     this.preserveVehicleInterior = true;
     this.humans.configure(this.renderer);
     this.ownDetailUpdate=false;
     this.bodyRig = new FirstPersonBody(this.scene);
-    this.combatEffects = new CombatEffects(this.scene,this);
+    this.combatEffects = new CombatEffects(this.scene,this,this.careerDetail);
     this.impactMarks.bindEnvironment(this.scene, (point, normal, material) =>
       this.combatEffects.surfaceHit(point, normal, material,
         this.simulation?.world.surface(point.x, point.z, point.y) ?? groundHeight(point.x, point.z)));
@@ -485,6 +487,10 @@ export class StreetRenderer extends CityRenderer {
   }
   protected override beforeDraw(_state: State | null, _id: string, dt: number) {
     const sim=this.simulation;
+    if(this.careerDetail && sim?.state.mode==='solo'){
+      this.entrance??=new CareerEntrance(this.referenceFacades.group);
+      this.entrance.update(this.camera.position,this.quality==='battery',this.atmosphere.current.night);
+    }
     const delivery=sim?.dispatchArrival;
     const marker=delivery&&delivery.id===sim?.dispatch?.targetId ? delivery : undefined;
     if(marker&&!this.dispatchMarker){
@@ -573,7 +579,8 @@ export class StreetRenderer extends CityRenderer {
         this.camera,
         state.mode==='solo'&&state.phase==='active'&&dt>0&&!lobby&&!replay&&this.qualitySetting==='high'&&this.quality==='high',
         state.mode==='solo',
-        this.qualitySetting==='high'&&this.quality==='high',autoState
+        this.qualitySetting==='high'&&this.quality==='high',autoState,
+        this.careerDetail && state.mode==='solo' && !lobby && !replay && !this.royaleInsertion ? this : undefined
       );
     this.details.update(
       state?.elapsed || 0,
@@ -619,6 +626,7 @@ export class StreetRenderer extends CityRenderer {
   }
   override destroy() {
     if (this.disposed) return;
+    this.entrance?.dispose();
     this.pyramidCrown?.dispose();
     this.pyramidCrown=undefined;
     this.dispatchMarker?.dispose();

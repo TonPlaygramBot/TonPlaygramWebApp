@@ -1,4 +1,6 @@
 import * as T from 'three';
+import {hotelRibbonFinish} from './SquareFinish';
+import type {StreetGlassWeather} from '../tirana-neighbourhood/upperFacade';
 import {Exterior,face} from './CentralArchitecture';
 import {facadeEdges} from './sourceCore.mjs';
 
@@ -7,7 +9,7 @@ import {INTERNATIONAL_HOTEL_ROOF,INTERNATIONAL_HOTEL_LANDING,INTERNATIONAL_HOTEL
 const stone=0xece2cf, slab=0xd7cbbb, roof=0x9e9786, frame=0x314952, glass=0x42667c, glassSide=0x4c6f82, dark=0x263440, gold=0x886132;
 type Add=(key:string,mesh:T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>)=>void;
 
-export function internationalHotelExterior(p:number[][],add:Add){
+export function internationalHotelExterior(p:number[][],add:Add,weather?:StreetGlassWeather){
   const plan=internationalHotelTower(p);if(!plan)return;
   const {ring,south,centre}=plan;
   // Keep the one existing footprint; only follow the two visible volumes above it.
@@ -41,6 +43,17 @@ export function internationalHotelExterior(p:number[][],add:Add){
     if(southSide){
       // The sign is backed by a pale panel, not a floating HUD label.
       o.ledge(f,stone,0,56.93,21.1,1.54,.36,.06);
+      if(weather){
+        // Four stars on the 2015 sign. Stay on the parapet, well clear of the landing.
+        for(const centre of [-4.5,-1.5,1.5,4.5]){
+          const at=(i:number)=>{
+            const angle=i*Math.PI/5,r=i%2?.219:.53;
+            return f(centre+Math.sin(angle)*r,58.21+Math.cos(angle)*r,.195);
+          };
+          for(let i=0;i<10;i++)o.triangle(gold,f(centre,58.21,.195),at(i+1),at(i));
+          o.pane(f,frame,centre,57.94,.045,.49,.15);
+        }
+      }
       if(typeof document!=='undefined'){
         const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=82;
         const ctx=canvas.getContext('2d');
@@ -88,6 +101,11 @@ export function internationalHotelExterior(p:number[][],add:Add){
     const glazing=color===glass||color===glassSide;
     const m=new T.MeshStandardMaterial({color,roughness:glazing?.26:.82,metalness:glazing?.13:0});
     m.userData.internationalHotelGlazing=glazing;
+    if(weather && glazing)hotelRibbonFinish(g,m,weather);
+    if(weather && (color===frame||color===gold)){
+      m.metalness=.57;m.roughness=.36;
+      if(color===gold)m.color.setHex(0xd0a045);
+    }
     const mesh=new T.Mesh(g,m);mesh.castShadow=!glazing;mesh.receiveShadow=true;
     mesh.name='tirana-international-'+color.toString(16);add(mesh.name,mesh);
   }

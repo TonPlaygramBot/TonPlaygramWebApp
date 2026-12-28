@@ -20,7 +20,7 @@ import {bareLowRiseEdge} from './narrowFacadeBay';
 // A district batch shares roof vertices inside each ring and four vertices
 // per planar wall only. Corners, courtyard sides, split floors and material
 // transitions remain separate so no normal or pane can bleed across them.
-export type ShellBatch={indices:number[];normals:number[];uv:number[]};
+export type ShellBatch={careerDetail?:boolean;indices:number[];normals:number[];uv:number[]};
 const short=(v:number)=>Math.round(32767*v);
 const channel=(v:number)=>Math.round(65535*v);
 
@@ -163,6 +163,16 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
  const articulated=finish && rows.length>1 && upperWallEligible(b)
    ? (finish&16) && streetLevelFit(b) ? UPPER_WALL : UPPER_ONLY
    : officeUpper ? UPPER_ONLY : 0;
+ // In the indexed batch, bit 8 of the finish is reserved for a single
+ // low-rise row (style 6). Use it for ordinary multi-row styles 4/7 only.
+ // Eligibility starts after both the ordinary plaster and upper-wall gates.
+ const shutterWall=batch?.careerDetail&&newPlaster&&articulated&&
+   (character?.id==='city-apartment'||character?.id==='city-neutral')&&
+   !b.siteUnderConstruction&&!b.visualHeightSource&&!b.holes?.length&&b.originalHeight==null&&b.visualLevels==null&&
+   !Object.keys(t).some(k=>k.startsWith('addr:')||[
+    'entrance','brand','building:color','facade:material','facade:colour','facade:color',
+    'government','healthcare','building:use','construction','operator','office','shop'
+   ].includes(k));
  // Fail closed on all direct/legacy, reviewed, partially occluded or
  // unsupported surfaces. A whole building reserves once, then all four walls
  // use the modular topology in the existing indexed district geometry.
@@ -222,6 +232,8 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
    const ochre=reviewedStreetPanels&&!!facades&&index===0&&durresRetailStreetWall(b,i);
    const edgeColor=panel?ALI_MATTE_PANEL:ochre?DURRES_PLASTER:wallColor;
    const edgeClass=isRing&&index===0?RING_CURTAIN_CLASS:(panel||ochre)?SOURCE_REVIEWED_PAINT:wallFacade+weatherBits+officeScanBit+stoneScanBit+concreteScanBit;
+   if(shutterWall&&index===0&&!panel&&!ochre&&!isRing&&uv&&!house)
+    for(const vertex of uv)vertex[2]|=256;
    const facade=edgeClass+(span&&index===0 ? articulated : 0);
    if(modular&&batch&&facades&&windows&&uv&&index===0&&split===low){
     appendModularWall(a,c,base,low,high,reverse,modular,facade,uv,edgeColor,positions,colors,facades,windows,batch);

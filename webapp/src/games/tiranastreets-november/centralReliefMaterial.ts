@@ -1,5 +1,5 @@
 import type { MeshStandardMaterial } from 'three';
-import {officeUpperReliefGLSL} from '../tirana-neighbourhood/upperWallRelief';
+import {careerShuttersGLSL,officeUpperReliefGLSL} from '../tirana-neighbourhood/upperWallRelief';
 
 // Reuse the existing anonymous neutral panel/jamb art, with independent
 // names so reviewed material shader chains stay untouched.
@@ -12,12 +12,13 @@ const reliefGLSL=`
 float centralTrimStrip(float p,float radius,float aa){return 1.-smoothstep(radius-aa,radius+aa,abs(p));}
 ${neutralRelief}
 `;
-export type CentralReliefQuality={value:number};
+export type CentralReliefQuality={value:number;careerDetail?:boolean};
 export function installCentralRelief(material:MeshStandardMaterial,quality:CentralReliefQuality){
  if(material.userData.centralRelief)return material;
  material.userData.centralRelief=true;
  const before=material.onBeforeCompile,key=material.customProgramCacheKey();
- material.customProgramCacheKey=()=>key+':central-neutral-relief-v1';
+ const shutters=quality.careerDetail===true;
+ material.customProgramCacheKey=()=>key+':central-neutral-relief-v1'+(shutters?':career-shutters-v1':'');
  material.onBeforeCompile=(shader,renderer)=>{
   before.call(material,shader,renderer);
   shader.uniforms.centralReliefEnabled=quality;
@@ -25,7 +26,7 @@ export function installCentralRelief(material:MeshStandardMaterial,quality:Centr
    .replace('#include <common>','#include <common>\nattribute vec4 centralRelief; varying vec4 vCentralRelief;')
    .replace('#include <uv_vertex>','#include <uv_vertex>\nvCentralRelief=centralRelief;');
   shader.fragmentShader=shader.fragmentShader
-   .replace('#include <common>','#include <common>\nvarying vec4 vCentralRelief; uniform float centralReliefEnabled;\n'+reliefGLSL)
+   .replace('#include <common>','#include <common>\nvarying vec4 vCentralRelief; uniform float centralReliefEnabled;\n'+reliefGLSL+(shutters?careerShuttersGLSL:''))
    .replace('#include <color_fragment>',`#include <color_fragment>
      float centralReliefHeight=0.;
      bool centralReliefActive=false;
@@ -65,6 +66,7 @@ export function installCentralRelief(material:MeshStandardMaterial,quality:Centr
        wall*=1.+micro*(.25*sill-.34*shade-.27*seam-.115*runoff);
        diffuseColor.rgb=mix(diffuseColor.rgb,wall,rowFade*(1.-smoothstep(65.,120.,length(vViewPosition))));
        centralReliefHeight=rowFade*detail*(1.-smoothstep(55.,110.,length(vViewPosition)))*(.065*rim+.055*sill+.028*course);
+       ${shutters?`careerShutters(cbay,cpane,caa,floor(diffuse.r*41.),rowFade,diffuseColor.rgb,centralReliefHeight);`:''}
      }`)
    .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
      // All derivatives are outside fragment-varying control flow. Retain

@@ -162,7 +162,9 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
           (p) => {
             if (!cancelled) setPanel(storyPreview?'journal':p);
           },
-          storyPreview
+          storyPreview,
+          false,
+          careerAppearance
         );
         runtime.current = g;
         void g

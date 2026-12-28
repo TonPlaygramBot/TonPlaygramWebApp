@@ -234,10 +234,10 @@ export class MappedBuildingCells {
   }
   this.modularDistricts.delete(d);
  }
- constructor(buildings:any[],private wall:T.MeshStandardMaterial,private glass:T.MeshStandardMaterial,private aged:boolean,loadTextures=true,private photoFacades=true,private reviewedPaintResponse=false){
+ constructor(buildings:any[],private wall:T.MeshStandardMaterial,private glass:T.MeshStandardMaterial,private aged:boolean,loadTextures=true,private photoFacades=true,private reviewedPaintResponse=false,private readonly careerDetail=false){
   this.balconyMaterial=installStreetTrimFinish(new T.MeshStandardMaterial({vertexColors:true,roughness:.82}),reviewedPaintResponse);
   if(photoFacades)installUpperGlass(this.glass);
-  if(photoFacades)this.facadeAtlas=installFacadePhotomaterials(this.wall,undefined,loadTextures,undefined,reviewedPaintResponse);
+  if(photoFacades)this.facadeAtlas=installFacadePhotomaterials(this.wall,undefined,loadTextures,undefined,reviewedPaintResponse,false,careerDetail);
   this.finish=new EnvironmentMaterials(loadTextures,true);this.roof=this.finish.create('rough_concrete',0xa5a396);this.roof.vertexColors=true;
   // These observed residential shells are owned by mapped cells, not the
   // base renderer. Resolve before bucketing so silhouettes and close details
@@ -328,7 +328,7 @@ export class MappedBuildingCells {
    for(let start=0;start<footprints.length;start+=128){
     const positions:number[]=[],colors:number[]=[],facades=this.photoFacades?[]:undefined,windows=this.photoFacades?[]:undefined;
     // Keep isolated singletons on the direct path.
-    const batch:ShellBatch|undefined=footprints.length-start>1?{indices:[],normals:[],uv:[]}:undefined;
+    const batch:ShellBatch|undefined=footprints.length-start>1?{indices:[],normals:[],uv:[],careerDetail:this.careerDetail}:undefined;
     const panelBefore=panelBudget?.remaining;
     const end=Math.min(start+128,footprints.length);
     const publish=(mesh:T.Mesh,to:number)=>{
@@ -372,7 +372,7 @@ export class MappedBuildingCells {
       }
      }else{
       const p:number[]=[],c:number[]=[],f=facades?[]:undefined,w=windows?[]:undefined;
-      const plainBatch:ShellBatch={indices:[],normals:[],uv:[]};
+      const plainBatch:ShellBatch={indices:[],normals:[],uv:[],careerDetail:this.careerDetail};
       for(let i=start;i<Math.min(start+128,footprints.length);i++){
        appendBuildingShell(footprints[i].building,p,c,f,w,this.partyWalls,plainBatch,undefined,this.reviewedPaintResponse);
        if((i-start)%8===7)yield;

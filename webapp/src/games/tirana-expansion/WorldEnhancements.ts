@@ -68,6 +68,7 @@ export {
 /** One shared street-detail integration, using the unchanged city metre frame. */
 type MatureTreeFoliageOptions = Pick<TreeLayerOptions, 'cullFarTrees' | 'bridgeCloseTreeDetail' | 'compactTreeTransfer' | 'sourceDistantBroadleaf'>;
 type EnhancementOptions = import('../tirana-city-completion/ParkingSurface').ParkingOptions & TreeLayerOptions & ParkAttractionOptions & ParkGroundOptions & {
+  careerDetail?:boolean;
   paving?: import('../tirana-neighbourhood/raisedPaving').PavingSource;
   matureTreeFoliage?: MatureTreeFoliageOptions; supplementalTrees?: readonly CanopyTree[]; photoFacades?: boolean; modeledGlass?:boolean; streetGlassWeather?:StreetGlassWeather; reviewedPaintResponse?: boolean; soloSignals?:SoloSignalPresentation; mapTree?:(tree:CanopyTree)=>CanopyTree };
 
@@ -140,7 +141,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.junctionDetails=new UrbanJunctionDetails(options.track,WORLD);
     this.group.add(this.tabakeve.group,this.monuments.group,this.junctionDetails.group);
     this.facadeCompletion=new FacadeCompletionLayer(undefined,groundWorld.buildings,raceRibbon,overlapsShop,options?.modeledGlass?options.streetGlassWeather:undefined,this.housing.fittedHouses);
-    this.lanaBanks=new LanaBanks(raceRibbon);
+    this.lanaBanks=new LanaBanks(raceRibbon,options.careerDetail?options.streetGlassWeather:undefined);
     this.squareGardens=new SquareGardenLayer(raceRibbon);
     this.transit=new NorthernTransitLayer(raceRibbon,options.paving);
     this.group.add(this.lanaBanks.group,this.squareGardens.group,this.transit.group,this.residents.group);

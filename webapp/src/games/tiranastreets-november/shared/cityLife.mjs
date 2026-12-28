@@ -646,6 +646,7 @@ export function updateCityLife(state, dt, env, mission) {
       if(intent.speed>0)walkTo(intent.goal,intent.speed,.4);
       else if(Number.isFinite(intent.glance)){
         let target=intent.glance;
+        if(canRest&&intent.scan!==undefined)n.lookYaw=intent.scan;
         if(state.mode==='solo' && n.behavior==='yield' && n.motion==='walk'){
           // A glance starts with the head. Keep the shoes aligned with the
           // route instead of pivoting the whole actor toward every vehicle.

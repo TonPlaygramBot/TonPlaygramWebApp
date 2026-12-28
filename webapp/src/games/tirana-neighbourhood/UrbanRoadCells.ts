@@ -7,7 +7,7 @@ import {reviewedBridgePavingFor} from '../tirana-environment/reviewedBridgePavin
 import {squarePathContact,SQUARE_CONTACT_PATH_Y,SQUARE_CONTACT_PATH_DETAIL_Y} from '../tirana-environment/squarePavingContact';
 import {CrossingSlopes,CurbBatch,CURB_STYLE,PATH_LEVEL,ROAD_LEVEL} from './sidewalkLevels';
 import {SIDEWALK_HEIGHT} from '../tiranastreets/shared/streetLayout.mjs';
-import {STREET_DETAILS} from '../tirana-street-detail/sharedRoadDetails.mjs';
+import {coversCrossing,STREET_DETAILS} from '../tirana-street-detail/sharedRoadDetails.mjs';
 import {CITY_RADIUS, CITY_CACHE, runCityWork} from '../tiranastreets/renderSettings';
 import {appendGroundTriangle,drapeGeometry} from '../tirana-east/drapeGeometry';
 import {urbanDistance} from '../tirana-east/terrainCore.mjs';
@@ -52,11 +52,61 @@ function settlePathAsphaltScan(scan:PathAsphaltScan,key:'map'|'normalMap'|'rough
  scan[key].value=texture;
  scan.ready.value=scan.map.value&&scan.normalMap.value&&scan.roughnessMap.value?1:0;
 }
-export function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pavement=false,reviewStreetFinish=false,treeRim=false,pathScan?:PathAsphaltScan,closeRange?:{value:number},exposure?:RoadExposure){
+// The ninth bit lives only in the temporary JS strip arrays. Preserve both
+// original bytes verbatim, including after a drape or a junction cut.
+const REPAIR=256;
+export function careerRepairEligible(r:Road,finish:number,bands:number) {
+ if((finish!==0&&finish!==23)||r.walk||r.cycle||r.bridge||r.tunnel||r.reviewedSurface||
+    !Number.isFinite(r.w)||r.w<2.5||r.w>21||
+    !Number.isFinite(r.a[0]+r.a[1]+r.b[0]+r.b[1]))return false;
+ const tags=r.tags;
+ // Keep unsupported or unspecified surfaces. The legacy centre has a
+ // separate, positive asphalt gate in streetWearBands.
+ if((tags?.surface??r.surface)!=='asphalt'&&(tags||r.surface!=null||!bands))return false;
+ if(Number(r.layer??tags?.layer??0)!==0||r.smoothness||tags?.smoothness||r.construction||tags?.construction||
+    tags?.highway==='construction'||tags?.crossing||tags?.footway==='crossing'||
+    tags?.ford||tags?.bridge||tags?.tunnel||r.covered||tags?.covered||
+    ['no','private'].includes(r.access??tags?.access))return false;
+ return !coversCrossing(r.a,r.b,r.w,.12);
+}
+
+// Short strips of resealed binder, fractured at the edge. The same world-
+// metre cut controls pigment, specular response, surface slope and runoff.
+// Reuse QA 171's mipmapped field in a second projection, only up close.
+const careerRepairGLSL=`
+    vec2 repairDx=dFdx(vUrbanSurface),repairDy=dFdy(vUrbanSurface);
+    float repairPixel=max(foot.x,foot.y);
+    if(vCareerRepair>.5 && closeStreetRange>0. && repairPixel<.085){
+     float local=1.-smoothstep(closeStreetRange,closeStreetRange*2.5,length(vViewPosition));
+     if(local>0.){
+      const mat2 axes=mat2(.96,-.28,.28,.96);
+      vec2 q=axes*vUrbanSurface;
+      vec2 field=textureGrad(tiranaBinder,q/6.,axes*repairDx/6.,axes*repairDy/6.).rg-.5;
+      vec2 cell=q/vec2(11.,5.);
+      vec2 key=fract(mat2(.317,.795,-.651,.253)*floor(cell)+.37);
+      vec2 p=(fract(cell)-.35-.3*key)*vec2(11.,5.);
+      vec2 side=abs(p)-vec2(1.08+1.67*key.x,.19+.37*key.y);
+      float cut=max(side.x,side.y)+dot(field,vec2(.105,.062));
+      float weight=step(.47,key.y)*local*(1.-smoothstep(.035,.085,repairPixel));
+      float infill=weight*(1.-smoothstep(-.013,.013+repairPixel,cut));
+      float seam=weight*(1.-smoothstep(.009,.027+repairPixel,abs(cut)))*
+                 (1.-smoothstep(.012,.044,repairPixel));
+      float grain=local*dot(field,vec2(.25,.17));
+      trafficWear*=vec2(1.+grain-.24*infill-.32*seam,1.+.38*grain-.09*infill-.18*seam);
+      vec2 outward=side.x>side.y?vec2(sign(p.x),0.):vec2(0.,sign(p.y));
+      asphaltTilt-=transpose(axes)*outward*sign(cut)*seam*.31;
+      tiranaRunoff=max(tiranaRunoff,.33*infill+.62*seam);
+     }
+    }`;
+
+export function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pavement=false,reviewStreetFinish=false,treeRim=false,pathScan?:PathAsphaltScan,closeRange?:{value:number},exposure?:RoadExposure,careerDetail=false){
  material.onBeforeCompile=(shader,renderer)=>{
   // A known asphalt walkway must not inherit a concrete paving map. Reuse
   // the already resident road scan only on renderers with ample sampler space.
   // No new texture load or clone; incomplete scans retain the existing finish.
+  const career=careerDetail&&closeRange&&!treeRim&&renderer?.capabilities?.isWebGL2&&
+    renderer.capabilities.maxTextures>=16&&renderer.capabilities.precision==='highp';
+  const repair=career&&!pavement&&!!material.roughnessMap;
   const scan=Boolean(pavement&&!treeRim&&pathScan&&renderer?.capabilities?.isWebGL2&&renderer.capabilities.maxTextures>=16&&renderer.capabilities.precision==='highp');
   if(scan&&pathScan){
    shader.uniforms.pathAsphaltMap=pathScan.map;
@@ -69,12 +119,14 @@ export function applyStreetWeathering(material:T.MeshStandardMaterial,amount:num
    .replace('#include <common>',`#include <common>
     varying vec2 vUrbanSurface;
     ${treeRim?'attribute vec2 treeBrickUv; varying vec2 vTreeBrickUv;':''}
+    ${repair?'attribute float careerRepair; varying float vCareerRepair;':''}
     attribute vec2 corridorMaterial;
     varying vec2 vCorridorMaterial;
     ${pavement?'varying vec3 vPaving;':'varying float vStreetBands;'}`)
    .replace('#include <begin_vertex>',`#include <begin_vertex>
     vUrbanSurface=position.xz;
     ${treeRim?'vTreeBrickUv=treeBrickUv;':''}
+    ${repair?'vCareerRepair=careerRepair;':''}
     vCorridorMaterial=corridorMaterial;
     ${pavement?`vPaving=vec3(uv*${PAVEMENT_REPEAT_METRES.toFixed(1)},floor(corridorMaterial.x/32.));
     vCorridorMaterial.x-=32.*vPaving.z;`:`vStreetBands=floor(corridorMaterial.x/32.);
@@ -83,6 +135,7 @@ export function applyStreetWeathering(material:T.MeshStandardMaterial,amount:num
    .replace('#include <common>',`#include <common>
     varying vec2 vUrbanSurface;
     uniform float urbanWear;
+    ${repair?'varying float vCareerRepair;':''}
     ${scan?'uniform sampler2D pathAsphaltMap; uniform sampler2D pathAsphaltNormal; uniform sampler2D pathAsphaltRough; uniform float pathAsphaltReady;':''}
     ${treeRim?'varying vec2 vTreeBrickUv;':''}
     ${reviewStreetFinish?DURRES_RETAIL_SURFACE_WEIGHT_GLSL:''}
@@ -229,6 +282,15 @@ export function applyStreetWeathering(material:T.MeshStandardMaterial,amount:num
      }
      if(style<.5){
       vec2 bond=stoneBond(metres,metresAA,vec2(.62,.39),.5);
+      ${career?`// Retain the original stagger and 6 mm joint. Keep its integrated
+      // width at a distance, with a slightly chipped return at either lip.
+      if(vPaving.z>.5&&vPaving.z<1.5&&across>17.5&&closeStreetRange>0.){
+       float close=1.-smoothstep(closeStreetRange,closeStreetRange*2.,length(vViewPosition));
+       float coverage=min(1.,.009/max(.001,pixel));
+       float chip=length(jointTilt)*(.68+.56*bond.y);
+       bond.x=mix(bond.x,(1.58*bond.x+.63*chip)*coverage,close);
+       bond.y*=1.+.49*close;
+      }`:''}
       // Generated aprons encode 48 units per metre from the actual
       // carriageway. Explicit walkways use neutral 127, never a fake curb.
       float kerb=1.-smoothstep(8.,9.5,across);
@@ -510,6 +572,7 @@ export function applyStreetWeathering(material:T.MeshStandardMaterial,amount:num
     bool concreteRoad=abs(driveStyle-12.)<.5||abs(driveStyle-19.)<.5;
     bool compactedRoad=abs(driveStyle-17.)<.5||abs(driveStyle-20.)<.5;
     vec2 foot=fwidth(vUrbanSurface);
+    ${repair?careerRepairGLSL:''}
     if(concreteRoad||compactedRoad){
      float metresPerPixel=max(foot.x,foot.y);
      float detail=1.-smoothstep(.006,.032,metresPerPixel);
@@ -581,7 +644,7 @@ export function applyStreetWeathering(material:T.MeshStandardMaterial,amount:num
   }
   if(closeRange&&!treeRim)applyCloseStreetScan(shader,renderer,pavement,closeRange);
  };
- material.customProgramCacheKey=()=> `tirana-shared-street-weathering-${exposure?'exposure-':''}${pavement?'v20-curb-relief':'v18'}-${pavement?'pavement':'asphalt'}-${Number(reviewStreetFinish)}-${Number(treeRim)}${pavement&&!treeRim&&pathScan?'-shared-asphalt-path-v1':''}${closeRange?(pavement?'-close-scan-v2':'-close-scan-v3'):''}${pavement?'-kerb-foot-v1-coping-v1':''}`;
+ material.customProgramCacheKey=()=> `tirana-shared-street-weathering-${exposure?'exposure-':''}${pavement?'v20-curb-relief':'v18'}-${pavement?'pavement':'asphalt'}-${Number(reviewStreetFinish)}-${Number(treeRim)}${pavement&&!treeRim&&pathScan?'-shared-asphalt-path-v1':''}${closeRange?(pavement?'-close-scan-v2':'-close-scan-v3'):''}${pavement?'-kerb-foot-v1-coping-v1':''}${careerDetail?'-career-v1':''}`;
 }
 
 /** One surface owner for the complete city. Cheap asphalt reaches the horizon;
@@ -625,13 +688,13 @@ export class UrbanRoadCells {
  private pavement=new T.MeshStandardMaterial({color:0xb5afa3,roughness:.92});
  private textures=new Set<T.Texture>();
  constructor(loadTextures=true,private readonly reviewStreetFinish=false,
-   private readonly plazaContact?:ReturnType<typeof squarePathContact>){
+   private readonly plazaContact?:ReturnType<typeof squarePathContact>,private readonly careerDetail=false){
   this.reviewedBridgePaving=reviewedBridgePavingFor(WORLD.roads,reviewStreetFinish);
   this.materials=new EnvironmentMaterials(loadTextures, true);this.materials.apply(this.pavement,'concrete_pavement');this.asphalt.userData.environmentSurface=true;
   this.asphalt.userData.environmentRoad=true;this.asphalt.normalScale.setScalar(URBAN_ASPHALT.normalStrength);
   const range=loadTextures&&reviewStreetFinish?this.closeRange:undefined;
-  applyStreetWeathering(this.asphalt,.31,false,reviewStreetFinish,false,undefined,range,range?this.exposure:undefined);
-  applyStreetWeathering(this.pavement,.22,true,reviewStreetFinish,false,loadTextures?this.pathAsphaltScan:undefined,range);
+  applyStreetWeathering(this.asphalt,.31,false,reviewStreetFinish,false,undefined,range,range?this.exposure:undefined,careerDetail);
+  applyStreetWeathering(this.pavement,.22,true,reviewStreetFinish,false,loadTextures?this.pathAsphaltScan:undefined,range,undefined,careerDetail);
   this.cells=splitRoadCells(WORLD.roads,240,this.bends);this.group.name='Tirana:streamed-road-cells';
   // Index source records only. Tessellating every road in the region here used
   // hundreds of MB before the loading UI could paint on a phone.
@@ -654,10 +717,19 @@ export class UrbanRoadCells {
   });
   }
  }
+ private driveStyle(r:Road,style:number){
+  const finish=asphaltFinish(r,style,this.reviewStreetFinish),bands=streetWearBands(r,style);
+  return finish+32*bands+(this.careerDetail&&careerRepairEligible(r,finish,bands)?REPAIR:0);
+ }
  private surfaceMesh(positions:number[],walk:boolean,styles:number[],indices?:number[]){
   const g=new T.BufferGeometry(),uv=new Float32Array(positions.length/3*2);
   const metres=walk?PAVEMENT_REPEAT_METRES:ASPHALT_REPEAT_METRES;
   for(let i=0;i<positions.length/3;i++){uv[i*2]=positions[i*3]/metres;uv[i*2+1]=positions[i*3+2]/metres;}
+  if(this.careerDetail&&!walk){
+   const repair=new Uint8Array(styles.length/2);
+   for(let i=0;i<repair.length;i++)repair[i]=styles[2*i]>>8;
+   g.setAttribute('careerRepair',new T.BufferAttribute(repair,1));
+  }
   g.setAttribute('corridorMaterial',new T.Uint8BufferAttribute(styles,2));
   g.setAttribute('position',new T.Float32BufferAttribute(positions,3));g.setAttribute('uv',new T.BufferAttribute(uv,2));
   if(indices){
@@ -720,7 +792,7 @@ export class UrbanRoadCells {
    const style=streetSurfaceStyle(r);
    // The full batch may overlap while the district finishes streaming.
    // Keep this temporary layer below the final asphalt.
-   appendStreetStrip(batch,ring,r.w,r.bridge?.15:.08,asphaltFinish(r,style,this.reviewStreetFinish)+32*streetWearBands(r,style),streetProjection(r,style));
+   appendStreetStrip(batch,ring,r.w,r.bridge?.15:.08,this.driveStyle(r,style),streetProjection(r,style));
   }
   if(batch.positions.length)return this.surfaceMesh(batch.positions,false,batch.styles,batch.indices);
  }
@@ -773,7 +845,7 @@ export class UrbanRoadCells {
      if(ring){const positions=r.walk?walk:drive;
       const y=this.plazaContact?.(r,ring)?SQUARE_CONTACT_PATH_Y:r.bridge?.16:r.walk?.071:ROAD_LEVEL;
       const lateral=r.walk&&style===20?pathAggregate(r):streetProjection(r,style);
-      const packedStyle=r.walk?pavementFinish(r,style):asphaltFinish(r,style,this.reviewStreetFinish)+32*streetWearBands(r,style);
+      const packedStyle=r.walk?pavementFinish(r,style):this.driveStyle(r,style);
       const pieces=y!==SQUARE_CONTACT_PATH_Y?this.plazaContact?.split(r,[ring]):undefined;
       if(pieces){
        for(const piece of pieces){

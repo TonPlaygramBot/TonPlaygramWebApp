@@ -250,7 +250,7 @@ function palaceShell(footprint:number[][],e:FacadeEdge,height:number,o:Exterior)
 
 /** Geometry batches use baked material variation. No per-bay objects, model
  * request, texture download or frame-time geometry creation. */
-export function operaPalace(footprint:number[][],height:number,porticoFinish=false){
+export function operaPalace(footprint:number[][],height:number,porticoFinish=false,careerDetail=false){
   const front=operaFront(footprint);
   if(!front||height<16)return;
   const e=front;
@@ -286,8 +286,19 @@ export function operaPalace(footprint:number[][],height:number,porticoFinish=fal
           continue;
         }
       }
-      const shade=batch==='windows' ? .59+.72*((y+.25)%4.45)/4.45 :
+      let shade=batch==='windows' ? .59+.72*((y+.25)%4.45)/4.45 :
         1+.024*Math.sin(p.getX(i)*2.7+p.getZ(i)*.3+y)+.033*n.getY(i);
+      if(careerDetail && y<soffit+.001){
+        // Continuous occlusion across the existing recessed portico. Use only
+        // the front gallery and its own stonework, keeping the wings untouched.
+        const dx=p.getX(i)-e.x,dz=p.getZ(i)-e.z;
+        const depth=-(dx*e.nx+dz*e.nz);
+        if(depth>0 && depth<=portico+.01 && Math.abs(dx*e.nz-dz*e.nx)<e.length/2+.01){
+          const cover=T.MathUtils.smoothstep(depth,0,portico);
+          const overhead=T.MathUtils.smoothstep(y,10.1,soffit);
+          shade*=1-cover*(.24+.26*overhead);
+        }
+      }
       rgb[3*i]=base.r*255*shade;
       rgb[3*i+1]=base.g*255*shade;
       rgb[3*i+2]=base.b*255*shade;
@@ -310,6 +321,7 @@ export function operaPalace(footprint:number[][],height:number,porticoFinish=fal
       metalness:window ? .22 : name ? .59 : .025});
     if(key==='stone'){
       material.map=grain;
+      if(careerDetail){material.bumpMap=grain;material.bumpScale=.016;}
       if(porticoFinish){
         material.customProgramCacheKey=()=> 'tirana27-opera-pier-stone-v1';
         material.onBeforeCompile=shader=>{

@@ -1,0 +1,20 @@
+{
+  "triangles": 516,
+  "inputBytes": 31572,
+  "bytes": 22604,
+  "sha256": "96263d668c873800aed056d9288eb7693d95da5ae9d728bf4ee20feaaf1236f2",
+  "owner": "236566876",
+  "tileOriginXZ": [
+    -500,
+    -500
+  ],
+  "sourceMetadata": {
+    "url": "https://api.openstreetmap.org/api/0.6/map",
+    "acquiredAt": "2026-09-12T11:48:52.394445+00:00",
+    "sha256": "dca70c5d585b90c6c042b033bb4bfb001da8b297d7767b2cd927bb1875611602",
+    "license": "ODbL-1.0",
+    "attribution": "© OpenStreetMap contributors"
+  },
+  "referenceDate": "2015-12-06",
+  "reference": "https://commons.wikimedia.org/wiki/File:Tirana_International_Hotel_(front).JPG"
+}
