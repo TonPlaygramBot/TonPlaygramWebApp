@@ -3,6 +3,7 @@ import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {guestAtVisit,type VenueGuest} from './venueGuestPolicy.mjs';
 import {humanoidBones} from '../humanoidRig.mjs';
 import {createNeutralVenueFlag,type NeutralVenueFlag} from './neutralVenueFlag.mjs';
+import {mountNeutralGuestPlacard,type NeutralGuestPlacard} from './neutralGuestPlacard.mjs';
 import {mountNeutralGuestAccessories,type NeutralGuestAccessories} from './neutralGuestAccessories.mjs';
 
 function disposeModel(root:T.Object3D) {
@@ -25,6 +26,7 @@ export class NeutralVenueGuest {
  private model?:T.Object3D;
  private venueFlag?:NeutralVenueFlag;
  private accessories?:NeutralGuestAccessories|null;
+ private placard?:NeutralGuestPlacard|null;
  private readonly flagTextureOverride?:T.Texture;
  private normalizer?:T.Group;
  private chest?:T.Bone;
@@ -51,6 +53,7 @@ export class NeutralVenueGuest {
    if(this.head&&this.headRest)this.head.quaternion.copy(this.headRest).multiply(this.angle.setFromAxisAngle(this.yAxis,.035*Math.sin(phase)));
    this.venueFlag?.update(time,calmMotion);
    this.accessories?.update(time,calmMotion);
+   this.placard?.update(time,calmMotion);
   }
  }
  private async load(){
@@ -76,7 +79,7 @@ export class NeutralVenueGuest {
    if(!verifyGuestModel(decoded,this.asset))throw Error('Guest rig mismatch');
    const box=new T.Box3().setFromObject(decoded),size=box.getSize(new T.Vector3());
    if(!(size.y>1.6&&size.y<2.1))throw Error('Guest scale mismatch');
-   const center=box.getCenter(new T.Vector3()),scale=1.76/size.y;
+   const center=box.getCenter(new T.Vector3()),scale=(this.asset.height??1.76)/size.y;
    this.normalizer=new T.Group();this.normalizer.scale.setScalar(scale);
    this.normalizer.position.set(-center.x*scale,-box.min.y*scale,-center.z*scale);
    this.normalizer.add(decoded);this.group.add(this.normalizer);this.model=decoded;decoded=undefined;
@@ -84,10 +87,11 @@ export class NeutralVenueGuest {
    this.chestRest=this.chest?.quaternion.clone();this.headRest=this.head?.quaternion.clone();
    this.venueFlag=createNeutralVenueFlag(this.model,this.group,this.asset.url,this.flagTextureOverride)??undefined;
    this.accessories=mountNeutralGuestAccessories(this.model,this.asset.id);
+   this.placard=mountNeutralGuestPlacard(this.model,this.asset.id);
    this.model.traverse(o=>{if(o instanceof T.Mesh){o.castShadow=false;o.receiveShadow=true;}});
    this.group.visible=this.allowed;
   }catch{if(!abort.signal.aborted&&!this.dead)this.failed=true;}
   finally{if(decoded)disposeModel(decoded);clearTimeout(timeout);if(this.abort===abort)this.abort=undefined;}
  }
- dispose(){this.dead=true;this.abort?.abort();this.abort=undefined;this.venueFlag?.dispose();this.venueFlag=undefined;this.accessories?.dispose();this.accessories=undefined;if(this.model)disposeModel(this.model);this.model=undefined;this.group.clear();this.group.removeFromParent();}
+ dispose(){this.dead=true;this.abort?.abort();this.abort=undefined;this.venueFlag?.dispose();this.venueFlag=undefined;this.accessories?.dispose();this.accessories=undefined;this.placard?.dispose();this.placard=undefined;if(this.model)disposeModel(this.model);this.model=undefined;this.group.clear();this.group.removeFromParent();}
 }
