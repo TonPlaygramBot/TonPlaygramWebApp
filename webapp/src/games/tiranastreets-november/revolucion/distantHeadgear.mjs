@@ -17,7 +17,8 @@ export function distantOutfit(source, role='marcher') {
   // The close-up hood tucks the hair away. Hide the same palette slot
   // here so a coarse hair triangle cannot stick through the peak.
   if (role==='front') pixels[32+3*4+3]=0;
-  paint.forEach((rgb,i)=>{
+  const palette=role==='front' ? [0x18191e,0x252731,0x7c9ecb,0xd0afaa,0x3b3b44,0x202127,0x26282c,0x222329] : paint;
+  palette.forEach((rgb,i)=>{
     const show=role==='front' || role==='marcher' && i<hat;
     pixels.set([rgb>>16,rgb>>8 & 255,rgb & 255,show ? 255 : 0],4*i);
   });
