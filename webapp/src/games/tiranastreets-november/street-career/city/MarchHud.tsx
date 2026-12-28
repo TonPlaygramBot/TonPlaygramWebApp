@@ -71,7 +71,7 @@ export function MarchGear({game, march, street=false}: {game:StreetCareerRuntime
       </strong>
       <div className="ts-weapon-rail" role="group" aria-label="Revolucion quick select">
         {street && <button type="button" aria-label="Return to Career gear" className="ts-weapon-all tsc-switch-kit"
-          onClick={()=>game.toggleStreetKit()}><span aria-hidden="true">⇄</span><small>Gear</small></button>}
+          onClick={()=>game.toggleStreetKit()}><span aria-hidden="true">⇄</span><small>Hands</small></button>}
         {swapOrder.map((kind, i)=>{
           const {icon: Icon, title} = items[kind];
           const ammo = count(march, kind);

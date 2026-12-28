@@ -111,7 +111,9 @@ export class CityEconomySimulation {
   startRobbery(site){
     if(this.data.cooldowns[site.id]>0)return this.fail('This branch is recovering. Try another bank later.');
     const w=WEAPON_BY_ID.get(this.sim.player.weapon);
-    if(!w||w.category==='melee'||w.category==='throwable')return this.fail('Equip a firearm to start the fictional bank job.');
+    if(this.sim.streetKitOnly){
+      if(!this.sim.streetKit?.active)return this.fail('Select Revolucion gear before starting the bank job.');
+    }else if(!w||w.category==='melee'||w.category==='throwable')return this.fail('Equip a firearm to start the fictional bank job.');
     this.data.cooldowns[site.id]=BANK_COOLDOWN_SECONDS;
     this.robbery={siteId:site.id,phase:'hold',remaining:BANK_HOLD_SECONDS,reward:site.reward};
     reportCrime(this.sim.state,this.sim.player,260);

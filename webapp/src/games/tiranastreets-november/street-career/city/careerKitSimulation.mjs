@@ -86,7 +86,7 @@ export class CareerKitSimulation {
   step(sim,dt) {
     if (sim.paused || !(dt>0) || !this.visible) return;
     const {player:p,body:b,state}=sim,d=this.duel;
-    if (state.mode!=='solo' || state.missionId!=='free-roam' || state.phase!=='active') {
+    if (state.mode!=='solo' || (!sim.streetKitOnly && state.missionId!=='free-roam') || state.phase!=='active') {
       this.holster();
       d.shots.length=d.effects.length=d.zones.length=0;
       return;

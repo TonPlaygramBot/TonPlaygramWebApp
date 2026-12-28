@@ -29,6 +29,7 @@ export class CombatSimulation {
       toX:target.x-(attacker?.x??target.x),toY:.15,toZ:target.z-(attacker?.z??target.z)});
   }
   launch(aircraft, yaw, pitch, targetId = null) {
+    if (this.sim.streetKitOnly) return false;
     const now = this.sim.state.elapsed;
     if (now < aircraft.nextMissile || !aircraft.missiles || this.missiles.length >= 8) return false;
     const target=targetId?findFlightTarget(this.sim,aircraft,yaw,pitch,targetId):null;
