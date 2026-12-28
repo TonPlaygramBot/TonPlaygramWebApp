@@ -46,11 +46,11 @@ function wideClearVisor(model,head){
  const group=new T.Group();group.name='Upright clear wraparound sports visor';model.add(group);model.updateMatrixWorld(true);head.attach(group);
  const gasket=new T.MeshStandardMaterial({color:0x20262a,roughness:.72,metalness:0});
  const rimMat=new T.MeshStandardMaterial({color:0x33414a,roughness:.34,metalness:0});
- const clear=new T.MeshPhysicalMaterial({color:0xffffff,vertexColors:true,metalness:.25,roughness:.12,clearcoat:.95,transparent:true,opacity:.38,depthWrite:false,side:T.DoubleSide});
+ const clear=new T.MeshPhysicalMaterial({color:0xffffff,vertexColors:true,metalness:.32,roughness:.10,clearcoat:.96,transparent:true,opacity:.48,depthWrite:false,side:T.DoubleSide});
  const bandMat=new T.MeshStandardMaterial({color:0x22282d,roughness:.68,metalness:0,side:T.DoubleSide});
  function mesh(name,geometry,material){const o=new T.Mesh(geometry,material);o.name=name;o.castShadow=false;o.receiveShadow=true;group.add(o);return o;}
  const cy=1.743,steps=84,rings=8;
- const curveZ=x=>.166-5.2*x*x;
+ const curveZ=x=>.162-5.2*x*x;
  // A single continuous lens, broad upper edge and raised lower-center nose cutout.
  // The contour is deliberately upright, with a smooth brow and cheek edge.
  const outline=[[-.072,1.740],[-.069,1.757],[-.060,1.767],[-.035,1.770],[0,1.770],[.035,1.770],[.060,1.767],[.069,1.757],[.072,1.740],[.066,1.722],[.048,1.716],[.026,1.719],[.013,1.729],[0,1.735],[-.013,1.729],[-.026,1.719],[-.048,1.716],[-.066,1.722]];
@@ -63,7 +63,7 @@ function wideClearVisor(model,head){
   const t=T.MathUtils.clamp((x+.072)/.144+(y-cy)*.42,0,1)*(spectral.length-1);
   const i=Math.min(Math.floor(t),spectral.length-2);
   const c=spectral[i].clone().lerp(spectral[i+1],t-i);
-  return c.lerp(new T.Color(0xffffff),.06);
+  return c;
  }
  for(let k=0;k<steps;k++){const q=loop.getPointAt(k/steps);edge.push(q);seal.push(q.clone().add(new T.Vector3(0,0,-.001)));}
  for(let i=0;i<=rings;i++)for(let k=0;k<steps;k++){
@@ -77,7 +77,7 @@ function wideClearVisor(model,head){
  // Curved exposed strap sections tuck behind the side hair. The obscured
  // rear portion is not rendered, avoiding hair/scalp intersections and float.
  for(const sign of [-1,1]){
-  const path=[[.072,.139],[.079,.115],[.082,.101],[.085,.092]];
+  const path=[[.072,.135],[.079,.115],[.082,.101],[.085,.092]];
   const curve=new T.CatmullRomCurve3(path.map(([x,z],i)=>new T.Vector3(sign*x,cy-.002+.002*Math.sin(i/(path.length-1)*Math.PI),z)),false,'centripetal');
   const bandPoints=[],bandIndices=[],segments=24;
   for(let i=0;i<=segments;i++){
