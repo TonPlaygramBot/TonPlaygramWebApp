@@ -1,5 +1,9 @@
+import accountRouter from '../bot/routes/account.js';
+import User from '../bot/models/User.js';
 import { createMemoryUser, deleteMemoryUser, findMemoryUser } from '../bot/utils/memoryUserStore.js';
 import router, { applyStoreItemDelivery, includesRetiredEnvironment } from '../bot/routes/store.js';
+
+jest.mock('../bot/bot.js', () => ({}));
 
 describe('applyStoreItemDelivery', () => {
   test('delivers Pool, Snooker, and Air Hockey unlocks and tracks unsupported items', () => {
@@ -109,5 +113,39 @@ test.each(['/purchase', '/purchase-v2'])('%s retires only the old Air Hockey tab
     deleteMemoryUser(accountId);
     if (original === undefined) delete process.env.MONGO_URI;
     else process.env.MONGO_URI = original;
+  }
+});
+
+test('/account/store-purchase rejects retired Air Hockey items before changing balance or receipts', async () => {
+  const purchase = accountRouter.stack.find(layer => layer.route?.path === '/store-purchase').route.stack.at(-1).handle;
+  const accountId = 'fixture-player';
+  const receipt = { type: 'storefront', amount: -100 };
+  const user = {
+    accountId, balance: 500, transactions: [receipt],
+    airHockeyInventory: { field: ['legacy-field'] }, save: jest.fn()
+  };
+  const lookup = jest.spyOn(User, 'findOne').mockResolvedValue(user);
+  const puck = { slug: 'airhockey', type: 'puck', optionId: 'volt', price: 220 };
+  const req = { auth: { accountId }, body: { fromAccount: accountId, bundle: {} } };
+  const res = { status: jest.fn().mockReturnThis(), json: jest.fn() };
+  try {
+    for (const type of ['field', 'table', 'tableBase', 'cushionCloth']) {
+      req.body.bundle.items = [puck, { slug: 'airhockey', type, optionId: 'retired', price: 100 }];
+      res.status.mockClear();
+      await purchase(req, res);
+      expect(res.status).toHaveBeenCalledWith(410);
+      expect(user.save).not.toHaveBeenCalled();
+      expect(user).toMatchObject({ balance: 500, transactions: [receipt] });
+      expect(user.airHockeyInventory).toEqual({ field: ['legacy-field'] });
+    }
+    req.body.bundle.items = [puck];
+    await purchase(req, res);
+    expect(user.save).toHaveBeenCalledTimes(1);
+    expect(user.balance).toBe(280);
+    expect(user.transactions).toHaveLength(2);
+    expect(user.airHockeyInventory.puck).toContain('volt');
+    expect(user.airHockeyInventory.field).toContain('legacy-field');
+  } finally {
+    lookup.mockRestore();
   }
 });

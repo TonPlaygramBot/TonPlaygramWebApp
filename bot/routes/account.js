@@ -19,7 +19,7 @@ import {
 import { GiftError, purchaseGift, convertOwnedGifts } from '../utils/accountGifts.js';
 import { generateWalletAddress } from '../utils/wallet.js';
 import { fetchTelegramInfo } from '../utils/telegram.js';
-import { applyStoreItemDelivery, includesRetiredEnvironment } from './store.js';
+import { applyStoreItemDelivery, retiredStoreItemError } from './store.js';
 import { POOL_ROYALE_STORE_ITEMS } from '../../webapp/src/config/poolRoyaleInventoryConfig.js';
 import { SNOOKER_ROYALE_STORE_ITEMS } from '../../webapp/src/config/snookerRoyalInventoryConfig.js';
 
@@ -434,9 +434,8 @@ router.post('/store-purchase', authenticate, async (req, res) => {
     return res.status(400).json({ error: 'items required' });
   }
 
-  if (includesRetiredEnvironment(rawItems)) {
-    return res.status(410).json({ error: 'Arena environments are included with the game. Please refresh the store.' });
-  }
+  const retiredError = retiredStoreItemError(rawItems);
+  if (retiredError) return res.status(410).json({ error: retiredError });
 
   const items = rawItems.map((item) => ({
     slug: item.slug,
