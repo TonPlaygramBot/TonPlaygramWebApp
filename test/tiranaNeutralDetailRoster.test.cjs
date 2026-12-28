@@ -2,7 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { webcrypto } = require('node:crypto');
+const { createHash, webcrypto } = require('node:crypto');
+const { tmpdir } = require('node:os');
 const { pathToFileURL } = require('node:url');
 const root=path.resolve(__dirname,'..','webapp');
 const mod=import(pathToFileURL(path.join(root,'src/games/tiranastreets-november/street-career/neutralDetailRoster.mjs')).href);
@@ -52,10 +53,64 @@ test('15 pinned assets are packaged; cross-profile, bit-flipped, truncated bytes
  }
 });
 
-test('Racing shared city optional pack excludes every detailed neutral profile, existing city entries preserved',async()=>{
- const m=await mod;const {GAME_PACK_DEFINITIONS}=await import(pathToFileURL(path.join(root,'src/pwa/gamePackDefinitions.js')).href);
+test('Racing shared city optional pack excludes detailed neutral profiles and venue guests; Career still retains them',async t=>{
+ const m=await mod;const {GAME_PACK_DEFINITIONS,generateBuiltGamePacks}=await import(pathToFileURL(path.join(root,'scripts/generate-game-pack-manifests.mjs')).href);
+ const {generateBuiltAppPack}=await import(pathToFileURL(path.join(root,'scripts/generate-app-pack-manifest.mjs')).href);
+ const {pruneNativeGamePacks}=await import(pathToFileURL(path.join(root,'scripts/prune-native-game-packs.mjs')).href);
+ const {VENUE_GUESTS}=await import(pathToFileURL(path.join(root,'src/games/tiranastreets-november/street-career/city/venueGuestCatalog.mjs')).href);
+ const {guestAtVisit}=await import(pathToFileURL(path.join(root,'src/games/tiranastreets-november/street-career/city/venueGuestPolicy.mjs')).href);
  const shared=GAME_PACK_DEFINITIONS.find(p=>p.id==='shared-tirana-city');assert.ok(shared);
  assert.ok(shared.roots.includes('assets/tirana-streets'));assert.ok(shared.excludeRoots.includes('assets/tirana-streets/vehicle-collection'));
+ assert.ok(shared.excludeRoots.includes('assets/tirana-streets/population/venue-guests'));
  for(const p of m.NEUTRAL_DETAIL_PROFILES)assert.ok(shared.excludeFiles.includes(p.asset.url.slice(1)),p.asset.url);
  for(const name of ['leafy-grass-diff.webp','leafy-grass-nor_gl.webp','leafy-grass-rough.webp'])assert.ok(shared.excludeFiles.includes('assets/tirana-streets/materials/'+name));
+ const dir=fs.mkdtempSync(path.join(tmpdir(),'neutral-city-pack-'));
+ const cdnBefore=process.env.GAME_PACK_CDN_BASE_URL;
+ t.after(()=>{
+  if(cdnBefore===undefined)delete process.env.GAME_PACK_CDN_BASE_URL;
+  else process.env.GAME_PACK_CDN_BASE_URL=cdnBefore;
+  fs.rmSync(dir,{recursive:true,force:true});
+ });
+ const fixture=(url,bytes)=>{const file=path.join(dir,url);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,bytes);};
+ fixture('/index.html','<script type="module" src="/assets/main.js"></script>');
+ fixture('/version.json','{"build":"neutral-city-pack-fixture"}');
+ fixture('/assets/main.js','export{}');
+ const city='/assets/tirana-streets/example.glb',vehicle='/assets/tirana-streets/vehicle-collection/example.glb';
+ fixture(city,'ordinary city');fixture(vehicle,'ordinary vehicle');
+ for(const p of m.NEUTRAL_DETAIL_PROFILES)fixture(p.asset.url,'optional neutral fixture');
+ for(const a of VENUE_GUESTS){
+  // Use the exact authored guest bytes, not an empty directory or a wildcard-only check.
+  const bytes=fs.readFileSync(path.join(root,'public',a.url));
+  assert.equal(bytes.length,a.bytes);
+  assert.equal(createHash('sha256').update(bytes).digest('hex'),a.sha256);
+  fixture(a.url,bytes);
+ }
+ process.env.GAME_PACK_CDN_BASE_URL='https://cdn.example.invalid';
+ const catalog=await generateBuiltGamePacks(dir);
+ const packs=new Map(catalog.packs.map(p=>[p.id,p]));
+ const seen=new Set(),race=new Set();
+ function visit(id){
+  if(seen.has(id))return;seen.add(id);
+  assert.ok(packs.has(id),id);
+  const manifest=JSON.parse(fs.readFileSync(path.join(dir,packs.get(id).manifestUrl)));
+  for(const a of manifest.assets)race.add(a.url);
+  for(const dep of manifest.dependencies)visit(dep);
+ }
+ visit('racing-royal');
+ assert.ok(race.has(city));assert.ok(race.has(vehicle));
+ for(const p of m.NEUTRAL_DETAIL_PROFILES)assert.ok(!race.has(p.asset.url),p.asset.url);
+ for(const a of VENUE_GUESTS)assert.ok(!race.has(a.url),a.url);
+ const {manifest:home}=await generateBuiltAppPack(dir);
+ const homeAssets=new Map(home.assets.map(a=>[a.url,a]));
+ for(const a of VENUE_GUESTS){
+  const entry=homeAssets.get(a.url);assert.ok(entry,a.url);
+  assert.equal(entry.sourceUrl,a.url);assert.equal(entry.size,a.bytes);
+  assert.equal(entry.sha256,a.sha256);assert.equal(entry.nativeRemovable,false);
+ }
+ await pruneNativeGamePacks({distDir:dir});
+ // Career selects one same-origin guest at runtime. The file must still be
+ // available at that URL after native pruning, with its pinned bytes intact.
+ const guest=guestAtVisit(0),retained=fs.readFileSync(path.join(dir,guest.url));
+ assert.equal(retained.byteLength,guest.bytes);
+ assert.equal(createHash('sha256').update(retained).digest('hex'),guest.sha256);
 });

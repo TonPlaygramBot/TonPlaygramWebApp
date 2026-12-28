@@ -1,3 +1,5 @@
+import {NeutralVenueGuest} from './city/NeutralVenueGuest';
+import {guestAllowed,guestAnchor} from './city/venueGuestPolicy.mjs';
 import {PyramidCrown} from './PyramidCrown';
 import {PeerStream} from './city/PeerStream';
 import {royaleWeatherForRound,withRoyaleWeather,type RoyaleWeatherCondition} from '../battle-royale/royaleWeather.mjs';
@@ -50,6 +52,7 @@ import {pilotView,angleDifference} from './flightView.mjs';
 export class StreetRenderer extends CityRenderer {
   private entrance?:CareerEntrance;
   private pyramidCrown?:PyramidCrown;
+  private venueGuest?:NeutralVenueGuest;
   private readonly reduceMotion=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   marchPose?:MarchPose;
   private vehicleTransfer?:ReturnType<typeof sampleVehicleTransfer>;
@@ -582,6 +585,26 @@ export class StreetRenderer extends CityRenderer {
         this.qualitySetting==='high'&&this.quality==='high',autoState,
         this.careerDetail && state.mode==='solo' && !lobby && !replay && !this.royaleInsertion ? this : undefined
       );
+    // A user-approved cosmetic guest appears only at the recreational court,
+    // with no simulation ID, and only in peaceful unarmed free roam.
+    const guestDistance=p?Math.hypot(p.x-WEST_COURT.x,p.z-WEST_COURT.z):Infinity;
+    if(this.venueGuest&&guestDistance>48){this.venueGuest.dispose();this.venueGuest=undefined;}
+    if(this.venueGuest||guestDistance<24){
+      const sim=this.simulation;
+      const calm=!!state&&!!p&&guestDistance<24&&!state.effects.some(e=>Math.hypot(e.x-WEST_COURT.x,e.z-WEST_COURT.z)<30)&&
+        !state.npcs.some(n=>Math.hypot(n.x-WEST_COURT.x,n.z-WEST_COURT.z)<10&&
+          (n.health<=0||n.anim==='hit'||n.anim==='aim'||n.anim==='shoot'||n.kind!=='civilian'));
+      const permitted=!!p&&!!state&&!!sim&&guestAllowed({active:autoActive&&autoContext,high:this.qualitySetting==='high'&&this.quality==='high'&&Number(autoNav.deviceMemory)>=8&&autoNav.hardwareConcurrency>=6&&!autoNav.connection?.saveData,
+        hidden:!autoVisible,solo:state.mode==='solo',paused:sim.paused,freeRoam:state.missionId===FREE_ROAM.id,player:p,nearDist:guestDistance,calm});
+      const anchor=permitted&&sim?guestAnchor(sim.world,groundHeight):null;
+      if(anchor&&!this.venueGuest){
+        this.venueGuest=new NeutralVenueGuest(crypto.getRandomValues(new Uint32Array(1))[0]);
+        this.scene.add(this.venueGuest.group);
+      }
+      const clear=!!anchor&&!!state&&!state.npcs.some(n=>Math.hypot(n.x-anchor.x,n.z-anchor.z)<1.4)&&
+        !state.traffic.some(c=>Math.hypot(c.x-anchor.x,c.z-anchor.z)<2.5)&&!!p&&Math.hypot(p.x-anchor.x,p.z-anchor.z)>.8;
+      this.venueGuest?.update(permitted&&clear,anchor,state?.elapsed||0,!!this.reduceMotion?.matches);
+    }
     this.details.update(
       state?.elapsed || 0,
       this.camera,
@@ -626,6 +649,7 @@ export class StreetRenderer extends CityRenderer {
   }
   override destroy() {
     if (this.disposed) return;
+    this.venueGuest?.dispose();this.venueGuest=undefined;
     this.entrance?.dispose();
     this.pyramidCrown?.dispose();
     this.pyramidCrown=undefined;
