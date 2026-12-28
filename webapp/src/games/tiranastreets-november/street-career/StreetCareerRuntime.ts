@@ -1,4 +1,5 @@
 import type {CareerKit} from './city/CareerKit';
+import {incomingRound,roundClock} from './city/rubberRoundPresentation.mjs';
 import {CareerDistricts,type MarchStatus} from './city/CareerDistricts';
 import {ECONOMY_PROPERTIES} from './cityEconomyCatalog.mjs';
 import {CityMarkers} from './city/CityMarkers';
@@ -1074,12 +1075,21 @@ export class StreetCareerRuntime {
       this.audio.street(event.kind,event.at);
     }
   }
+  private rubberFocus() {
+    const p=this.state.players.local;
+    if (!this.marches?.joined || this.royalePreview || this.storyPreview ||
+        this.paused || !this.ready || document.hidden || this.graphicsError ||
+        p.carId || p.aircraftId || p.health<=0) return null;
+    return incomingRound(this.marches.active,this.state.mode,this.renderer.calmRoundView);
+  }
+
   private loop = (now: number) => {
     if (this.disposed) return;
-    const dt = this.last
+    const delta = this.last
       ? Math.min(0.15, Math.max(0, (now - this.last) / 1000))
       : 0;
     this.last = now;
+    const dt=roundClock(this.rubberFocus(),delta);
     const p = this.state.players.local;
     if (!this.paused && this.ready) {
       if (this.simulation.body.resting && !this.allowRest) this.simulation.body.resting = false;
@@ -1142,6 +1152,9 @@ export class StreetCareerRuntime {
         if(this.clubDraw && this.paused) this.clubDraw(this.renderer.renderer, this.renderDelta);
         else {
           const dt=this.paused ? 0 : this.renderDelta;
+          // Resample after simulation so a dodge, impact or exit takes
+          // effect on the very next visible frame.
+          this.renderer.incomingRound=this.rubberFocus();
           this.marches?.draw(dt);
           this.streetKit?.draw();
           this.renderer.render(this.state,'local',dt,false);

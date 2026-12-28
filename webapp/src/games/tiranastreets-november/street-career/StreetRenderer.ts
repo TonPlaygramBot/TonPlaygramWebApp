@@ -1,3 +1,4 @@
+import {frameIncomingRound} from './city/rubberRoundPresentation.mjs';
 import {VenueMediaGroup} from './city/VenueMediaGroup';
 import {NeutralVenueVisit} from './city/NeutralVenueGuest';
 import {guestAllowed,guestAnchors} from './city/venueGuestPolicy.mjs';
@@ -57,6 +58,8 @@ export class StreetRenderer extends CityRenderer {
   private mediaGroup?:VenueMediaGroup;
   private readonly reduceMotion=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   marchPose?:MarchPose;
+  incomingRound:ReturnType<typeof import('../revolucion/supportKart.mjs').rubberFocus> = null;
+  get calmRoundView() { return !!this.reduceMotion?.matches || this.settings.shake===0; }
   private vehicleTransfer?:ReturnType<typeof sampleVehicleTransfer>;
   private royaleWeather?:RoyaleWeatherCondition;
   get royaleWeatherName(){return this.royaleWeather?.name;}
@@ -287,11 +290,12 @@ export class StreetRenderer extends CityRenderer {
     // district's grip layer, and only while on foot.
     const march = !car && !glide ? this.marchPose : undefined;
     const escort=march?.escort;
-    const yaw=escort && !firstPerson ? escort.yaw : pose.yaw;
+    const retreat=march?.retreat;
+    const yaw=!firstPerson ? escort?.yaw ?? retreat?.yaw ?? pose.yaw : pose.yaw;
     // On the sliding step only the visible body boards. The Career camera
     // and street collider remain on the pavement throughout the transfer.
     const step=!firstPerson && escort?.door;
-    this.bodyRig.update(actor, march?{...p,weapon:'',speed:escort?.speed??p.speed,
+    this.bodyRig.update(actor, march?{...p,weapon:'',speed:escort?.speed??retreat?.speed??p.speed,
       x:step ? step.x : p.x,z:step ? step.z : p.z}:p,
       march?{...pose,yaw,y:pose.y+(step ? escort.rise : 0),guard:march.guard}:pose, state.elapsed, dt, transfer?.car??car,
       firstPerson,undefined,glide?chute:undefined,state.mode==='royale-local-3d',this.royalePickupTimes.get(state),undefined,march);
@@ -457,8 +461,11 @@ export class StreetRenderer extends CityRenderer {
     // need not rebuild its projection matrix every rendered frame.
     if (this.camera.fov !== previousFov || this.camera.near !== previousNear)
       this.camera.updateProjectionMatrix();
-    if (!car && !aircraft && !craft)
-      this.bodyRig.setEyeView(!glide && (this.eyeView || this.cameraInsidePlayer), this.camera);
+    if (!car && !aircraft && !craft) {
+      const closeUp=state.mode==='solo' && this.marchPose && !this.calmRoundView &&
+        frameIncomingRound(this.camera,this.incomingRound,sim.world);
+      this.bodyRig.setEyeView(!closeUp && !glide && (this.eyeView || this.cameraInsidePlayer), this.camera);
+    }
     return true;
   }
   protected override presentVehicle(

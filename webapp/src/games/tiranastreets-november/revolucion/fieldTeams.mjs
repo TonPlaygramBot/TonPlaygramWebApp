@@ -53,6 +53,7 @@ export function resetField(field,crowd) {
     k.targetId=null;
     k.speed=k.aim=k.age=k.recoil=0;
     k.round.active=false;
+    k.round.focus=null;
   }
   for (const a of crowd.agents) {
     a.aiding=a.divert=0;

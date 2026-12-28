@@ -92,8 +92,8 @@ export function createSupportLauncher(kart:T.Group,passenger:Passenger,driver:T.
   pulse.position.z=-.045;
   item.add(pulse);
   kart.add(unitBadge(gas),item);
-  const round=gas ? null : new T.Mesh(new T.SphereGeometry(.047,10,6),
-    new T.MeshBasicMaterial({color:stripe,toneMapped:false}));
+  const round=gas ? null : new T.Mesh(new T.SphereGeometry(.055,14,10),
+    new T.MeshStandardMaterial({color:0x101114,roughness:.68,metalness:0}));
   if (round) {
     round.name='Predha';
     kart.add(round);
@@ -133,7 +133,8 @@ export function createSupportLauncher(kart:T.Group,passenger:Passenger,driver:T.
   return (k:Unit,calm:boolean,away:boolean)=>{
     item.visible=!k.disabled;
     if (round) {
-      round.visible=!away && !!k.round?.active;
+      round.visible=!away && !k.disabled && (!!k.round?.active ||
+        !calm && k.phase!=='idle' && !!k.round?.focus?.impactUntil);
       if (round.visible) round.position.set(k.round.x-k.x,k.round.y,k.round.z-k.z).applyAxisAngle(up,-k.yaw);
     }
     const aim=away?0:T.MathUtils.smoothstep(k.aim,0,1);

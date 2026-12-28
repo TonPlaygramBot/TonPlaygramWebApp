@@ -1,6 +1,6 @@
 import { ambulanceActive, ambulanceBody } from './ambulanceBody.mjs';
 import { clearPath, sweep } from './arcadePhysics.mjs';
-import { toLocal } from './cityWalk.mjs';
+import { toLocal, toWorld } from './cityWalk.mjs';
 import { eligible, noPatient, patient } from './fieldTeams.mjs';
 import { exposed, patrolAuthor, patrolImpact, pressBetween } from './patrolImpact.mjs';
 import { toptaniIndex } from './toptani.mjs';
@@ -47,7 +47,8 @@ function patrolKart(kind,x,z) {
     fire:/** @type {ReturnType<typeof import('./vehicleFire.mjs').ignition>|null} */ (null),
     aim:0,recoil:0,cooldown:0,age:0,targetId:/** @type {number|null} */ (null),
     targetX:x-rearShoulder.x,targetY:kind==='gas' ? capsuleRestY : 1.02,targetZ:z+6,
-    round:{active:false,x:0,y:0,z:0,vx:0,vy:0,vz:0,life:0}};
+    round:{active:false,x:0,y:0,z:0,vx:0,vy:0,vz:0,life:0,
+      focus:/** @type {ReturnType<typeof rubberFocus>} */ (null)}};
 }
 
 export function createSupportKarts(z=-16, junction=false) {
@@ -199,10 +200,30 @@ function warn(s,k,other) {
   }
 }
 
+// Presentation only. Look down the remaining *actual* segment, with the
+// same shield, scenery and press checks as flight(). Do not guide a missed
+// shot, issue damage or slow an attack that is heading toward another actor.
+export function rubberFocus(s,r) {
+  if (!r.active || !(r.life>0 && r.life<=.24) || !s.session.config?.career ||
+      s.session.guard || !exposed(s,-1)) return null;
+  const end={x:r.x+r.vx*r.life,y:r.y+r.vy*r.life,z:r.z+r.vz*r.life};
+  const hit=sweep(s,r,end,roundRadius,patrolAuthor);
+  if (hit?.target!==-1 || hit.material!=='body' || pressBetween(s,r,hit)) return null;
+  const district=s.tour.district;
+  for (const side of [1.65,-1.65]) {
+    const eye={x:hit.x-.94*hit.dx+side*hit.dz, y:hit.y+.58,
+      z:hit.z-.94*hit.dz-side*hit.dx};
+    if (clearPath(s,eye,hit) && clearPath(s,eye,r))
+      return {eye:toWorld(district,eye),point:toWorld(district,r),impactUntil:0};
+  }
+  return null;
+}
+
 function rest(k) {
   k.phase='cooldown';
   k.targetId=null;
   k.round.active=false;
+  if (!k.round.focus?.impactUntil) k.round.focus=null;
   k.age=k.aim=k.recoil=0;
   k.cooldown=Math.max(k.cooldown,.65);
 }
@@ -220,6 +241,7 @@ function launch(s,k) {
     from.vy=(k.targetY-from.y)/time;
     from.vz=dz/time;
     from.life=time;
+    from.focus=rubberFocus(s,from);
     k.cooldown=6;
   }
   k.age=0;
@@ -238,6 +260,13 @@ function flight(s,k,dt) {
     const hit=sweep(s,r,next,roundRadius,patrolAuthor);
     if (pressBetween(s,r,hit ?? next)) r.active=false;
     else if (hit) {
+      if (r.focus && hit.target===-1 && hit.material==='body' && !s.session.guard) {
+        // Keep the real round at the swept point for one display beat,
+        // independently of its inactive collision state.
+        r.x=hit.x; r.y=hit.y; r.z=hit.z;
+        r.focus.point=toWorld(s.tour.district,r);
+        r.focus.impactUntil=s.elapsed+.055;
+      }
       patrolImpact(s,hit,'rubber');
       r.active=false;
     } else {
@@ -246,6 +275,7 @@ function flight(s,k,dt) {
       if (r.life<1e-8) r.active=false;
     }
   }
+  if (!r.focus?.impactUntil) r.focus=rubberFocus(s,r);
   if (!r.active && k.age>=.43) rest(k);
 }
 
@@ -274,6 +304,9 @@ function patrol(s,dt) {
     director.event==='calm' || director.event==='disperse' ||
     camera.kind==='spectator' || camera.kind==='overview';
   for (const k of pair) {
+    const focus=k.round.focus;
+    if (focus && (k.disabled || k.charred || k.fire || !k.round.active &&
+        (!focus.impactUntil || s.elapsed>=focus.impactUntil))) k.round.focus=null;
     if (k.disabled || k.charred || k.fire) continue;
     k.cooldown=Math.max(0,k.cooldown-dt);
     // Stop aiming to make room for a rank moving back. Do not fire
