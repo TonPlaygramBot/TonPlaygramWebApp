@@ -2,6 +2,7 @@
 import * as T from 'three';
 import {expect,it} from 'vitest';
 import {cityAltitude} from '../../tirana-east/cityTerrain.mjs';
+import {replaceLegacyCityLandmarks} from '../../tirana-landmarks/legacyReplacement';
 import {StaticCityView} from './StaticCityView';
 
 function batches(longIndices=false) {
@@ -78,4 +79,29 @@ it('does not crop shadow casters, transformed geometry or a custom draw range',(
     expect(mesh.geometry.index!.version).toBe(0);
     view.restore();
   }
+});
+
+it('uses only the surviving panes after landmark replacement and keeps the trimmed range',()=>{
+  const scene=new T.Scene(), view=new StaticCityView(), mesh=batches(true);
+  mesh.material.color.setHex(0x506971);
+  scene.add(mesh);
+  view.add(mesh);
+  const initial=mesh.geometry;
+  const footprint=[[-5,-145],[5,-145],[5,-135],[-5,-135]];
+  const replacement=replaceLegacyCityLandmarks(scene,[
+    {id:'museum',footprint} as Parameters<typeof replaceLegacyCityLandmarks>[1][number]
+  ],'tiranastreets');
+  expect(replacement.removedTriangles).toBe(96);
+  const final=mesh.geometry, index=final.index!.array;
+  expect(final).not.toBe(initial);
+  expect(final.drawRange.count).toBe(3*288);
+  view.prepareBatches();
+  const camera=new T.PerspectiveCamera(74,360/800,.1,500);
+  view.select(camera);
+  expect(final.drawRange.count).toBe(288);
+  expect(final.index!.getX(0)).toBe(6);
+  view.restore();
+  expect(final.index!.array).toBe(index);
+  expect(final.drawRange.count).toBe(3*288);
+  expect(Array.from(index).every(i=>i>=3)).toBe(true);
 });
