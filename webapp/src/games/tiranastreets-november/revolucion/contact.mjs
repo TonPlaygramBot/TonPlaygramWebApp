@@ -7,6 +7,7 @@ import { keepInLane } from './streetLayout.mjs';
 import { waterContact } from './waterCycle.mjs';
 import { clearPath } from './arcadePhysics.mjs';
 import { facesContact, nearbyActors, openContact } from './crowdSim.mjs';
+import { recognized } from './marchIdentity.mjs';
 import { observeContact, responseRange, stepResponse } from './officerResponse.mjs';
 import { batonLimit, startBaton, stepBaton } from './batonSequence.mjs';
 import { unavailableOfficer } from './evacuation.mjs';
@@ -57,7 +58,7 @@ export function startContact(stage, firstStop) {
     contested: false, braced: false, replyId: -1, replyTime: 0, replySerial: -1,
     baton: startBaton(), pepper: { ownerId:-1, age:0, range:0 },
     respite: 0, releasedId: -1, alert: false, pressedIn: false, alertRest: 0, approachId: -1, approachTime: 0,
-    incidentAt: -10, observedAt: -10, observedSerial: -1, observedBy: -1,
+    identifiedUntil:0, incidentAt: -10, observedAt: -10, observedSerial: -1, observedBy: -1,
     responders: /** @type {{id:number,lead:boolean,x:number,z:number,speed:number,delay:number}[]} */ ([]),
     marcherIndex: -1, marcherRisk: 0, marcherTug: 0, marcherEffort: 0,
     attending: -1, detained: 0, recovery: 0,
@@ -396,6 +397,8 @@ export function resetLiveContact(s) {
   releasePlayer(c);
   c.alertRest = c.approachTime = 0;
   c.approachId = -1;
+  c.identifiedUntil=0;
+  if (s.session.config?.career) for (const a of s.session.crowd.agents) a.identifiedUntil=0;
   c.incidentAt = c.observedAt = -10;
   c.observedSerial = c.observedBy = -1;
   c.responders.length = 0;
@@ -480,10 +483,11 @@ function crowdAttempt(s, dt) {
     const consider = (officer, other) => {
       if (other?.faction !== 'marcher' || !other.touching || !available(other)) return;
       const d = (officer.x-other.x)**2+(officer.z-other.z)**2;
-      if (d >= best || !validPair(s,officer,other)) return;
+      const priority=d-(recognized(s,other)?1.15**2:0);
+      if (d>=1.15**2 || priority>=best || !validPair(s,officer,other)) return;
       a = officer;
       p = other;
-      best = d;
+      best = priority;
     };
     for (const officer of agents) {
       if (officer.faction !== 'police' || officer.id === c.ownerId || officer.id === c.approachId || officer.id === c.releasedId ||

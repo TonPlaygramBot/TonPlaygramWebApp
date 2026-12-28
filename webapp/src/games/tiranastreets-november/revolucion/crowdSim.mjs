@@ -1,3 +1,4 @@
+import {marchColour,openPalette} from './marchIdentity.mjs';
 // The player and all agents use the march's local street coordinates. The caller
 // advances this plain data on the campaign clock, including during camera changes.
 import { officerMotion, stepOfficerMotion, returnStride } from './officerMotion.mjs';
@@ -96,6 +97,7 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0, f
       unit: /** @type {CrowdUnit} */ (unit), side, offset, depth, swayWidth: police ? layout.sway : .87,
       motion:free && police ? officerMotion(id,x,z) : undefined,
       gait:police ? undefined : marcherGait(id,x,z), travelling:false, mounted, inTransit:false, hidden:mounted, visible:!mounted,
+      plainClothes:career && !police && marchColour(id)===openPalette, identifiedUntil:0,
       postX:offset, postDepth:depth, stance:0, rankGap:police ? rankGap : 0,
       x, z, vx: 0, vz: 0, yaw: police ? Math.PI : 0,
       goal: { x, z }, phase: random() * Math.PI * 2, pace: 1.45 + random() * 1.15,

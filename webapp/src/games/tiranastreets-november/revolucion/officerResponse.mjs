@@ -1,3 +1,5 @@
+import { hasBonus } from './gear.mjs';
+import { openFace,recognized } from './marchIdentity.mjs';
 import { facesContact, nearbyActors, openContact } from './crowdSim.mjs';
 import { sweep } from './arcadePhysics.mjs';
 import { unavailableOfficer } from './evacuation.mjs';
@@ -40,6 +42,30 @@ export function officerRun(s,a) {
 export function observeContact(s,dt) {
   const c=s.contact,d=s.duel,u=s.session;
   if (u.mode!=='free' || !d.engaged) return;
+  if (u.config?.career && !u.crowd.line?.recallPatrols && watching(s)) {
+    // Recognize only an author actually seen at an identified contact.
+    // Face cover never cancels the immediate reaction to a visible attack.
+    for (const e of d.effects) {
+      if (e.age<0 || e.age>dt+1e-6 || e.author<0 || e.group || e.kind==='bloom' ||
+          (e.result!=='hit' && e.result!=='blocked')) continue;
+      const officer=u.crowd.agents[e.target], person=u.crowd.agents[e.author];
+      if (officer?.side<0 && person?.side>0 && openFace(person) && !officer.fallingBack &&
+          !unavailableOfficer(officer) && square(officer,person)<13**2 &&
+          facesContact(-officer.yaw,officer,person) && openContact(s,officer,person))
+        person.identifiedUntil=s.elapsed+12;
+    }
+    if (recognized(s,s.player) && c.observedBy<0 && c.ownerId<0 && c.approachId<0 &&
+        c.replyId<0 && !u.field?.player?.rescue) {
+      let best=Infinity;
+      nearbyActors(u.crowd,s.player,responseRange,a=>{
+        const d2=square(a,s.player);
+        if (d2<best && ready(s,a) && facesContact(-a.yaw,a,s.player)){
+          best=d2;
+          c.observedBy=a.id;
+        }
+      });
+    }
+  }
   for (let i=d.effects.length-1;i>=0;i--) {
     const cue=d.effects[i];
     if (cue.id<=c.observedSerial || cue.age>dt+1e-6 || cue.age<0 || cue.author!==-1 ||
@@ -62,6 +88,11 @@ export function observeContact(s,dt) {
       witness=a.id;
     });
     if (witness>=0) {
+      if (u.config?.career && !hasBonus(s.equipped,'mask')) {
+        c.identifiedUntil=s.elapsed+12;
+        d.message='Identified · Police alerted';
+        d.messageTime=1.55;
+      }
       c.observedAt=s.elapsed;
       if (unavailableOfficer(subject) || square(subject,s.player)>1.65**2 || subject.duel.withdraw || subject.duel.painted)
         c.observedBy=witness;

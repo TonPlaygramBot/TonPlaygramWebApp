@@ -1,3 +1,4 @@
+import { recognized } from './marchIdentity.mjs';
 import { unavailableOfficer } from './evacuation.mjs';
 
 const advanceTime=2.65, returnBy=6;
@@ -68,7 +69,7 @@ function start(crowd,frame,reactive,clear) {
     for (const p of walkers) {
       const dz=p.z-a.z, dx=p.x-a.x;
       if (dz<1.35 || dz>(city ? 13 : 10) || Math.abs(dx)>Math.min(4,dz) || seen.has(p.id)) continue;
-      const score=dz+Math.abs(dx)*1.35-(incidents.has(p.id)?20:0);
+      const score=dz+Math.abs(dx)*1.35-(incidents.has(p.id)?40:recognized(s,p)?20:0);
       if (score<best && clear(s,a,p)) { choice=p; best=score; }
     }
     if (!choice) continue;

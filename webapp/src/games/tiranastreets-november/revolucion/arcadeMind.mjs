@@ -1,5 +1,6 @@
 // Short, local rounds of foam tag. A player invitation activates the game.
 // All clocks and random streams belong to the attempt for replay and pause.
+import { recognized } from './marchIdentity.mjs';
 import { clearPath } from './arcadePhysics.mjs';
 import { nearbyActors, openContact } from './crowdSim.mjs';
 import { unavailableOfficer } from './evacuation.mjs';
@@ -179,14 +180,16 @@ function notice(s, a, b, playerOpen) {
   const urgent = officer && (b.challenge || b.pressure);
   const alert = officer && a.tension >= 60;
   const approachRange = urgent ? sight : alert ? 3.8 : 3;
-  let closest = sight * sight, person, id = null, waiting = false;
+  let priority=false, closest = sight * sight, person, id = null, waiting = false;
   let friend, aidDistance = 3.6 ** 2;
   function inspect(other) {
     const player = other === s.player;
     if (!player && (a === other || !available(s, other))) return;
     const ally = (player ? 'marcher' : other.faction) === a.faction;
     const dx = other.x - a.x, dz = other.z - a.z, d2 = dx * dx + dz * dz;
-    if (d2 > (ally ? aidDistance : closest) || player && d2 > (b.challenge || alert ? approachRange : 3) ** 2 ||
+    const known=!ally && officer && recognized(s,other);
+    if (!ally && priority && !known) return;
+    if (d2 > (ally ? aidDistance : known && !priority ? sight*sight : closest) || player && d2 > (b.challenge || alert ? approachRange : 3) ** 2 ||
         Math.abs((a.level ?? 0) - (other.level ?? 0)) > .38) return;
     const stats = player ? s.duel.player : other.duel;
     const down = stats.fall || stats.stun || other.state === 'stumble' || other.state === 'recover' ||
@@ -202,6 +205,7 @@ function notice(s, a, b, playerOpen) {
       friend = other;
       aidDistance = d2;
     } else {
+      priority=known;
       person = other;
       waiting = pause;
       id = player ? playerId : other.id;
@@ -228,7 +232,7 @@ function notice(s, a, b, playerOpen) {
     // every nearby marcher and officer into a pair chasing one another.
     // Watch from the moving group until a local wave or actual contact.
     if (id !== playerId && s.session?.mode === 'free' &&
-        !(a.closing && person.closing) && closest > 1.1 ** 2) {
+        !priority && !(a.closing && person.closing) && closest > 1.1 ** 2) {
       reset(b,'watch');
       look(a,b,person);
       return;

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 // Use the same stable wardrobe key on every district, in the eight-colour
 // distant atlas and when a nearby marcher borrows another skeleton.
-export const marchColour = id => Math.imul(id ^ (id >>> 3), 0x9e3779b9) >>> 29;
+export {marchColour} from './marchIdentity.mjs';
 
 const jackets = [0x263747,0x692e32,0x343437,0x203932,0x403832,0x412a38,0x252e3b,0x323643];
 export function protestPalette(index,skin,hair,eye) {

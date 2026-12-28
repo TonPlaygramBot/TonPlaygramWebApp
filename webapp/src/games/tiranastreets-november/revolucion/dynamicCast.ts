@@ -5,6 +5,7 @@ import { createFireKit } from './fireKit.mjs';
 import { createSalineSpray } from './salineSpray.mjs';
 import { sampleRig, visibleStride } from './castTiming.mjs';
 import { frontRowPalette, marchColour as colour } from './marchPalette.mjs';
+import { openFace, openPalette } from './marchIdentity.mjs';
 import { distantHeadgear, distantOutfit } from './distantHeadgear.mjs';
 import { marcherBeat } from './crowdRhythm.mjs';
 import type { District } from './districtLife.mjs';
@@ -223,6 +224,10 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
   }
   // Keep the eight civilian pose textures. Reserve two slots for the
   // black front row and red volunteers only while they are on the street.
+  const civilians=palette.get(openPalette);
+  const civilianSource=people.find(p=>p.seed%8===openPalette)?.group.getObjectByName('Marcher') as THREE.SkinnedMesh|undefined;
+  const covered=civilians?.material as THREE.Material;
+  let bare:THREE.Material|undefined;
   const helpers=palette.get(1);
   const burgundy=helpers?.material;
   const red=people[0].helperPalette && dressed(people[0].helperPalette,'helper');
@@ -268,6 +273,7 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
   return {
     clear(front = false) {
       featured = front && !!jackets;
+      if (civilians && covered) civilians.material=covered;
       if (jackets && ordinary) jackets.material = featured ? frontFabric : ordinary;
       if (helpers && burgundy && red) helpers.material = featured ? red : burgundy;
       for (const mesh of meshes) {
@@ -279,7 +285,13 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
         phase: number, yaw: number, calm: boolean, cue: ReturnType<typeof streetPose>, x=a.x, z=a.z, posted=false) {
       const neutral = colour===7 ? 6 : colour===1 ? 5 : colour;
       const tone = a.helper ? 1 : !featured ? colour : a.frontRow != null ? 7 : neutral;
-      const actor = a.faction === 'marcher' ? palette.get(tone)! : units.get(a.unit)!;
+      // Source the open-face material from the original eight-colour map.
+      // A newly delivered mask moves back to a covered palette in the far LOD.
+      if (civilians && civilianSource && tone===openPalette && openFace(a)) {
+        bare??=dressed(civilianSource.material as THREE.Material,'unmasked');
+        civilians.material=bare;
+      }
+      const actor = a.faction === 'marcher' ? palette.get(tone===openPalette && a.plainClothes && !openFace(a) ? 3 : tone)! : units.get(a.unit)!;
       // A unit shared by several streets can fill its own batch before
       // the combined budget. Near actors are submitted first.
       if (actor.count >= capacity) return;
@@ -835,6 +847,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       const {actor} = entry;
       const {group} = actor;
       group.visible = true;
+      if ('seed' in actor) actor.outfit?.cover(!openFace(a));
       if ('seed' in actor) actor.outfit?.rinse(a.eyeSting && a.help && !a.rescue ? a.help : 0);
       if (a.wet || rain) wet.push(group);
       group.position.set(pose.x,floor+(custody?.rise ?? a.boardRise),pose.z);
