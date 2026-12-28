@@ -530,7 +530,7 @@ export class StreetRenderer extends CityRenderer {
     const refreshLoot = performance.now();
     if (this.simulation && refreshLoot - this.lootAt >= 100) {
       this.lootAt = refreshLoot;
-      this.bodyRig.syncLoot(this.simulation.loot.filter(l=>!l.collected&&(l.x-this.simulation!.player.x)**2+(l.z-this.simulation!.player.z)**2<90**2).sort((a,b)=>((a.x-this.simulation!.player.x)**2+(a.z-this.simulation!.player.z)**2)-((b.x-this.simulation!.player.x)**2+(b.z-this.simulation!.player.z)**2)).slice(0,24), this.simulation.claimed);
+      this.bodyRig.syncLoot(this.simulation.streetKitOnly ? [] : this.simulation.loot.filter(l=>!l.collected&&(l.x-this.simulation!.player.x)**2+(l.z-this.simulation!.player.z)**2<90**2).sort((a,b)=>((a.x-this.simulation!.player.x)**2+(a.z-this.simulation!.player.z)**2)-((b.x-this.simulation!.player.x)**2+(b.z-this.simulation!.player.z)**2)).slice(0,24), this.simulation.claimed);
     }
   }
   override render(state: State | null, id: string, dt: number, lobby: boolean) {
