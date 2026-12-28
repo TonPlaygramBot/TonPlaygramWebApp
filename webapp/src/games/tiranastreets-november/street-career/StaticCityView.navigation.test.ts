@@ -1,13 +1,13 @@
 // @vitest-environment node
 import * as T from 'three';
-import {expect,it} from 'vitest';
+import {expect,it,vi} from 'vitest';
 import {cityAltitude} from '../../tirana-east/cityTerrain.mjs';
 import {replaceLegacyCityLandmarks} from '../../tirana-landmarks/legacyReplacement';
 import {StaticCityView} from './StaticCityView';
 
-function batches(longIndices=false) {
+function batches(longIndices=false, depths=[-140,140,-45,230]) {
   const positions:number[]=[], ids:number[]=[];
-  for(const z of [-140,140,-45,230]){
+  for(const z of depths){
     const n=positions.length/3;
     positions.push(-2,0,z,2,0,z,0,3,z);
     for(let i=0;i<96;i++)ids.push(n,n+1,n+2);
@@ -104,4 +104,79 @@ it('uses only the surviving panes after landmark replacement and keeps the trimm
   expect(final.index!.array).toBe(index);
   expect(final.drawRange.count).toBe(3*288);
   expect(Array.from(index).every(i=>i>=3)).toBe(true);
+});
+
+it('reuses a stationary selection, respects missing batches and invalidates even subpixel motion',()=>{
+  const view=new StaticCityView(),camera=new T.PerspectiveCamera(74,390/844,.1,500);
+  const mesh=batches(),g=mesh.geometry,original=g.index!.array;
+  const checks=vi.spyOn(T.Frustum.prototype,'intersectsBox');
+  try {
+    view.add(mesh);
+    view.select(camera);
+    const packed=g.index!.array,version=g.index!.version;
+    view.restore();
+    checks.mockClear();
+    view.select(camera);
+    expect(checks).not.toHaveBeenCalled();
+    expect(g.index!.array).toBe(packed);
+    expect(g.drawRange.count).toBe(576);
+    expect(g.index!.version).toBe(version);
+    view.restore();
+    expect(g.index!.array).toBe(original);
+    const late=batches();
+    view.add(late);
+    view.select(camera);
+    expect(late.geometry.drawRange.count).toBe(576);
+    view.restore();
+    checks.mockClear();
+    camera.position.x+=1e-7;
+    view.select(camera);
+    expect(checks).toHaveBeenCalled();
+    view.restore();
+    mesh.visible=false;
+    camera.far=70;camera.updateProjectionMatrix();
+    view.select(camera);
+    expect(late.geometry.drawRange.count).toBe(288);
+    view.restore();
+    expect(mesh.visible).toBe(false);
+    mesh.visible=true;
+    view.select(camera);
+    expect(g.drawRange.count).toBe(288);
+    view.restore();
+  } finally {checks.mockRestore();}
+});
+
+it('keeps all remaining triangles in order across block exits, turns and a partial last block',()=>{
+  const depths=[...Array(8).fill(-80),...Array(8).fill(100),-50,60];
+  const mesh=batches(true,depths),g=mesh.geometry,source=g.index!.array;
+  const view=new StaticCityView(),camera=new T.PerspectiveCamera(74,360/800,.1,500);
+  view.add(mesh);
+  for(const sign of [-1,1,0,0,-1]){
+    camera.lookAt(sign===0?1:0,0,sign);
+    view.select(camera);
+    const expected=depths.flatMap((z,i)=>z*sign>0?Array.from(source.slice(i*288,(i+1)*288)):[]);
+    expect(mesh.visible).toBe(expected.length>0);
+    if(expected.length)expect(Array.from(g.index!.array.slice(0,g.drawRange.count))).toEqual(expected);
+    view.restore();
+    expect(mesh.visible).toBe(true);
+    expect(g.index!.array).toBe(source);
+  }
+});
+
+it('leaves replacement geometry untouched and retires stale bounds after source edits',()=>{
+  const mesh=batches(),g=mesh.geometry,source=g.index!.array;
+  const view=new StaticCityView(),camera=new T.PerspectiveCamera(74,390/844,.1,500);
+  view.add(mesh);
+  view.select(camera);view.restore();
+  mesh.geometry=batches().geometry;
+  view.select(camera);view.restore();
+  expect(mesh.geometry.drawRange.count).toBe(Infinity);
+  mesh.geometry=g;
+  const p=g.getAttribute('position'),version=g.index!.version;
+  p.setZ(3,-10);p.needsUpdate=true;
+  view.select(camera);
+  expect(g.drawRange.count).toBe(Infinity);
+  expect(g.index!.array).toBe(source);
+  expect(g.index!.version).toBeGreaterThan(version);
+  view.restore();
 });
