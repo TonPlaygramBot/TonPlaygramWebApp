@@ -1,3 +1,4 @@
+import {finishLobbyGlass} from './LobbyGlass';
 import * as T from 'three';
 import {CityAssetLoader} from '../CityAssetLoader';
 import {INTERNATIONAL_HOTEL_WAY} from '../../tirana-city-source/internationalHotelVolumes.mjs';
@@ -64,6 +65,7 @@ export class CareerEntrance {
           return;
         }
         this.glass=pane.material;
+        finishLobbyGlass(pane.material);
         this.glass.emissive.setHex(0xffcd89);
         group.name='Career-hotel-entrance';
         group.position.set(tileOriginXZ[0],0,tileOriginXZ[1]);
