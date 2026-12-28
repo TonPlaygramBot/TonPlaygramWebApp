@@ -1,3 +1,4 @@
+import {underRaceRibbon,type RaceCoverage} from './raceBridgeBed';
 import {RingRoadLayer} from './RingRoadLayer';
 import {appendStreetStrip,compactStreetIndices} from '../tirana-neighbourhood/streetSampling';
 import {cutJunctionStrip,roadRing} from './roadSurfaceCore.mjs';
@@ -191,6 +192,7 @@ type Cell = {x:number;z:number;roads:Road[];object?:T.Group;used:number};
 type RailPiece=(typeof RAILINGS)[number]&{y?:number};
 type RailRow=RailPiece|T.Matrix4;
 export class InfrastructureLayer {
+  raceCoverage?:RaceCoverage;
   readonly group=new T.Group();
   private surfaces:EnvironmentMaterials;
   private finishes?:ReturnType<typeof bridgeMaterials>;
@@ -321,7 +323,9 @@ export class InfrastructureLayer {
     for(const r of cell.roads){
       const dx=r.b[0]-r.a[0],dz=r.b[1]-r.a[1],length=Math.hypot(dx,dz),yaw=Math.atan2(dx,dz),nx=dz/length,nz=-dx/length;
       const x=(r.a[0]+r.b[0])/2,z=(r.a[1]+r.b[1])/2,sidewalk=r.walk?.12:1.25,half=r.w/2+sidewalk;
-      box(concrete,x,-.16,z,half*2,.6,length+.06,yaw);
+      // Hold the underside at -.46 m and leave the kerbs and rails in place.
+      const slabTop=underRaceRibbon(r,this.raceCoverage)?.06:.14;
+      box(concrete,x,(slabTop-.46)*.5,z,half*2,slabTop+.46,length+.06,yaw);
       const deck=lanaBridgeDeck(r);
       if(r.walk){
         const finish=deck?.surface??('tags' in r?(r.tags as {surface?:string}|undefined)?.surface:undefined);
@@ -340,9 +344,10 @@ export class InfrastructureLayer {
       // Use a flush shoulder on decks explicitly mapped without sidewalks.
       // A full-height curb would continue straight through exit slip roads.
       const shoulder=!r.walk&&'tags' in r&&(r.tags as {sidewalk?:string}|undefined)?.sidewalk==='no';
+      const edgeTop=shoulder?.156:.24;
       for(const side of [-1,1]){
-        if(!r.walk)box(shoulder?asphalt:paving,x+nx*side*(r.w/2+.64),shoulder?.148:.19,
-          z+nz*side*(r.w/2+.64),1.24,shoulder?.016:.1,length,yaw);
+        if(!r.walk)box(shoulder?asphalt:paving,x+nx*side*(r.w/2+.64),(edgeTop+slabTop)*.5,
+          z+nz*side*(r.w/2+.64),1.24,edgeTop-slabTop,length,yaw);
       }
       const river=WATER_PATHS.find(p=>p.line.some((b,i)=>i>0&&segmentDistance(x,z,p.line[i-1],b)<p.width/2+8));
       if(river?.lana)lanaCell=true;

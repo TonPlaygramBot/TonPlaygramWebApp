@@ -1,3 +1,4 @@
+import {underRaceRibbon,type RaceCoverage} from '../tirana-environment/raceBridgeBed';
 import {RoadExposure} from '../tirana-environment/RoadExposure';
 import {STREET_MOTTLE_GLSL} from './asphaltShoulder';
 import {applyCloseStreetScan,closeStreetRange} from './closeStreetScan';
@@ -650,6 +651,7 @@ export function applyStreetWeathering(material:T.MeshStandardMaterial,amount:num
 /** One surface owner for the complete city. Cheap asphalt reaches the horizon;
  * clipped pavements stream nearby within a CPU time budget. */
 export class UrbanRoadCells {
+ raceCoverage?:RaceCoverage;
  readonly group=new T.Group();
  private materials:EnvironmentMaterials;
  private cells:Map<string,Cell>;
@@ -792,7 +794,8 @@ export class UrbanRoadCells {
    const style=streetSurfaceStyle(r);
    // The full batch may overlap while the district finishes streaming.
    // Keep this temporary layer below the final asphalt.
-   appendStreetStrip(batch,ring,r.w,r.bridge?.15:.08,this.driveStyle(r,style),streetProjection(r,style));
+   const raisedBridge=r.bridge&&!underRaceRibbon(r,this.raceCoverage);
+   appendStreetStrip(batch,ring,r.w,raisedBridge?.15:.08,this.driveStyle(r,style),streetProjection(r,style));
   }
   if(batch.positions.length)return this.surfaceMesh(batch.positions,false,batch.styles,batch.indices);
  }
@@ -843,7 +846,8 @@ export class UrbanRoadCells {
      const record=roads[index],ring=roadRing(record,record.w,.06,this.bends);
      const r=reviewedSurface(record),style=streetSurfaceStyle(r);
      if(ring){const positions=r.walk?walk:drive;
-      const y=this.plazaContact?.(r,ring)?SQUARE_CONTACT_PATH_Y:r.bridge?.16:r.walk?.071:ROAD_LEVEL;
+      const raisedBridge=r.bridge&&!underRaceRibbon(r,this.raceCoverage);
+      const y=this.plazaContact?.(r,ring)?SQUARE_CONTACT_PATH_Y:raisedBridge?.16:r.walk?.071:ROAD_LEVEL;
       const lateral=r.walk&&style===20?pathAggregate(r):streetProjection(r,style);
       const packedStyle=r.walk?pavementFinish(r,style):this.driveStyle(r,style);
       const pieces=y!==SQUARE_CONTACT_PATH_Y?this.plazaContact?.split(r,[ring]):undefined;
