@@ -116,7 +116,13 @@ function bridgeFingers(human: HumanRig, rotation: THREE.Quaternion,
   }
   // Raise the thumb alongside the index base to form an open cue channel.
   const thumb = chainFor('Thumb');
-  const directions = precise
+  // On Turi the radial chain is long enough to fold back under the
+  // index with the standard bridge. Oppose it towards the shaft, then
+  // lift the pad. The subsequent skin fit still sets actual cue clearance.
+  const openThumb = precise && human.model?.userData.playerCharacterId === 'turi';
+  const directions = openThumb
+    ? [new THREE.Vector3(-.67, .74, .14), new THREE.Vector3(-.23, .93, -.28), new THREE.Vector3(-.08, .96, -.20)]
+    : precise
     ? [new THREE.Vector3(-0.62, 0.72, 0.30), new THREE.Vector3(0.45, 0.86, 0.03), new THREE.Vector3(0.50, 0.86, -0.015)]
     : [new THREE.Vector3(-0.68, 0.74, 0.30), new THREE.Vector3(-0.45, 0.90, -0.03), new THREE.Vector3(-0.20, 0.98, -0.015)];
   for (let i = 0; i < Math.min(3, thumb.length); i++) aimBone(thumb[i], thumb[i + 1], point(thumb[i]).add(directions[i].clone().normalize().applyQuaternion(rotation)));

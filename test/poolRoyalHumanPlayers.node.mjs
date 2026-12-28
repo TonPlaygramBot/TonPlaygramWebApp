@@ -406,7 +406,14 @@ test('Turi supports the actual Snooker shaft on the cloth at different elevation
       assert.ok(skin.min.z - cueBall.z > 2 * m.ballR, 'fingers stay behind the cue ball');
       const gap = bridgeCueClearance(human, { back: cueBack, tip: cueTip, radius: cueRadius });
       assert.ok(lift >= 0 && lift < .15 * m.ballR, 'finger pads touch the cloth');
-      checkTuriBridgePads(human, m.clothY, players.referenceScale * CFG.humanScale);
+      const unit = players.referenceScale * CFG.humanScale;
+      checkTuriBridgePads(human, m.clothY, unit);
+      const thumb = i => human.leftFingers.find(b => b.name.endsWith('Index' + i)).getWorldPosition(new THREE.Vector3());
+      // The exposed radial pad should rise alongside the shaft instead of
+      // curling back into the palm. This fixture is aligned down world -Z.
+      assert.ok(thumb(4).y - thumb(2).y > .008 * unit);
+      assert.ok(thumb(4).x > thumb(2).x);
+      assert.ok(Math.abs(thumb(4).x - cueTip.x) < .03 * unit);
       assert.ok(gap >= 0 && gap < .06 * m.ballR, 'the shaft is supported without crossing the hand');
       assert.ok(Math.abs(human.bones.leftHand.quaternion.length() - 1) < 1e-6);
     }
