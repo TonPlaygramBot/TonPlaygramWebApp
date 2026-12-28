@@ -312,3 +312,20 @@ it('uses the bounded flame pool on active contacts and frees it when the burn ex
   expect(fx['pools'][1].mesh.count).toBe(0);
   expect(pool.free.length).toBe(pool.capacity);
 });
+
+it('lands bounded crash fragments on the mapped floor at different frame rates',()=>{
+  for(const hz of [30,60,120]){
+    const {fx}=setup();
+    fx.consume([{id:77,kind:'crash',x:0,y:1,z:0,toX:0,toZ:0,severity:10}],()=>.2);
+    const pool=fx['pools'][2];
+    expect(pool.items).toHaveLength(6);
+    advance(fx,hz,hz);
+    for(const p of pool.items){
+      expect(p.p.y).toBeGreaterThanOrEqual(.2);
+      expect(p.settled).toBe(true);
+    }
+    advance(fx,hz,hz);
+    expect(pool.items).toHaveLength(0);
+    expect(pool.free).toHaveLength(pool.capacity);
+  }
+});

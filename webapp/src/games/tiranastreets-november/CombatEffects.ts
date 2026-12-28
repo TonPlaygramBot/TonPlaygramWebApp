@@ -20,7 +20,7 @@ type Fragment={phase:'fall'|'bounce'|'roll';remaining:number};
 type Particle = {
   p:T.Vector3;v:T.Vector3;age:number;life:number;size:number;spin:number;floor:number;kind:number;
   trace?:{from:T.Vector3;distance:number};rendered?:boolean;caseLength?:number;
-  landing?:Landing;settled?:boolean;flame?:boolean;finish?:Finish;fragment?:Fragment
+  landing?:Landing;settled?:boolean;roadDebris?:boolean;flame?:boolean;finish?:Finish;fragment?:Fragment
 };
 type Pool = {mesh:T.InstancedMesh;alpha:T.InstancedBufferAttribute;items:Particle[];free:Particle[];capacity:number};
 const flat=(_x:number,_z:number)=>0;
@@ -114,7 +114,7 @@ export class CombatEffects {
   private particle(kind:number,at:Point,v:Point,life:number,size:number,floor=0) {
     const pool=this.pools[kind],p=pool.free.pop()??pool.items.shift()!;
     p.p.set(at.x,at.y,at.z);p.v.set(v.x,v.y,v.z);p.age=0;p.life=life;p.size=size;p.spin=Math.random()*Math.PI*2;p.floor=floor;p.rendered=false;p.caseLength=undefined;
-    p.settled=false;p.finish=undefined;p.flame=false;
+    p.settled=false;p.roadDebris=false;p.finish=undefined;p.flame=false;
     if(p.fragment){p.fragment.phase='fall';p.fragment.remaining=-1;}
     pool.items.push(p);
     return p;
@@ -140,7 +140,7 @@ export class CombatEffects {
     const fleck=p.kind===3, clearance=p.size*(fleck?.8:.45);
     const f=p.fragment??={phase:'fall',remaining:-1};
     if(reduced){
-      if(fleck&&this.paving){
+      if((fleck||p.roadDebris)&&this.paving){
         const y=this.visibleFloor(p.p.x,p.p.z,0);
         if(Number.isFinite(y))p.floor=y;
       }
@@ -163,7 +163,7 @@ export class CombatEffects {
       if(f.remaining<0){
         // Look up the visible sidewalk at the expected landing, once per
         // descent. Other debris already has the contact surface's floor.
-        if(fleck&&this.paving){
+        if((fleck||p.roadDebris)&&this.paving){
           const time=fallTime(p.p.y-p.floor-clearance,p.v.y);
           const y=this.visibleFloor(p.p.x+p.v.x*time,p.p.z+p.v.z*time,0);
           if(Number.isFinite(y))p.floor=y;
@@ -308,7 +308,13 @@ export class CombatEffects {
       if(e.kind==='crash'){
         const {debris,dustRadius,kick}=roadCrashVisuals(e.severity,e.radius),ground=floor(e.x,e.z);
         if(dustRadius>0)this.dust(p,dustRadius,ground);
-        for(let i=0;i<debris;i++)this.particle(2,p,{x:(Math.random()-.5)*6*kick,y:Math.random()*3*kick,z:(Math.random()-.5)*6*kick},.65,.03,ground);
+        // Reuse the existing contact solver and GPU slots. A crash used
+        // to leave this pool on the generic free-fall path, below the road.
+        for(let i=0;i<debris;i++){
+          const angle=i*2.39996323+e.id, speed=(1.1+(i%4)*.68)*kick;
+          const v={x:Math.cos(angle)*speed,y:(.7+(i%5)*.45)*kick,z:Math.sin(angle)*speed};
+          this.particle(2,p,v,1.1+(i%3)*.14,.028+(i%4)*.005,ground).roadDebris=true;
+        }
       }
       if(e.kind==='fracture')this.demolition(p,e.radius||4,floor(e.x,e.z));
     }
@@ -388,7 +394,7 @@ export class CombatEffects {
       for(let i=pool.items.length-1;i>=0;i--){
         const p=pool.items[i],step=p.rendered||p.finish||k===3||k===6?dt:0;
         p.age+=step;
-        if(reduced&&(p.finish||k===6)&&!p.settled)p.age=p.life;
+        if(reduced&&(p.finish||p.roadDebris||k===6)&&!p.settled)p.age=p.life;
         // Visibility only limits GPU submissions. Every live slot ages, including
         // particles omitted by battery mode, so hidden effects cannot accumulate.
         p.rendered=true;
@@ -400,7 +406,7 @@ export class CombatEffects {
           pool.items.splice(i,1);pool.free.push(p);continue;
         }
         if(p.settled)continue;
-        if(k===3||p.finish&&(k===2||k===7)){
+        if(k===3||p.roadDebris||p.finish&&(k===2||k===7)){
           this.advanceFragment(p,step,reduced);
           continue;
         }
@@ -438,10 +444,10 @@ export class CombatEffects {
           this.transform.quaternion.setFromUnitVectors(this.trailUp,this.trailDirection);
           this.transform.scale.set(p.size,p.size,span.length);
         }
-        else if(p.finish){
+        else if(p.finish||p.roadDebris){
           if(p.settled)this.transform.rotation.set(-Math.PI/2,0,p.spin);
           else this.transform.rotation.set(p.spin,p.spin*.7,p.spin*.3);
-          const sliver=p.finish==='car'||p.finish==='glass';
+          const sliver=p.roadDebris||p.finish==='car'||p.finish==='glass';
           this.transform.scale.set(p.size*(sliver?1.45:1),p.size*.72,p.size*(sliver?.26:.7));
         }
         else{this.transform.rotation.set(p.spin,p.spin*.7,p.spin*.3);this.transform.scale.setScalar(p.size);}
