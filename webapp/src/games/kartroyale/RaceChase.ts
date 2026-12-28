@@ -5,6 +5,19 @@ import {LandingResponse} from './KartMotion';
 const clamp = (n:number, lo:number, hi:number) => Math.max(lo,Math.min(hi,n));
 const shortest = (yaw:number) => Math.atan2(Math.sin(yaw),Math.cos(yaw));
 
+/** Single lens budget, in vertical degrees. KartMotion already eases turbo. */
+export function raceLensGain(pace:number, boost:number, draft=0) {
+  return clamp(3*pace+1.25*boost-.65*draft,0,4.25);
+}
+
+/** Body-mounted eyes already inherit the full chassis travel. Let the neck
+ * absorb the sharpest part once, and ignore cosmetic travel on old snapshots. */
+export function cockpitHeave(r:Racer, height:number, sprung:boolean, reduced:boolean) {
+  const travel=Number.isFinite(height)?height:0;
+  const ride=!reduced && r.suspension ? clamp(travel*.62,-.045,.085) : 0;
+  return ride-(sprung?travel:0);
+}
+
 /** Read a chord of road ahead of the kart's own segment. Use metres, not
  * point counts, so sparsely sampled roads and the closing bend work alike.
  * Don't aim back at the centreline when a kart changes lanes. A stale
@@ -23,8 +36,8 @@ function nextBend(track:Track, r:Racer):number {
   const heading=Math.atan2(dx,dz);
   if (Math.hypot(r.x-x,r.z-z)>(a.width??track.width)*.64 ||
       Math.cos((r.velocityYaw??r.yaw)-heading)<.58) return 0;
-  // About half a second of driving plus the length of the camera boom.
-  let left=Math.min(31,7+r.speed*.58)-(1-u)*length;
+  // Give the boom time to lift before the driver starts turning.
+  let left=Math.min(36,8+r.speed*.72)-(1-u)*length;
   for(let j=1;left>0 && j<Math.min(n,48);j++){
     const p=points[(i+j)%n], q=points[(i+j+1)%n];
     const span=Math.hypot(q.x-p.x,q.z-p.z);
@@ -47,6 +60,7 @@ function nextBend(track:Track, r:Racer):number {
 export class RaceChase {
   private heading = 0;
   private turn = 0;
+  private slip = 0;
   private push = 0;
   private pace = 0;
   private tow = 0;
@@ -57,7 +71,11 @@ export class RaceChase {
   bank = 0;
   fovExtra = 0;
 
-  reset() { this.primed=false; }
+  reset() {
+    this.primed=false;
+    this.bank=this.fovExtra=0;
+    this.touchdown.reset();
+  }
 
   pose(eye:Vector3, target:Vector3, kart:Vector3, yaw:number, r:Racer, dt:number,
       boost:number, reduced:boolean, portrait:boolean, circuit?:Track) {
@@ -71,7 +89,7 @@ export class RaceChase {
       ? clamp(shortest(r.velocityYaw-yaw),-.56,.56)*forward : 0;
     const acceleration = reduced ? 0 : clamp((r.acceleration||0)/32,-1,1);
     const jump = reduced ? 0 : clamp(r.jumpHeight||0,0,2.8);
-    const surge = reduced ? 0 : clamp(boost,0,1);
+    const surge = reduced ? 0 : clamp(boost,0,1)*forward;
     const bend = circuit && !reduced ? nextBend(circuit,r) : 0;
     if(cut)this.touchdown.reset(r.landingImpact);
     const land=this.touchdown.sample(r,step,reduced);
@@ -82,6 +100,7 @@ export class RaceChase {
     const tow=reduced ? 0 : clamp((r.slipstream||0)/1.5,0,1)*speed;
     this.tow += (tow-this.tow)*smooth;
     this.turn += (turn-this.turn)*smooth;
+    this.slip += (slip-this.slip)*smooth;
     this.push += (acceleration-this.push)*smooth;
     this.bend += (bend-this.bend)*smooth;
     this.airborne += (jump-this.airborne)*smooth;
@@ -89,7 +108,7 @@ export class RaceChase {
     // of the orbit lag once steering starts. Keep the kart's nose visible
     // when it slides across its actual direction of travel.
     const lead=clamp(this.turn*.105+this.bend*.21,-.22,.22);
-    const angle = yaw+slip*.27+lead;
+    const angle = yaw+this.slip*.22+lead;
     const delta=shortest(angle-this.heading);
     this.heading=angle-(cut || Math.abs(delta)>1.2 ? 0 :
       clamp(delta*Math.exp(-step*11),-.14,.14));
@@ -100,19 +119,23 @@ export class RaceChase {
     const corner=clamp(Math.abs(this.bend)*1.4+Math.abs(this.turn)*.45,0,1);
     const straight=this.pace*(1-corner);
     const braking=Math.max(0,-this.push);
-    const boom=(portrait?6.85:6.35)+.72*corner+.52*surge+.29*this.push-.38*this.tow;
-    const height=(portrait?3.05:2.9)-.51*straight-.12*this.push+.66*corner+.13*braking
+    // Shorten the boom as the lens widens. A long pullback on top of the
+    // wider lens made the rear axle shrink by a fifth at full throttle.
+    const boom=(portrait?6.85:6.35)-.24*this.pace+.06*surge+.09*this.push-.14*this.tow;
+    const height=(portrait?3.05:2.9)-.72*straight-.08*this.push+.21*corner+.09*braking
       -.54*this.airborne-.19*land;
     eye.set(kart.x-Math.sin(this.heading)*boom,kart.y+height,kart.z-Math.cos(this.heading)*boom);
 
-    const look = this.heading+clamp(shortest(yaw-this.heading)+this.turn*.15+this.bend*.315,
+    // Aim farther into the travel direction than the boom turns. This keeps
+    // the nose and the exit distinct while countersteering.
+    const look = this.heading+clamp(shortest(yaw-this.heading)+this.slip*.42+this.turn*.15+this.bend*.315,
       portrait?-.12:-.21,portrait?.12:.21);
     // The lens rides less of the jump than the kart. Keep the horizon
     // stable and the landing patch in frame while the chassis pitches over.
-    const reach=5.6+this.pace*3.3-2.25*corner;
-    target.set(kart.x+Math.sin(look)*reach,kart.y+1.02-.68*this.airborne-.06*land,
+    const reach=5.6+this.pace*3.3-3.05*corner;
+    target.set(kart.x+Math.sin(look)*reach,kart.y+1.02-.29*corner-.68*this.airborne-.06*land,
       kart.z+Math.cos(look)*reach);
-    this.bank=this.turn*.013;
-    this.fovExtra=surge*4.1+straight*1.7+corner*(portrait?3:1.5)-this.tow*1.6;
+    this.bank=this.turn*.008;
+    this.fovExtra=raceLensGain(this.pace,surge,this.tow);
   }
 }

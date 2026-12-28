@@ -1,6 +1,6 @@
 import type { Frame } from './renderer';
 import type { Racer } from './simulation.mjs';
-import { racingPuddleWater, racingRearWheelContacts } from './raceWetContact.mjs';
+import { racingPuddleWater, racingRearWheelContacts, racingSprayEnergy, racingTyreSlip, racingTyresDown } from './raceWetContact.mjs';
 import { kartTrackMix } from './kartSoundMix.mjs';
 
 const finite = (n: number | undefined) => n && Number.isFinite(n) ? n : 0;
@@ -39,12 +39,24 @@ export function motorWave(ctx: BaseAudioContext, family: Motor) {
   return ctx.createPeriodicWave(real, imaginary);
 }
 
-/** Keep the sound tied to the same two contact patches as the tyre spray. */
-function puddles(player: Racer) {
-  const wheels = racingRearWheelContacts(player);
-  if (!wheels) return 0;
-  return Math.max(racingPuddleWater(wheels[0].x, wheels[0].z),
-    racingPuddleWater(wheels[1].x, wheels[1].z));
+/** The contact samples are ordered right, left in the forward camera. */
+export function wetTyreMix(player:Racer, depth?:Frame['wetDepth']) {
+  const speed=Math.abs(finite(player.speed));
+  const grounded=racingTyresDown(player);
+  const fallback=depth ? null : racingRearWheelContacts(player,racingPuddleWater);
+  const spraying=grounded && speed>=6;
+  const right=spraying ? depth?.[0] ?? fallback?.[0].depth ?? 0 : 0;
+  const left=spraying ? depth?.[1] ?? fallback?.[1].depth ?? 0 : 0;
+  const slip=racingTyreSlip(player);
+  const a=racingSprayEnergy(speed,right,slip), b=racingSprayEnergy(speed,left,slip);
+  const pace=grounded ? unit(speed/42) : 0;
+  return {
+    water:Math.max(right,left),
+    splash:.18*Math.hypot(a,b),
+    splashPan:.64*(a-b)/Math.max(.1,a+b),
+    film:.042*pace,
+    gritHz:2400+pace*1300-700*Math.max(a,b)
+  };
 }
 
 export function driveMix(frame: Frame, player?: Racer) {
@@ -60,12 +72,15 @@ export function driveMix(frame: Frame, player?: Racer) {
   // The last part of a shift feeds the exhaust back in. Revs on the
   // starting grid raise intake pressure even though the wheels are locked.
   const shift = electric ? 0 : unit(finite(frame.powertrain?.shift) / .085);
-  const load = !enabled ? 0 : running ? gas * (1 - .76 * shift) : electric ? 0 : gas * .64;
+  const demand = gas * (player?.braking ? .12 : 1 + .13 * unit(finite(player?.acceleration)/20));
+  const load = !enabled ? 0 : running ? demand * (1 - .76 * shift) : electric ? 0 : gas * .64;
   const surge = running && (!!player?.boosting || frame.turbo > 0);
   const draft = unit(finite(frame.slipstream) / 1.5);
-  const contact = running && !frame.airborne && speed > .2;
+  const contact = running && !frame.airborne && speed > .2 && (!player || racingTyresDown(player));
   const wet = contact && frame.wetRoad;
-  const water = wet && player ? puddles(player) : 0;
+  const spray = wet && player ? wetTyreMix(player,frame.wetDepth) : undefined;
+  const water = spray?.water ?? 0;
+  const slip = contact && player ? racingTyreSlip(player) : 0;
   const roughness = contact ? unit(finite(player?.bumpImpact)) : 0;
   const bed = kartTrackMix(frame, running);
   const braking = contact && player?.braking ? unit(speed / 14) : 0;
@@ -76,6 +91,7 @@ export function driveMix(frame: Frame, player?: Racer) {
     : .057 + .104 * load + rpm * .000002;
   return {
     running, family, surge, water, pace, pitch,
+    splash:spray?.splash ?? 0, splashPan:spray?.splashPan ?? 0,
     engine: enabled ? engine * (running ? 1 : .65) : 0,
     filter: electric ? 1450 : (family === 'touring' ? 330 : 450) + .064 * rpm + load * 1240,
     flutter: electric ? 0 : 4 + 17 * (1 - unit(rpm / 5600)),
@@ -87,11 +103,11 @@ export function driveMix(frame: Frame, player?: Racer) {
     windHz: 235 + 650 * pace + (surge ? 480 : 0),
     wind: bed.air * (.72 + .83 * pace) * (1 - draft * .44) + (surge ? .071 : 0),
     roadHz: bed.roadHz * (1 + (wet ? .38 : 0) - roughness * .34),
-    rolling: bed.rolling + roughness * .085,
-    gritHz: wet ? 2400 + pace * 1300 : bed.gritHz,
-    grit: bed.grit + (wet ? .042 * pace + .115 * water : 0),
-    tireHz: bed.tireHz * (1 - .19 * unit(finite(frame.tireSlip))),
-    tireQ: bed.tireQ, tire: bed.tire * (wet ? .72 : 1)
+    rolling: contact ? bed.rolling + roughness * .085 : 0,
+    gritHz: spray?.gritHz ?? bed.gritHz,
+    grit: contact ? bed.grit + (spray ? spray.film + spray.splash : 0) : 0,
+    tireHz: bed.tireHz * (1 - .19 * Math.max(slip,unit(finite(frame.tireSlip)))),
+    tireQ: bed.tireQ, tire: contact ? Math.max(bed.tire,.14*slip) * (wet ? .72-.34*water : 1) : 0
   };
 }
 
@@ -121,11 +137,15 @@ export function rivalMix(player: Racer, rival: Racer) {
   const rush = .22 * sweep * proximity ** 2 * unit(1 - Math.abs(height) / 3);
   const brightness = family === 'electric' ? 1.4 : family === 'touring' ? 3.2
     : family === 'cross' ? 4.8 : 6.4;
+  const lateral=-dx*cos+dz*sin, ahead=dx*sin+dz*cos;
+  // A moving rival fades behind the listener after a pass, while a rival
+  // approaching from behind stays audible before it draws alongside.
+  const behind=unit(-ahead/15)*unit(-closing/8);
   return {
-    pan: clampPan((-dx * cos + dz * sin) / Math.max(2.5, distance * .62)),
+    pan: lateral / Math.hypot(1.6,lateral,.55*ahead,height),
     pitch: pitch * (1 + .14 * clampPan(closing / 34)),
     rush, rushHz: 570 + 630 * proximity + 420 * clampPan(closing / 20),
     cutoff: 165 + pitch * brightness * (.54 + .46 * unit(finite(rival.throttle))),
-    volume: .066 * unit(1 - distance / 38) ** 2 * unit(Math.abs(speed) / 6)
+    volume: .066 * unit(1 - distance / 38) ** 2 * unit(Math.abs(speed) / 6) * (1-.52*behind)
   };
 }

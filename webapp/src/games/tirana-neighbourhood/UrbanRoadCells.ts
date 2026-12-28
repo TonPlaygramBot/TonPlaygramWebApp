@@ -1,3 +1,4 @@
+import {RoadExposure} from '../tirana-environment/RoadExposure';
 import {STREET_MOTTLE_GLSL} from './asphaltShoulder';
 import {applyCloseStreetScan,closeStreetRange} from './closeStreetScan';
 import {SidewalkTreeSoil,isTreeSoilPavement} from './sidewalkTreeSoil';
@@ -47,7 +48,7 @@ function settlePathAsphaltScan(scan:PathAsphaltScan,key:'map'|'normalMap'|'rough
  scan[key].value=texture;
  scan.ready.value=scan.map.value&&scan.normalMap.value&&scan.roughnessMap.value?1:0;
 }
-export function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pavement=false,reviewStreetFinish=false,treeRim=false,pathScan?:PathAsphaltScan,closeRange?:{value:number}){
+export function applyStreetWeathering(material:T.MeshStandardMaterial,amount:number,pavement=false,reviewStreetFinish=false,treeRim=false,pathScan?:PathAsphaltScan,closeRange?:{value:number},exposure?:RoadExposure){
  material.onBeforeCompile=(shader,renderer)=>{
   // A known asphalt walkway must not inherit a concrete paving map. Reuse
   // the already resident road scan only on renderers with ample sampler space.
@@ -556,10 +557,11 @@ export function applyStreetWeathering(material:T.MeshStandardMaterial,amount:num
     if(concreteRoad||compactedRoad)
      roughnessFactor=roughness*(concreteRoad?.92:1.);`);
    shader.fragmentShader=warpAsphaltUV(shader.fragmentShader,T.ShaderChunk,'vUrbanSurface','vStreetBands');
+   exposure?.bind(shader);
   }
   if(closeRange&&!treeRim)applyCloseStreetScan(shader,renderer,pavement,closeRange);
  };
- material.customProgramCacheKey=()=> `tirana-shared-street-weathering-${pavement?'v20-curb-relief':'v18'}-${pavement?'pavement':'asphalt'}-${Number(reviewStreetFinish)}-${Number(treeRim)}${pavement&&!treeRim&&pathScan?'-shared-asphalt-path-v1':''}${closeRange?(pavement?'-close-scan-v2':'-close-scan-v3'):''}${pavement?'-kerb-foot-v1-coping-v1':''}`;
+ material.customProgramCacheKey=()=> `tirana-shared-street-weathering-${exposure?'exposure-':''}${pavement?'v20-curb-relief':'v18'}-${pavement?'pavement':'asphalt'}-${Number(reviewStreetFinish)}-${Number(treeRim)}${pavement&&!treeRim&&pathScan?'-shared-asphalt-path-v1':''}${closeRange?(pavement?'-close-scan-v2':'-close-scan-v3'):''}${pavement?'-kerb-foot-v1-coping-v1':''}`;
 }
 
 /** One surface owner for the complete city. Cheap asphalt reaches the horizon;
@@ -597,6 +599,7 @@ export class UrbanRoadCells {
  setSurfaceDetail(preset:'battery'|'balanced'|'high'){
   if(!this.dead)this.closeRange.value=closeStreetRange(preset);
  }
+ readonly exposure=new RoadExposure();
  private asphalt=new T.MeshStandardMaterial({color:0x777b78,roughness:URBAN_ASPHALT.roughness,metalness:URBAN_ASPHALT.metalness});
  get aerialLightingSurface(){return this.asphalt;}
  private pavement=new T.MeshStandardMaterial({color:0xb5afa3,roughness:.92});
@@ -607,7 +610,7 @@ export class UrbanRoadCells {
   this.materials=new EnvironmentMaterials(loadTextures, true);this.materials.apply(this.pavement,'concrete_pavement');this.asphalt.userData.environmentSurface=true;
   this.asphalt.userData.environmentRoad=true;this.asphalt.normalScale.setScalar(URBAN_ASPHALT.normalStrength);
   const range=loadTextures&&reviewStreetFinish?this.closeRange:undefined;
-  applyStreetWeathering(this.asphalt,.31,false,reviewStreetFinish,false,undefined,range);
+  applyStreetWeathering(this.asphalt,.31,false,reviewStreetFinish,false,undefined,range,range?this.exposure:undefined);
   applyStreetWeathering(this.pavement,.22,true,reviewStreetFinish,false,loadTextures?this.pathAsphaltScan:undefined,range);
   this.cells=splitRoadCells(WORLD.roads,240,this.bends);this.group.name='Tirana:streamed-road-cells';
   // Index source records only. Tessellating every road in the region here used

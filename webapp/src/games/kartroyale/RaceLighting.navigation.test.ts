@@ -1,7 +1,7 @@
 // @vitest-environment node
 import * as T from 'three';
 import {expect,it,vi} from 'vitest';
-import {RaceSky,trackRaceSun,setShadowQuality} from './RaceLighting';
+import {garageProbe,RaceSky,trackRaceSun,setShadowQuality} from './RaceLighting';
 import {RacePresentation} from './RacePresentation';
 import {createRacingRoadside} from './RacingRoadside';
 import {makeTrack} from './simulation.mjs';
@@ -10,7 +10,8 @@ import {ROAD_SURFACE_Y} from './roadFeel.mjs';
 it('filters one small outdoor probe per weather, releases stale probes and restores the right sky',()=>{
   const scene=new T.Scene(),sky=new RaceSky();
   scene.fog=new T.FogExp2(0xffffff,.0017);
-  const renderer={toneMapping:T.ACESFilmicToneMapping,toneMappingExposure:.96} as T.WebGLRenderer;
+  const renderer={toneMapping:T.ACESFilmicToneMapping,toneMappingExposure:.96,
+    extensions:{has:(name:string)=>name==='EXT_color_buffer_float'}} as T.WebGLRenderer;
   const targets=Array.from({length:4},()=>new T.WebGLRenderTarget(1,1));
   const clean=targets.map(t=>vi.spyOn(t,'dispose'));
   let i=0;
@@ -49,6 +50,59 @@ it('filters one small outdoor probe per weather, releases stale probes and resto
   expect(bake).toHaveBeenCalledTimes(4);
   for(const spy of clean)expect(spy).toHaveBeenCalledTimes(1);
   garage.dispose();
+});
+
+it('skips unsupported and Performance probes, then restores just the active weather',()=>{
+  const scene=new T.Scene(),sky=new RaceSky();
+  let supported=false;
+  const renderer={extensions:{has:(name:string)=>supported&&name==='EXT_color_buffer_half_float'}} as T.WebGLRenderer;
+  const target=new T.WebGLRenderTarget(1,1);
+  const bake=vi.spyOn(sky as any,'bake').mockReturnValue(target);
+  const dispose=vi.spyOn(target,'dispose');
+  expect(garageProbe(renderer)).toBeUndefined();
+  sky.enter(scene,renderer,'dry');
+  expect(scene.environment).toBeNull();
+  expect(scene.children).toContain(sky.dome);
+  supported=true;
+  sky.enter(scene,renderer,'rain','performance');
+  sky.enter(scene,renderer,'night','performance');
+  sky.restore(scene,renderer);
+  expect(bake).not.toHaveBeenCalled();
+  expect(sky.dome.material.uniforms.night.value).toBe(1);
+  sky.update(15,true,false);
+  sky.setQuality(scene,renderer,'high');
+  sky.setQuality(scene,renderer,'auto');
+  expect(sky.dome.material.uniforms.time.value).toBe(15);
+  expect(bake).toHaveBeenCalledOnce();
+  expect(scene.environment).toBe(target.texture);
+  sky.setQuality(scene,renderer,'performance');
+  expect(scene.environment).toBeNull();
+  expect(dispose).toHaveBeenCalledOnce();
+  sky.dispose(scene);
+  expect(dispose).toHaveBeenCalledOnce();
+});
+
+it('restores renderer state when filtering the garage fails',()=>{
+  const surface=new T.WebGLRenderTarget(1,1);
+  const renderer={extensions:{has:()=>true},xr:{enabled:true},autoClear:true,compile:vi.fn(),
+    toneMapping:T.ACESFilmicToneMapping,getRenderTarget:()=>surface,
+    getActiveCubeFace:()=>2,getActiveMipmapLevel:()=>1,setRenderTarget:vi.fn()} as unknown as T.WebGLRenderer;
+  const warn=vi.spyOn(console,'warn').mockImplementation(()=>{});
+  const capture=vi.spyOn(T.PMREMGenerator.prototype,'fromScene').mockImplementation(()=>{
+    renderer.xr.enabled=false;renderer.autoClear=false;renderer.toneMapping=T.NoToneMapping;
+    throw Error('out of target memory');
+  });
+  try{
+    expect(garageProbe(renderer)).toBeUndefined();
+    expect(capture).toHaveBeenCalledOnce();
+    expect(renderer.setRenderTarget).toHaveBeenCalledWith(surface,2,1);
+    expect(renderer.xr.enabled&&renderer.autoClear).toBe(true);
+    expect(renderer.toneMapping).toBe(T.ACESFilmicToneMapping);
+  }finally{
+    capture.mockRestore();
+    warn.mockRestore();
+    surface.dispose();
+  }
 });
 
 it('keeps the sun fixed in light space, resizes shadows once and frees them in Performance',()=>{

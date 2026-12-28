@@ -2,7 +2,8 @@ import * as T from 'three';
 import { describe, expect, it } from 'vitest';
 import { RaceEffects } from './raceEffects';
 import { KartGround, fittedAxles } from './KartGround';
-import type { Racer } from './simulation.mjs';
+import { attachRaceRainRoad } from './RaceRainRoad';
+import type { Racer, Track } from './simulation.mjs';
 import type { KartMotion } from './KartMotion';
 
 const state = (extra:Partial<Racer> = {}) => ({
@@ -21,15 +22,62 @@ describe('Racing rear-wheel contact presentation',()=>{
       const haze=fx.group.children.find(o=>o instanceof T.Points) as T.Points;
       const opacity=haze.geometry.getAttribute('opacity');
       for(const r of [
-        state(),state({drifting:true,velocityYaw:.5}),state({drifting:true,velocityYaw:.55,driftCharge:10}),
+        state(),state({drifting:true}),state({drifting:true,velocityYaw:.5}),state({drifting:true,velocityYaw:.55,driftCharge:10}),
         state({boosting:true}),state({kartId:'photon',boosting:true})
       ]){
         fx.clear();
         for(let tick=0;tick<10;tick++)fx.update(1/60,[r],visuals,r.id,false);
         expect(debris.count).toBe(0);
-        expect(Array.from(opacity.array).some(value=>value>0)).toBe(r.drifting||r.boosting);
+        const kind=haze.geometry.getAttribute('kind');
+        expect(Array.from(opacity.array).some((value,i)=>value>0&&kind.getX(i)===0)).toBe(!!r.velocityYaw);
+        expect(Array.from(opacity.array).some((value,i)=>value>0&&kind.getX(i)===1)).toBe(r.boosting&&r.kartId!=='photon');
       }
     } finally {fx.dispose();}
+  });
+
+  it('limits the procedural water field to the actual asphalt triangles',()=>{
+    const track={width:4,points:[{x:0,z:0},{x:0,z:24},{x:24,z:24},{x:24,z:0}]} as Track;
+    const material=new T.MeshStandardMaterial();
+    try{
+      const {sampleWater}=attachRaceRainRoad(material,track);
+      expect(sampleWater(9.86,.9)).toBeGreaterThan(.9);
+      expect(sampleWater(-2994.2,-154.1)).toBe(0);
+    }finally{material.dispose();}
+  });
+
+  it('samples the four fitted contacts once, spraying and marking only the matching sides',()=>{
+    const samples:number[][]=[];
+    const water=(x:number,z:number)=>{samples.push([x,z]);return x<4?1:0;};
+    const ground=new KartGround('rain',water),axles=fittedAxles([]);
+    const fx=new RaceEffects(new T.PerspectiveCamera()),visual=new T.Group();
+    const r=state({drifting:true,velocityYaw:.45});
+    const motion={lift:0,tumble:0,wheelTravel:[0,0,0,.05],deckPitch:0,leftSteer:0,rightSteer:0} as KartMotion;
+    axles[2].x=.72;axles[3].x=-.48;
+    try{
+      for(let i=0;i<3;i++){
+        visual.position.set(4,2.13,8+i*.3);
+        ground.begin();ground.add(r,visual,axles,motion,true,false);ground.end();
+        fx.update(.05,[r],visuals,r.id,false,water,ground.patches);
+      }
+      expect(samples).toHaveLength(12);
+      expect(samples.slice(0,4)).toEqual(axles.map(a=>[4+a.x,8+a.z]));
+      expect(ground.rubber.count).toBe(2);
+      const matrix=new T.Matrix4();
+      ground.rubber.getMatrixAt(0,matrix);
+      expect(matrix.elements[12]).toBeCloseTo(4.72);
+      const {position,kind,opacity}=(fx.group.children[0] as T.Points).geometry.attributes;
+      const alive=Array.from({length:opacity.count},(_,i)=>i).filter(i=>opacity.getX(i)>0);
+      const waterDrops=alive.filter(i=>kind.getX(i)===3),dust=alive.filter(i=>kind.getX(i)===0);
+      expect(waterDrops.length).toBeGreaterThan(0);
+      expect(dust.length).toBeGreaterThan(0);
+      expect(waterDrops.every(i=>position.getX(i)<3.52 && position.getY(i)>2.17)).toBe(true);
+      expect(dust.every(i=>position.getX(i)>4.7)).toBe(true);
+    }finally{
+      fx.dispose();
+      for(const mesh of [ground.shade,ground.rubber,ground.brakeSpill!]){
+        mesh.material.map?.dispose();mesh.geometry.dispose();mesh.material.dispose();mesh.dispose();
+      }
+    }
   });
 
   it('keeps real bumper impacts as short contact-localized fragments instead of a rolling trail',()=>{
@@ -65,8 +113,10 @@ describe('Racing rear-wheel contact presentation',()=>{
       expect(ground.shade.count).toBe(5);
       expect(ground.rubber.count).toBe(0);
       frame(1,{drifting:true});frame(2,{drifting:true});
+      expect(ground.rubber.count).toBe(0);
+      frame(2,{drifting:true,velocityYaw:.34});frame(3,{drifting:true,velocityYaw:.34});
       expect(ground.rubber.count).toBe(2);
-      frame(3,{drifting:true,airborne:true});
+      frame(4,{drifting:true,velocityYaw:.34,airborne:true});
       expect(ground.rubber.count).toBe(2);
     } finally {
       for(const mesh of [ground.shade,ground.rubber]){

@@ -512,6 +512,57 @@ it('mounts the optional line on the live city sprint and hides it on a missed ga
  expect(mesh.parent).toBeNull();
 },60000);
 
+it('shares the capped lens across cuts and live frames and freezes the paused camera',()=>{
+ game.startLocal(game.track.id,'pro');
+ const r=game.racers[0],v=game.visuals.get(r.id);
+ Object.assign(r,{speed:48,yawRate:1,velocityYaw:r.yaw+.35});
+ game.rigs.set(v,{motion:{boost:1,height:0}});
+ game.snapCamera();
+ expect(game.camera.fov).toBe(64.25);
+ game.placeKartCamera(v,r,1/60);
+ expect(game.camera.fov).toBe(64.25);
+ const pose=game.camera.position.clone(),rotation=game.camera.quaternion.clone();
+ game.rigs.delete(v);
+ game.pause(true);
+ advance(.5);
+ expect(game.camera.position).toEqual(pose);
+ expect(game.camera.quaternion.equals(rotation)).toBe(true);
+ expect(game.camera.fov).toBe(64.25);
+ game.pause(false);
+ expect([game.chase.bank,game.chase.fovExtra]).toEqual([0,0]);
+ game.reducedMotion=true;
+ game.snapCamera();
+ expect([game.camera.fov,game.chase.bank]).toEqual([60,0]);
+});
+
+it('rides actual suspension once in either eye mount and keeps cockpit pitch fixed',()=>{
+ game.startLocal(game.track.id,'pro');
+ const r=game.racers[0],v=game.visuals.get(r.id);
+ const body=new T.Group(),eyeMount=new T.Group(),motion={height:0,boost:1};
+ v.add(body);body.add(eyeMount);eyeMount.position.y=1;
+ game.rigs.set(v,{motion,body,eyeMount,driverEye:new T.Vector3(0,1,0)});
+ Object.assign(r,{speed:48,suspension:{height:0}});
+ game.setCameraMode('driver');
+ const level=game.camera.getWorldDirection(new T.Vector3()),baseY=game.camera.position.y;
+ game.motionTime+=.35;
+ game.placeKartCamera(v,r,1/30);
+ expect(game.camera.position.y).toBe(baseY);
+ body.position.y=motion.height=.08;
+ game.placeKartCamera(v,r,1/60);
+ const lifted=game.camera.position.y;
+ expect(lifted).toBeGreaterThan(baseY);
+ expect(lifted).toBeLessThan(baseY+motion.height);
+ expect(game.camera.getWorldDirection(new T.Vector3()).distanceTo(level)).toBeLessThan(1e-8);
+ v.add(eyeMount);
+ game.placeKartCamera(v,r,1/120);
+ expect(game.camera.position.y).toBeCloseTo(lifted);
+ game.reducedMotion=true;
+ game.placeKartCamera(v,r,1/60);
+ expect(game.camera.position.y).toBe(baseY);
+ expect(game.camera.fov).toBe(96);
+ game.rigs.delete(v);
+});
+
 it('presents a recovered kart and its chase camera at the new pose on the very first rendered frame',()=>{
  game.startLocal('tirana-prokop-mima','pro');
  game.countdown=0;game.state='racing';

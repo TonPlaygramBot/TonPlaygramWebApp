@@ -138,7 +138,7 @@ test('whole-kart lift and pitch leave the axle springs free to unload, compress 
 
 test('rear traces diverge in a turn, stop in flight, break across resets and stay in the fixed pool',()=>{
   const road=new KartGround(),motion=new KartMotion(),visual=new T.Group();
-  const axles=fittedAxles([]), r=racer({drifting:true});
+  const axles=fittedAxles([]), r=racer({drifting:true,velocityYaw:.3});
   visual.position.y=.13;
   function draw(low=false){
     road.begin();

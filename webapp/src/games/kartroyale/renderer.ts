@@ -22,7 +22,7 @@ import { LudoImpactVisuals } from '../tiranastreets-november/LudoImpactVisuals';
 import { getRaceItemCues, type RaceItemCues } from './raceItems.mjs';
 import { KartExhaust, combustionKart } from './KartExhaust';
 import { fittedAxles, KartGround } from './KartGround';
-import { RaceChase } from './RaceChase';
+import { RaceChase, cockpitHeave, raceLensGain } from './RaceChase';
 import { detachRaceScenery } from './sceneryReset.mjs';
 import { createKartStage, placeGarageCamera } from './KartStage';
 import * as T from 'three';
@@ -59,12 +59,11 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { isMilitaryVehicle } from './militaryVehicleCatalog.mjs';
 import { KART_ASSETS, cockpitStyle, COCKPIT_URL } from './vehicleAssetConfig.mjs';
 import { loadRacingKartScene, loadRaceModel, loadRacingTuri, raceRigLoads } from './loadRacingKartAsset';
-import {RaceSky,setShadowQuality,trackRaceSun} from './RaceLighting';
+import {RaceSky,garageProbe,setShadowQuality,trackRaceSun} from './RaceLighting';
 import { RacePresentation, type Quality } from './RacePresentation';
 import { defaultKartForSlot } from './vehicleCatalog.mjs';
 import { prepareVehicleAsset } from './vehicleAssetAdapter';
 import { applyRacingKartFinish, bindTyreSpin } from './kartSurfaceFinish.mjs';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
   STEP,
   RACE_LIMIT,
@@ -86,6 +85,7 @@ import {attachRaceRainRoad} from './RaceRainRoad';
 import {raceWeatherFromSearch,useRainRoad,type RaceWeather} from './raceRainProfile.mjs';
 import { TiranaScenery } from './tiranaScenery';
 import { RaceEffects } from './raceEffects';
+import { RoadExposure } from '../tirana-environment/RoadExposure';
 import { applyRaceAsphalt, createRaceSurfaceGeometry } from './RaceSurface';
 import { refineSurface } from '../tirana-east/refineSurface';
 import { createBoostPadLayer } from './BoostPadLayer';
@@ -143,6 +143,7 @@ export interface Frame {
   lapGhost?:boolean;
   airborne?:boolean;
   wetRoad?:boolean;
+  wetDepth?:readonly [number,number];
   landingImpact?:number;
   tireSlip?:number;
   cityJob?:CityJobState;
@@ -302,7 +303,6 @@ export class KartRenderer {
   private kartModels = new Map<string, T.Group>();
   private kartLowModels = new Map<string, T.Group>();
   private cockpitModels = new Map<string,T.Group>();
-  private cockpitForward = new T.Vector3();
   private kartId = 'apex';
   private startGate?: RaceStartGate;
   private scenery: TiranaScenery | null = null;
@@ -367,6 +367,7 @@ export class KartRenderer {
   private frames = 0;
   private fps = 60;
   private quality: Quality = 'auto';
+  private readonly roadExposure = new RoadExposure();
   private readonly presentation = new RacePresentation();
   private disposed = false;
   private observer: ResizeObserver;
@@ -375,11 +376,13 @@ export class KartRenderer {
   private cameraTarget = new T.Vector3();
   private lookTarget = new T.Vector3();
   private resetPresentation() {
+    this.roadExposure.reset();
     this.presentation.resetWindow();
     this.frames = 0;
     this.fpsAt = performance.now();
   }
   private visibility = () => {
+    this.chase.reset();
     this.resetPresentation();
     this.last = performance.now();
     this.accumulator = 0;
@@ -404,22 +407,13 @@ export class KartRenderer {
     if (this.disposed || !this.graphicsPaused) return;
     // Three reinitializes GPU state; the generated environment contents
     // are not source textures, so regenerate them after the context returns.
-    const pmrem = new T.PMREMGenerator(this.renderer), room = new RoomEnvironment();
-    try {
-      this.environment = pmrem.fromScene(room, 0.04);
-      this.scene.environment = this.environment.texture;
-    } catch {
-      // Ordinary scene assets may still be available, even if IBL generation
-      // failed. Keep the race and let direct lighting render it.
-      this.scene.environment = null;
-    } finally {
-      room.dispose();
-      pmrem.dispose();
-    }
+    this.environment=garageProbe(this.renderer);
+    this.scene.environment=this.environment?.texture??null;
     this.resetPresentation();
     this.last = performance.now();
     this.accumulator = 0;
-    this.raceSky?.restore(this.scene,this.renderer);
+    this.chase.reset();
+    this.raceSky?.restore(this.scene,this.renderer,this.quality);
     this.graphicsPaused = false;
     this.onError('');
   };
@@ -427,7 +421,8 @@ export class KartRenderer {
     private host: HTMLElement,
     private onFrame: (frame: Frame) => void,
     private onFinish: (r: Result) => void,
-    private onError: (s: string) => void
+    private onError: (s: string) => void,
+    private onWetContact?: (player:Racer,depth:readonly [number,number]) => void
   ) {
     this.renderer = createWebGLRenderer();
     this.renderer.outputColorSpace = T.SRGBColorSpace;
@@ -445,12 +440,8 @@ export class KartRenderer {
       this.contextLost
     );
     this.renderer.domElement.addEventListener('webglcontextrestored', this.contextRestored);
-    const pmrem = new T.PMREMGenerator(this.renderer),
-      room = new RoomEnvironment();
-    this.environment = pmrem.fromScene(room, 0.04);
-    room.dispose();
-    pmrem.dispose();
-    this.scene.environment = this.environment.texture;
+    this.environment=garageProbe(this.renderer);
+    this.scene.environment=this.environment?.texture??null;
     this.scene.add(this.skyFill);
     this.shadow = new T.DirectionalLight(0xffefd2, 4);
     this.shadow.castShadow = true;
@@ -791,6 +782,7 @@ export class KartRenderer {
   }
   setQuality(q: Quality) {
     this.quality = q;
+    if(!this.graphicsPaused)this.raceSky?.setQuality(this.scene,this.renderer,q);
     this.renderer.shadowMap.enabled = q !== 'performance';
     setShadowQuality(this.shadow,q,this.renderer.capabilities.maxTextureSize);
     this.cityAt = 0;
@@ -810,6 +802,7 @@ export class KartRenderer {
     this.resetPresentation();
   }
   showGarage() {
+    this.chase.reset();
     this.state = 'garage';
     if (this.ready) this.setKart(this.kartId);
     this.captainDuel = false;
@@ -969,8 +962,8 @@ export class KartRenderer {
     const surface = new T.Mesh(geo, new T.MeshStandardMaterial({color:surfaceColor(track),map:this.roadMaps[0],normalMap:this.roadMaps[1],roughnessMap:this.roadMaps[2],roughness:URBAN_ASPHALT.roughness,metalness:URBAN_ASPHALT.metalness,normalScale:new T.Vector2().setScalar(URBAN_ASPHALT.normalStrength)}));
     surface.name = 'Rounded closed-event race surface'; surface.receiveShadow = true;
     if(useRainRoad(weather,{network:this.network,freeDriving:!!this.freeDriving,surface:track.surface}))
-      this.wetRoad=attachRaceRainRoad(surface.material);
-    applyRaceAsphalt(track,surface.material);
+      this.wetRoad=attachRaceRainRoad(surface.material,track);
+    applyRaceAsphalt(track,surface.material,this.roadExposure);
     this.world.add(surface);
     this.world.add(createRacingRoadside(track,nightLighting));
     // TiranaCityScene already renders the city's mapped and bridge railings.
@@ -985,7 +978,7 @@ export class KartRenderer {
     this.itemEffects = new RaceItemEffects(group=>new LudoImpactVisuals(group,3));this.world.add(this.itemEffects.group);
     this.effects = new RaceEffects(this.camera,this.reducedMotion);
     this.world.add(this.effects.group);
-    this.contacts = new KartGround(nightLighting?'night':this.wetRoad?'rain':'dry');
+    this.contacts = new KartGround(nightLighting?'night':this.wetRoad?'rain':'dry',this.wetRoad?.sampleWater);
     if(this.contacts.brakeSpill)this.world.add(this.contacts.brakeSpill);
     this.world.add(this.contacts.shade,this.contacts.rubber);
     if(lampSites.length){
@@ -1037,7 +1030,7 @@ export class KartRenderer {
       this.scene.fog=new T.FogExp2(this.wetRoad.phase.fog,.0019);
     }
     this.raceSky??=new RaceSky();
-    this.raceSky.enter(this.scene,this.renderer,nightLighting?'night':this.wetRoad?'rain':'dry');
+    this.raceSky.enter(this.scene,this.renderer,nightLighting?'night':this.wetRoad?'rain':'dry',this.quality);
     this.camera.far = 2800;
     this.garage.visible = false;
     this.garage.removeFromParent();
@@ -1697,7 +1690,12 @@ export class KartRenderer {
     });
   }
   pause(p: boolean) {
-    if (this.paused !== p) this.resetPresentation();
+    if (this.paused !== p) {
+      this.resetPresentation();
+      // Leave the paused pose untouched. Cut to the current state on resume
+      // so an old landing or drift cannot keep moving the new view.
+      if (!p) this.chase.reset();
+    }
     this.paused = p;
     this.clearInput();
   }
@@ -1737,65 +1735,75 @@ export class KartRenderer {
     const r = replayPose??this.racers.find((r) => r.id === this.me);
     if (!r) return;
     const driver = this.cameraMode === 'driver';
-    const visual = this.visuals.get(r.id),
-      eye = visual && this.rigs.get(visual)?.driverEye,
-      cockpit = visual && this.rigs.get(visual)?.cockpit;
-    const human=visual&&this.rigs.get(visual)?.driver;
+    const visual = this.visuals.get(r.id);
     const foot=this.actionCareer?.mode==='onfoot'?this.actionCareer.actor:null;
     if(foot){
       const y=(foot.groundY||0)+(foot.jumpHeight||0);
       const distance=driver?0:actionCameraDistance(this.freeDriving!,foot,foot.yaw,4.1);
       this.camera.position.set(foot.x-Math.sin(foot.yaw)*distance,y+(driver?1.64:2.6),foot.z-Math.cos(foot.yaw)*distance);
       this.lookTarget.set(foot.x+Math.sin(foot.yaw)*10,y+(driver?1.45:1.25),foot.z+Math.cos(foot.yaw)*10);
-    } else if(!driver && visual){
-      this.chase.pose(this.camera.position,this.lookTarget,visual.position,visual.rotation.y,r,0,
-        this.rigs.get(visual)?.motion.boost||0,this.reducedMotion,this.camera.aspect<.85,
-        this.freeDriving || this.branchSprint ? undefined : this.track);
-    } else if(driver&&human instanceof TuriKartDriver){
-      human.eye(this.camera.position);
-      this.lookTarget.set(this.camera.position.x+Math.sin(r.yaw)*24,this.camera.position.y-.3,this.camera.position.z+Math.cos(r.yaw)*24);
-    } else if(driver && cockpit){
-      cockpit.eye(this.camera.position);
-      this.lookTarget.copy(this.camera.position).addScaledVector(cockpit.forward(this.cockpitForward),24);
-    } else if (driver && eye && visual) {
-      visual.updateMatrixWorld(true);
-      const socket=this.rigs.get(visual)?.eyeMount;
-      if(socket)socket.getWorldPosition(this.camera.position);
-      else this.camera.position.copy(eye).applyMatrix4(visual.matrixWorld);
-      this.lookTarget.set(
-        this.camera.position.x + Math.sin(r.yaw) * 24,
-        this.camera.position.y - .3,
-        this.camera.position.z + Math.cos(r.yaw) * 24
-      );
-    } else {
-      this.camera.position.set(
-        r.x - Math.sin(r.yaw) * (driver ? 0.1 : 7.8),
-        (r.groundY||0)+(r.jumpHeight||0)+(driver ? 1.16 : 3.7 + Math.max(0,r.speed)*.009),
-        r.z - Math.cos(r.yaw) * (driver ? 0.1 : 7.8)
-      );
-      this.lookTarget.set(
-        r.x + Math.sin(r.yaw) * (driver ? 24 : 6),
-        (r.groundY||0)+(r.jumpHeight||0)+(driver ? 1 : 1.25),
-        r.z + Math.cos(r.yaw) * (driver ? 24 : 6)
-      );
+      this.camera.near=.06;
+      this.camera.fov=driver?82:65;
+      this.camera.lookAt(this.lookTarget);
+    } else if(visual) {
+      this.placeKartCamera(visual,r,0);
     }
-    this.camera.near = driver && eye ? 0.04 : 0.15;
-    this.camera.lookAt(this.lookTarget);
-    this.camera.fov = this.raceFov(r.speed);
     this.camera.updateProjectionMatrix();
   }
-  private raceFov(speed: number) {
-    if (this.cameraMode === 'chase') return (this.camera.aspect < .85 ? 60 : 55) + (this.reducedMotion ? 0 : speed * .12);
-    // Preserve useful horizontal sight in portrait without rotating the screen.
-    return (
-      T.MathUtils.clamp(
-        T.MathUtils.radToDeg(
-          2 * Math.atan(Math.tan(T.MathUtils.degToRad(28)) / this.camera.aspect)
-        ),
-        68,
-        96
-      ) + (this.reducedMotion?0:Math.min(3, speed * 0.065))
-    );
+  /** Snap and live frames use the same lens and eye mounts. The chase rig
+   * already damps speed, so a second FOV interpolation would lag the boom. */
+  private placeKartCamera(v:T.Group,r:Racer,dt:number) {
+    const rig=this.rigs.get(v);
+    const boost=rig?.motion.boost??0;
+    const eye=this.camera.position;
+    const yaw=v.rotation.y;
+    const portrait=this.camera.aspect<.85;
+    if(this.cameraMode==='chase'){
+      this.camera.near=.15;
+      this.chase.pose(eye,this.lookTarget,v.position,yaw,r,dt,boost,this.reducedMotion,portrait,
+        this.freeDriving || this.branchSprint ? undefined : this.track);
+      this.camera.lookAt(this.lookTarget);
+      this.camera.rotateZ(this.chase.bank);
+      this.camera.fov=(portrait?60:55)+this.chase.fovExtra;
+      return;
+    }
+
+    // Follow the actual seat. The head and cabin are attached to the sprung
+    // body, while a bare model's local eye may be on its rigid frame.
+    let sprung=false, drop=.3;
+    if(rig?.driver instanceof TuriKartDriver){
+      rig.driver.eye(eye);
+      sprung=true;
+      this.camera.near=.025;
+    }else if(rig?.cockpit){
+      rig.cockpit.eye(eye);
+      sprung=true;
+      drop=.035*24;
+      this.camera.near=.025;
+    }else if(rig?.driverEye){
+      if(rig.eyeMount){
+        rig.eyeMount.getWorldPosition(eye);
+        for(let node:T.Object3D|null=rig.eyeMount;node;node=node.parent){
+          if(node===rig.body){sprung=true;break;}
+        }
+      }else{
+        v.localToWorld(eye.copy(rig.driverEye));
+      }
+      this.camera.near=.04;
+    }else{
+      eye.set(v.position.x-Math.sin(yaw)*.1,v.position.y+1.16,v.position.z-Math.cos(yaw)*.1);
+      drop=.16;
+      this.camera.near=.15;
+    }
+    eye.y+=cockpitHeave(r,rig?.motion.height??0,sprung,this.reducedMotion);
+    if(r.rollTime>0)eye.y=Math.max(v.position.y+.48,eye.y);
+    // Translate eye and target together so the suspension never tips the horizon.
+    this.lookTarget.set(eye.x+Math.sin(yaw)*24,eye.y-drop,eye.z+Math.cos(yaw)*24);
+    this.camera.lookAt(this.lookTarget);
+    const base=T.MathUtils.clamp(T.MathUtils.radToDeg(
+      2*Math.atan(Math.tan(T.MathUtils.degToRad(28))/this.camera.aspect)),68,96);
+    const pace=T.MathUtils.clamp(r.speed/39,0,1);
+    this.camera.fov=base+(this.reducedMotion?0:.5*raceLensGain(pace,boost));
   }
 
   private animate = (now: number) => {
@@ -2062,6 +2070,9 @@ export class KartRenderer {
         }
         if(this.cityJob)this.jobGuide?.update(this.cityJob,this.track,me);
         const running = this.state === 'racing' && !this.paused;
+        this.roadExposure.sample(me.speed,me.velocityYaw ?? me.yaw,this.presentation.ratio,
+          running && !foot && !this.rearView && !this.reducedMotion && !this.presentation.battery &&
+          this.quality!=='performance' && !me.finished && !me.retired);
         if(this.itemEffects){
           this.itemEffects.group.visible=!this.practice&&!this.freeDriving&&!this.timeTrial&&!this.combat&&!this.rivalRun;
           if(this.itemEffects.group.visible)this.itemEffects.update(this.racers,me,this.track,this.time,this.reducedMotion);
@@ -2091,71 +2102,10 @@ export class KartRenderer {
             this.lookTarget.set(foot.x+Math.sin(foot.yaw)*5,height+1.25,foot.z+Math.cos(foot.yaw)*5);
           }
           this.camera.lookAt(this.lookTarget);
-        } else if (driver) {
-          const rig = this.rigs.get(v);
-          const spring =
-            rig && !this.reducedMotion
-              ? Math.sin(rig.crashAge * 24) * Math.exp(-rig.crashAge * 8)
-              : 0;
-          const steerYaw = v.rotation.y;
-          const bob = this.reducedMotion
-            ? 0
-            : Math.sin(this.motionTime * 27) *
-              Math.min(0.004, me.speed * 0.0002);
-          // Model-specific head mounts stay inside the left seat through turns.
-          if(rig?.driver instanceof TuriKartDriver){
-            rig.driver.eye(this.camera.position);
-            this.camera.position.y+=bob+spring*.02;
-            this.lookTarget.set(this.camera.position.x+Math.sin(steerYaw)*24,this.camera.position.y-.3,this.camera.position.z+Math.cos(steerYaw)*24);
-            this.camera.near=.025;
-          } else if(rig?.cockpit){
-            rig.cockpit.eye(this.camera.position);
-            this.camera.position.y += bob + spring * .02;
-            this.lookTarget.copy(this.camera.position).addScaledVector(rig.cockpit.forward(this.cockpitForward),24);
-            this.camera.near=.025;
-          } else if (rig?.driverEye) {
-            v.updateMatrixWorld(true);
-            const socket=rig.eyeMount;
-            if(socket)socket.getWorldPosition(this.camera.position);
-            else this.camera.position.copy(rig.driverEye).applyMatrix4(v.matrixWorld);
-            this.camera.position.y += bob + spring * 0.02;
-            this.lookTarget.set(
-              this.camera.position.x + Math.sin(steerYaw) * 24,
-              this.camera.position.y - .3,
-              this.camera.position.z + Math.cos(steerYaw) * 24
-            );
-            this.camera.near = 0.04;
-          } else {
-            this.camera.position.set(
-              v.position.x - Math.sin(steerYaw) * 0.1,
-              v.position.y+1.16 + bob + spring * 0.028,
-              v.position.z - Math.cos(steerYaw) * 0.1
-            );
-            this.lookTarget.set(
-              v.position.x + Math.sin(steerYaw) * 24,
-              v.position.y+1 + spring * (rig?.kickPitch || 0) * 3,
-              v.position.z + Math.cos(steerYaw) * 24
-            );
-            this.camera.near = 0.15;
-          }
-          // Keep the driver's horizon stable during a rollover.
-          if(me.rollTime>0){
-            const clear=Math.max(0,v.position.y+.48-this.camera.position.y);
-            this.camera.position.y+=clear;
-            this.lookTarget.y+=clear;
-          }
-          this.camera.lookAt(this.lookTarget);
-          this.camera.rotateZ(spring * (rig?.kickRoll || 0) * 0.18);
-        } else {
-          this.camera.near = 0.15;
-          this.chase.pose(this.camera.position,this.lookTarget,v.position,v.rotation.y,me,
-            running||replayFrame?dt:0,this.rigs.get(v)?.motion.boost||0,this.reducedMotion,this.camera.aspect<.85,
-            this.freeDriving || this.branchSprint ? undefined : this.track);
-          this.camera.lookAt(this.lookTarget);
-          this.camera.rotateZ(this.chase.bank);
+          this.camera.fov=driver?82:65;
+        } else if(!this.paused || this.network || replayFrame) {
+          this.placeKartCamera(v,me,running||replayFrame?dt:0);
         }
-        const fov=this.rearView?this.camera.fov:foot?(driver?82:65):this.raceFov(me.speed)+(driver?0:this.chase.fovExtra);
-        this.camera.fov += (fov-this.camera.fov) * (1 - Math.exp(-dt * 5));
         this.camera.updateProjectionMatrix();
         this.effects?.update(
           running ? dt : 0,
@@ -2163,8 +2113,13 @@ export class KartRenderer {
           this.visuals,
           this.me,
           driver,
-          this.wetRoad?.sampleWater
+          this.wetRoad?.sampleWater,
+          this.contacts?.patches
         );
+        // A tyre can cross an entire puddle between the slower HUD updates.
+        const tyres=this.wetRoad && this.contacts?.patches.get(me.id);
+        const wetDepth=this.wetRoad ? [tyres?.[0].depth||0,tyres?.[1].depth||0] as const : undefined;
+        if(running&&wetDepth)this.onWetContact?.(me,wetDepth);
         trackRaceSun(this.shadow,viewer.x,viewer.groundY||0,viewer.z);
         if (now - this.uiAt > 90) {
           this.uiAt = now;
@@ -2182,7 +2137,7 @@ export class KartRenderer {
             // Circuit sectors still compare against the circuit book across karts.
             splitDelta:(this.timeTrial||this.streetSupplies&&!this.practice)?this.ghostRecorder?.split(me):undefined,
             airborne:me.airborne,landingImpact:me.landingImpact,
-            wetRoad:!!this.wetRoad,
+            wetRoad:!!this.wetRoad,wetDepth,
             tireSlip:Math.abs(wrapAngle(me.yaw-me.velocityYaw)),
             cityJob:this.cityJob?{...this.cityJob}:undefined,
             combat:this.combat?structuredClone(this.combat):undefined,

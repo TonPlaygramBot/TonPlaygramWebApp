@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { ROAD_SURFACE_Y } from './roadFeel.mjs';
 import type { Racer } from './simulation.mjs';
+import { racingContactDepth, racingTyreSlip, racingTyresDown, type TyrePatch } from './raceWetContact.mjs';
 import type { StopSignal } from './KartBrakeLamps';
 import type { KartMotion } from './KartMotion';
 
@@ -16,6 +17,7 @@ export function fittedAxles(wheels:T.Object3D[]) {
     const point=wheel?.getWorldPosition(new T.Vector3());
     return {
       x:point?.x??(index%2===0?.63:-.63), z:point?.z??(index<2?.6:-.6),
+      contact:{x:0,y:0,z:0,side:index%2===0?1:-1,depth:0},
       previous:new T.Vector3(), marking:false, liveSegment:-1
     };
   });
@@ -73,7 +75,8 @@ export class KartGround {
   private tail=0;
   private changed=false;
   readonly brakeSpill?:ReturnType<typeof batch>;
-  constructor(private weather:'dry'|'night'|'rain'='dry') {
+  readonly patches=new Map<string,readonly TyrePatch[]>();
+  constructor(private weather:'dry'|'night'|'rain'='dry',private sampleWater?:(x:number,z:number)=>number) {
     if(weather!=='dry'){
       this.brakeSpill=batch(maxDrivers*2,{
         color:0xff260c,map:contactMap(),blending:T.AdditiveBlending,
@@ -88,6 +91,7 @@ export class KartGround {
   }
 
   begin() {
+    this.patches.clear();
     this.shade.count=0;
     if(this.brakeSpill)this.brakeSpill.count=0;
     this.changed=false;
@@ -112,8 +116,14 @@ export class KartGround {
     // A chase view interpolates the airborne mesh. Project onto the sampled
     // road below, never onto that interpolated height during flight.
     const road=(r.airborne?(r.groundY??y-.13-jump):y-.13)+ROAD_SURFACE_Y+.013;
-    const spin=r.drifting || (r.braking && r.acceleration < -15);
-    const mark=traceEnabled && visual.visible && spin && !r.retired && !r.finished && !airborne && r.speed>6;
+    const down=visual.visible && !airborne && racingTyresDown(r);
+    const slip=down && traceEnabled ? racingTyreSlip(r) : 0;
+    // The camera looks towards +Z. Store right (-X), then left (+X).
+    // Reverse uses the opposite trailing axle without adding a second spray.
+    if(down && Math.abs(r.speed)>=4){
+      const rear=r.speed<0?0:2;
+      this.patches.set(r.id,[axles[rear+1].contact,axles[rear].contact]);
+    }
     const [fl,fr,rl,rr]=motion.wheelTravel;
     const track=Math.max(.6,axles[0].x-axles[1].x);
     const base=Math.max(.7,axles[0].z-axles[2].z);
@@ -145,13 +155,19 @@ export class KartGround {
     }
     for(let i=0;i<4;i++){
       const patch=axles[i];
-      if(!mark)patch.marking=false;
+      if(!slip)patch.marking=false;
       if(!visual.visible || airborne)continue;
       const px=x+c*patch.x+s*patch.z, pz=z+c*patch.z-s*patch.x;
       const py=road+motion.wheelTravel[i]-Math.sin(motion.deckPitch)*patch.z;
+      const point=patch.contact;
+      point.x=px;point.y=py;point.z=pz;
+      // Sample each fitted tyre once. Elevated ramp decks are above the film.
+      point.depth=down&&this.sampleWater&&!(jump>.02)
+        ? racingContactDepth(this.sampleWater(px,pz)) : 0;
       const steering=i===0?motion.leftSteer:i===1?motion.rightSteer:0;
       if(!lowDetail)this.shadow(px,py,pz,yaw+steering,pitch,roll,.43,.53);
-      if(i<2 || !mark)continue;
+      if(i<2 || !slip)continue;
+      if(point.depth){patch.marking=false;continue;}
 
       const last=patch.previous;
       if(!patch.marking){
@@ -171,7 +187,6 @@ export class KartGround {
           // ring even on 120 Hz displays. Outside tyres carry more load.
           if(patch.liveSegment<0||patch.liveSegment<this.tail-trailBudget)patch.liveSegment=this.tail++;
           const load=clamp(-(r.yawRate||0)*r.speed*Math.sign(patch.x)/30,-1,1);
-          const slip=clamp(Math.abs(Math.sin((r.velocityYaw??r.yaw)-r.yaw))*r.speed/5,0,1);
           const width=.178+.036*load+.054*slip;
           const m=this.transform;
           m.position.set(px-dx*.5,py-dy*.5,pz-dz*.5);

@@ -393,6 +393,10 @@ export default function KartRoyale({
             if (screenRef.current === 'race' && !sessionRef.current) setModal('pause');
           }
           setError(current => !message && current !== RACE_GRAPHICS_PAUSED ? current : message);
+        },
+        (player,depth) => {
+          if (active && screenRef.current === 'race' && !modalRef.current)
+            audio.current?.updateWetContact(player,depth);
         }
       );
       engine.current = view;
