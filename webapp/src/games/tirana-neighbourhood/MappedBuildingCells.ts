@@ -192,6 +192,12 @@ export class MappedBuildingCells {
  private frame=0;
  private districts:District[]=[];private districtJobs=new CellWorkQueue();
  private nearbyShells:District[]=[];
+ // Small close-up meshes are streamed independently of their supporting walls.
+ // A district can be visible with just one of its 128-building batches mounted.
+ private mountedWalls=new Map<string,T.Group>();
+ hasWall(id:string){
+  return !this.dead&&(DEDICATED_ACCESS_BUILDING_IDS.has(id)||this.mountedWalls.get(id)?.visible===true);
+ }
  private detailTurn=0;
  private districtCache=new Set<District>();private selectedDistricts=new Set<District>();
  private modularDistricts=new Set<District>();
@@ -367,6 +373,8 @@ export class MappedBuildingCells {
     mesh.receiveShadow=true;mesh.geometry.computeBoundingBox();root.add(mesh);
     this.shadowCastersDirty=true;
     if(!d.root){d.root=root;root.visible=this.selectedDistricts.has(d);this.group.add(root);this.districtCache.add(d);}
+    for(let i=start;i<Math.min(start+128,footprints.length);i++)
+     this.mountedWalls.set(String(footprints[i].building.id),root);
     yield;
    }
    d.ready=true;this.trimDistrictCache();
@@ -394,7 +402,17 @@ export class MappedBuildingCells {
   const stale=[...this.districtCache].filter(d=>!this.selectedDistricts.has(d)).sort((a,b)=>a.used-b.used);
   while(this.districtCache.size>DISTRICT_CACHE&&stale.length)this.releaseDistrict(stale.shift()!);
  }
- private releaseDistrict(d:District){this.releaseModularFallback(d);if(d.root)this.release(d.root);d.root=undefined;d.ready=false;this.districtCache.delete(d);}
+ private releaseDistrict(d:District){
+  this.releaseModularFallback(d);
+  if(d.root){
+   for(const {building} of d.buildings){
+    const id=String(building.id);
+    if(this.mountedWalls.get(id)===d.root)this.mountedWalls.delete(id);
+   }
+   this.release(d.root);
+  }
+  d.root=undefined;d.ready=false;this.districtCache.delete(d);
+ }
  build(buildings:any[],detailOnly=false,indexGlass=false,surroundBudget:OrdinarySurroundBudget={remaining:0}){
   const group=new T.Group(),shells:T.BufferGeometry[]=[],windows:T.BufferGeometry[]=[],roofs:T.BufferGeometry[]=[],balconyTrim:T.BufferGeometry[]=[];
   const siteParts:T.BufferGeometry[]=[];

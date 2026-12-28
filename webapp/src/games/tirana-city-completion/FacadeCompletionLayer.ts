@@ -132,12 +132,13 @@ export class FacadeCompletionLayer {
    this.last=-Infinity;
   }).catch(error=>{if(!this.dead)this.group.userData.assetError=String(error);});
  }
- update(seconds:number,viewer?:{x:number;z:number},battery=false,camera?:T.Vector3){
+ update(seconds:number,viewer?:{x:number;z:number},battery=false,camera?:T.Vector3,hasWall?:(id:string)=>boolean){
   if(this.dead||!viewer)return;
   this.balconies.clock(seconds,battery);
   if(seconds>=this.last&&seconds-this.last<.3)return;this.last=seconds;
   this.civic.update(viewer,battery);
-  const buildings=nearestFacadeBuildings(this.near(viewer.x,viewer.z,battery?75:130),viewer,battery?80:140,battery?12:32);
+  const buildings=nearestFacadeBuildings(this.near(viewer.x,viewer.z,battery?75:130),viewer,battery?80:140,battery?12:32)
+    .filter((b:any)=>!hasWall||hasWall(String(b.id)));
   if(buildings.length)this.requestKit();
   const roofEdges:RoofEdge[]=[];
   const modules=[],openings:ReturnType<typeof streetOpenings>=[];
