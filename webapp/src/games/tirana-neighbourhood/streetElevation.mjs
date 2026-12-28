@@ -447,6 +447,70 @@ export function streetElevation(building, length, rows, start) {
    cap(0x874f40);
    break;
   }
+  case '1312988322':{ // Solid tiled return. Keep the street-level entrances untouched.
+   if(start===0){
+    const joint=0xb97a60;
+    for(let i=1;i<14;i++)add(length*i/14,bottom+skinHeight/2,.016,.035,skinHeight,.024,joint);
+    upper(y=>band(y-1.31,.019,.053,.025,joint));
+    break;
+   }
+   // The pale section swaps sides above the projecting clay frame.
+   upper((y,i)=>{
+    const high=i>=6, split=length*.5;
+    const u=high?split/2:(length+split)/2;
+    add(u,y-.064,.022,split,3.12,.04,0xe1d6c7);
+    for(let j=0;j<10;j++){
+     const x=(j+.5)*length/10;
+     const clay=high?x>split:x<split;
+     const z=high&&clay?.34:.09;
+     if(z>.1)add(x,y-.064,.165,length/10,3.12,.31,wall);
+     pane(x,y,clay?2.85:2.16,clay?2.63:2.24,clay?0x864f40:light,clay?shade:glass,z);
+     if(clay)add(x,y-.79,z+.15,2.79,.085,.068,0x393839);
+    }
+   });
+   break;
+  }
+  case '1175486093':{ // Flush Juliet balconies and vertical dark frames on the side lane.
+   const metal=0x424344,n=start===0?6:5;
+   upper((y,i)=>{
+    if(i===4)band(y-.06,.02,3.18,.033,0x904e3e);
+    for(let j=0;j<n;j++){
+     const x=(j+.5)*length/n,w=j%3===0?2.63:1.65;
+     pane(x,y,w,2.34,metal);
+     if((j+i+start)%4===1)shutter(x,y,w-.11,i===1?1.74:.93,0x747678);
+     for(const dy of [-1.10,-.34])add(x,y+dy,.31,w+.05,.054,.057,metal);
+     for(let k=0;k<4;k++)add(x+(k/3-.5)*w,y-.72,.31,.039,.76,.047,metal);
+     if(j%3===1&&i<4)condenser(x+1.35,y+.31,i===1);
+    }
+   });
+   break;
+  }
+  case '713118668':{ // Peach balconies and a tall first-floor ribbon of glazing.
+   const frame=0x363737;
+   upper((y,i)=>{
+    if(i===1){
+     for(let j=0;j<5;j++)pane((j+.5)*length/5,y,length/5-.06,2.54,frame);
+     band(y-1.37,.135,.25,.24,0xe3d3bf);
+    }else{
+     for(const f of [.27,.73])pane(f*length,y,3.11,2.41,frame,shade);
+     terrace(length/2,y,length-.16,wall,frame,true);
+     if(i===3&&start===9)awning(length*.34,y,3.11,0xdcc7a7);
+    }
+   });
+   break;
+  }
+  case '713118669':{ // Narrow projecting bays above the market.
+   const frame=0x4e3b35;
+   upper((y,i)=>{
+    if(i===1){
+     for(let j=0;j<2;j++)pane((j+.5)*length/2,y,length/2-.06,2.74,frame);
+    }else{
+     pane(length/2,y,length-.67,2.34,frame);
+     if(start===11||start===15)terrace(length/2,y,length-.15,wall,frame,true);
+    }
+   });
+   break;
+  }
   case '1222377840':{ // Laprakë. Grey panelled end and recessed rails on the cream return.
    const panel=0x85858a, metal=0x33363a;
    add(.20*length,bottom+skinHeight/2,.03,.399*length,skinHeight,.055,panel);

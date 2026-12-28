@@ -11,6 +11,10 @@ const examples=[
  {id:'454115131',edges:[9],levels:6,limit:160},
  {id:'289794187',edges:[2],levels:5,limit:200},
  {id:'1175780292',edges:[5],levels:7,limit:650},
+ {id:'1312988322',edges:[0,1],levels:12,limit:520},
+ {id:'1175486093',edges:[0,1],levels:5,limit:470},
+ {id:'713118668',edges:[9,13],levels:5,limit:175},
+ {id:'713118669',edges:[9,11,15,17],levels:5,limit:235},
  {id:'1222377840',edges:[1],levels:5,limit:420},
  {id:'1222377843',edges:[12],levels:8,limit:440},
  {id:'1290356267',edges:[1],levels:6,limit:330},
@@ -51,9 +55,12 @@ for(const {id,edges,levels,limit} of examples){
    const parts=reviewedFrontage(feature,edge,rows);
    assert.equal(parts.length>0,selected);
    if(!selected)continue;
-   assert.ok(parts.some(p=>p.bay));
+   const blindEnd=id==='1312988322'&&edge.a===feature.p[0];
+   assert.equal(parts.some(p=>p.bay),!blindEnd);
    const visibleRows=new Set(parts.filter(p=>p.bay).map(p=>Math.floor(p.y/3.2)));
-   if(id==='479939690'){
+   if(blindEnd){
+    assert.equal(visibleRows.size,0);
+   }else if(id==='479939690'){
     // The nine upper panels on the Sauk frontage are opaque during both day and night.
     assert.deepEqual([...visibleRows],[1]);
     assert.equal(parts.filter(p=>p.color===0xe8c355&&p.y>6.4&&!p.bay).length,9);
