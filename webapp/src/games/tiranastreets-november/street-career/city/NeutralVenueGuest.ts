@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
-import {guestAtVisit,type VenueGuest} from './venueGuestPolicy.mjs';
+import {guestAtVisit,guestVisit,type VenueGuest} from './venueGuestPolicy.mjs';
 import {humanoidBones} from '../humanoidRig.mjs';
 import {createNeutralVenueFlag,type NeutralVenueFlag} from './neutralVenueFlag.mjs';
 import {mountNeutralGuestPlacard,type NeutralGuestPlacard} from './neutralGuestPlacard.mjs';
@@ -28,6 +28,8 @@ export class NeutralVenueGuest {
  private accessories?:NeutralGuestAccessories|null;
  private placard?:NeutralGuestPlacard|null;
  private readonly flagTextureOverride?:T.Texture;
+ private readonly facing:number;
+ private readonly decorations:boolean;
  private normalizer?:T.Group;
  private chest?:T.Bone;
  private head?:T.Bone;
@@ -39,26 +41,30 @@ export class NeutralVenueGuest {
  private readonly angle=new T.Quaternion();
  private readonly yAxis=new T.Vector3(0,1,0);
  private readonly xAxis=new T.Vector3(1,0,0);
- constructor(seed:number,flagTextureOverride?:T.Texture){this.asset=guestAtVisit(seed);this.flagTextureOverride=flagTextureOverride;this.group.name='Neutral leisure guest';this.group.visible=false;}
- update(allowed:boolean,anchor:{x:number;y:number;z:number}|null,time:number,calmMotion:boolean) {
+ constructor(seed:number,flagTextureOverride?:T.Texture,assetOverride?:VenueGuest,facing=.28,decorations=true){this.facing=facing;this.decorations=decorations;this.asset=assetOverride??guestAtVisit(seed);this.flagTextureOverride=flagTextureOverride;this.group.name='Neutral leisure guest';this.group.visible=false;}
+ update(allowed:boolean,anchor:{x:number;y:number;z:number}|null,time:number,calmMotion:boolean,conversationRole?:'speaker'|'listener') {
   this.allowed=allowed&&anchor!==null&&!this.dead;
   this.group.visible=this.allowed&&!!this.model;
-  if(!this.allowed||!anchor){this.abort?.abort();this.abort=undefined;return;}
+  if(!this.allowed||!anchor){this.abort?.abort();return;}
   this.group.position.set(anchor.x,anchor.y,anchor.z);
-  this.group.rotation.y=.28;
+  this.group.rotation.y=this.facing;
   if(!this.model&&!this.abort&&!this.failed)void this.load();
   if(this.model){
    const phase=calmMotion?0:time*.7;
    if(this.chest&&this.chestRest)this.chest.quaternion.copy(this.chestRest).multiply(this.angle.setFromAxisAngle(this.xAxis,.012*Math.sin(phase*1.7)));
-   if(this.head&&this.headRest)this.head.quaternion.copy(this.headRest).multiply(this.angle.setFromAxisAngle(this.yAxis,.035*Math.sin(phase)));
+   if(this.head&&this.headRest){
+    this.head.quaternion.copy(this.headRest).multiply(this.angle.setFromAxisAngle(this.yAxis,.035*Math.sin(phase)));
+    if(conversationRole&&!calmMotion)this.head.quaternion.multiply(this.angle.setFromAxisAngle(this.xAxis,(conversationRole==='speaker'?.026:.014)*Math.sin(time*(conversationRole==='speaker'?1.6:.85))));
+   }
    this.venueFlag?.update(time,calmMotion);
    this.accessories?.update(time,calmMotion);
    this.placard?.update(time,calmMotion);
   }
  }
+ get ready(){return !!this.model&&!this.dead&&!this.failed;}
  private async load(){
   const abort=new AbortController();this.abort=abort;
-  const timeout=setTimeout(()=>{this.failed=true;abort.abort();},12000);
+  const timeout=setTimeout(()=>{if(!abort.signal.aborted){this.failed=true;abort.abort();}},12000);
   let decoded:T.Object3D|undefined;
   try{
    const response=await fetch(this.asset.url,{signal:abort.signal,credentials:'omit'});
@@ -77,6 +83,14 @@ export class NeutralVenueGuest {
    decoded=(await new GLTFLoader().parseAsync(bytes,'' )).scene;
    if(abort.signal.aborted||this.dead||!this.allowed)return;
    if(!verifyGuestModel(decoded,this.asset))throw Error('Guest rig mismatch');
+   if(!this.decorations){
+    let mapsValid=false;
+    decoded.traverse(o=>{if(o instanceof T.SkinnedMesh&&o.material instanceof T.MeshStandardMaterial){
+     const dim=(t:T.Texture|null,side:number)=>t?.image?.width===side&&t?.image?.height===side;
+     mapsValid=!!(dim(o.material.map,1536)&&dim(o.material.normalMap,512)&&dim(o.material.roughnessMap,512)&&dim(o.material.metalnessMap,512));
+    }});
+    if(!mapsValid)throw Error('Pair texture integrity/budget mismatch');
+   }
    const box=new T.Box3().setFromObject(decoded),size=box.getSize(new T.Vector3());
    if(!(size.y>1.6&&size.y<2.1))throw Error('Guest scale mismatch');
    const center=box.getCenter(new T.Vector3()),scale=(this.asset.height??1.76)/size.y;
@@ -85,13 +99,42 @@ export class NeutralVenueGuest {
    this.normalizer.add(decoded);this.group.add(this.normalizer);this.model=decoded;decoded=undefined;
    const bones=humanoidBones(this.model);this.chest=bones.get('spine1');this.head=bones.get('head');
    this.chestRest=this.chest?.quaternion.clone();this.headRest=this.head?.quaternion.clone();
+   if(this.decorations){
    this.venueFlag=createNeutralVenueFlag(this.model,this.group,this.asset.url,this.flagTextureOverride)??undefined;
    this.accessories=mountNeutralGuestAccessories(this.model,this.asset.id);
    this.placard=mountNeutralGuestPlacard(this.model,this.asset.id);
+   }
    this.model.traverse(o=>{if(o instanceof T.Mesh){o.castShadow=false;o.receiveShadow=true;}});
    this.group.visible=this.allowed;
   }catch{if(!abort.signal.aborted&&!this.dead)this.failed=true;}
   finally{if(decoded)disposeModel(decoded);clearTimeout(timeout);if(this.abort===abort)this.abort=undefined;}
  }
  dispose(){this.dead=true;this.abort?.abort();this.abort=undefined;this.venueFlag?.dispose();this.venueFlag=undefined;this.accessories?.dispose();this.accessories=undefined;this.placard?.dispose();this.placard=undefined;if(this.model)disposeModel(this.model);this.model=undefined;this.group.clear();this.group.removeFromParent();}
+}
+
+/** Owns one mutually exclusive visit. A pair is hidden at the parent level until
+ * both members have decoded, and no second fetch begins before the first passes
+ * integrity and rig checks. The only pose difference is a calm facing direction.
+ */
+export class NeutralVenueVisit {
+ readonly group=new T.Group();
+ private readonly actors:NeutralVenueGuest[];
+ readonly count:number;
+ constructor(seed:number){
+  const assets=guestVisit(seed);
+  this.count=assets.length;
+  this.actors=assets.map((asset,i)=>new NeutralVenueGuest(seed,undefined,asset,
+   assets.length===2?(i===0?-Math.PI/2:Math.PI/2):.28,assets.length===1));
+  this.group.name='Neutral leisure visit';
+  this.group.visible=false;
+  this.actors.forEach(actor=>this.group.add(actor.group));
+ }
+ update(allowed:boolean,anchors:readonly {x:number;y:number;z:number}[]|null,time:number,calmMotion:boolean){
+  const valid=allowed&&anchors?.length===this.count;
+  this.group.visible=false;
+  if(!valid||!anchors){this.actors.forEach(actor=>actor.update(false,null,time,calmMotion));return;}
+  this.actors.forEach((actor,i)=>actor.update(i===0||this.actors.slice(0,i).every(a=>a.ready),anchors[i],time+(this.count===2?i*11:0),calmMotion,this.count===2?(Math.floor(time/11)%2===i?'speaker':'listener'):undefined));
+  this.group.visible=this.actors.every(actor=>actor.ready&&actor.group.visible);
+ }
+ dispose(){this.actors.forEach(actor=>actor.dispose());this.group.clear();this.group.removeFromParent();}
 }

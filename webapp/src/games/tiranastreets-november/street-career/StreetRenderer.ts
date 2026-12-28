@@ -1,5 +1,5 @@
-import {NeutralVenueGuest} from './city/NeutralVenueGuest';
-import {guestAllowed,guestAnchor} from './city/venueGuestPolicy.mjs';
+import {NeutralVenueVisit} from './city/NeutralVenueGuest';
+import {guestAllowed,guestAnchors} from './city/venueGuestPolicy.mjs';
 import {PyramidCrown} from './PyramidCrown';
 import {PeerStream} from './city/PeerStream';
 import {royaleWeatherForRound,withRoyaleWeather,type RoyaleWeatherCondition} from '../battle-royale/royaleWeather.mjs';
@@ -52,7 +52,7 @@ import {pilotView,angleDifference} from './flightView.mjs';
 export class StreetRenderer extends CityRenderer {
   private entrance?:CareerEntrance;
   private pyramidCrown?:PyramidCrown;
-  private venueGuest?:NeutralVenueGuest;
+  private venueGuest?:NeutralVenueVisit;
   private readonly reduceMotion=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   marchPose?:MarchPose;
   private vehicleTransfer?:ReturnType<typeof sampleVehicleTransfer>;
@@ -596,14 +596,14 @@ export class StreetRenderer extends CityRenderer {
           (n.health<=0||n.anim==='hit'||n.anim==='aim'||n.anim==='shoot'||n.kind!=='civilian'));
       const permitted=!!p&&!!state&&!!sim&&guestAllowed({active:autoActive&&autoContext,high:this.qualitySetting==='high'&&this.quality==='high'&&Number(autoNav.deviceMemory)>=8&&autoNav.hardwareConcurrency>=6&&!autoNav.connection?.saveData,
         hidden:!autoVisible,solo:state.mode==='solo',paused:sim.paused,freeRoam:state.missionId===FREE_ROAM.id,player:p,nearDist:guestDistance,calm});
-      const anchor=permitted&&sim?guestAnchor(sim.world,groundHeight):null;
-      if(anchor&&!this.venueGuest){
-        this.venueGuest=new NeutralVenueGuest(crypto.getRandomValues(new Uint32Array(1))[0]);
+      const clear=(anchor:{x:number;y:number;z:number})=>!!state&&!state.npcs.some(n=>Math.hypot(n.x-anchor.x,n.z-anchor.z)<1.4)&&
+        !state.traffic.some(c=>Math.hypot(c.x-anchor.x,c.z-anchor.z)<2.5)&&!!p&&Math.hypot(p.x-anchor.x,p.z-anchor.z)>.8;
+      if(permitted&&!this.venueGuest){
+        this.venueGuest=new NeutralVenueVisit(crypto.getRandomValues(new Uint32Array(1))[0]);
         this.scene.add(this.venueGuest.group);
       }
-      const clear=!!anchor&&!!state&&!state.npcs.some(n=>Math.hypot(n.x-anchor.x,n.z-anchor.z)<1.4)&&
-        !state.traffic.some(c=>Math.hypot(c.x-anchor.x,c.z-anchor.z)<2.5)&&!!p&&Math.hypot(p.x-anchor.x,p.z-anchor.z)>.8;
-      this.venueGuest?.update(permitted&&clear,anchor,state?.elapsed||0,!!this.reduceMotion?.matches);
+      const anchors=permitted&&sim&&this.venueGuest?guestAnchors(sim.world,groundHeight,this.venueGuest.count,clear):null;
+      this.venueGuest?.update(permitted,anchors,state?.elapsed||0,!!this.reduceMotion?.matches);
     }
     this.details.update(
       state?.elapsed || 0,

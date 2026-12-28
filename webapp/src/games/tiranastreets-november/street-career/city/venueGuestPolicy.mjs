@@ -8,15 +8,40 @@ export const GUEST_ANCHORS=Object.freeze([
 export function guestAtVisit(seed) {
  return VENUE_GUESTS[((seed>>>0)%VENUE_GUESTS.length)];
 }
+// Only separately validated, reduced pair variants are admitted here. Originals
+// remain in the existing solo catalog for provenance and untouched usage.
+export const GUEST_PAIRS=Object.freeze([
+ Object.freeze([
+ Object.freeze({id:'venue-guest-2',url:'/assets/tirana-streets/population/venue-guests/ana-duo.glb',bytes:2985932,sha256:'698d818002c256cb9137b601cc7ef51198d3bd7a69f0bd4e9efc118c5c7faa2b',triangles:21989,joints:22,textureMiB:14.667}),
+ Object.freeze({id:'venue-guest-4',url:'/assets/tirana-streets/population/venue-guests/arvina-duo.glb',bytes:2846152,sha256:'31b9fb952fd3dd22365c36a03a28ee82b14914a11729d0db93eaefa1e3933a30',triangles:21989,joints:22,textureMiB:14.667})
+ ]),
+ Object.freeze([ Object.freeze({"id":"venue-guest-13","url":"/assets/tirana-streets/population/venue-guests/llani-duo.glb","bytes":2782388,"sha256":"092d18af502fcc5965c2f897bc40d45f177149ae9d4e86d4ab3e6bc3b4a1be64","triangles":21990,"joints":22,"textureMiB":14.667}),
+ Object.freeze({"id":"venue-guest-14","url":"/assets/tirana-streets/population/venue-guests/andi-duo.glb","bytes":2937256,"sha256":"30398b0ce3b46bf40db0217a682269c7640ef0f18ad3f5c769715e2199039e42","triangles":21990,"joints":22,"textureMiB":14.667})
+ ]),
+ Object.freeze([ Object.freeze({"id":"venue-guest-15","url":"/assets/tirana-streets/population/venue-guests/kristin-duo.glb","bytes":2465692,"sha256":"3df96735196d69ef990bf3e105b79e935f7312388dea584857167a09264a4937","triangles":21990,"joints":22,"textureMiB":14.667}),
+ Object.freeze({"id":"venue-guest-16","url":"/assets/tirana-streets/population/venue-guests/armenisa-duo.glb","bytes":3565300,"sha256":"70448c5b7b0a6b7ff2727c20931a8c536516245cf16b8c13d809ed53e14bb6e3","triangles":21987,"joints":22,"textureMiB":14.667})
+ ])
+]);
+export function guestVisit(seed) {
+ const solo=guestAtVisit(seed);
+ return GUEST_PAIRS.find(pair=>pair.some(a=>a.id===solo.id))??[solo];
+}
 export function guestAllowed({active,high,hidden,solo,paused,freeRoam,player,nearDist,calm}) {
  return active===true&&high===true&&hidden===false&&solo===true&&paused===false&&freeRoam===true&&calm===true&&
   player?.health>0&&!player.carId&&!player.aircraftId&&!player.arrest&&!player.wanted&&
   (!player.weapon||player.weapon==='punch')&&!player.input?.fire&&Number.isFinite(nearDist)&&nearDist<24;
 }
-export function guestAnchor(world,ground) {
+export function guestAnchors(world,ground,count,clear=()=>true) {
+ if(count!==1&&count!==2)return null;
+ const usable=[];
  for(const p of GUEST_ANCHORS){
-  const base=ground(p.x,p.z),y=world.surface(p.x,p.z,base+.35);
-  if(Number.isFinite(base)&&Math.abs(y-base)<=.35&&Number.isFinite(y)&&world.clearance({...p,y:y+.02},1.9,.45))return {...p,y};
+  const base=ground(p.x,p.z);
+  if(!Number.isFinite(base))continue;
+  const y=world.surface(p.x,p.z,base+.35),anchor={...p,y};
+  if(Number.isFinite(y)&&Math.abs(y-base)<=.35&&world.clearance({...anchor,y:y+.02},1.9,.45)&&clear(anchor))usable.push(anchor);
  }
- return null;
+ return usable.length>=count?usable.slice(0,count):null;
+}
+export function guestAnchor(world,ground) {
+ return guestAnchors(world,ground,1)?.[0]??null;
 }

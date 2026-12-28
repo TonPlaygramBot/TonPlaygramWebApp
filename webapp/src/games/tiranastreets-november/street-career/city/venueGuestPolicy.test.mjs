@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import {VENUE_GUESTS} from './venueGuestCatalog.mjs';
-import {guestAllowed,guestAtVisit,guestAnchor,GUEST_ANCHORS} from './venueGuestPolicy.mjs';
-test('all twelve exact assets are distinct and fit a one actor budget',()=>{
- assert.equal(VENUE_GUESTS.length,12);
+import {guestAllowed,guestAtVisit,guestAnchor,guestAnchors,guestVisit,GUEST_PAIRS,GUEST_ANCHORS} from './venueGuestPolicy.mjs';
+test('all sixteen exact assets are distinct and fit a one actor budget',()=>{
+ assert.equal(VENUE_GUESTS.length,16);
  assert.equal(VENUE_GUESTS.find(a=>a.id==='venue-guest-12').height,1.55);
- assert.equal(new Set(VENUE_GUESTS.map(a=>a.sha256)).size,12);
+ assert.equal(new Set(VENUE_GUESTS.map(a=>a.sha256)).size,16);
  for(let i=0;i<VENUE_GUESTS.length;i++){
   const a=guestAtVisit(i),b=fs.readFileSync(new URL('../../../../../public'+a.url,import.meta.url));
   assert.equal(b.length,a.bytes);
@@ -36,4 +36,56 @@ test('placement refuses obstructed anchor, never changes navigation',()=>{
  assert.deepEqual(guestAnchor({surface:()=>.5,clearance:()=>true},()=>.4),{...GUEST_ANCHORS[0],y:.5});
  const second=guestAnchor({surface:()=>1,clearance:p=>p.x===GUEST_ANCHORS[1].x},()=>.9);
  assert.deepEqual(second,{...GUEST_ANCHORS[1],y:1});
+});
+
+test('validated pair variants replace both solo selections, obey total budget, originals unchanged',()=>{
+ assert.equal(GUEST_PAIRS.length,3);
+ const pairedIds=GUEST_PAIRS.flat().map(a=>a.id);
+ assert.equal(new Set(pairedIds).size,6);
+ for(const pair of GUEST_PAIRS){
+ assert.equal(pair.length,2);
+ assert.equal(new Set(pair.map(a=>a.id)).size,2);
+ assert.equal(new Set(pair.map(a=>a.sha256)).size,2);
+ let triangles=0,mipBytes=0,transfer=0;
+ for(const a of pair){
+  const b=fs.readFileSync(new URL('../../../../../public'+a.url,import.meta.url));
+  assert.equal(b.length,a.bytes);
+  assert.equal(crypto.createHash('sha256').update(b).digest('hex'),a.sha256);
+  const jEnd=20+b.readUInt32LE(12),json=JSON.parse(b.subarray(20,jEnd).toString());
+  assert.equal(json.skins.length,1);
+  assert.equal(json.skins[0].joints.length,22);
+  assert.equal(json.meshes.length,1);
+  assert.equal(json.meshes[0].primitives.length,1);
+  assert.equal(json.accessors[json.meshes[0].primitives[0].indices].count/3,a.triangles);
+  assert.equal(json.images.length,3);
+  for(const image of json.images){
+   const v=json.bufferViews[image.bufferView],at=jEnd+8+(v.byteOffset??0);
+   assert.equal(b.readUInt8(at),137);
+   let w=b.readUInt32BE(at+16),h=b.readUInt32BE(at+20);
+   assert.ok(w<=1536&&h<=1536);
+   while(true){mipBytes+=w*h*4;if(w===1&&h===1)break;w=Math.max(1,w>>1);h=Math.max(1,h>>1);}
+  }
+  triangles+=a.triangles;transfer+=a.bytes;
+ }
+ assert.ok(triangles<=44000);
+ assert.ok(mipBytes<=32*1024*1024);
+ assert.ok(transfer<8*1024*1024);
+ }
+ for(let i=0;i<256;i++){
+  const solo=guestAtVisit(i),visit=guestVisit(i);
+  const pair=GUEST_PAIRS.find(p=>p.some(a=>a.id===solo.id));
+  if(pair)assert.equal(visit,pair);
+  else assert.deepEqual(visit,[solo]);
+ }
+});
+test('pair placement is atomic and checks both dynamic and ground clearance',()=>{
+ const w={surface:()=>0,clearance:()=>true};
+ assert.equal(guestAnchors(w,()=>0,2).length,2);
+ for(const rejected of GUEST_ANCHORS){
+  assert.equal(guestAnchors(w,()=>0,2,p=>p.x!==rejected.x),null);
+  assert.equal(guestAnchors({...w,clearance:p=>p.x!==rejected.x},()=>0,2),null);
+  assert.equal(guestAnchors(w,x=>x===rejected.x?NaN:0,2),null);
+  assert.equal(guestAnchors(w,()=>0,1,p=>p.x!==rejected.x).length,1);
+ }
+ assert.equal(guestAnchors(w,()=>0,3),null);
 });
