@@ -4,7 +4,8 @@ import { RaceEffects } from './raceEffects';
 import { KartGround, fittedAxles } from './KartGround';
 import { attachRaceRainRoad } from './RaceRainRoad';
 import type { Racer, Track } from './simulation.mjs';
-import type { KartMotion } from './KartMotion';
+import { wetTyreMix } from './kartDriveAudio';
+import { KartMotion } from './KartMotion';
 
 const state = (extra:Partial<Racer> = {}) => ({
   id:'local',kartId:'starter',x:0,z:0,yaw:0,velocityYaw:0,speed:17,
@@ -43,6 +44,106 @@ describe('Racing rear-wheel contact presentation',()=>{
       expect(sampleWater(9.86,.9)).toBeGreaterThan(.9);
       expect(sampleWater(-2994.2,-154.1)).toBe(0);
     }finally{material.dispose();}
+  });
+
+  it.each([30,60,120])('keeps a one-wheel crossing audible and off the skid strip at %i Hz',hz=>{
+    const track={width:4,points:[{x:0,z:0},{x:0,z:24},{x:24,z:24},{x:24,z:0}]} as Track;
+    const material=new T.MeshStandardMaterial();
+    const {sampleWater}=attachRaceRainRoad(material,track);
+    // Right rear travels (9.4,.9) to (10.4,.9) in 1/30 s. At 30 Hz both
+    // rendered positions are dry. The puddle lies between them.
+    const ground=new KartGround('rain',sampleWater),axles=fittedAxles([]);
+    const fx=new RaceEffects(new T.PerspectiveCamera()),visual=new T.Group();
+    const motion=new KartMotion();
+    const yaw=Math.PI/2;
+    const r=Object.freeze(state({yaw,velocityYaw:yaw,speed:30,braking:true,acceleration:-27}));
+    visual.rotation.y=yaw;
+    try{
+      let heard=false;
+      for(let tick=0;tick<=hz/30;tick++){
+        visual.position.set(10+tick*30/hz,.13,.27);
+        ground.begin();ground.add(r,visual,axles,motion,true,false);ground.end();
+        fx.update(1/hz,[r],visuals,r.id,false,sampleWater,ground.patches);
+        const [right,left]=ground.patches.get(r.id)!;
+        const audio=wetTyreMix(r,[right.depth,left.depth]);
+        expect(left.depth).toBe(0);
+        if(audio.splash>0){
+          expect(audio.splashPan).toBeGreaterThan(0);
+          expect(right.depth).toBe(sampleWater(right.x,right.z));
+          expect(right.z).toBeCloseTo(.9);
+          heard=true;
+        }
+      }
+      expect(heard).toBe(true);
+      const {position,kind,opacity}=(fx.group.children[0] as T.Points).geometry.attributes;
+      const drops=Array.from(kind.array).flatMap((type,i)=>type===3&&opacity.getX(i)>0?[position.getZ(i)]:[]);
+      expect(drops.length).toBeGreaterThan(0);
+      expect(drops.every(z=>z>.89)).toBe(true);
+      let dryStrips=0;
+      const matrix=new T.Matrix4();
+      for(let i=0;i<ground.rubber.count;i++){
+        ground.rubber.getMatrixAt(i,matrix);
+        if(matrix.elements[14]<0)dryStrips++;
+        else expect(Math.abs(matrix.elements[12]-9.9)).toBeGreaterThan(Math.abs(matrix.elements[8])*.5);
+      }
+      expect(dryStrips).toBe(hz/30);
+    }finally{
+      fx.dispose();
+      material.dispose();
+      for(const mesh of [ground.shade,ground.rubber,ground.brakeSpill!]){
+        mesh.material.map?.dispose();mesh.geometry.dispose();mesh.material.dispose();mesh.dispose();
+      }
+    }
+  });
+
+  it('never sweeps through a lift, a break in presentation, a correction or a change of axle',()=>{
+    let queries=0,centre=0;
+    const water=(x:number,z:number)=>{queries++;return x>0&&Math.abs(z-centre)<.07?1:0;};
+    const ground=new KartGround('rain',water),axles=fittedAxles([]);
+    const visual=new T.Group(),motion=new KartMotion();
+    const draw=(z:number,changes:Partial<Racer>={},enabled=true,y=.13)=>{
+      visual.position.set(0,y,z);
+      ground.begin();ground.add(state({speed:30,...changes}),visual,axles,motion,false,true,enabled);ground.end();
+      return ground.patches.get('local')?.map(p=>p.depth);
+    };
+    try{
+      for(const gap of [
+        ()=>draw(.6,{airborne:true}),()=>draw(.6,{jumpHeight:.4}),
+        ()=>draw(.6,{},false),()=>draw(.6,{speed:0}),
+        ()=>draw(.6,{speed:-10}),()=>ground.begin(),()=>ground.breakWaterHistory()
+      ]){
+        draw(.1);
+        gap();
+        expect(draw(1.1)).toEqual([0,0]);
+      }
+      draw(-2);
+      expect(draw(2)).toEqual([0,0]);
+      draw(.1);
+      expect(draw(1.1,{},true,1)).toEqual([0,0]);
+      // Reverse runs the leading pair in model space. The wet mark must
+      // not move the next frame's sampling origin back into the puddle.
+      draw(-.1,{speed:-15});
+      queries=0;
+      expect(draw(-1.1,{speed:-15})).toEqual([0,1]);
+      expect(queries).toBeLessThanOrEqual(14);
+      queries=0;
+      expect(draw(-1.3,{speed:-15})).toEqual([0,0]);
+      expect(queries).toBe(4);
+
+      // A grazing pass may cover only 14 cm, away from the midpoint.
+      centre=.39;
+      for(const distance of [.5,1]){
+        ground.breakWaterHistory();
+        draw(.6);
+        queries=0;
+        expect(draw(.6+distance)).toEqual([0,1]);
+        expect(queries).toBeLessThanOrEqual(14);
+      }
+    }finally{
+      for(const mesh of [ground.shade,ground.rubber,ground.brakeSpill!]){
+        mesh.material.map?.dispose();mesh.geometry.dispose();mesh.material.dispose();mesh.dispose();
+      }
+    }
   });
 
   it('samples the four fitted contacts once, spraying and marking only the matching sides',()=>{
