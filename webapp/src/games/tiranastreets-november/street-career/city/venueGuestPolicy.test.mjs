@@ -4,10 +4,10 @@ import fs from 'node:fs';
 import crypto from 'node:crypto';
 import {VENUE_GUESTS} from './venueGuestCatalog.mjs';
 import {guestAllowed,guestAtVisit,guestAnchor,GUEST_ANCHORS} from './venueGuestPolicy.mjs';
-test('all seven exact assets are distinct and fit a one actor budget',()=>{
- assert.equal(VENUE_GUESTS.length,7);
- assert.equal(new Set(VENUE_GUESTS.map(a=>a.sha256)).size,7);
- for(let i=0;i<7;i++){
+test('all ten exact assets are distinct and fit a one actor budget',()=>{
+ assert.equal(VENUE_GUESTS.length,10);
+ assert.equal(new Set(VENUE_GUESTS.map(a=>a.sha256)).size,10);
+ for(let i=0;i<VENUE_GUESTS.length;i++){
   const a=guestAtVisit(i),b=fs.readFileSync(new URL('../../../../../public'+a.url,import.meta.url));
   assert.equal(b.length,a.bytes);
   assert.equal(crypto.createHash('sha256').update(b).digest('hex'),a.sha256);

@@ -32,3 +32,17 @@ size/triangle limits, safe scope and rejected placement. Run from webapp:
 Hold as draft: full Career renderer/map placement, visual/frame profiling and
 production build remain unverified. Local Chromium executable was unavailable.
 No physical Samsung test. Do not merge until those checks pass.
+
+Additional three owner-approved neutral model derivatives (Hekuran, Baca, Ani) were generated and rigged on 28 December 2026, within separate explicit $0.80 + $0.40 budgets. The total optional catalog now has ten distinct assets; existing restrictions remain. Three new rigs have 22 body joints and 43,999–44,000 triangles; 15 deformation probes were finite, with localized excessive stretch on two models. No walking, finger articulation or grip animation claimed.
+
+The draft now also includes optional visual-only recreation accessories for
+the existing Agron/Arben flag bearers and detached carry-loop props (megaphones
+for Arben/Bora, scarf and closed saline bottle for Iris). The flag mesh uses
+the repository's previously attributed Albania SVG; wind deformation keeps
+the hoist edge fixed and reduced-motion freezes. The exact skinned hand/pole
+contact fixtures and carry-loop tests found no sampled penetration, but these
+22-joint rigs still lack finger articulation. No speech, physical treatment,
+political action, violence, or simulation participation is added. All ten
+guest GLBs are excluded from the Racing shared-city download; the Home/native
+complete manifest retains them. Ten isolated loader/idle/disposal checks and
+seven pack/policy/asset tests pass; this is not a live city or S25 test.

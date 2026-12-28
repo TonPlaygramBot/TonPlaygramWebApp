@@ -2,6 +2,8 @@ import * as T from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {guestAtVisit,type VenueGuest} from './venueGuestPolicy.mjs';
 import {humanoidBones} from '../humanoidRig.mjs';
+import {createNeutralVenueFlag,type NeutralVenueFlag} from './neutralVenueFlag.mjs';
+import {mountNeutralGuestAccessories,type NeutralGuestAccessories} from './neutralGuestAccessories.mjs';
 
 function disposeModel(root:T.Object3D) {
  const geometries=new Set<T.BufferGeometry>(),materials=new Set<T.Material>(),textures=new Set<T.Texture>(),skins=new Set<T.Skeleton>();
@@ -21,6 +23,9 @@ export class NeutralVenueGuest {
  private readonly asset:VenueGuest;
  private abort?:AbortController;
  private model?:T.Object3D;
+ private venueFlag?:NeutralVenueFlag;
+ private accessories?:NeutralGuestAccessories|null;
+ private readonly flagTextureOverride?:T.Texture;
  private normalizer?:T.Group;
  private chest?:T.Bone;
  private head?:T.Bone;
@@ -32,7 +37,7 @@ export class NeutralVenueGuest {
  private readonly angle=new T.Quaternion();
  private readonly yAxis=new T.Vector3(0,1,0);
  private readonly xAxis=new T.Vector3(1,0,0);
- constructor(seed:number){this.asset=guestAtVisit(seed);this.group.name='Neutral leisure guest';this.group.visible=false;}
+ constructor(seed:number,flagTextureOverride?:T.Texture){this.asset=guestAtVisit(seed);this.flagTextureOverride=flagTextureOverride;this.group.name='Neutral leisure guest';this.group.visible=false;}
  update(allowed:boolean,anchor:{x:number;y:number;z:number}|null,time:number,calmMotion:boolean) {
   this.allowed=allowed&&anchor!==null&&!this.dead;
   this.group.visible=this.allowed&&!!this.model;
@@ -44,6 +49,8 @@ export class NeutralVenueGuest {
    const phase=calmMotion?0:time*.7;
    if(this.chest&&this.chestRest)this.chest.quaternion.copy(this.chestRest).multiply(this.angle.setFromAxisAngle(this.xAxis,.012*Math.sin(phase*1.7)));
    if(this.head&&this.headRest)this.head.quaternion.copy(this.headRest).multiply(this.angle.setFromAxisAngle(this.yAxis,.035*Math.sin(phase)));
+   this.venueFlag?.update(time,calmMotion);
+   this.accessories?.update(time,calmMotion);
   }
  }
  private async load(){
@@ -75,10 +82,12 @@ export class NeutralVenueGuest {
    this.normalizer.add(decoded);this.group.add(this.normalizer);this.model=decoded;decoded=undefined;
    const bones=humanoidBones(this.model);this.chest=bones.get('spine1');this.head=bones.get('head');
    this.chestRest=this.chest?.quaternion.clone();this.headRest=this.head?.quaternion.clone();
+   this.venueFlag=createNeutralVenueFlag(this.model,this.group,this.asset.url,this.flagTextureOverride)??undefined;
+   this.accessories=mountNeutralGuestAccessories(this.model,this.asset.id);
    this.model.traverse(o=>{if(o instanceof T.Mesh){o.castShadow=false;o.receiveShadow=true;}});
    this.group.visible=this.allowed;
   }catch{if(!abort.signal.aborted&&!this.dead)this.failed=true;}
   finally{if(decoded)disposeModel(decoded);clearTimeout(timeout);if(this.abort===abort)this.abort=undefined;}
  }
- dispose(){this.dead=true;this.abort?.abort();this.abort=undefined;if(this.model)disposeModel(this.model);this.model=undefined;this.group.clear();this.group.removeFromParent();}
+ dispose(){this.dead=true;this.abort?.abort();this.abort=undefined;this.venueFlag?.dispose();this.venueFlag=undefined;this.accessories?.dispose();this.accessories=undefined;if(this.model)disposeModel(this.model);this.model=undefined;this.group.clear();this.group.removeFromParent();}
 }

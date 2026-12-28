@@ -55,5 +55,29 @@ export const VENUE_GUESTS=Object.freeze([
     "sha256": "338955015abb5b3bcea0c4ff5d7195b7e3ddb45524cc2440396930369f7eaf94",
     "triangles": 43995,
     "joints": 22
+  },
+  {
+    "id": "venue-guest-8",
+    "url": "/assets/tirana-streets/population/venue-guests/hekuran.glb",
+    "bytes": 6566024,
+    "sha256": "a69cd733ffd2ed74bc1170d9394da73324ea0034516d1680ec2ce34e1e09ff79",
+    "triangles": 43999,
+    "joints": 22
+  },
+  {
+    "id": "venue-guest-9",
+    "url": "/assets/tirana-streets/population/venue-guests/baca.glb",
+    "bytes": 7161076,
+    "sha256": "72d09118fc88a20a119c7a418f061e2b0d09a50002a42b63e8944e8b25e14516",
+    "triangles": 44000,
+    "joints": 22
+  },
+  {
+    "id": "venue-guest-10",
+    "url": "/assets/tirana-streets/population/venue-guests/ani.glb",
+    "bytes": 7663744,
+    "sha256": "1f33407f380759c24f6fb0a411f77d115c75e27640a68dba06ae54128ae003b2",
+    "triangles": 43999,
+    "joints": 22
   }
 ].map(Object.freeze));
