@@ -96,7 +96,15 @@ export function buildArenaChair({
     b = backHeight;
   const classic = style === 'classic',
     swivel = style === 'club';
-  const seat = new THREE.MeshStandardMaterial({ color: seatColor, roughness: swivel ? 0.54 : 0.71, metalness: 0.015 });
+  const seat = new THREE.MeshStandardMaterial({ color: seatColor, roughness: swivel ? 0.54 : 0.71, metalness: 0 });
+  // The loft's tone already follows the recessed stitch and raised piping.
+  // Worn, polished crests reflect a tighter highlight than leather in a fold.
+  seat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>', `$&
+      #if defined(USE_COLOR) || defined(USE_COLOR_ALPHA)
+        roughnessFactor *= mix(1.12, .76, smoothstep(.58, 1.54, vColor.g));
+      #endif`);
+  };
   const leg = new THREE.MeshStandardMaterial({
     color: legColor,
     roughness: classic ? 0.38 : 0.29,
@@ -232,6 +240,16 @@ export function buildArenaChair({
   }
   pad.mount(group, 'Tailored upholstery', seat);
   frame.mount(group, 'Chair frame and feet', leg);
+  // Quantize once after float-space normal accumulation. Normalized shorts
+  // are read directly by WebGL, including on all seat clones. Keep the
+  // positions, UVs, index order and table geometry untouched.
+  for (const mesh of group.children) {
+    const {geometry} = mesh;
+    const normals = geometry.getAttribute('normal').array;
+    const packed = new Int16Array(normals.length);
+    for (let i = 0; i < packed.length; i++) packed[i] = Math.round(normals[i] * 32767);
+    geometry.setAttribute('normal', new THREE.BufferAttribute(packed, 3, true));
+  }
   return { chairTemplate: group, materials: { seat, leg, upholstery: [seat], metal: [leg] }, preserveOriginal: false };
 }
 
