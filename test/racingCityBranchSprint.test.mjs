@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {loadAliDemiAstirSprint} from '../webapp/src/games/kartroyale/aliDemiAstirSprint.mjs';
+import {createCitySprintRivalPolicy} from '../webapp/src/games/kartroyale/citySprintRivals.mjs';
+import {footprintRadius,resolveKartContact} from '../webapp/src/games/kartroyale/collisions.mjs';
+import {STEP} from '../webapp/src/games/kartroyale/legacySimulation.mjs';
 import {planCityBranchSprint,cityBranchUpcoming,initialCityBranchTiming,stepCityBranchTiming,cityBranchGateCount,
  createCityBranchDriver,cityBranchCollisionRoads} from '../webapp/src/games/kartroyale/cityBranchSprint.mjs';
 
@@ -59,6 +62,30 @@ test('six separated real road grid boxes have player-equivalent handling and sta
  assert.equal(rival.racer.ai,true);
  assert.equal(slots[0].racer.speed,rival.racer.speed);
  assert.ok(slots.every(slot=>slot.racer.progress>0&&!slot.timing.route));
+});
+
+test('the rear grid rival clears a parked player on Ali Demi without a reset or kerb strike',()=>{
+ const world={move(){},recover(){assert.fail('unexpected recovery');}};
+ const player=createCityBranchDriver(plan,world,{slot:0,id:'you',terrainMode:'regional'}).racer;
+ const driver=createCityBranchDriver(plan,world,{slot:1,id:'rival',terrainMode:'regional'});
+ const r=driver.racer,policy=createCitySprintRivalPolicy(event.routes.direct,1);
+ const start=driver.sampler.sample(0),nx=Math.cos(start.yaw),nz=-Math.sin(start.yaw);
+ let reversed=false;
+ for(let i=1;i*STEP<=30&&!r.gates;i++){
+  const input=policy.next(r,i*STEP,[player],STEP,driver.gates[0]);
+  driver.step(input,STEP);
+  if(r.speed<0)reversed=true;
+  const gap=Math.hypot(r.x-player.x,r.z-player.z);
+  assert.ok(gap>2.1,'leave bumper clearance');
+  resolveKartContact(r,player,true);
+  if(policy.progress<25){
+   const offset=(r.x-start.x)*nx+(r.z-start.z)*nz;
+   assert.ok(Math.abs(offset)+footprintRadius(r,nx,nz)<start.width/2,'stay between the kerbs');
+  }
+ }
+ assert.ok(reversed);
+ assert.equal(r.gates,1,`drive through the first checkpoint (travelled ${policy.progress.toFixed(1)} m)`);
+ assert.equal(r.impactId,0);
 });
 
 test('only the paired mapped same-road Brryli exit segments receive a collision deck extension',()=>{

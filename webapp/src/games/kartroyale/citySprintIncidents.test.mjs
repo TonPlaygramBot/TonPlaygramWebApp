@@ -132,6 +132,30 @@ test('a narrow road leaves insufficient margin to pull around the centre of a st
  }
 });
 
+test('an offset queue waits for the passing lane and the space behind to clear',()=>{
+ const {r}=setup(-1.36,3,0);
+ const policy=createCitySprintRivalPolicy({path:[{...course.path[0],width:6.2}]},1);
+ const parked=peer('parked',-1.36,6,0),beside=peer('beside',1.36,3,0),behind=peer('rear',-1.36,0,0);
+ for(let i=1;i<=120;i++){
+  const input=policy.next(r,i*STEP,[parked,i<=60?beside:behind],STEP,finish);
+  assert.equal(input.reverse,false);
+  assert.equal(input.throttle,false);
+  assert.equal(input.recover,undefined);
+ }
+ assert.equal(policy.next(r,121*STEP,[parked],STEP,finish).reverse,true);
+});
+
+test('a moving kart broadside to the road does not trigger the parked-kart manoeuvre',()=>{
+ const {r,policy}=setup(0,3,0);
+ const crossing={...peer('crossing',-.75,6,1.5),yaw:Math.PI/2};
+ for(let i=1;i<=60;i++){
+  const input=policy.next(r,i*STEP,[crossing],STEP,finish);
+  assert.equal(input.reverse,false);
+  assert.equal(input.throttle,false);
+  crossing.x+=crossing.speed*STEP;
+ }
+});
+
 test('reverse checks a closing kart behind and resumes when it clears',()=>{
  const {r,policy}=setup(0,207,0);
  const catching=peer('rear',0,199,22);

@@ -75,13 +75,15 @@ function traffic(r,peers,line,lateral,preferred,availableWidth,state,time){
   const speed=p.speed*Math.cos(direction);
   const clearance=((r.bodyWidth||KART_WIDTH)+(p.bodyWidth||KART_WIDTH))*.5+.32;
   const car=state.near[count++]??={};
-  car.side=side;car.front=front;car.speed=speed;car.clearance=clearance;
+  car.side=side;car.front=front;car.speed=speed;car.parked=Math.abs(p.speed)<1;car.clearance=clearance;
   car.nextSide=side+Math.sin(direction)*p.speed*.55;
   car.nextFront=front+(speed-r.speed)*.55;
-  if(Math.abs(side-lateral)>=clearance)continue;
-  if(preferred&&front>5&&front<=18&&r.speed>=speed-.5)hold=true;
-  if(state.pass&&front>=-4&&front<=15)hold=true;
-  if(front>1&&front<4.6&&Math.abs(speed)<1&&Math.abs(r.speed)<1)blocked=true;
+  // At a standstill steering cannot move us onto the intended line. Match
+  // the braking check below, including traffic in our actual grid lane.
+  const onLine=Math.abs(side-lateral)<clearance;
+  if((onLine||Math.abs(side-mine)<clearance)&&front>1&&front<4.6&&car.parked&&Math.abs(r.speed)<1)blocked=true;
+  if(onLine&&preferred&&front>5&&front<=18&&r.speed>=speed-.5)hold=true;
+  if(state.pass&&(onLine||car.parked)&&front>=-4&&front<=15)hold=true;
  }
  if(!blocked)state.wait=null;
  else if(state.wait===null)state.wait=time;
@@ -113,12 +115,20 @@ function traffic(r,peers,line,lateral,preferred,availableWidth,state,time){
  let limit=Infinity;
  for(let i=0;i<count;i++){
   const c=state.near[i];
+  // Keep the pull-around slow through the turn until clear of the parked kart.
+  if(state.pass&&c.parked&&c.front>=-2&&c.front<8)limit=Math.min(limit,3*room);
   if(c.front<=1)continue;
   const ahead=Math.abs(c.side-mine)<c.clearance;
   const onLine=Math.abs(c.side-target)<c.clearance;
-  // Until lateral separation really exists keep enough stopping distance
-  // even if the intended passing lane is free.
+  // A stopped kart can still overlap our current lane while the steered
+  // path clears it. Test perpendicular distance on the passing side before
+  // allowing a slow roll. Otherwise keep the usual stopping distance.
   if(!onLine&&!ahead)continue;
+  if(state.pass&&!onLine&&c.parked&&c.front<8){
+   const heading=(r.velocityYaw??r.yaw)-line.yaw;
+   const separation=((mine-c.side)*Math.cos(heading)+c.front*Math.sin(heading))*Math.sign(target-c.side);
+   if(separation>c.clearance+.12)continue;
+  }
   const speed=Math.max(0,c.speed),gap=Math.max(0,c.front-3.1);
   const stopping=Math.sqrt(speed*speed+2*22*gap);
   if(stopping<r.speed+2||c.front<8||onLine&&c.front<17)
@@ -248,7 +258,9 @@ export function createCitySprintRivalPolicy(course,slot){
    const offset=meters(current,r);
    if(pinned||r.speed<2.1&&offset>current.width*.22)offTime+=step;else offTime=0;
    if(offTime>.55&&time>=reverseUntil&&(pinned||Math.abs(turn)>1.05)){reverseUntil=time+.88;offTime=0;}
-   if(time<reverseUntil)return backOut(r,peers,passState.pass?clamp(turn,-.35,.35):turn*1.3);
+   // Reverse parallel to the road. Turning toward the passing lane while
+   // backing up would swing the rear across the opposite curb.
+   if(time<reverseUntil)return backOut(r,peers,passState.pass?angle(current.yaw-r.yaw)*6:turn*1.3);
    if(identity.style==='late-braker'&&Math.abs(corner)>.52&&cornerIndex!==mistakeTurn&&cornerDistance>2&&
       cornerDistance<13&&r.speed>cornerSpeed*1.27&&cornerIndex%3!==0){
     mistakeTurn=cornerIndex;mistakeUntil=time+.25;
