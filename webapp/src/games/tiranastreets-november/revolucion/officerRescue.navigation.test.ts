@@ -10,6 +10,7 @@ import { startContact } from './contact.mjs';
 import { createFoot } from './patrolFoot.mjs';
 import { createPatrolCast } from './patrolCast';
 import { sprayTiming } from './sprayTiming.mjs';
+import { districts } from './districtLocations.mjs';
 import { createDynamicCast } from './dynamicCast';
 import { preset, startSession } from './session.mjs';
 import { kits, pose } from './arcade.mjs';
@@ -18,7 +19,7 @@ afterEach(()=>{vi.unstubAllGlobals();vi.restoreAllMocks();});
 
 // Decode the production GLBs and animation tracks. Only replace the
 // image and canvas APIs required by the browser's texture loader.
-async function actors(player=false) {
+async function actors(player=false,career=false) {
   vi.stubGlobal('window',{location:{href:'https://example.test/'}});
   vi.stubGlobal('Image',class {async decode(){}});
   const context=new Proxy({}, {get:()=>()=>({addColorStop(){}})});
@@ -43,7 +44,7 @@ async function actors(player=false) {
   const turi=player ? await loadTuri() : null;
   if (turi) scene.add(turi.group);
   const cast=createDynamicCast(scene,people,officers,turi?.rescue.sockets);
-  const session=startSession(preset('free'));
+  const session=startSession(career ? {...preset('free'),count:100,career} : preset('free'));
   const march={session,elapsed:1,player:{x:0,z:0,vx:0,vz:0}};
   session.crowd.agents.forEach((a,i)=>Object.assign(a,{
     visible:i<3,x:[0,-.78,.78][i]??0,z:-3,yaw:Math.PI,duel:{...pose(0),panelDown:true}
@@ -54,7 +55,7 @@ async function actors(player=false) {
   };
   const rig=(index:number)=>officers.find(({group:g})=>g.visible && g.position.x===session.crowd.agents[index].x)!.group;
   const dispose=()=>{cast.dispose();turi?.dispose();police.dispose();crowd.dispose();};
-  return {agents:session.crowd.agents,officers,scene,turi,people,draw,rig,dispose,police,march};
+  return {agents:session.crowd.agents,officers,scene,turi,people,draw,rig,dispose,police,march,cast,camera};
 }
 const pos=(group:T.Group,name:string)=>group.getObjectByName(name)!.getWorldPosition(new T.Vector3());
 const props=(g:T.Group)=>['FNSH shield','FNSH · belt baton','Police · rubber baton'].map(n=>g.getObjectByName(n)!.visible);
@@ -403,3 +404,45 @@ it('shares spray geometry across independent pad and street-patrol clocks withou
     expect(handSpray(left).visible || jet(left).visible).toBe(false);
   } finally { patrol.dispose();dispose(); }
 },30_000);
+
+
+it('uses the real officer rig on the cot and frees its gear and shadow even at maximum Career size',async()=>{
+  const {agents,officers,draw,dispose,scene,march,cast,camera}=await actors(false,true);
+  try {
+    expect(agents.length).toBe(104);
+    const p=agents[0], ambulance=march.session.field!.ambulance;
+    for (const a of agents) a.visible=a===p;
+    ambulance.patient=p.id;
+    Object.assign(ambulance.cot,{carrying:true,x:1.1,y:.72,z:-5,yaw:Math.PI/2});
+    Object.assign(p,{rescue:'loading',injury:1});
+    p.duel!.fall=.82;
+    const local=(g:T.Group,name:string)=>scene.worldToLocal(pos(g,name));
+    for(const calm of [false,true]) {
+      draw(false,calm);
+      const rig=officers.find(o=>o.group.visible)!.group;
+      const head=local(rig,'head'), wrist=local(rig,'wristL');
+      expect(head.x).toBeLessThan(ambulance.cot.x-.4);
+      expect(head.y).toBeGreaterThan(ambulance.cot.y);
+      expect(head.y).toBeLessThan(ambulance.cot.y+.36);
+      expect(local(rig,'footR').x).toBeGreaterThan(ambulance.cot.x+.55);
+      expect(Math.abs(wrist.z-ambulance.cot.z)).toBeLessThan(.33);
+      expect(props(rig)).toEqual([false,false,false]);
+    }
+    Object.assign(p,{hidden:true,withdrawn:true,rescue:''});
+    ambulance.cot.carrying=false;
+    draw();
+    expect(officers.some(o=>o.group.visible)).toBe(false);
+    expect(cast.shadows.length).toBe(0);
+    agents[1].visible=true;
+    draw();
+    expect(props(officers.find(o=>o.group.visible)!.group)[0]).toBe(true);
+    const walker={...districts[0],speed:0,age:0,arrived:true,pose:{...agents[1],shield:1}};
+    agents[1].visible=false;
+    cast.draw({...march,tour:{district:0}},camera,0,0,false,undefined,[],false,[walker]);
+    const shields=scene.getObjectByName('FNSH · distant shields') as T.InstancedMesh;
+    expect(shields.count).toBe(1);
+    const matrix=new T.Matrix4();
+    shields.getMatrixAt(0,matrix);
+    expect(matrix.elements[13]).toBeCloseTo(1.115);
+  } finally { dispose(); }
+},60_000);

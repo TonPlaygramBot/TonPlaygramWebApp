@@ -1,3 +1,4 @@
+import { seats as quadSeats } from './quadSeats.mjs';
 import { districts } from './districtLocations.mjs';
 import { escortCycle } from './custodyMotion.mjs';
 import { createFireKit } from './fireKit.mjs';
@@ -27,6 +28,9 @@ type Person = ReturnType<Awaited<ReturnType<typeof loadCrowd>>['createPerson']>;
 type Officer = ReturnType<Awaited<ReturnType<typeof loadPolice>>['officer']>;
 
 const capacity = Math.max(...crowdSizes);
+// Two tandem quads retain their IDs even while the seated rigs are
+// rendered separately. Only Career can address the four extra poses.
+export const careerCastCapacity = capacity + 2*quadSeats.length;
 // At most one full-detail cast and one extra cast worth of distant
 // silhouettes. All streets share the same morph data and instance buffers.
 const phases = 4;
@@ -272,7 +276,7 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
       }
     },
     add(a: Agent, colour: number, floor: number, pitch: number, roll: number, stride: number, rally: number,
-        phase: number, yaw: number, calm: boolean, cue: ReturnType<typeof streetPose>, x=a.x, z=a.z) {
+        phase: number, yaw: number, calm: boolean, cue: ReturnType<typeof streetPose>, x=a.x, z=a.z, posted=false) {
       const neutral = colour===7 ? 6 : colour===1 ? 5 : colour;
       const tone = a.helper ? 1 : !featured ? colour : a.frontRow != null ? 7 : neutral;
       const actor = a.faction === 'marcher' ? palette.get(tone)! : units.get(a.unit)!;
@@ -283,7 +287,9 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
       transform.position.set(x, floor, z);
       const duel = a.duel;
       const equipped = a.unit==='fnsh' && !a.equipmentDropped && !a.knockedOut;
-      const panelActive = equipped && duel && (duel.panelDown || duel.guard || duel.panelHit || duel.action || cue.warn || duel.reach);
+      // A walker arriving at a new district has left the old duel. Its
+      // previous lowered panel must not override the new standing pose.
+      const panelActive = equipped && !posted && duel && (duel.panelDown || duel.guard || duel.panelHit || duel.action || cue.warn || duel.reach);
       if (panelActive) {
         const side = duel.dx*Math.cos(yaw) - duel.dz*Math.sin(yaw);
         const reach = duel.reach ?? 0;
@@ -381,6 +387,8 @@ function balance(actor: Person | Officer) {
   const legs = (['left', 'right'] as const).map(side => {
     if (police) {
       const suffix = side === 'left' ? 'L' : 'R';
+      bones.set(side+'arm', root.getObjectByName('upperarm01'+suffix) as THREE.Bone);
+      bones.set(side+'forearm', root.getObjectByName('lowerarm01'+suffix) as THREE.Bone);
       bones.set(side+'upleg', root.getObjectByName('upperleg01'+suffix) as THREE.Bone);
       bones.set(side+'leg', root.getObjectByName('lowerleg01'+suffix) as THREE.Bone);
     }
@@ -548,7 +556,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
   const frustum = new THREE.Frustum();
   const view = new THREE.Matrix4(), projection = new THREE.Matrix4();
   const bounds = new THREE.Sphere(new THREE.Vector3(),1.22);
-  const poses = Array.from({length:capacity}, (_, i) => ({
+  const poses = Array.from({length:careerCastCapacity}, (_, i) => ({
     x:0, z:0, phase: i * .618, distance: 0, colour: colour(i), rally: 0, stride: 0, street:streetPose(),
     slot: undefined as Slot | undefined, selected: false, beacon: 0
   }));
@@ -607,7 +615,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
 
   function draw(march: March, camera: THREE.PerspectiveCamera, dt: number, floor: number, calm: boolean, target?: THREE.Vector3,
                 neighbours: readonly District[] = [], travelling = false,
-                walkers:readonly {x:number;y:number;z:number;yaw:number;speed:number;age:number;pose:Agent}[] = []) {
+                walkers:readonly {x:number;y:number;z:number;yaw:number;speed:number;age:number;pose:Agent;arrived?:boolean}[] = []) {
     const s = march.session;
     const near = travelling ? neighbours[0] : undefined;
     const live: Agent[] | undefined = travelling ? near?.crowd.agents : s?.crowd.agents;
@@ -697,7 +705,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       if (field && (a.rescue || a.aiding || a.receiving) && Math.min(distance,eye)<16**2) {
         pose.distance=Math.min(pose.distance,-.7+Math.min(distance,eye)*.001);
       }
-      if (onCot) pose.distance=-1;
+      if (onCot) pose.distance=-3;
       order.push(a);
     }
     order.sort((a,b) => poses[a.id].distance - poses[b.id].distance);
@@ -832,12 +840,21 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       group.position.set(pose.x,floor+(custody?.rise ?? a.boardRise),pose.z);
       if (spraying) pitch=roll=0;
       group.rotation.set(pitch,yaw,roll,'YXZ');
-      if (carrying && 'seed' in actor) {
+      if (carrying && cot) {
         // The cot's origin is the mattress midpoint. This rig rotates
         // around its feet, so translate the soles toward the foot end.
-        group.position.set(cot.x+.86*Math.sin(cot.yaw),cot.y+.079,cot.z+.86*Math.cos(cot.yaw));
+        // The helmeted rig has a recessed head joint and a thicker vest.
+        const clearance='seed' in actor ? .079 : .215;
+        group.position.set(cot.x+.86*Math.sin(cot.yaw),cot.y+clearance,cot.z+.86*Math.cos(cot.yaw));
         group.rotation.set(Math.PI/2,cot.yaw+Math.PI,0,'YXZ');
-        actor.animate(march.elapsed,0,0,-1,0,true,0,0,0,0,0,a);
+        if ('seed' in actor) actor.animate(march.elapsed,0,0,-1,0,true,0,0,0,0,0,a);
+        else {
+          // Keep the stretcher clear of the standing pose and equipment.
+          // The next normal actor.animate restores this borrowed uniform.
+          actor.animate(0,0,0,0,false,0,0);
+          cue.dropped=true;
+          actor.arcade(null,calm,undefined,a.id,cue);
+        }
         (entry.balance ??= balance(actor)).lieDown();
         continue;
       }
@@ -976,8 +993,9 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         if (!remaining || bounds.center.distanceToSquared(camera.position)>145**2 ||
             target && !frustum.intersectsSphere(bounds)) continue;
         const a=w.pose;
+        if (a.hidden || a.visible===false) continue;
         batches.add(a,colour(a.id),y,0,0,calm?0:Math.min(1,w.speed/2),0,
-          (a.phase+w.age*5)%phases,w.yaw-origin.yaw,calm,distantCue,x,z);
+          (a.phase+w.age*5)%phases,w.yaw-origin.yaw,calm,distantCue,x,z,w.arrived && a.shield===1);
         remaining--;
       }
     }
