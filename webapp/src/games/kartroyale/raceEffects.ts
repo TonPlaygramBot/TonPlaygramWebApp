@@ -1,3 +1,4 @@
+import type {RaceHeadlights} from './RaceHeadlights';
 import * as T from 'three';
 import type { ContactMap } from './raceWetContact.mjs';
 import { TyreSmoke } from './tyreSmoke';
@@ -11,8 +12,8 @@ export class RaceEffects {
   private transform = new T.Object3D();
   private materialColors = {tree:new T.Color('#94704b'),wood:new T.Color('#b89160'),concrete:new T.Color('#c8c8bd'),metal:new T.Color('#ffd985'),water:new T.Color('#b5bec0'),kart:new T.Color('#ffbe43')};
   private impacts = new Map<string,{x:number;y:number;z:number;nx:number;nz:number;strength:number;age:number;material:keyof RaceEffects['materialColors']}>();
-  constructor(_camera: T.PerspectiveCamera, reducedMotion = false) {
-    this.smoke = new TyreSmoke(reducedMotion);
+  constructor(_camera: T.PerspectiveCamera, reducedMotion = false, lamps?:RaceHeadlights) {
+    this.smoke = new TyreSmoke(reducedMotion, lamps);
     this.sparks.count=0;this.sparks.frustumCulled=false;this.sparks.instanceMatrix.setUsage(T.DynamicDrawUsage);
     this.group.add(this.smoke.mesh,this.sparks);
   }

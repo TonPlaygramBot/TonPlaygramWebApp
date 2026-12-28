@@ -1,3 +1,4 @@
+import {roadLampGLSL,type RaceHeadlights} from './RaceHeadlights';
 import * as T from 'three';
 import type { Racer } from './simulation.mjs';
 import {racingRearWheelContacts,racingSprayEnergy,racingTyreSlip,racingTyresDown,type ContactMap} from './raceWetContact.mjs';
@@ -61,7 +62,16 @@ export class TyreSmoke {
       gl_FragColor=vec4(color,a*edge*edge*wisps);}`
   });
   readonly mesh: T.Points;
-  constructor(private reducedMotion = false) {
+  constructor(private reducedMotion = false, lamps?:RaceHeadlights) {
+    if(lamps) {
+      const m=this.material;
+      m.uniforms.rrLamp=lamps.lamp;
+      m.uniforms.rrRange=lamps.range;
+      m.vertexShader=roadLampGLSL+'\nvarying float rrLit;\n'+m.vertexShader.replace('a=opacity;',
+        'rrLit=kind>2.5 && opacity>0. ? rrLampWeight(position.xz) : 0.; a=opacity;');
+      m.fragmentShader='varying float rrLit;\n'+m.fragmentShader.replace('vec3(.84,.84,.81),a*edge*edge',
+        'mix(vec3(.84,.84,.81),vec3(1.,.97,.88),rrLit),min(1.,a*(1.+.55*rrLit))*edge*edge');
+    }
     this.geometry.setAttribute('kind', new T.BufferAttribute(this.kind, 1).setUsage(T.DynamicDrawUsage));
     this.geometry.setAttribute('seed', new T.BufferAttribute(this.seeds, 1));
     this.geometry.setAttribute(

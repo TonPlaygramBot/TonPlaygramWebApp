@@ -25,6 +25,7 @@ export class RoadExposure {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform vec3 tiranaRoadFlow;')
       .replace('diffuseColor *= sampledDiffuseColor;', `
+        vec4 roadExposureColor = sampledDiffuseColor;
         #ifdef HIGH_PRECISION
         if (tiranaRoadFlow.z > 0.) {
           vec2 scanUV = vMapUv + asphaltOffset;
@@ -40,10 +41,10 @@ export class RoadExposure {
             vec2 offsetUV = dxScan * stepPx.x + dyScan * stepPx.y;
             vec3 streak = textureGrad(map,scanUV-offsetUV,dxScan,dyScan).rgb
                         + textureGrad(map,scanUV+offsetUV,dxScan,dyScan).rgb;
-            sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, .5 * streak, .60 * smoothstep(.65,1.8,exposure));
+            roadExposureColor.rgb = mix(sampledDiffuseColor.rgb, .5 * streak, .60 * smoothstep(.65,1.8,exposure));
           }
         }
         #endif
-        diffuseColor *= sampledDiffuseColor;`);
+        diffuseColor *= roadExposureColor;`);
   }
 }

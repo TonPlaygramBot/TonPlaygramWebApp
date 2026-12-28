@@ -69,7 +69,11 @@ const batch=(capacity:number,material:T.MeshBasicMaterialParameters)=>{
  * when the directional shadow map is disabled on mobile. The two rear contact
  * paths feed the existing 512-segment tyre mark budget independently. */
 export class KartGround {
-  readonly shade=batch(maxDrivers*5,{map:contactMap(),color:0x101010,opacity:.56});
+  readonly shade=batch(maxDrivers*5,{map:contactMap(),color:0x101010,opacity:.56,vertexColors:true});
+  // One RGBA value per instance. MeshBasicMaterial consumes the alpha
+  // directly, keeping the contact pass at one draw even during a jump.
+  private shadeColors = new T.InstancedBufferAttribute(new Float32Array(maxDrivers*5*4).fill(1),4)
+    .setUsage(T.DynamicDrawUsage);
   readonly rubber=batch(trailBudget,{map:rubberMap(),color:0x101010,opacity:.64});
   private transform=new T.Object3D();
   private tail=0;
@@ -85,6 +89,7 @@ export class KartGround {
       this.brakeSpill.name='Brake light on asphalt';
       this.brakeSpill.renderOrder=2;
     }
+    this.shade.geometry.setAttribute('color',this.shadeColors);
     this.shade.name='Kart tyre and chassis contact';
     this.rubber.name='Rear tyre traces';
     this.shade.renderOrder=1;
@@ -97,13 +102,14 @@ export class KartGround {
     this.changed=false;
   }
 
-  private shadow(x:number,y:number,z:number,yaw:number,pitch:number,roll:number,width:number,length:number) {
+  private shadow(x:number,y:number,z:number,yaw:number,pitch:number,roll:number,width:number,length:number,weight=1) {
     if(this.shade.count>=maxDrivers*5)return;
     const m=this.transform;
     m.position.set(x,y,z);
     m.rotation.set(pitch,yaw,roll,'YXZ');
     m.scale.set(width,1,length);
     m.updateMatrix();
+    this.shadeColors.setW(this.shade.count,weight);
     this.shade.setMatrixAt(this.shade.count++,m.matrix);
   }
 
@@ -131,9 +137,10 @@ export class KartGround {
     const roll=airborne?0:Math.atan((fl+rl-fr-rr)/(2*track));
 
     if(visual.visible){
-      const scale=airborne?1/(1+jump*.26):1;
+      const gap=airborne?Math.max(jump,motion.lift):0;
+      const scale=1+Math.min(.42,gap*.11);
       const height=airborne?0:(fl+fr+rl+rr)*.25;
-      this.shadow(x,road+height,z,yaw,pitch,roll,(track+.85)*scale,(base+1.62)*scale);
+      this.shadow(x,road+height,z,yaw,pitch,roll,(track+.85)*scale,(base+1.62)*scale,1/(1+gap*.94));
     }
     // Project the fitted bumper positions onto the rear contact plane.
     // Do not persist a pool after pedal release or when the kart lifts off.
@@ -205,7 +212,10 @@ export class KartGround {
   }
   end(){
     if(this.brakeSpill?.count)this.brakeSpill.instanceMatrix.needsUpdate=true;
-    if(this.shade.count)this.shade.instanceMatrix.needsUpdate=true;
+    if(this.shade.count){
+      this.shade.instanceMatrix.needsUpdate=true;
+      this.shadeColors.needsUpdate=true;
+    }
     if(this.changed){
       this.rubber.count=Math.min(trailBudget,this.tail);
       this.rubber.instanceMatrix.needsUpdate=true;

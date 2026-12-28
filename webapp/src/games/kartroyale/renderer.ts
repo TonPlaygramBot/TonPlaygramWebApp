@@ -1,3 +1,5 @@
+import {RaceHeadlights} from './RaceHeadlights';
+import {trackSurface} from './tyreBarrierCore.mjs';
 import { loadLocalRivals } from '../shared/localRivals.mjs';
 import {fitBrakeLamps, type StopSignal} from './KartBrakeLamps';
 import { makeCupTrack } from './tiranaCupTracks.mjs';
@@ -367,6 +369,7 @@ export class KartRenderer {
   private frames = 0;
   private fps = 60;
   private quality: Quality = 'auto';
+  private lamps?:RaceHeadlights;
   private readonly roadExposure = new RoadExposure();
   private readonly presentation = new RacePresentation();
   private disposed = false;
@@ -931,6 +934,7 @@ export class KartRenderer {
     const weather = cupTheme ? (cupTheme === 'Rain' ? 'rain' : 'dry') : this.roadWeather;
     this.startGate=undefined;
     this.wetRoad=undefined;
+    this.lamps=undefined;
     this.combatEffects?.dispose();this.combatEffects=null;
     this.actionWorld?.dispose();this.actionWorld=null;
     this.clearGhost();
@@ -963,7 +967,11 @@ export class KartRenderer {
     surface.name = 'Rounded closed-event race surface'; surface.receiveShadow = true;
     if(useRainRoad(weather,{network:this.network,freeDriving:!!this.freeDriving,surface:track.surface}))
       this.wetRoad=attachRaceRainRoad(surface.material,track);
-    applyRaceAsphalt(track,surface.material,this.roadExposure);
+    if(nightLighting||this.wetRoad){
+      const road=trackSurface(track);
+      this.lamps=new RaceHeadlights(nightLighting,(x,z)=>road.clearance(x,z,.01),buildingClearance);
+    }
+    applyRaceAsphalt(track,surface.material,this.roadExposure,this.lamps);
     this.world.add(surface);
     this.world.add(createRacingRoadside(track,nightLighting));
     // TiranaCityScene already renders the city's mapped and bridge railings.
@@ -976,7 +984,7 @@ export class KartRenderer {
     this.scenery ??= new TiranaScenery(track,!!this.freeDriving,nightLighting);
     this.world.add(this.scenery.group);
     this.itemEffects = new RaceItemEffects(group=>new LudoImpactVisuals(group,3));this.world.add(this.itemEffects.group);
-    this.effects = new RaceEffects(this.camera,this.reducedMotion);
+    this.effects = new RaceEffects(this.camera,this.reducedMotion,this.lamps);
     this.world.add(this.effects.group);
     this.contacts = new KartGround(nightLighting?'night':this.wetRoad?'rain':'dry',this.wetRoad?.sampleWater);
     if(this.contacts.brakeSpill)this.world.add(this.contacts.brakeSpill);
@@ -2042,6 +2050,8 @@ export class KartRenderer {
       }
       this.contacts?.end();
       const me = visualRacers.find((r) => r.id === this.me);
+      if(!me)this.roadExposure.reset();
+      this.lamps?.update(me,visualRacers,this.time,!this.presentation.battery && this.actionCareer?.mode!=='onfoot');
       if (me) {
         const lineActive=!this.rearView&&!this.localReplay&&!this.practice&&
           (this.state==='racing'||this.state==='countdown');
@@ -2072,7 +2082,7 @@ export class KartRenderer {
         const running = this.state === 'racing' && !this.paused;
         this.roadExposure.sample(me.speed,me.velocityYaw ?? me.yaw,this.presentation.ratio,
           running && !foot && !this.rearView && !this.reducedMotion && !this.presentation.battery &&
-          this.quality!=='performance' && !me.finished && !me.retired);
+          this.quality!=='performance' && !me.finished && !me.retired && !me.disconnected);
         if(this.itemEffects){
           this.itemEffects.group.visible=!this.practice&&!this.freeDriving&&!this.timeTrial&&!this.combat&&!this.rivalRun;
           if(this.itemEffects.group.visible)this.itemEffects.update(this.racers,me,this.track,this.time,this.reducedMotion);
