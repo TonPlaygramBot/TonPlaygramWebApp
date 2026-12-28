@@ -17,10 +17,11 @@ import {GraphicsControl} from '../GraphicsControl';
 import {NEUTRAL_DETAIL_PROFILES} from './neutralDetailRoster.mjs';
 import {neutralDetailPairPartner,browserNeutralDetailPairAllowed} from './neutralDetailPairPolicy.mjs';
 import {MovementStick} from '../MovementStick';
+import {DrivingPedals} from '../DrivingControlIcons';
 import {CameraFrame,StreetLook,cameraViewLabel} from '../CameraSurface';
 import {DEFAULT_SETTINGS} from './settings';
 import {CityStatusHud} from './CityStatusHud';
-import {ArrowDown, ArrowUp, Crosshair, Hand, Map as MapIcon, Smartphone, BriefcaseBusiness, Settings as SettingsIcon, LayoutGrid, ChevronLeft, RotateCw, Shield, Zap} from 'lucide-react';
+import {ArrowDown, ArrowUp, Crosshair, Hand, Camera as CameraIcon, Map as MapIcon, Smartphone, BriefcaseBusiness, Settings as SettingsIcon, LayoutGrid, ChevronLeft, RotateCw, Shield, Zap} from 'lucide-react';
 import {CameraOverlay} from '../OpticalSight';
 import {touchAction} from '../touchActions';
 import {menuClickAction} from '../menuClickAction';
@@ -336,7 +337,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
   };
   return (
     <main
-      className={`tsc ${club&&!failure?'is-club ':''}${driving?'is-driving':flying?'is-flying':'is-on-foot'}${view?.settings.leftHanded?' is-left-handed':''}${mission?' has-mission':''}`}
+      className={`tsc ${club&&!failure?'is-club ':''}${driving?'is-driving':flying?'is-flying':'is-on-foot'}${driving&&view?.settings.drivingView==='cockpit'?' is-driver-view':''}${view?.settings.leftHanded?' is-left-handed':''}${mission?' has-mission':''}`}
       style={
         {
           '--action-size': `${view?.settings.buttonSize || 54}px`,
@@ -483,7 +484,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
           {(driving||riding) && <output className="tsc-speedometer" aria-label="Vehicle speed"><strong>{Math.round(Math.abs(p.speed)*3.6)}</strong><span>km/h</span><small>{p.speed<-.5?'R':Math.abs(p.speed)<.5?'N':'D'}</small></output>}
           <nav className="tsc-tools" aria-label="Camera controls">
             {!riding&&<button type="button" aria-keyshortcuts="N" aria-label={flying?'Change aircraft camera view':driving?'Change driving camera view':'Change walking camera view'} {...menuClickAction(()=>runtime.current?.cycleCamera())}>
-              CAMERA · {cameraViewLabel(flying?runtime.current?.simulation.flight.view||'pilot':driving?view.settings.drivingView:view.settings.walkingView)}
+              {driving?<CameraIcon size={18} aria-hidden="true"/>:'CAMERA · '}{cameraViewLabel(flying?runtime.current?.simulation.flight.view||'pilot':driving?view.settings.drivingView:view.settings.walkingView)}
             </button>}
           </nav>
           {flying&&aircraft&&runtime.current&&<FlightInstruments aircraft={aircraft} lock={runtime.current.simulation.flight.lock}/>}
@@ -504,7 +505,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
             onSelect={id => runtime.current?.action(`equip:${id}`) ?? false}
             onAssign={(index,id)=>runtime.current?.carryWeapon(index,id)??false}
           />}
-          <MovementStick fastInput className="tsc-stick"
+          <MovementStick fastInput steering={driving&&!riding&&!flying} className={driving&&!riding&&!flying?"tsc-stick tsc-steering-wheel":"tsc-stick"}
             label={riding ? 'Drejto jet ski: përpara ose mbrapa me levën' : flying ? 'Aircraft steering and throttle' : driving ? 'Steer left or right' : 'Movement joystick'}
             disabled={view.paused || !view.ready || !!failure}
             deadzone={view.settings.joystickDeadzone}
@@ -528,17 +529,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                 held={pointer} onAssist={action=>runtime.current?.simulation.flight.assist(action)}
                 onLock={()=>runtime.current?.action('flight-lock')}/>
             ) : driving ? (
-              <>
-                <button className="tsc-slot-secondary" {...pointer('reverse')}>
-                  REVERSE
-                </button>
-                <button className="tsc-slot-primary" {...pointer('gas')}>
-                  GAS
-                </button>
-                <button className="tsc-slot-jump" {...pointer('brake')}>
-                  BRAKE
-                </button>
-              </>
+              <DrivingPedals held={pointer}/>
             ) : participating?.escorted ? null : (
               <>
                 {participating && runtime.current ? <MarchControls key={participating.serial} game={runtime.current} march={participating}/> : streetBag ? null : <>

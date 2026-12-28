@@ -7,3 +7,5 @@ export function driverUp(car:DriverCar,sample?:(x:number,z:number)=>number):{x:n
 export function driverFov(aspect:number):number;
 
 export function driverPoint(car:DriverCar,point:{x:number;y:number;z:number},sample?:(x:number,z:number)=>number):{x:number;y:number;z:number};
+
+export function driverCockpitFraming(car:DriverCar,aspect:number,lookPitch?:number):{fov:number;pitch:number};

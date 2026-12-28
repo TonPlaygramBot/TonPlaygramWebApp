@@ -3,7 +3,9 @@ import {roadVehicleFor} from './vehicleCollection.mjs';
  * A leather seat alone is not evidence of a complete dashboard. Remaining
  * collection cars receive an explicitly authored class-specific basic cabin. */
 const authored=Object.freeze({
- benz:/miutuinter|miutuseats|miutusteering/i,
+ // Native Mercedes instrument/digit meshes are inside the dashboard bounds;
+ // the left door trim Object_28 is bounded independently from exterior body.
+ benz:/miutuinter|miutuseats|miutusteering|miutudigits|miutudoorlfok008/i,
  bmw:/interior/i,
  ford:/interior/i,
  ferrari:/interior|leather|carpet/i,

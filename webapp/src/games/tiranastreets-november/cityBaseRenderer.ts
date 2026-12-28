@@ -60,6 +60,8 @@ import {AgedHousingLayer} from '../tirana-city-source/AgedHousingLayer';
 import {AGED_HOUSING_IDS} from '../tirana-city-source/housingRegistry.mjs';
 import {ECONOMY_BUILDING_IDS} from './street-career/cityEconomyDefinitions.mjs';
 import {collectionVehicleFor,CIVILIAN_VEHICLE_MODELS} from './shared/vehicleCollection.mjs';
+import {CivilianPlateRegistry} from './shared/civilianAppearance.mjs';
+import {applyCivilianAppearance,type CivilianAppearance} from './CivilianVehicleAppearance';
 import {ImportedAssetVisuals} from './ImportedAssetVisuals';
 import {publicRealmSeatingZone} from '../tirana-environment/publicRealmCore.mjs';
 import {RIVER_PATHS} from '../tiranastreets/shared/landscape.mjs';
@@ -101,6 +103,7 @@ export type Actor = {
   run?: THREE.AnimationAction;
   moving?: boolean;
   wheels: RollingWheel[];
+  civilianAppearance?:CivilianAppearance;
   model: string;
   walk?: THREE.AnimationAction;
   clips?: Record<string, THREE.AnimationAction>;
@@ -164,7 +167,8 @@ export class CityRenderer {
   private forces = new AlbanianForcesVisuals();
   private outdoorEnvironment:OutdoorEnvironment;
   private racingFleet = new ImportedAssetVisuals();
-  readonly collectionFleet = new CollectionVehicleVisuals();
+  private readonly civilianRegistrations=new CivilianPlateRegistry();
+  readonly collectionFleet = new CollectionVehicleVisuals({registrations:this.civilianRegistrations});
   readonly driverInterior = new DriverInterior();
  protected readonly urbanRoads=new UrbanRoadCells(true,true,squarePathContact(WORLD));
   private worldTextures = new Set<THREE.Texture>();
@@ -1019,6 +1023,7 @@ export class CityRenderer {
     const existing = this.actors.get(id);
     if (existing && existing.model === model && (existing.group.children.length || !this.models.has(model))) return existing;
     if (existing) {
+      existing.civilianAppearance?.dispose();
       existing.mixer?.stopAllAction();
       existing.mixer?.uncacheRoot(existing.group);
       const skeletons = new Set<THREE.Skeleton>();
@@ -1037,6 +1042,8 @@ export class CityRenderer {
         : new THREE.Group()
     ) as THREE.Group;
     const actor: Actor = { group, wheels: CIVILIAN_VEHICLE_MODELS[model]?collectRollingWheels(group):prepareLegacyWheels(group), model };
+    const assetId=CIVILIAN_VEHICLE_MODELS[model];
+    if(template&&assetId)actor.civilianAppearance=applyCivilianAppearance(group,template,assetId,id,'z',this.civilianRegistrations);
     const animations = model==='local-player'?this.playerAnimations:this.animations;
     if (human && animations.length) {
       actor.mixer = new THREE.AnimationMixer(group);
@@ -1228,6 +1235,7 @@ export class CityRenderer {
         );
         rollWheels(a.wheels,car.speed,dt);
         for (const w of a.wheels) if(w.steer)w.steer.rotation.y=-(car.steerAngle??car.steering*.32);
+        a.civilianAppearance?.showPlates(!p||Math.hypot(car.x-p.x,car.z-p.z)<=45||p.carId===car.id);
         if (p?.carId === car.id) this.presentDrivenCar(a, state, playerId);
         this.presentVehicle(a, state, car.id, dt);
       }
@@ -1346,6 +1354,7 @@ export class CityRenderer {
         }
         a.group.visible = false;
         if (this.clock - (a.group.userData.lastSeen || 0) > 5) {
+          a.civilianAppearance?.dispose();
           a.mixer?.stopAllAction();
           a.mixer?.uncacheRoot(a.group);
           a.group.removeFromParent();
@@ -1574,7 +1583,8 @@ export class CityRenderer {
     this.driverInterior.dispose();this.urbanRoads.dispose();
     this.atmosphere.dispose();this.landscape.dispose();this.surfaceMaterials.dispose();
     this.observer.disconnect();
-    for (const a of this.actors.values()) a.mixer?.stopAllAction();
+    for (const a of this.actors.values()){a.civilianAppearance?.dispose();a.mixer?.stopAllAction();}
+    this.civilianRegistrations.clear();
     this.humanMaterialReleases.forEach(release=>release(this.scene));this.humanMaterialReleases.length=0;
     // Instanced GPU buffers are separate from the shared GLB geometry/materials.
     this.aliDemiFurniture?.traverse(node => {

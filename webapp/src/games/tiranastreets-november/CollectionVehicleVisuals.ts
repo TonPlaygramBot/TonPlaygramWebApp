@@ -11,18 +11,20 @@ import {prepareModelWheels,collectRollingWheels,rollWheels,type RollingWheel} fr
 import {prepareVehicleMaterials} from './vehicleMaterials';
 import {loadCityAssetBytes} from './cityAssetBytes.mjs';
 import {FleetSelection} from './shared/fleetSelection.mjs';
+import {CivilianPlateRegistry} from './shared/civilianAppearance.mjs';
+import {applyCivilianAppearance,type CivilianAppearance} from './CivilianVehicleAppearance';
 
 export type CollectionCar = {
   id:string; collectionVehicle?:string; x:number; z:number; heading:number;
   driver?:string|null; npcDriver?:boolean; speed?:number;steering?:number;steerAngle?:number;
 };
-type Actor = {root:T.Group; driver?:T.Group; assetId:string; wheels:RollingWheel[]};
+type Actor = {root:T.Group; driver?:T.Group; assetId:string; wheels:RollingWheel[];appearance:CivilianAppearance};
 type Source = {root:T.Group; used:number};
-type Options = {range?:number; maxVisible?:number};
+type Options = {range?:number; maxVisible?:number;registrations?:CivilianPlateRegistry};
 
 /** Demand loading and shared caches bound memory on phones. Every visible car
  * uses the approved full mesh/PBR maps, including battery mode: no LOD swaps,
- * geometry decimation, recolouring or texture resizing. */
+ * geometry decimation or texture resizing. Isolated body paint and game-only plates are optional per actor. */
 export class CollectionVehicleVisuals {
   readonly group = new T.Group();
   readonly errors = new Map<string,string>();
@@ -43,7 +45,9 @@ export class CollectionVehicleVisuals {
   private readonly maxVisible:number;
   private readonly selection:FleetSelection<CollectionCar>;
   private targetPosition=new T.Vector3();
+  private readonly registrations:CivilianPlateRegistry;
   constructor(options:Options={}) {
+    this.registrations=options.registrations??new CivilianPlateRegistry();
     this.range=options.range??260;this.maxVisible=options.maxVisible??12;
     this.selection=new FleetSelection({range:this.range,maxVisible:this.maxVisible,eligible:car=>!!collectionVehicleFor(car)});
     this.group.name='Tirana:original-ten-car-collection';
@@ -117,10 +121,11 @@ export class CollectionVehicleVisuals {
         const root=new T.Group();root.name=car.id;
         root.userData={collectionVehicle:asset.id,sourceURL:asset.url,sha256:asset.sha256};
         root.add(clone(source.root));
-        actor={root,assetId:asset.id,wheels:collectRollingWheels(root)};this.actors.set(car.id,actor);this.group.add(root);
+        actor={root,assetId:asset.id,wheels:collectRollingWheels(root),appearance:applyCivilianAppearance(root,source.root,asset.id,car.id,'x',this.registrations)};this.actors.set(car.id,actor);this.group.add(root);
         root.position.set(car.x,groundHeight(car.x,car.z)+.03,car.z);root.rotation.y=car.heading+Math.PI/2;
       }
       actor.root.visible=true;
+      actor.appearance.showPlates(distance(car)<=45||car.id===playerCarId);
       const alpha=car.id===playerCarId?1:1-Math.exp(-Math.max(0,dt)*18);
       actor.root.position.lerp(this.targetPosition.set(car.x,groundHeight(car.x,car.z)+.03,car.z),alpha);
       actor.root.rotation.y+=Math.atan2(Math.sin(car.heading+Math.PI/2-actor.root.rotation.y),Math.cos(car.heading+Math.PI/2-actor.root.rotation.y))*alpha;
@@ -143,7 +148,7 @@ export class CollectionVehicleVisuals {
   }
   private remove(id:string){
     const actor=this.actors.get(id);if(!actor)return;
-    clearWeaponInstance(actor.root);actor.root.removeFromParent();this.actors.delete(id);
+    actor.appearance.dispose();clearWeaponInstance(actor.root);actor.root.removeFromParent();this.actors.delete(id);
   }
   private trim(){
     const live=new Set([...this.actors.values()].map(a=>a.assetId));

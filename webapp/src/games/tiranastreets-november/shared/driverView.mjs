@@ -60,3 +60,19 @@ export function driverUp(car,sample=groundHeight){return onSupport({x:0,y:1,z:0}
  * a zoom effect. The small acceleration response never moves the eye out of cab.
  */
 export function driverFov(aspect) {return aspect<.8?78:68;}
+
+/** Driver-eye composition: keep the real seat socket fixed and frame the
+ * authored steering hub toward the lower edge. Portrait gets a bounded wider
+ * vertical lens rather than cropping the steering wheel or moving behind
+ * the seat. The look offset is relative, so touch look remains independent. */
+export function driverCockpitFraming(car,aspect,lookPitch=0) {
+ const seat=driverSocket(car);
+ const ratio=Number.isFinite(aspect)&&aspect>0?aspect:1;
+ if(seat.open)return {fov:driverFov(ratio),pitch:lookPitch};
+ const fov=ratio<.8?Math.min(92,Math.max(78,2*Math.atan(Math.tan(54*Math.PI/360)/ratio)*180/Math.PI)):72;
+ const wheel=driverWheel(car),depth=seat.z-wheel.z;
+ const angle=depth>.08?Math.atan2(wheel.y-seat.y,depth):0;
+ const lowerAngle=Math.atan(.65*Math.tan(fov*Math.PI/360));
+ const neutral=Math.max(-.30,Math.min(0,angle+lowerAngle));
+ return {fov,pitch:Math.max(-.85,Math.min(.65,neutral+(Number.isFinite(lookPitch)?lookPitch:0)))};
+}
