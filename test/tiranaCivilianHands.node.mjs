@@ -33,6 +33,14 @@ test('detailed pedestrians relax both hands, open the waving hand, preserve cont
     animation.walkPhase = .5;
     pose.apply(n, 1, .05, animation);
     assert.ok(index.quaternion.angleTo(walking) > .02);
+    const pinky=bones.get('righthandpinky2');
+    const beforeIndex=index.quaternion.clone(),beforePinky=pinky.quaternion.clone();
+    animation.wave=.42;
+    pose.apply(n,0,.05,animation);
+    assert.ok(beforeIndex.angleTo(index.quaternion)>beforePinky.angleTo(pinky.quaternion));
+    const midway=index.quaternion.clone();
+    pose.apply(n,0,0,animation);
+    assert.ok(midway.equals(index.quaternion));
     animation.wave = 1;
     pose.apply(n, 0, .05, animation);
     assert.ok(rest.angleTo(index.quaternion) < .04);

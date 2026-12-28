@@ -69,6 +69,8 @@ export type BodyState = {
   guard: boolean;
   sprint: boolean;
   recoil: number;
+  gripShotAt?: number;
+  gripShotItem?: string;
   wall: number;
   notice: string;
   focus: string | null;

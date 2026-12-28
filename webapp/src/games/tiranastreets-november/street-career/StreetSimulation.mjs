@@ -1196,6 +1196,9 @@ export class StreetSimulation {
     p.nextShot = this.state.elapsed + w.interval;
     b.combat = 'fire';
     b.recoil = 0.035;
+    // A short recoil transient can fit entirely between two rendered frames.
+    b.gripShotAt = this.state.elapsed;
+    b.gripShotItem = w.id;
     this.eventOnce('fire');
     this.event('shot', { weapon: w.id });
     const eye = this.eye();

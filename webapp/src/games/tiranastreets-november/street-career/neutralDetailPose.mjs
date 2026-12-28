@@ -38,6 +38,7 @@ export class NeutralDetailPose{
   // hinge axes from each hand once, before the first procedural pose.
   this.left=createTableFingerBend(bones,'left');
   this.right=createTableFingerBend(bones,'right');
+  this.greeting={thumb:0,index:0,middle:0,ring:0,pinky:0,spread:0};
   this.bones=Array.from(bones.values());this.previous=new Map();this.tmp=new T.Vector3();this.quat=new T.Quaternion();
  }
  begin(dt){if(Number.isFinite(dt)&&dt>0)this.normalizer.position.y=this.baseY;}
@@ -49,7 +50,19 @@ export class NeutralDetailPose{
    // the right hand to open while waving and follow the same blend out.
    const swing=animation.calm?0:.12*animation.walkBlend*Math.cos(animation.walkPhase*2*Math.PI);
    this.left(.8+swing);
-   this.right((.8-swing)*(1-.93*animation.wave));
+   const wave=clamp(animation.wave,0,1);
+   if(wave>0){
+    // The index extends first. The outer two fingers follow and stay
+    // slightly relaxed even at the peak of the greeting.
+    const hand=this.greeting,rest=.8-swing;
+    hand.index=rest*(1-.94*T.MathUtils.smoothstep(wave,0,.76));
+    hand.middle=rest*(1-.92*T.MathUtils.smoothstep(wave,.06,.82));
+    hand.ring=rest*(1-.88*T.MathUtils.smoothstep(wave,.12,.92));
+    hand.pinky=rest*(1-.82*T.MathUtils.smoothstep(wave,.18,1));
+    hand.thumb=rest*(1-.75*T.MathUtils.smoothstep(wave,.06,.94));
+    hand.spread=.65*T.MathUtils.smoothstep(wave,.25,.98);
+    this.right(rest,hand);
+   }else this.right(.8-swing);
   }
   if(dt>1/30){this.previous.clear();return;}
   const limit=targetAngle(speed)*Math.PI/180*Math.min(2,dt*60);
