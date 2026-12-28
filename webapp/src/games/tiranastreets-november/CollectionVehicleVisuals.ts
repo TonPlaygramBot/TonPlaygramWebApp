@@ -20,7 +20,7 @@ export type CollectionCar = {
 };
 type Actor = {root:T.Group; driver?:T.Group; assetId:string; wheels:RollingWheel[];appearance:CivilianAppearance};
 type Source = {root:T.Group; used:number};
-type Options = {range?:number; maxVisible?:number;registrations?:CivilianPlateRegistry};
+type Options = {range?:number; maxVisible?:number;registrations?:CivilianPlateRegistry;careerStreaming?:boolean};
 
 /** Demand loading and shared caches bound memory on phones. Every visible car
  * uses the approved full mesh/PBR maps, including battery mode: no LOD swaps,
@@ -33,7 +33,11 @@ export class CollectionVehicleVisuals {
   private sources = new Map<string,Source>();
   private actors = new Map<string,Actor>();
   private pending = new Map<string,AbortController>();
-  private desired = new Map<string,CollectionVehicle>();
+  private readonly desired = new Map<string,CollectionVehicle>();
+  private readonly careerStreaming:boolean;
+  private readonly ahead=new Map<string,CollectionVehicle>();
+  private readonly occupied=new Set<string>();
+  private readonly failedWarmups=new Set<string>();
   private human?:T.Group;
   private dead=false;
   private frame=0;
@@ -47,6 +51,7 @@ export class CollectionVehicleVisuals {
   private targetPosition=new T.Vector3();
   private readonly registrations:CivilianPlateRegistry;
   constructor(options:Options={}) {
+    this.careerStreaming=options.careerStreaming===true;
     this.registrations=options.registrations??new CivilianPlateRegistry();
     this.range=options.range??260;this.maxVisible=options.maxVisible??12;
     this.selection=new FleetSelection({range:this.range,maxVisible:this.maxVisible,eligible:car=>!!collectionVehicleFor(car)});
@@ -57,19 +62,33 @@ export class CollectionVehicleVisuals {
   has(id:string){return this.actors.has(id);}
   getRoot(id:string){return this.actors.get(id)?.root;}
   get loadedCount(){return this.actors.size;}
-  retryFailed(){this.errors.clear();this.pump();}
+  retryFailed(){this.errors.clear();this.failedWarmups.clear();this.pump();}
 
+  private needsDriver() {
+    if(!this.careerStreaming)return this.sources.size>0&&this.desired.size>0;
+    // Only a loaded, in-range vehicle can use the optional passenger rig.
+    for(const id of this.occupied)if(this.sources.has(id))return true;
+    return false;
+  }
   private pump() {
     if(this.dead)return;
-    // First deliver a visible vehicle; its optional occupant must not occupy
-    // half the initial transfer budget on a slow mobile connection.
-    if(this.sources.size&&this.desired.size&&this.pending.size<2&&!this.human&&!this.pending.has('driver')&&!this.errors.has('driver'))void this.load('driver',COLLECTION_DRIVER_URL);
+    if(this.pending.size<2&&!this.human&&!this.pending.has('driver')&&!this.errors.has('driver')&&this.needsDriver()){
+      void this.load('driver',COLLECTION_DRIVER_URL);
+    }
     for(const asset of this.desired.values()){
       if(this.pending.size>=2)break;
       if(!this.sources.has(asset.id)&&!this.pending.has(asset.id)&&!this.errors.has(asset.id))void this.load(asset.id,asset.url);
     }
+    // Warm one extra model only after current demand has settled. Leave
+    // the other slot free if the player changes vehicles or districts.
+    if(this.pending.size)return;
+    for(const asset of this.ahead.values()){
+      if(this.sources.has(asset.id)||this.errors.has(asset.id)||this.failedWarmups.has(asset.id))continue;
+      void this.load(asset.id,asset.url,true);
+      break;
+    }
   }
-  private async load(id:string,url:string) {
+  private async load(id:string,url:string,warming=false) {
     const abort=new AbortController();this.pending.set(id,abort);
     const timer=setTimeout(()=>abort.abort(),60000);
     let root:T.Group|undefined;
@@ -88,7 +107,12 @@ export class CollectionVehicleVisuals {
       this.trim();
     } catch(error) {
       if(root)disposeWeaponResources([root]);
-      if(!this.dead)this.errors.set(id,String(error));
+      // A missed prediction gets one regular attempt on entry. Never
+      // retry a failed speculative transfer on every animation frame.
+      if(!this.dead){
+        if(warming)this.failedWarmups.add(id);
+        else this.errors.set(id,String(error));
+      }
     } finally {
       clearTimeout(timer);this.pending.delete(id);
       // Let in-flight decoding settle before terminating its worker on disposal.
@@ -97,18 +121,44 @@ export class CollectionVehicleVisuals {
       this.settleWaiters();
     }
   }
-  update(cars:readonly CollectionCar[], viewer:{x:number;z:number}, dt:number, playerCarId?:string|null) {
+  update(cars:readonly CollectionCar[], viewer:{x:number;z:number}, dt:number, playerCarId?:string|null, viewerSpeed=0) {
     if(this.dead)return;
     this.frame++;
     const distance=(c:CollectionCar)=>Math.hypot(c.x-viewer.x,c.z-viewer.z);
     const selected=this.selection.select(cars,viewer,playerCarId,performance.now());
     const keep=new Set(selected.map(c=>c.id));
     for(const id of this.actors.keys())if(!keep.has(id))this.remove(id);
-    this.desired=new Map(selected.map(c=>{const a=collectionVehicleFor(c)!;return[a.id,a];}));
+    this.desired.clear();
+    this.occupied.clear();
+    this.ahead.clear();
     let created=0,driversCreated=0;
     for(const car of selected){
-      if(distance(car)>this.range&&car.id!==playerCarId){const old=this.actors.get(car.id);if(old)old.root.visible=false;continue;}
-      const asset=collectionVehicleFor(car)!,source=this.sources.get(asset.id);
+      const asset=collectionVehicleFor(car)!;
+      const metres=distance(car);
+      if(metres>this.range&&car.id!==playerCarId){
+        const old=this.actors.get(car.id);
+        if(old)old.root.visible=false;
+        if(!this.careerStreaming)this.desired.set(asset.id,asset);
+        else{
+          // Four seconds of travel for both vehicles, plus a walking
+          // margin. FleetSelection still caps the outer ring at 140 m.
+          const travelSpeed=Math.abs(viewerSpeed)+Math.abs(car.speed??0);
+          const lead=Math.min(140,16+4*travelSpeed);
+          // In a stationary cluster warm only the nearest extra model.
+          // Moving traffic keeps its lead even while the viewer stands still.
+          if(metres<=this.range+lead && (travelSpeed>0||!this.ahead.size) &&
+             !this.desired.has(asset.id) && !this.failedWarmups.has(asset.id) && !this.errors.has(asset.id)){
+            this.ahead.set(asset.id,asset);
+          }
+        }
+        continue;
+      }
+      this.ahead.delete(asset.id);
+      this.desired.set(asset.id,asset);
+      const seated=(!this.careerStreaming||car.id!==playerCarId)&&car.npcDriver!==false&&
+        (!car.driver||car.driver.startsWith('civic-driver:'));
+      if(this.careerStreaming&&seated)this.occupied.add(asset.id);
+      const source=this.sources.get(asset.id);
       let actor=this.actors.get(car.id);
       if(actor&&actor.assetId!==asset.id){this.remove(car.id);actor=undefined;}
       // A failed or slow occupant download must never hide the entire car.
@@ -125,7 +175,7 @@ export class CollectionVehicleVisuals {
         root.position.set(car.x,groundHeight(car.x,car.z)+.03,car.z);root.rotation.y=car.heading+Math.PI/2;
       }
       actor.root.visible=true;
-      actor.appearance.showPlates(distance(car)<=45||car.id===playerCarId);
+      actor.appearance.showPlates(metres<=45||car.id===playerCarId);
       const alpha=car.id===playerCarId?1:1-Math.exp(-Math.max(0,dt)*18);
       actor.root.position.lerp(this.targetPosition.set(car.x,groundHeight(car.x,car.z)+.03,car.z),alpha);
       actor.root.rotation.y+=Math.atan2(Math.sin(car.heading+Math.PI/2-actor.root.rotation.y),Math.cos(car.heading+Math.PI/2-actor.root.rotation.y))*alpha;
@@ -134,13 +184,13 @@ export class CollectionVehicleVisuals {
       for(const wheel of actor.wheels)if(wheel.steer)wheel.steer.rotation.y=-(car.steerAngle??(car.steering||0)*.32);
       // Waiting NPCs yield the seat when a player takes control. Player state is
       // authoritative; no NPC remains superimposed on a player or FPS camera.
-      if(!actor.driver&&this.human&&!this.errors.has('driver-rig')&&driversCreated<2){
+      if(!actor.driver&&(seated||!this.careerStreaming)&&this.human&&!this.errors.has('driver-rig')&&driversCreated<2){
         try { actor.driver=createNpcVehicleDriver(this.human,asset,car.id);actor.root.add(actor.driver);driversCreated++; }
         catch(error){this.errors.set('driver-rig',String(error));}
       }
       // Scripted civic drivers reserve their seat just like a player, while
       // still needing the ordinary seated NPC mesh inside the convoy car.
-      if(actor.driver)actor.driver.visible=car.npcDriver!==false&&(!car.driver||car.driver.startsWith('civic-driver:'));
+      if(actor.driver)actor.driver.visible=seated;
     }
     this.trim();this.pump();
     this.group.userData.loadedCars=this.actors.size;
@@ -154,7 +204,7 @@ export class CollectionVehicleVisuals {
     const live=new Set([...this.actors.values()].map(a=>a.assetId));
     for(const [id,source] of [...this.sources].sort((a,b)=>a[1].used-b[1].used)){
       if(this.sources.size<=4)break;
-      if(live.has(id)||this.desired.has(id))continue;
+      if(live.has(id)||this.desired.has(id)||this.ahead.has(id))continue;
       disposeWeaponResources([source.root]);this.sources.delete(id);
     }
   }
@@ -164,7 +214,8 @@ export class CollectionVehicleVisuals {
     for(const id of this.actors.keys())this.remove(id);
     disposeWeaponResources([...this.sources.values()].map(s=>s.root));this.sources.clear();
     if(this.human)disposeWeaponResources([this.human]);this.human=undefined;
-    this.desired.clear();this.group.removeFromParent();for(const resolve of this.waiters.splice(0))resolve();
+    this.desired.clear();this.ahead.clear();this.occupied.clear();this.failedWarmups.clear();
+    this.group.removeFromParent();for(const resolve of this.waiters.splice(0))resolve();
     if(!this.pending.size)this.draco.dispose();
   }
 }

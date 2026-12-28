@@ -1,0 +1,91 @@
+{
+  "fb431e2d": {
+    "eye": [
+      -23.773547243946183,
+      1.7000000000000002,
+      192.64226765256984
+    ],
+    "fov": 70.3634244591251,
+    "cars": [
+      "car-local",
+      "traffic-2231",
+      "traffic-1",
+      "traffic-241",
+      "traffic-71"
+    ],
+    "drawsByFleet": 51,
+    "drawMs": 171447.70000000298,
+    "readMs": 58985,
+    "ms": 689923,
+    "night": 0,
+    "draws": 461,
+    "tri": 933725,
+    "textures": 133,
+    "w": 324,
+    "h": 720,
+    "trianglesByFleet": 348310,
+    "loadedVehicleModels": [
+      "audi",
+      "golf-gti",
+      "benz",
+      "range",
+      "ferrari",
+      "landrover",
+      "jaguar",
+      "bmw",
+      "ford"
+    ],
+    "requestedWithoutSeparatePrewarm": [
+      "golf-gti",
+      "audi",
+      "benz",
+      "range",
+      "ferrari",
+      "landrover",
+      "jaguar",
+      "bmw",
+      "ford"
+    ]
+  },
+  "4fd08e69": {
+    "eye": [
+      -23.773547243946183,
+      1.7000000000000002,
+      192.64226765256984
+    ],
+    "fov": 70.3634244591251,
+    "cars": [
+      "car-local",
+      "traffic-2231",
+      "traffic-1",
+      "traffic-241",
+      "traffic-71"
+    ],
+    "drawsByFleet": 51,
+    "drawMs": 184346.5,
+    "readMs": 62582.10000000894,
+    "ms": 681903,
+    "night": 0,
+    "draws": 461,
+    "tri": 933725,
+    "textures": 133,
+    "w": 324,
+    "h": 720,
+    "trianglesByFleet": 348310,
+    "loadedVehicleModels": [
+      "golf-gti",
+      "audi",
+      "benz",
+      "range",
+      "ferrari",
+      "landrover"
+    ],
+    "requestedWithoutSeparatePrewarm": [
+      "golf-gti",
+      "audi",
+      "benz",
+      "range",
+      "ferrari"
+    ]
+  }
+}

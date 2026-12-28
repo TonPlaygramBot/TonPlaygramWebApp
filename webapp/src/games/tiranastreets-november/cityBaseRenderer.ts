@@ -172,7 +172,7 @@ export class CityRenderer {
   private outdoorEnvironment:OutdoorEnvironment;
   private racingFleet = new ImportedAssetVisuals();
   private readonly civilianRegistrations=new CivilianPlateRegistry();
-  readonly collectionFleet = new CollectionVehicleVisuals({registrations:this.civilianRegistrations});
+  readonly collectionFleet: CollectionVehicleVisuals;
   readonly driverInterior = new DriverInterior();
   protected readonly urbanRoads:UrbanRoadCells;
   private worldTextures = new Set<THREE.Texture>();
@@ -187,6 +187,7 @@ export class CityRenderer {
   private mappedTreeCells: {group: THREE.Group; x:number; z:number}[] = [];
   readonly bikeFleet=new BikeVisuals();
   constructor(root: HTMLDivElement, private readonly sceneryOnly = false, protected readonly careerDetail = false) {
+    this.collectionFleet=new CollectionVehicleVisuals({registrations:this.civilianRegistrations,careerStreaming:careerDetail});
     this.centralReliefQuality.careerDetail=careerDetail;
     this.urbanRoads=new UrbanRoadCells(true,true,squarePathContact(WORLD),careerDetail);
     this.root = root;
@@ -1223,7 +1224,7 @@ export class CityRenderer {
       const active = new Set<string>();
       if(!this.bikeFleet.group.parent)this.scene.add(this.bikeFleet.group);
       this.bikeFleet.update([...state.cars,...state.traffic,...state.npcs.filter(n=>n.motion==='cycle'&&n.health>0)],p||SPAWN,dt,this.quality==='battery',canPoseScooterRider(this.models.get('character')),state.traffic);
-      this.collectionFleet.update([...state.cars,...state.traffic],p||SPAWN,dt,p?.carId);
+      this.collectionFleet.update([...state.cars,...state.traffic],p||SPAWN,dt,p?.carId,drivenCar?.speed);
       this.racingFleet.update(state.cars.filter(c=>c.racingAsset),p||SPAWN,this.quality==="battery");
       this.forces.update(state, p || SPAWN, state.elapsed, dt, this.quality === "battery");
       for (const npc of state.npcs) {
