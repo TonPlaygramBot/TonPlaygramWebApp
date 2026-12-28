@@ -7,6 +7,7 @@ import { readSnookerViewMetrics } from '../scripts/read-snooker-view-metrics.mjs
 import { HumanModelLoader } from '../webapp/src/games/tiranastreets/HumanModelLoader.ts';
 import { TURI_MODEL_URL } from '../webapp/src/config/playerCharacter.js';
 import { PoolRoyalHumanPlayers } from '../webapp/src/pages/Games/shared/PoolRoyalHumanPlayers.ts';
+import { CFG } from '../webapp/src/pages/Games/shared/poolRoyalReferenceHuman.ts';
 import { bridgeCueClearance } from '../webapp/src/pages/Games/shared/poolRoyalPlayerPose.ts';
 import * as THREE from '../webapp/node_modules/three/build/three.module.js';
 import { resolveCueReachProfile } from '../webapp/src/pages/Games/shared/cueReachEquipment.ts';
@@ -75,7 +76,7 @@ for (const game of ['pool', 'snooker']) test(game + ' players bridge parallel to
   const turi = await loader.parseAsync(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), '');
   const model = await loadPoseModel();
   const worldPoint = joint => joint.getWorldPosition(new THREE.Vector3());
-  for (const side of [-1, 1]) for (const activeSeat of ['A', 'B']) {
+  for (const side of [-1, 1]) for (const activeSeat of ['A', 'B']) for (const far of [false, true]) {
     const scene = new THREE.Scene();
     const tip = new THREE.Vector3(0, 0, -.5 * m.cueLength);
     const stick = new THREE.Group().add(new THREE.Group());
@@ -87,7 +88,12 @@ for (const game of ['pool', 'snooker']) test(game + ' players bridge parallel to
     });
     try {
       assert.ok(await players.ready);
-      const cueBall = new THREE.Vector3(side * (m.playW / 2 - (pool ? 3 : 4) * m.ballR), m.ballY, 11 * m.ballR);
+      // Deep down the long cushion, still inside the hand-bridge band.
+      // From the end rail a hand could touch the infinite shaft line
+      // while missing the actual wooden cue by more than its length.
+      const unit = players.referenceScale * CFG.humanScale;
+      const edge = far ? .25 * unit : (pool ? 3 : 4) * m.ballR;
+      const cueBall = new THREE.Vector3(side * (m.playW / 2 - edge), m.ballY, far ? .27 * m.playL : 11 * m.ballR);
       const aimForward = new THREE.Vector3(0, 0, 1);
       const cueTip = cueBall.clone().addScaledVector(aimForward, -m.ballR);
       const cueBack = cueTip.clone().addScaledVector(aimForward, -m.cueLength);
@@ -101,15 +107,29 @@ for (const game of ['pool', 'snooker']) test(game + ' players bridge parallel to
       players.update(1 / 60, frame);
       scene.updateMatrixWorld(true);
       assert.equal(JSON.stringify(frame), before, 'stance cannot move the gameplay cue or ball');
-      const { human, handClear } = players.players.find(player => player.seat === activeSeat);
+      const actor = players.players.find(player => player.seat === activeSeat);
+      const { human, handClear } = actor;
       assert.ok(handClear);
-      if (pool) assert.equal(players.players.find(p => p.seat === activeSeat).reachEquipment.group.visible, false);
+      if (pool) assert.equal(actor.reachEquipment.group.visible, false);
       const gap = bridgeCueClearance(human, { back: cueBack, tip: cueTip, radius: cueRadius });
       assert.ok(gap >= 0 && gap < .1 * m.ballR, 'skin supports the shaft');
       const hand = worldPoint(human.bones.leftHand);
       assert.ok(hand.z > cueBack.z && hand.z < cueTip.z, 'bridge lies on the finite shaft');
-      const grip = worldPoint(human.rightFingers.find(b => b.name.endsWith('Middle1'))).sub(cueBack);
+      const finger = human.rightFingers.find(b => b.name.endsWith('Middle1'));
+      const grip = worldPoint(finger).sub(cueBack);
       assert.ok(grip.z > 0 && grip.z < m.cueLength * .3 && Math.hypot(grip.x, grip.y) < 1.8 * m.ballR);
+      if (!far) continue;
+      assert.ok(side * actor.movement.root.x * players.referenceScale > m.tableW / 2, 'feet outside the near side rail');
+      assert.ok(hand.z > worldPoint(finger).z + .08 * unit, 'bridge ahead of the grip');
+      for (const [state, pull] of [['dragging', .12], ['striking', .06], ['striking', 0]]) {
+        const tip = cueTip.clone().addScaledVector(aimForward, -pull * unit);
+        const back = cueBack.clone().addScaledVector(aimForward, -pull * unit);
+        players.update(1 / 60, { ...frame, state, cueTip: tip, cueBack: back });
+        scene.updateMatrixWorld(true);
+        assert.ok(actor.handClear && players.atTable && !actor.lastRest);
+        assert.ok(worldPoint(finger).sub(back).distanceTo(grip) < .001 * unit, 'rear fingers follow the butt');
+        assert.ok(worldPoint(human.bones.leftHand).distanceTo(hand) < .002 * unit, 'bridge stays planted');
+      }
     } finally {
       players.dispose();
     }

@@ -18,6 +18,7 @@ import { addPoolRoyalHandDetails, prepareTuriCueHands } from './poolRoyalHandDet
 import { PoolRoyalFirstPerson } from './poolRoyalFirstPerson.ts';
 import { protectPoolRoyalBridge, type HandContactScene } from './poolRoyalHandContact.ts';
 import {
+  HAND_BRIDGE_METRES,
   createCueReachEquipment,
   hideCueReachEquipment,
   poseCueReachEquipment,
@@ -434,9 +435,6 @@ export class PoolRoyalHumanPlayers {
           0, (player.seat === 'A' ? 1 : -1) * tableL * 0.36
         );
       if (!active) aim.copy(rootTarget).negate().setY(0).normalize();
-      // For a shot running along a snooker cushion, walking all the way to
-      // the end rail can leave both hands beyond the butt of the short cue.
-      // Turn the player in from the side while the cue stays on its exact line.
       let stanceForward = aim;
       let bridgeRoll = 0;
       // When the pinky would overlap a parallel cushion, roll the palm
@@ -450,15 +448,26 @@ export class PoolRoyalHumanPlayers {
           bridgeRoll = .75 * (1 - THREE.MathUtils.smoothstep(edge / CFG.humanScale, .11, .16));
         }
       }
-      if (active && state !== 'idle' && this.options.liveEquipment === 'snooker' && contactScene &&
+      // Near a long cushion a hand bridge is available from the side.
+      // Walking to the end rail can put both hands beyond the cue butt.
+      if (active && state !== 'idle' && this.options.liveEquipment && contactScene &&
           !frame.support && Math.abs(aim.x) < .16) {
+        const pool = this.options.liveEquipment === 'pool';
         const edge = (contactScene.inner.halfWidth - Math.abs(cueBall.x)) / CFG.humanScale;
-        if (edge < .24 && Math.abs(rootTarget.z - cueBall.z) > 1.2 * CFG.humanScale) {
+        const endReach = Math.abs(rootTarget.z - cueBall.z) / CFG.humanScale;
+        if (edge <= HAND_BRIDGE_METRES && endReach > (pool ? 1.5 : 1.2)) {
           const side = Math.sign(cueBall.x);
+          const bridgeSide = side * aim.z > 0;
+          // Pool has a wider rail and a longer butt. Leave extra room for
+          // the backswing when the shooting arm is on the cushion side.
+          const setback = pool ? (bridgeSide ? 1.04 : 1.18) : 1;
           rootTarget.x = side * (tableW / 2 + .215 * CFG.humanScale);
-          rootTarget.z = stanceBall.z - aim.z * .98 * CFG.humanScale;
-          stanceForward = stanceBall.clone().sub(rootTarget).setY(0).normalize();
-          if (side * aim.z > 0) bridgeRoll = .65 * (1 - THREE.MathUtils.smoothstep(edge, .1, .16));
+          rootTarget.z = stanceBall.z - aim.z * setback * CFG.humanScale;
+          // Turn the shoulders across the rail without rotating the cue.
+          stanceForward = stanceBall.clone().sub(rootTarget).setY(0);
+          stanceForward.x -= side * (pool ? .64 : .4) * CFG.humanScale;
+          stanceForward.normalize();
+          if (!pool && bridgeSide) bridgeRoll = .65 * (1 - THREE.MathUtils.smoothstep(edge, .1, .16));
         }
       }
       const yaw = Math.atan2(-stanceForward.x, -stanceForward.z);

@@ -26,6 +26,12 @@ export const REVIEWED_CORRIDOR_LEVELS = {
   evidence:'Visible minimum. Six upper rows above the shops, with pale balcony stacks between brick red panels. The closer view shows the base hidden by the tyre shop in the farther view',
   photo:'https://panoramax.xyz/#pic=300fc428-0da6-4fb1-b482-a9c3bc0a28d3',
   cm:[-331403,-149964,-330008,-149326,-328080,-153535,-327658,-153342,-327040,-154695,-328857,-155526,-331090,-150647]},
+ // Way v4 in the 27 December extract shifts the shop wall. Keep the archived ring.
+ '1222377840':{previous:3.2,anchor:[-1685,-1658.98],vertices:7,version:4,levels:5,
+  wall:0xe2ded3,elevation:1,method:'street',use:'apartments',label:'Laprakë, apartments above Esseal',
+  evidence:'Visible minimum. Four complete window rows above the glazed shops at the grey end. Cream plaster, recessed black rails and shutters toward the parking entry. Top cropped',
+  photo:'https://panoramax.xyz/#pic=0d0c0a1e-b687-4ba7-8b8e-bad4267216ce',
+  cm:[-168500,-165898,-170829,-165850,-170928,-170611,-170205,-170627,-168947,-170654,-168867,-166817,-168519,-166825]},
  '1222377843':{previous:3.2,anchor:[-1727.33, -1724.41],vertices:13,version:11,levels:8,
   wall:0x545963,elevation:12,method:'street',use:'apartments',label:'Laprakë apartments northeast of the hospital',
   evidence:'Visible minimum. Glazed base and seven rows with white balcony ribbons on charcoal cladding, seen between two brick walls. Top cropped. The way uses the same ring with a different starting node',

@@ -3,6 +3,7 @@ import meshData from './cueReachMeshes.ts';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const HAND_REACH_METRES = .85;
+export const HAND_BRIDGE_METRES = .30;
 
 export type CueReachProfile = {
   needsRest?: boolean;
@@ -81,7 +82,7 @@ export function measureBridgeReach(ball: THREE.Vector3, forward: THREE.Vector3,
   const rearDistance = Math.min(rear(forward.x, ball.x, width), rear(forward.z, ball.z, length));
   // Allow a normal bridge behind the ball before comparing the remaining
   // distance from the cushion with an adult's outstretched reach.
-  const bridge = .30 * unitsPerMetre;
+  const bridge = HAND_BRIDGE_METRES * unitsPerMetre;
   const needsRest = Number.isFinite(rearDistance) && Math.min(edgeX, edgeZ) > bridge &&
     rearDistance - bridge > HAND_REACH_METRES * unitsPerMetre;
   return { rearDistance, needsRest };

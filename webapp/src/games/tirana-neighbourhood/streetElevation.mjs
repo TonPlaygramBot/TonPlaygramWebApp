@@ -447,6 +447,20 @@ export function streetElevation(building, length, rows, start) {
    cap(0x874f40);
    break;
   }
+  case '1222377840':{ // Laprakë. Grey panelled end and recessed rails on the cream return.
+   const panel=0x85858a, metal=0x33363a;
+   add(.20*length,bottom+skinHeight/2,.03,.399*length,skinHeight,.055,panel);
+   upper((y,i)=>{
+    for(const f of [.046,.139,.198,.282,.354])pane(f*length,y,1.91,2.02,metal);
+    for(const f of [.447,.599,.651,.848,.932])pane(f*length,y,f===.932?2.42:1.27,2.06,metal);
+    for(const f of [.522,.756]){
+     pane(f*length,y,3.1,2.42,wall,shade);
+     terrace(f*length,y,3.04,wall,metal,true);
+    }
+    if(i===1)shutter(.932*length,y,2.31,1.58,0x737476);
+   });
+   break;
+  }
   case '1222377843':{ // White balcony ribbons over dark Laprakë cladding.
    upper((y,i)=>{
     for(let j=0;j<4;j++){

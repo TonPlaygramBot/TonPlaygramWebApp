@@ -32,6 +32,19 @@ Street photographs by IrdiIs on [Panoramax](https://panoramax.xyz/),
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 Only observations and links are included.
 
+## Laprakë, 27 December follow-up
+
+[Way 1222377840 v4](https://www.openstreetmap.org/way/1222377840/history/4)
+stands across the lane from the charcoal block with white balcony ribbons.
+The [view toward the shops](https://panoramax.xyz/#pic=0d0c0a1e-b687-4ba7-8b8e-bad4267216ce)
+and [view toward the parking entry](https://panoramax.xyz/#pic=9ee1998b-fd7c-4217-97d0-e3a49eb0753b)
+show the Esseal sign at the entry, recessed dark rails and shutters on
+cream plaster, and four complete window rows over the grey end's glazed
+base. Both views are by IrdiIs, 17 February 2026, Panoramax, CC BY-SA 4.0.
+The cropped roof leaves five tiers as a minimum. Edge 1 uses the archived
+seven-point ring to preserve the shop. The [newer OSM outline](tirana-footprint-review.md)
+would shift that wall and intersect a road surface.
+
 ## Tirana East Gate
 
 The landmark shell for [way 293898197](https://www.openstreetmap.org/way/293898197/history/22)

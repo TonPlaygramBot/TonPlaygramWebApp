@@ -15,9 +15,9 @@ const updated=sites.filter(b=>['apartments','yes'].includes(kind(b.id)));
 
 test('December site audit refreshes only matched construction tags without changing geometry',()=>{
   assert.equal(sites.length,193);
-  assert.equal(active.length,148);
-  assert.equal(updated.length,37);
-  assert.equal(updated.filter(b=>kind(b.id)==='apartments').length,33);
+  assert.equal(active.length,147);
+  assert.equal(updated.length,38);
+  assert.equal(updated.filter(b=>kind(b.id)==='apartments').length,34);
   assert.equal(Object.keys(SITE_STATUS).length,186);
   for(const raw of sites){
     const snapshot=JSON.stringify(raw), b=resolveConstruction(raw);

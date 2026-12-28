@@ -88,11 +88,24 @@ test('the named residential towers and active construction sites retain their he
  for(const b of sites)assert.equal(b.tags.building,'construction');
 });
 
+test('the Grigor Heba entry stays fixed and the Komuna block retains its archived height',()=>{
+ const grigor=FOOTPRINTS['533358711'];
+ assert.equal(grigor.version,2);
+ assert.deepEqual(grigor.to.slice(12,14),grigor.from.slice(12,14));
+ assert.deepEqual(grigor.to.slice(44,47),[[-690.64,1262.52],[-692.52,1259.49],[-693.5,1253.8]]);
+ const block=NEIGHBOURHOOD.buildings.find(b=>b.id==='1184098659');
+ assert.equal(block.footprintVersion,8);
+ assert.equal(block.p.length,9);
+ assert.equal(block.tags.building,'construction');
+ assert.equal(SITE_STATUS[block.id],'apartments');
+ assert.equal(block.h,3.2);
+});
+
 test('both worlds, their collision geometry, racing and streamed regional meshes use the reviewed outlines once',()=>{
- assert.equal(ids.length,115);
+ assert.equal(ids.length,117);
  for(const rows of [WORLD.buildings,november.buildings,racing.buildings,collisionSolids,novemberSolids,NEIGHBOURHOOD.buildings]){
   const covered=rows.filter(b=>FOOTPRINTS[b.id]);
-  const expected=rows===NEIGHBOURHOOD.buildings?107:115;
+  const expected=rows===NEIGHBOURHOOD.buildings?109:117;
   assert.equal(covered.length,expected);
   assert.equal(new Set(covered.map(b=>b.id)).size,expected);
   for(const b of covered){
