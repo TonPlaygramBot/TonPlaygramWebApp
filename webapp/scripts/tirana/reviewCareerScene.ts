@@ -4,11 +4,48 @@ import {internationalHotelExterior} from '../../src/games/tirana-city-source/Int
 import {CareerEntrance} from '../../src/games/tiranastreets-november/street-career/CareerEntrance';
 import {CityAssetLoader} from '../../src/games/tiranastreets-november/CityAssetLoader';
 import {mountS65Display} from '../../src/games/tiranastreets-november/street-career/S65Display';
+import {HumanModelLoader} from '../../src/games/tiranastreets-november/HumanModelLoader';
+import {loadPlayerModelBytes,playerModelBytes} from '../../src/games/tiranastreets-november/playerModelBytes.mjs';
+import {loadCareerAppearanceWithin} from '../../src/games/tiranastreets-november/street-career/careerAppearanceGate.mjs';
 
 declare global {
   interface Window {
     reviewDone:boolean;
+    playerReport?:{bytes:number;meshes:number;clips:number};
     saveFrame(name:string,image:string,calls?:number,triangles?:number):Promise<void>;
+  }
+}
+
+// Keep the production identity check and deadlines. Only the city is absent.
+async function reviewPlayer(){
+  const renderer=new T.WebGLRenderer(),loader=new HumanModelLoader();
+  loader.configure(renderer);
+  type Asset=Awaited<ReturnType<HumanModelLoader['parseAsync']>>;
+  function release(model:Asset){
+    model.scene.traverse(mesh=>{
+      if(!(mesh instanceof T.Mesh))return;
+      if(mesh instanceof T.SkinnedMesh)mesh.skeleton.dispose();
+      mesh.geometry.dispose();
+      for(const material of [mesh.material].flat()){
+        for(const slot of Object.values(material))if(slot instanceof T.Texture)slot.dispose();
+        material.dispose();
+      }
+    });
+  }
+  try{
+    const model:Asset=await loadCareerAppearanceWithin({
+      read:(path:string,signal:AbortSignal)=>loadPlayerModelBytes(path,{signal}),
+      parse:(bytes:ArrayBuffer,path:string)=>loader.parseAsync(bytes,new URL('.',new URL(path,location.href)).href),
+      disposeLate:release
+    });
+    let meshes=0;
+    model.scene.traverse(o=>{if(o instanceof T.SkinnedMesh&&o.skeleton.bones.length)meshes++});
+    window.playerReport={meshes,clips:model.animations.length,bytes:playerModelBytes.byteLength};
+    release(model);
+  }finally{
+    playerModelBytes.clear();
+    loader.dispose();
+    renderer.dispose();
   }
 }
 
@@ -38,6 +75,12 @@ async function reviewAssets(){
       cam.aspect=w/h;
       cam.updateProjectionMatrix();
       renderer.setSize(w,h);
+      if(active&&name==='lobby'){
+        if(prep.scene.visible&&prep.scene.parent)throw Error('Close model already visible');
+        renderer.render(scene,cam);
+        const {calls,triangles}=renderer.info.render;
+        await window.saveFrame('lobby-wait',renderer.domElement.toDataURL('image/jpeg',.96),calls,triangles);
+      }
       layer?.update(cam.position,true,0);
       await Promise.resolve();
       layer?.update(cam.position,true,0);
@@ -71,4 +114,6 @@ async function reviewAssets(){
   renderer.dispose();
 }
 
-reviewAssets().catch(error=>console.error(error)).finally(()=>window.reviewDone=true);
+const reviewJob=new URLSearchParams(location.search).has('player')?reviewPlayer:reviewAssets;
+reviewJob().catch(error=>console.error(error.code||error.name,error.cause?.message||error.message))
+  .finally(()=>window.reviewDone=true);
