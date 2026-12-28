@@ -54,7 +54,6 @@ it.each([
   ['checkersbattleroyal', 2],
   ['fourinrowroyale', 2],
   ['ludobattleroyal', 4],
-  ['oligarchs', 4],
   ['snake', 4],
   ['domino-royal', 4]
 ] as const)('keeps the %s display on cloth and chairs within the club station', async (slug, count) => {

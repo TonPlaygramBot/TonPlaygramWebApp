@@ -5,7 +5,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { TURI_MODEL_URL } from '../../../config/playerCharacter.js';
 import { humanoidBones, solveHumanoidLimb } from '../../../games/tiranastreets/street-career/humanoidRig.mjs';
 import { createOpponent } from './texasOpponents.js';
-import { createTableFingerBend } from './tableHandPose.js';
+import { createTableFingerBend, createTableWristRelease } from './tableHandPose.js';
 import { releaseModel } from './texasSeatAssets.js';
 
 export { createTableFingerBend };
@@ -157,6 +157,7 @@ function fitSupportFingers(local, flex, pinch, axis, thumb, index, isLocal) {
 function armFor({ actor: { root, bones }, frame, handStyle, isLocal }, side, tile) {
   const key = side + 'hand', hand = bones.get(key);
   const joints = ['arm', 'forearm', 'hand'].map((name) => bones.get(side + name));
+  const releaseWrist = createTableWristRelease(root, joints[1], hand);
   const rests = joints.map((j) => j.quaternion.clone().normalize());
   // Turi's fourth phalange markers are recessed inside the modeled pads.
   // Use the measured skin allowance only on a physical prop.
@@ -239,6 +240,7 @@ function armFor({ actor: { root, bones }, frame, handStyle, isLocal }, side, til
     solveHumanoidLimb(root, bones, side, frame.localToWorld(target));
     frame.getWorldQuaternion(world).multiply(rotation);
     hand.quaternion.copy(hand.parent.getWorldQuaternion(parent).invert().multiply(world)).normalize();
+    releaseWrist?.();
     const aperture = pinch?.aperture ?? (.455 - .195 * (pinch?.opposition ?? 0));
     flex(curl, pinch, aperture, surface ? support : null);
   };

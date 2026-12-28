@@ -39,7 +39,7 @@ const gamesCatalog = [
     route: '/games/tiranastreets/lobby',
     slug: 'tiranastreets',
     category: 'City',
-    keywords: 'tiranës rrugët qytet free protest',
+    keywords: 'tiranës rrugët qytet free protest revolucion',
     image: '/assets/tirana-city-game/tirana-27-cover.svg',
     badge: 'Beta',
     multiplayer: false,
@@ -161,19 +161,6 @@ const gamesCatalog = [
     keywords: 'ludo zare mos u nxeh',
     image: '/assets/icons/Ludo%20battle%20Royal%20game%20logo.png',
     description: 'Classic ludo chaos in a battle royale lobby.'
-  },
-  {
-    name: 'OLIGARCHS – Shqipëri',
-    slug: 'oligarchs',
-    route: '/games/oligarchs/lobby',
-    careerVenue: 'pazari',
-    category: 'Board',
-    inviteFlow: 'room-code',
-    badge: 'Beta',
-    keywords: 'oligarkët shqiperi prona tender ankand ekonomi oligark',
-    image: '/assets/icons/game-covers/oligarchs.jpg',
-    modes: ['Vs AI', 'Online', 'Private room'],
-    description: 'Build your empire. Trade properties and compete for tenders over 12 rounds.'
   },
   {
     name: 'Backgammon Royal',

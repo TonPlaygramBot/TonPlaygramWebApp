@@ -86,7 +86,7 @@ it('Earn has working sections without a range challenge or its status request', 
   });
 });
 
-it('keeps all 15 primary covers together under one MiB and every original fallback intact', () => {
+it('keeps all primary covers together under one MiB and every original fallback intact', () => {
   let total = 0;
   for (const game of catalog) {
     const url = getGameThumbnail(game.slug);
@@ -121,9 +121,11 @@ it('finds a mode, alternate spelling or description and returns to the full cata
     expect(links()).toEqual(['/games/texasholdem/lobby']);
     act(() => input.form.requestSubmit());
     expect(document.activeElement.getAttribute('href')).toBe('/games/texasholdem/lobby');
-    search('unavailable');
-    expect(links()).toEqual([]);
-    expect(host.textContent).toContain('No games found');
+    for (const term of ['oligarchs', 'oligarkët shqiperi', 'unavailable']) {
+      search(term);
+      expect(links()).toEqual([]);
+      expect(host.textContent).toContain('No games found');
+    }
     act(() => host.querySelector('[aria-label="Clear search"]').click());
     expect(input.value).toBe('');
     expect(document.activeElement).toBe(input);

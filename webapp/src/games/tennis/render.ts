@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { finishCitizenSurfaces } from '../shared/tableHumanSurfaces.mjs';
 import { racketArms } from './racketArms';
 import { createTennisRacket } from '../shared/racketEquipment';
 import { BULL, OUTER, type ServeChallenge } from './serveChallenge';
@@ -604,6 +605,7 @@ export class TennisRenderer {
     let rig:ReturnType<typeof bindTuriAthlete>;
     try{
       if(id===CASUAL_WOMAN_TENNIS_ID&&!correctCasualWomanDepth(model))throw Error('Detailed player material receipt mismatch');
+      finishCitizenSurfaces(model);
       rig=bindTuriAthlete(model,profile.fit,mapped);
       if(!rig.grip||!rig.boots||!rig.soles?.l.length||!rig.soles?.r.length)throw Error('Detailed tennis pose unavailable');
     }catch{

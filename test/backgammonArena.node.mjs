@@ -38,6 +38,14 @@ test('Backgammon seats the local GLBs opposite one another and poses the correct
     .find((mesh) => mesh.geometry?.type === 'ShapeGeometry');
   assert.ok(felt);
   felt.updateWorldMatrix(true, false);
+  // The actual felt follows Chess's 94% inlay on the classic octagon (6% wider).
+  const points = felt.geometry.attributes.position;
+  let radius = 0;
+  for (let i = 0; i < points.count; i++) {
+    const p = new THREE.Vector3().fromBufferAttribute(points, i).applyMatrix4(felt.matrixWorld);
+    radius = Math.max(radius, Math.hypot(p.x, p.z));
+  }
+  assert.ok(Math.abs(radius - 0.88663 * 0.94 * 1.06) < 0.001, 'felt radius ' + radius);
   const probe = new THREE.Raycaster();
   for (const x of [-0.7, 0.7])
     for (const z of [-0.56, 0.56]) {
@@ -55,6 +63,16 @@ test('Backgammon seats the local GLBs opposite one another and poses the correct
     const bounds = new THREE.Box3().setFromObject(body, true);
     assert.ok(Math.abs(bounds.min.y + 0.76) < 0.001);
     assert.ok(bounds.max.y > 0.4 && bounds.max.y < 0.8);
+    if (i === 1) {
+      const crown = position(actor.skeleton.bones.find((bone) => /head$/i.test(bone.name)));
+      crown.y = bounds.max.y;
+      for (const [w, h] of [[360, 490], [390, 569], [430, 652]]) {
+        fitCamera(camera, w, h, 0);
+        const upper = crown.clone().project(camera).y;
+        assert.ok(upper < 1, 'opponent clipped at ' + w + ', crown at ' + upper);
+      }
+      camera.position.set(0, 3, 0.5);
+    }
   }
   for (const [turn, activity] of [
     [0, 'roll'],

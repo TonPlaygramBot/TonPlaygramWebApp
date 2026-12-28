@@ -275,6 +275,7 @@ function Match({ mode, code }) {
       </header>
       <Table
         {...options}
+        localRival={!online}
         opponent={opponent}
         seat={seat}
         game={game}

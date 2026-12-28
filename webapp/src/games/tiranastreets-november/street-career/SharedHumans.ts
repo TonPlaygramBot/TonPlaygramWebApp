@@ -1,3 +1,5 @@
+import {finishCitizenSurfaces} from '../../shared/tableHumanSurfaces.mjs';
+import {correctCasualWomanDepth} from '../../shared/casualWomanMaterialDepth.mjs';
 import {fitRoyaleWardrobe} from '../battle-royale/royaleWardrobe.mjs';
 import {HumanModelLoader} from '../HumanModelLoader';
 import {groundHeight} from '../../tirana-east/terrainCore.mjs';
@@ -186,6 +188,12 @@ export class SharedHumans {
         if(this.neutralSoloScope===true)this.ordinaryTextureSources.share(g,this.ordinaryTextureTokens.get(g)??null);
         if(detailProfile&&this.secondNeutralDetailReservation)this.detailTextureSources.share(g,this.detailTextureTokens.get(g)??null);
         this.sourceMaterials.set(asset.url,prepareHumanMaterials(g.scene,{maxAnisotropy:this.maxAnisotropy}));
+        // Work on prepared material copies, before cloning the verified
+        // citizen. Keep uniform, player and fallback atlases unchanged.
+        if(detailProfile){
+          if(detailProfile.asset.id==='neutral-detail-female-v1')correctCasualWomanDepth(g.scene);
+          finishCitizenSurfaces(g.scene);
+        }
         this.failed.delete(asset.url);this.sources.set(asset.url,g);
       }).catch(e=>{if(!this.dead&&current()){this.failed.add(asset.url);this.errors.push(`${asset.label}: ${String(e)}. Compatible loaded human or existing actor is retained.`);}}).finally(()=>{if(generation!==undefined)this.neutralInFlight.delete(asset.url);this.loading--;this.pump();});
     }
@@ -268,7 +276,7 @@ export class SharedHumans {
   private pose(a:Actor,n:NPC,time:number,dt:number,held?:HeldDisplayPose){
     a.neutralDetail?.begin(dt);
     a.animation.update(n,time,dt,a.gaitSpeed,n.kind==='royale-opponent'?a.royaleCrouch:undefined,held);
-    a.neutralDetail?.apply(n,a.gaitSpeed,dt);
+    a.neutralDetail?.apply(n,a.gaitSpeed,dt,a.animation);
   }
   update(npcs:readonly NPC[],viewer:Point,time:number,dt:number,battery=false,camera?:T.Camera,neutralManualHigh=false,neutralSoloScope=true,neutralPairQuality=true,neutralAuto:AutoNeutralState='off'){
     if(this.dead)return;

@@ -1,4 +1,5 @@
 import { Box3 } from 'three';
+import { finishCitizenSurfaces } from './tableHumanSurfaces.mjs';
 import { listArenaCharacters } from '../../config/arenaCivilianCharacters.mjs';
 import { correctCasualWomanDepth } from './casualWomanMaterialDepth.mjs';
 import { planSeatedDetails } from './seatedDetailBudget.mjs';
@@ -29,6 +30,7 @@ export async function prepareSeatedCitizen(root, profile) {
   if (profile.id === 'neutral-detail-female-v1' && !correctCasualWomanDepth(root)) {
     throw Error('Invalid seated material layout');
   }
+  finishCitizenSurfaces(root);
 }
 
 // Shoe weights include some shin influence. Measure the posed soles once

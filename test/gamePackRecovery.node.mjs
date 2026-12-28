@@ -169,14 +169,14 @@ test('unrelated cached entries cannot conceal an evicted asset or a lost depende
 });
 test('removed games cannot start downloads from the current catalog',async()=>{
  setup();let fetched=false;routeFetch=async()=>{fetched=true;throw Error('unexpected');};
- for(const id of ['tirana-streets','jetski-royal']) {
+ for(const id of ['tirana-streets','jetski-royal', 'oligarchs']) {
   await assert.rejects(installGamePack(id,{catalog:FALLBACK_GAME_PACK_CATALOG}),/Unknown game pack/);
  }
  assert.equal(fetched,false);
  assert.ok(GAME_PACK_DEFINITIONS.find(p=>p.id==='racing-royal').dependencies.includes('shared-tirana-city'));
 });
 test('old cached metadata cannot restore removed games while Racing remains available',async()=>{
- setup();const packs=[pack('tirana-streets'),pack('jetski-royal'),pack('racing-royal')];
+ setup();const packs=[pack('tirana-streets'),pack('jetski-royal'),pack('oligarchs'),pack('racing-royal')];
  const cache=await caches.open('tonplaygram-pack-metadata-v1');
  await cache.put(origin+'/pwa/game-packs/index.json',Response.json({packs}));
  const city=await caches.open('tonplaygram-pack-tirana-streets-v1');

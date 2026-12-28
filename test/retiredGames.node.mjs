@@ -19,8 +19,8 @@ test('Backgammon is discoverable again with free rooms only', () => {
   }).error, 'unsupported_game_type');
 });
 
-test('Oligarchs room codes cannot reserve generic TPG stake tables', () => {
-  assert.equal(games.find(game => game.slug === 'oligarchs')?.inviteFlow, 'room-code');
+test('retired Oligarchs is absent and rejects stale four-seat reservations', () => {
+  assert.equal(games.some(game => game.slug === 'oligarchs'), false);
   const result = validateSeatTableRequest({
     gameType: 'oligarchs',
     maxPlayers: 4,

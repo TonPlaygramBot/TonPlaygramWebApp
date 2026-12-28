@@ -2,6 +2,7 @@ import { prepareCareerTuri } from '../shared/careerTuri.mjs';
 import { disposeOwnedDetailedActor } from '../shared/disposeOwnedDetailedActor.mjs';
 import { TURI_CHARACTER_ID } from '../../config/playerCharacter.js';
 import * as THREE from 'three';
+import { finishCitizenSurfaces } from '../shared/tableHumanSurfaces.mjs';
 import { createTableTennisPaddle } from '../shared/racketEquipment';
 import { SoftwareRenderer } from './software';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -372,6 +373,7 @@ export class TableTennisRenderer {
     try {
       if (!model) throw Error('Detailed player unavailable');
       if(id===CASUAL_WOMAN_TT_ID&&!correctCasualWomanDepth(model))throw Error('Detailed player material receipt mismatch');
+      finishCitizenSurfaces(model);
       const box = new THREE.Box3().setFromObject(model);
       const height = box.max.y - box.min.y;
       if (!Number.isFinite(height) || height <= 0) throw Error('Detailed player scale');

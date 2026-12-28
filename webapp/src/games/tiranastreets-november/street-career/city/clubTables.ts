@@ -20,20 +20,6 @@ function batch(root: T.Group, g: T.BufferGeometry, cells: number[][]) {
   root.add(m);
 }
 // Match the playable board's opening and colours without its textures or animation loop.
-function oligarchs(root: T.Group) {
-  root.name = 'OLIGARCHS – Shqipëri';
-  const cells = [[0, 0.018, 0, 0xaa7531, 0.91, 0.036, 0.91], [0, 0.037, 0, 0x111923, 0.894, 0.004, 0.894]];
-  for (let i = 0; i < 32; i++) {
-    const t = (i % 8 - 4) * 0.098;
-    const [x, z] = [[-t, .392], [-.392, -t], [t, -.392], [.392, t]][Math.floor(i / 8)];
-    cells.push([x, .04, z, i % 8 ? 0x364156 : 0xe2b561, .091, .004, .091]);
-  }
-  batch(root, new T.BoxGeometry(), cells);
-  batch(root, new T.CylinderGeometry(.011, .018, .055, 10),
-    [0x50e2d3, 0xfd7668, 0xad92ff, 0xffc653].map((c, i) =>
-      [.37 + (i % 2) * .044, .07, .37 + Math.floor(i / 2) * .044, c]));
-}
-
 function backgammon(root: T.Group) {
   root.name = 'Backgammon opening';
   root.scale.setScalar(0.74);
@@ -253,8 +239,7 @@ export async function setTable(root: T.Group, slug: string, dirty: () => void, s
       chair.rotation.y = angle + Math.PI;
       root.add(chair);
     }
-    if (slug === 'oligarchs') oligarchs(play);
-    else if (slug === 'backgammon') backgammon(play);
+    if (slug === 'backgammon') backgammon(play);
     else if (slug === 'ludobattleroyal') ludo(play);
     else if (slug === 'texasholdem' || slug === 'murlanroyale') {
       const { createCardGeometry, createCardMesh } = await import('../../../../utils/cards3d.js');

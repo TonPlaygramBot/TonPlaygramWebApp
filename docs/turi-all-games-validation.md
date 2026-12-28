@@ -14,7 +14,7 @@ shader hooks, as Racing does for the driver and the player on foot.
 | Game | Integration |
 | --- | --- |
 | Tirana 27 | Career, city walking, Revolución and range scenes share the same face and selected outfit. |
-| Oligarchs and Backgammon | Shared seated Turi model with the existing board poses. |
+| Backgammon | Shared seated Turi model with the existing board poses. |
 | Pool Royale | Turi in the local A/B seat, existing cue/bridge solver and fitted eye sockets. |
 | Snooker Royal | Turi in the local A/B seat, existing shot and broadcast-camera flow. |
 | Chess Battle Royal | Free default/selection, seated rig, skin-weighted first-person arms. |

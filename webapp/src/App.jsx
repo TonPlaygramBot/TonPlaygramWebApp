@@ -44,8 +44,6 @@ import { canonicalAppRedirect } from './utils/canonicalAppRedirect.js';
 
 applyAppTheme(getStoredTheme());
 
-const OligarchsLobby = React.lazy(() => import('./games/oligarchs/Lobby.jsx'));
-const Oligarchs = React.lazy(() => import('./games/oligarchs/Game.jsx'));
 const BackgammonLobby = React.lazy(() => import('./games/backgammon/Lobby.jsx'));
 const Backgammon = React.lazy(() => import('./games/backgammon/Game.jsx'));
 const SnakeAndLadder = React.lazy(
@@ -211,6 +209,8 @@ export default function App() {
               />
               <Route path="/games" element={<Games />} />
               {/* Explicit lobby routes outrank the generic /games/:game/lobby route. */}
+              <Route path="/games/oligarchs/lobby" element={<Navigate to="/games" replace />} />
+              <Route path="/games/oligarchs/*" element={<Navigate to="/games" replace />} />
               <Route path="/games/snow-sled/lobby" element={<Navigate to="/games" replace />} />
               <Route path="/games/snow-sled/*" element={<Navigate to="/games" replace />} />
               <Route path="/games/bowling-royale/lobby" element={<Navigate to="/games" replace />} />
@@ -247,8 +247,6 @@ export default function App() {
                   </GameLiveAvatarOverlay>
                 }
               />
-              <Route path="/games/oligarchs/lobby" element={<OligarchsLobby />} />
-              <Route path="/games/oligarchs" element={<Oligarchs />} />
               <Route path="/games/backgammon/lobby" element={<BackgammonLobby />} />
               <Route path="/games/backgammon" element={<Backgammon />} />
               <Route path="/games/snake/mp" element={<SnakeMultiplayer />} />

@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import Lobby from './Lobby.jsx';
 import Game from './Game.jsx';
-import { legalMoves } from './rules.mjs';
+import { createGame, legalMoves } from './rules.mjs';
 import { preferences } from './settings.mjs';
 
 const fixture = vi.hoisted(() => ({ close: vi.fn(), connect: vi.fn(), table: null }));
@@ -76,7 +76,7 @@ it('opens the actual match with the chosen options and validates both tap and dr
   click('Jade');
   click('Show legal moves');
   click('Play vs AI');
-  expect(fixture.table).toMatchObject({ dice: 'jade', finish: 'dusk', showHints: false });
+  expect(fixture.table).toMatchObject({ dice: 'jade', finish: 'dusk', showHints: false, localRival: true });
   expect(preferences().difficulty).toBe('hard');
   expect(fixture.connect).not.toHaveBeenCalled();
   vi.spyOn(Math, 'random').mockReturnValueOnce(0.95).mockReturnValueOnce(0.1);
@@ -140,4 +140,17 @@ it('loads safe defaults for malformed saved options', () => {
     hints: true,
     difficulty: 'normal'
   });
+});
+
+it('preserves the remote seat on a camera change without requesting a local AI actor', () => {
+  render('/games/backgammon?mode=join&code=AB23CD');
+  const game = createGame();
+  act(() => fixture.connect.mock.calls[0][2]({
+    code: 'AB23CD', status: 'playing', seat: 1, players: [{name:'Erion'}, {name:'Dori'}], game
+  }));
+  expect(fixture.table).toMatchObject({localRival:false, opponent:'Erion', seat:1, game});
+  click('Change camera');
+  expect(fixture.table.angle).toBe(1);
+  expect(fixture.table.game).toBe(game);
+  expect(fixture.connect).toHaveBeenCalledTimes(1);
 });

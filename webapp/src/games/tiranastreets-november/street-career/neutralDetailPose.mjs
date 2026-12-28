@@ -1,3 +1,4 @@
+import {createTableFingerBend} from '../../../pages/Games/shared/tableHandPose.js';
 import * as T from 'three';
 import {NEUTRAL_DETAIL_PROFILES,neutralCivilianPose,verifyNeutralDetailRig} from './neutralDetailRoster.mjs';
 const clamp=T.MathUtils.clamp;
@@ -33,12 +34,24 @@ export class NeutralDetailPose{
  constructor(root,normalizer,model,bones,profile=NEUTRAL_DETAIL_PROFILES[0]){
   if(!verifyNeutralDetailRig(model,profile))throw Error('Pinned civilian rig mismatch');
   this.root=root;this.normalizer=normalizer;this.baseY=normalizer.position.y;this.shoe=model.getObjectByName(profile.shoe);this.proxy=profile.proxy;
+  // All verified civilian walk clips omit finger tracks. Calibrate the
+  // hinge axes from each hand once, before the first procedural pose.
+  this.left=createTableFingerBend(bones,'left');
+  this.right=createTableFingerBend(bones,'right');
   this.bones=Array.from(bones.values());this.previous=new Map();this.tmp=new T.Vector3();this.quat=new T.Quaternion();
  }
  begin(dt){if(Number.isFinite(dt)&&dt>0)this.normalizer.position.y=this.baseY;}
- apply(n,speed,dt){
+ apply(n,speed,dt,animation){
   if(dt===0)return;
-  if(!neutralCivilianPose(n,speed)||!(dt>0&&dt<=1/30)){this.previous.clear();return;}
+  if(!neutralCivilianPose(n,speed)||!(dt>0)){this.previous.clear();return;}
+  if(animation){
+   // Use distance-driven arm swing rather than a new wall clock. Allow
+   // the right hand to open while waving and follow the same blend out.
+   const swing=animation.calm?0:.12*animation.walkBlend*Math.cos(animation.walkPhase*2*Math.PI);
+   this.left(.8+swing);
+   this.right((.8-swing)*(1-.93*animation.wave));
+  }
+  if(dt>1/30){this.previous.clear();return;}
   const limit=targetAngle(speed)*Math.PI/180*Math.min(2,dt*60);
   for(const b of this.bones){const previous=this.previous.get(b);
    if(previous){const angle=previous.angleTo(b.quaternion);if(angle>limit){this.quat.copy(b.quaternion);b.quaternion.copy(previous).slerp(this.quat,limit/angle);}previous.copy(b.quaternion);}

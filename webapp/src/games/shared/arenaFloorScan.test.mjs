@@ -26,7 +26,7 @@ test('each billiards host keeps a full fallback then replaces one existing atlas
  assert.equal(t.userData.floorScanApplied,undefined);const im=scan();assert.ok(im);im.load();
  assert.equal(t.userData.floorScanApplied,true);assert.notEqual(t.image,old);assert.equal(t.image.width,1024);assert.equal(t.image.height,1024);assert.equal(t.image.calls.filter(a=>a[0]===im).length,16);assert.ok(t.needsUpdate);const active=t.image;im.load();assert.equal(t.image,active);t.dispose();}
 });
-test('approved tabletop boards reuse the existing scan inside the 1K atlas',()=>{for(const name of ['Chess Battle Royal','Domino Royal','OLIGARCHS','Snake & Ladder','Four in Row Royal','Murlan Royale','Texas Hold’em','Checkers Battle Royal','Ludo Battle Royal']){const t=create(name),old=t.image,im=scan();assert.ok(im);assert.equal(t.userData.floorRepeatDetail,undefined);im.load();assert.equal(t.userData.floorScanApplied,true);assert.notEqual(t.image,old);assert.equal(t.image.width,1024);assert.equal(t.image.height,1024);assert.equal(t.image.calls.filter(a=>a[0]===im).length,16);assert.equal(t.userData.floorRepeatDetail,undefined);t.dispose();}});
+test('approved tabletop boards reuse the existing scan inside the 1K atlas',()=>{for(const name of ['Chess Battle Royal','Domino Royal','Snake & Ladder','Four in Row Royal','Murlan Royale','Texas Hold’em','Checkers Battle Royal','Ludo Battle Royal']){const t=create(name),old=t.image,im=scan();assert.ok(im);assert.equal(t.userData.floorRepeatDetail,undefined);im.load();assert.equal(t.userData.floorScanApplied,true);assert.notEqual(t.image,old);assert.equal(t.image.width,1024);assert.equal(t.image.height,1024);assert.equal(t.image.calls.filter(a=>a[0]===im).length,16);assert.equal(t.userData.floorRepeatDetail,undefined);t.dispose();}});
 test('unrelated hosts never fetch the scan',()=>{for(const name of ['Tennis Royal','Table Tennis Royal','Air Hockey','TonPlayGram']){const t=create(name);assert.equal(scan(),undefined);t.dispose();}});
 test('failed scan retains old image and does not mark ready',()=>{const t=create('Pool Royale'),old=t.image;scan().fail();assert.equal(t.image,old);assert.equal(t.userData.floorScanApplied,undefined);t.dispose()});
 test('final disposal before load cancels repaint',()=>{const t=create('Pool Royale'),old=t.image,im=scan();t.dispose();im.load();assert.equal(t.image,old);assert.equal(t.userData.floorScanApplied,undefined)});
@@ -72,7 +72,7 @@ test('Ultra tile failure, bad size and final disposal cannot overwrite 2K fallba
 
 test('qualified explicit board High and Ultra repeat only existing native tiles with 1K markings',()=>{
  const yes={isWebGLRenderer:true,capabilities:{isWebGL2:true,maxTextureSize:4096}};
- const boards=['Chess Battle Royal','Domino Royal','OLIGARCHS','Snake & Ladder','Four in Row Royal','Murlan Royale','Texas Hold’em','Checkers Battle Royal','Ludo Battle Royal'];
+ const boards=['Chess Battle Royal','Domino Royal','Snake & Ladder','Four in Row Royal','Murlan Royale','Texas Hold’em','Checkers Battle Royal','Ludo Battle Royal'];
  for(const game of boards)for(const preset of ['fhd60','qhd90','uhd120',undefined])for(const memory of [undefined,4,8,16])for(const saver of [undefined,false,true])for(const renderer of [yes,{...yes,capabilities:{...yes.capabilities,isWebGL2:false}},{...yes,capabilities:{...yes.capabilities,maxTextureSize:512}},undefined]){
   const expected=(preset==='qhd90'||preset==='uhd120')&&memory>=8&&saver!==true&&renderer===yes?(preset==='uhd120'?1024:512):0;
   assert.equal(arenaFloorResolution(renderer,game,preset,{deviceMemory:memory,connection:{saveData:saver}}),1024);
@@ -84,7 +84,7 @@ test('qualified explicit board High and Ultra repeat only existing native tiles 
 });
 
 test('board repeat retains default and checks native decode, fallback, context restore, teardown',()=>{
- for(const game of ['Chess Battle Royal','Domino Royal','OLIGARCHS','Snake & Ladder','Four in Row Royal','Murlan Royale','Texas Hold’em','Checkers Battle Royal','Ludo Battle Royal'])for(const size of [512,1024])for(const mode of ['valid','wrong','failure','disposed','context']){
+ for(const game of ['Chess Battle Royal','Domino Royal','Snake & Ladder','Four in Row Royal','Murlan Royale','Texas Hold’em','Checkers Battle Royal','Ludo Battle Royal'])for(const size of [512,1024])for(const mode of ['valid','wrong','failure','disposed','context']){
   FakeImage.all=[];const t=floorMap(T,game,[1,2],1024,size);const detail=t.userData.floorRepeatDetail;
   const low=scan(); assert.ok(detail);assert.equal(detail.enabled.value,0);low.load();const fallback=t.image;
   const tile=scan();assert.notEqual(low,tile);assert.ok(tile.url.includes(size===512?'color-512':'color-1024-q92'));

@@ -6,6 +6,6 @@ export function shareNeutralSkeletonPalettes(model:Object3D,source:Object3D):num
 export class NeutralDetailPose{
  constructor(root:Group,normalizer:Group,model:Object3D,bones:Map<string,Bone>,profile?:NeutralDetailProfile);
  begin(dt:number):void;
- apply(n:NeutralNPC,speed:number,dt:number):void;
+ apply(n:NeutralNPC,speed:number,dt:number,animation?:import('./humanoidAnimation.mjs').HumanoidAnimation):void;
 }
 

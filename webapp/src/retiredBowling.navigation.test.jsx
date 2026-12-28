@@ -8,7 +8,7 @@ import { GAME_PACK_DEFINITIONS } from './pwa/gamePackDefinitions.js';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const app = readFileSync('src/App.jsx','utf8');
-const slugs = ['bowling-royale','bowlingroyale','bowlingroyal','bowling','snow-sled'];
+const slugs = ['bowling-royale','bowlingroyale','bowlingroyal','bowling','snow-sled','oligarchs'];
 const retiredRoutes = [...app.matchAll(/<Route path="(\/games\/[^"]+)" element={<Navigate to="\/games" replace \/>} \/>/g)].map(match=>match[1]);
 function CurrentLocation(){const loc=useLocation();return <h1>{loc.pathname}{loc.search}{loc.hash}</h1>;}
 

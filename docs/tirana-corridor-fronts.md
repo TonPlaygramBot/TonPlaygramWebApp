@@ -45,6 +45,17 @@ The cropped roof leaves five tiers as a minimum. Edge 1 uses the archived
 seven-point ring to preserve the shop. The [newer OSM outline](tirana-footprint-review.md)
 would shift that wall and intersect a road surface.
 
+## Dritan Hoxha and the Komuna e Parisit service road
+
+The four retained rings below match the [27 December OSM comparison](tirana-footprint-review.md) to the centimetre after allowing for winding and the first vertex. The paired Panoramax views by IrdiIs show these elevations in February 2026. The visible tiers are minimum estimates using the same pitch as above. Only the reviewed sides receive custom upper details.
+
+| OSM way | Location | Tiers | Edges | Observations | Street views |
+| --- | --- | ---: | --- | --- | --- |
+| [1312988322 v5](https://www.openstreetmap.org/way/1312988322/history/5) | Laprakë, Rruga Dritan Hoxha | 12 | 0, 1 | Five rows over the glazed base and six on the projecting upper section. A pale inset contrasts with the clay-coloured frame and the mostly solid tiled end | [2026-02-22](https://panoramax.xyz/#pic=cd7ad596-fbe2-4b77-984c-57f2d919e692) · [2026-02-22](https://panoramax.xyz/#pic=693f2ab1-1c69-42f7-a82a-002defbdd6ab) |
+| [1175486093 v2](https://www.openstreetmap.org/way/1175486093/history/2) | Laprakë, lane leading to Dritan Hoxha | 5 | 0, 1 | Tall base, three rows with dark Juliet rails and a recessed top tier on the lane. Pale cladding, shutters and small air units. The taller block behind is separate | [2026-02-24](https://panoramax.xyz/#pic=028924a9-e1b5-4fff-80f2-6da5025e1ad4) · [2026-02-24](https://panoramax.xyz/#pic=d3615b9d-b4cb-49c1-8d89-c18595b46c4e) |
+| [713118668 v4](https://www.openstreetmap.org/way/713118668/history/4) | Komuna e Parisit, next to the market | 5 | 9, 13 | Peach apartment block with a continuous glass storey and three visible balcony tiers above the street entrance. Top cropped | [2026-02-15](https://panoramax.xyz/#pic=a5065d61-2a4c-4918-b0d0-63b8603d8899) · [2026-02-15](https://panoramax.xyz/#pic=6e9559ff-d4bd-4162-9586-972b4c297deb) |
+| [713118669 v5](https://www.openstreetmap.org/way/713118669/history/5) | Komuna e Parisit, above Bio Ju | 5 | 9, 11, 15, 17 | Two retail tiers including the tall first-floor glass and at least three residential rows with dark stacked rails. The adjoining peach block and the yellow enclosed bays beyond are excluded | [2026-02-15](https://panoramax.xyz/#pic=6e9559ff-d4bd-4162-9586-972b4c297deb) · [2026-02-15](https://panoramax.xyz/#pic=1f638fee-8290-43aa-9edc-4425b6615aff) |
+
 ## Tirana East Gate
 
 The landmark shell for [way 293898197](https://www.openstreetmap.org/way/293898197/history/22)
