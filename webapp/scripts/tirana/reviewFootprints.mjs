@@ -78,12 +78,15 @@ function keepsFrontages(id,from,to){
 }
 const hosts=new Set([...shops.map(f=>f.buildingId).filter(id=>!stableFrontages.has(String(id))),...HERO_IDS,...COMPLETED_BUILDING_IDS,
  ...DEDICATED_ACCESS_BUILDING_IDS,...PLAYABLE_FOYERS.keys(),...Object.keys(NEIGHBOURHOOD_REFERENCE_PROFILES),
- ...NEIGHBOURHOOD.places.map(p=>p.buildingId),...Object.keys(REFERENCE_BUILDINGS),...Object.keys(REVIEWED_BUILDING_HEIGHTS)].map(String));
+ ...NEIGHBOURHOOD.places.map(p=>p.buildingId),...Object.keys(REFERENCE_BUILDINGS)].map(String));
 // Additional ID-indexed TS façade treatments pin entrances to numbered
 // edges, even where the storefront registry is empty.
 for(const file of ['housingEntranceSites.ts','CivicExteriorSites.ts']){
  const src=readFileSync(new URL('../../src/games/tirana-city-source/'+file,import.meta.url),'utf8');
- for(const match of src.matchAll(/["'](\d{6,})["']/g))hosts.add(match[1]);
+ // Only the west corner of the Grigor Heba block changes. Keep the
+ // protected entrance and both grille bays on the same directed edge.
+ const unreviewed=file==='housingEntranceSites.ts'?src.replace('["533358711",12,1,0,2]',''):src;
+ for(const match of unreviewed.matchAll(/["'](\d{6,})["']/g))hosts.add(match[1]);
 }
 for(const b of QUARTER.buildings)hosts.add(String(b.id));
 // The two changed edges of the Olia Residence shell are on the other
@@ -109,6 +112,21 @@ const walls=spatialIndex([...panels.map(([,,x,z,u,v])=>[[x,z],[u,v]]),
  ...RESIDENTIAL_YARD_ROWS.map(([x,z,u,v])=>[[x,z],[u,v]])],bounds);
 const safety=([a,b],p)=>inside(...a,p)||inside(...b,p)||
  p.some((c,i)=>wallSegmentDistance(a,b,c,p[(i+1)%p.length])<.45);
+function orderedRing(p,from){
+ const ring=signedArea(p)*signedArea(from)>0?p:[...p].reverse();
+ const first=ring.findIndex(([x,z])=>x===from[0][0]&&z===from[0][1]);
+ return first>0?[...ring.slice(first),...ring.slice(0,first)]:ring;
+}
+// A later height review can depend on a previously approved outline. In
+// that case replay only the identical version and ordered centimetre ring.
+function keepsElevation(b,p,version){
+ const approved=FOOTPRINTS[b.id],height=REVIEWED_BUILDING_HEIGHTS[b.id];
+ if(!approved||b.footprintVersion!==version||approved.version!==version||
+    height?.version!==version||height.cm?.length!==p.length*2||approved.to.length!==p.length)return false;
+ return orderedRing(p,b.p).every(([x,z],i)=>
+  x===approved.to[i][0]&&z===approved.to[i][1]&&
+  Math.round(x*100)===height.cm[i*2]&&Math.round(z*100)===height.cm[i*2+1]);
+}
 const results=[],pending=new Map(), accepted={};
 for(const b of buildings){
  const id=String(b.id);
@@ -127,8 +145,11 @@ for(const b of buildings){
  function check(){
   if(match==='precision')return 'precision';
   if(b.name&&(namedSites.get(id)!==b.name||tags.name!==b.name))return 'host';
+  if(id==='533358711'&&(![0,12,13].every(i=>p[i]?.[0]===b.p[i][0]&&p[i]?.[1]===b.p[i][1])||
+     signedArea(p)*signedArea(b.p)<=0))return 'host';
   if(stableFrontages.has(id)&&!keepsFrontages(id,b.p,p))return 'host';
-  if(b.part||b.special||b.originalHeight||b.minHeight||tags['building:part']||tags.min_height||tags['building:min_level']||b.polygons||hosts.has(id))return 'host';
+  if((b.originalHeight||REVIEWED_BUILDING_HEIGHTS[id])&&!keepsElevation(b,p,version))return 'host';
+  if(b.part||b.special||b.minHeight||tags['building:part']||tags.min_height||tags['building:min_level']||b.polygons||hosts.has(id))return 'host';
   if(yards.has(hash(id))&&!regeneratedYards.has(id))return 'yard';
   if(holes.length||b.holes?.length)return 'holes';
   if(tags.building==='construction'&&SITE_STATUS[id]!=='construction')return 'type';
@@ -161,9 +182,7 @@ for(let progress=true;progress;){
 }
 for(const [id,{version,p,from}] of pending){
  for(const other of Object.values(accepted))assert.ok(overlap([p],[other.to])<1e-6,id);
- const ring=signedArea(p)*signedArea(from)>0?p:[...p].reverse();
- const first=ring.findIndex(([x,z])=>x===from[0][0]&&z===from[0][1]);
- const to=first>0?[...ring.slice(first),...ring.slice(0,first)]:ring;
+ const to=orderedRing(p,from);
  accepted[id]={version,from,to};
 }
 const file=new URL('../../src/games/tirana-city-source/reviewedFootprintData.mjs',import.meta.url);

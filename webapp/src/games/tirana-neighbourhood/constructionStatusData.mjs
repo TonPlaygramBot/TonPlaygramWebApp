@@ -19,7 +19,8 @@ export const SITE_STATUS = Object.freeze({
   "1180789905": "apartments",
   "1180789906": "apartments",
   "1180789907": "apartments",
-  "1184098659": "construction",
+  // Refreshed from Geofabrik Albania 2026-12-27, way 1184098659 v8.
+  "1184098659": "apartments",
   "1185183938": "construction",
   "1185411892": "construction",
   "1192768060": "construction",

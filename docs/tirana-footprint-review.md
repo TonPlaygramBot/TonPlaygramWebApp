@@ -4,6 +4,27 @@ The two street worlds use eight revised central outlines. The streamed neighbour
 
 The comparison uses the [Geofabrik Albania extract](https://download.geofabrik.de/europe/albania.html), timestamp 2026-12-12T21:21:21Z, SHA-256 `93533235b8a08b2dd9cdb975e0164b4be210d3d215c2c0dd8c665b714169dfdf`. Geometry © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0. OSM versions identify the ways. Movement of member nodes does not always bump a way version, so the extract date and hash also matter. Neither a geometric match nor a newer edit certifies current building appearance from the street.
 
+## Apartment follow-up on 27 December 2026
+
+A later pass reviewed 16 same-ID discrepancies using the [27 December
+Geofabrik Albania snapshot](https://download.geofabrik.de/europe/albania/albania-261227.osm.pbf)
+with SHA-256 `7a5d605b8bd08725b9521f9ae2ab5a2a3fb48a89a16db1dd7c1a085f34076d4f`.
+Two replacements bring the catalogue to 117 outlines, eight central and
+109 regional. The citywide comparison below describes the earlier snapshot.
+
+* [Grigor Heba, way 533358711 v2](https://www.openstreetmap.org/way/533358711/history/2)
+  reshapes the west corner. The 6.31 m² symmetric difference is clear of the
+  entrance and grilles on edge 12, whose endpoints and direction stay fixed.
+  Both sources record six levels.
+* [Komuna e Parisit, way 1184098659 v8](https://www.openstreetmap.org/way/1184098659/history/8)
+  changes the six-vertex return to nine vertices, with 112.47 m² symmetric
+  difference. The new tag is apartments. The render layer removes construction
+  formwork while preserving archived tags and the unknown-height placeholder.
+
+The other 14 retain their archived rings. These include the Esseal shop
+wall in [Laprakë](tirana-corridor-fronts.md) and the Delvina apartment
+block intersecting the mapped street surface. No extra buildings were added.
+
 ## Results
 
 | Comparison against assembled OSM components | [Previous review](tirana-central-relations.md) | After review |
@@ -53,10 +74,21 @@ Nine previously overlapping candidates now clear the corrected polygons. The sec
 
 ## Reproduction
 
-Normal builds read the checked-in records and need no network or pyosmium. For a full independent replay, use the matching source extract and run from the repository root.
+Normal builds read the checked-in records and need no network or pyosmium. For an independent replay of the current catalogue, start with the 12 December snapshot. Replace only the 16 reviewed candidates from 27 December. Run from the repository root.
 
 ```sh
-python3 webapp/scripts/tirana/extractBuildingAreas.py albania.osm.pbf > /tmp/areas.json
+python3 webapp/scripts/tirana/extractBuildingAreas.py albania-261212.osm.pbf > /tmp/base.json
+python3 webapp/scripts/tirana/extractBuildingAreas.py albania-261227.osm.pbf > /tmp/apartments.json
+python3 - <<'PYTHON' > /tmp/areas.json
+import json, sys
+base = json.load(open('/tmp/base.json'))
+recent = json.load(open('/tmp/apartments.json'))
+ids = ['1184098659', '1184099774', '1184099778', '1184106047', '1222377840',
+       '1315429110', '1483951948', '402718225', '532896488', '533348422',
+       '533348426', '533348427', '533358711', '537647991', '56015546', '812875306']
+base.update({key: recent[key] for key in ids})
+json.dump(base, sys.stdout)
+PYTHON
 node webapp/scripts/tirana/reviewFootprints.mjs /tmp/areas.json > /tmp/review.json
 node webapp/scripts/tirana/auditBuildingAreas.mjs /tmp/areas.json > /tmp/queue.json
 node webapp/scripts/compile-tirana-residential-yards.mjs /tmp/yard-review.mjs

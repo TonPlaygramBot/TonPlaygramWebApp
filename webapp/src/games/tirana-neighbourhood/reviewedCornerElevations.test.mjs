@@ -11,6 +11,7 @@ const examples=[
  {id:'454115131',edges:[9],levels:6,limit:160},
  {id:'289794187',edges:[2],levels:5,limit:200},
  {id:'1175780292',edges:[5],levels:7,limit:650},
+ {id:'1222377840',edges:[1],levels:5,limit:420},
  {id:'1222377843',edges:[12],levels:8,limit:440},
  {id:'1290356267',edges:[1],levels:6,limit:330},
  {id:'1177347031',edges:[3],levels:5,limit:260},
