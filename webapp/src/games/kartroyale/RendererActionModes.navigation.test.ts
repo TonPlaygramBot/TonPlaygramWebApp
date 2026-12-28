@@ -69,6 +69,50 @@ function advance(seconds=.1){
  while(game.last<end-.01)game.animate(Math.min(end,game.last+50));
 }
 
+it('opens the grid without the obsolete cockpit download and keeps both seated cameras', async () => {
+ const [{readFileSync},assets,{KARTS},{cityAssetBytes},{TuriKartDriver},{KartDriver}] = await Promise.all([
+  import('node:fs'),import('./loadRacingKartAsset'),import('./simulation.mjs'),
+  import('../tiranastreets/cityAssetBytes.mjs'),import('./TuriKartDriver'),import('./KartDriver')
+ ]);
+ const requests:string[]=[];
+ vi.stubGlobal('fetch',async (url:string)=>{
+  const path=new URL(url,location.href).pathname;
+  requests.push(path);
+  if(path.includes('/cockpits/'))return new Response(null,{status:404});
+  return new Response(readFileSync('public'+path));
+ });
+ // Use the shipped skeletons and fitted karts. JSDOM has no image decoder or 2D canvas.
+ const loadTuri=assets.loadRacingTuri;
+ const textureStub=vi.spyOn(assets,'loadRacingTuri').mockImplementation((loader,signal)=>{
+  loader.register(()=>({name:'EXT_texture_webp',loadTexture:async()=>new T.Texture()}));
+  return loadTuri(loader,signal);
+ });
+ const canvas=vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue({fillRect:vi.fn()} as unknown as CanvasRenderingContext2D);
+ try {
+  delete game.cloneKart;
+  game.driverModels=[];
+  game.quality='performance';
+  await game.load('apex');
+  expect(game.ready).toBe(true);
+  expect(requests.some(path=>path.includes('/cockpits/'))).toBe(false);
+  expect([...game.kartLowModels.keys()]).toEqual(KARTS.map(k=>k.id));
+  for(const model of game.kartLowModels.values())expect(model.getObjectByName('wheel_fl')).toBeDefined();
+  game.startLocal('tirana-gjollesha-lana','normal',false,true);
+  game.setCameraMode('driver');
+  const seat=()=>game.rigs.get(game.visuals.get(game.me));
+  expect(seat().driver).toBeInstanceOf(TuriKartDriver);
+  expect(game.camera.near).toBe(.025);
+  game.startStreetCareer('tirana-gjollesha-lana','normal',{driver:'helmet'});
+  game.setCameraMode('driver');
+  expect(seat().driver).toBeInstanceOf(KartDriver);
+  expect(game.camera.near).toBe(.04);
+ } finally {
+  canvas.mockRestore();
+  textureStub.mockRestore();
+  cityAssetBytes.clear();
+ }
+},120000);
+
 it('runs combat only in its local session and pauses both projectiles and held controls',()=>{
  game.startCombatRace('skanderbeg','rookie');
  expect(game.network).toBe(false);expect(game.timeTrial).toBe(false);expect(game.racers).toHaveLength(6);

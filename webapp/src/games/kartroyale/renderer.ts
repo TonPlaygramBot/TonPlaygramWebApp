@@ -55,11 +55,10 @@ import { TuriKartDriver } from './TuriKartDriver';
 import { prepareHumanMaterials } from '../tiranastreets-november/street-career/humanMaterials.mjs';
 import { KartMotion, chassisImpactPose, chassisImpactTravel } from './KartMotion';
 import { isolateKartWheelContacts } from './KartContactAnchors';
-import { RacingCockpit } from './RacingCockpit';
 import { createWebGLRenderer } from '../tiranastreets/createWebGLRenderer';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { isMilitaryVehicle } from './militaryVehicleCatalog.mjs';
-import { KART_ASSETS, cockpitStyle, COCKPIT_URL } from './vehicleAssetConfig.mjs';
+import { KART_ASSETS } from './vehicleAssetConfig.mjs';
 import { loadRacingKartScene, loadRaceModel, loadRacingTuri, raceRigLoads } from './loadRacingKartAsset';
 import {RaceSky,garageProbe,setShadowQuality,trackRaceSun} from './RaceLighting';
 import { RacePresentation, type Quality } from './RacePresentation';
@@ -263,7 +262,6 @@ interface KartRig {
   spin: number;
   wheelRadius: number;
   driverEye?: T.Vector3;
-  cockpit?: RacingCockpit;
   driver?: KartDriver | TuriKartDriver;
   aero?: T.Object3D;
   lights: T.MeshStandardMaterial[];
@@ -304,7 +302,6 @@ export class KartRenderer {
   private ready = false;
   private kartModels = new Map<string, T.Group>();
   private kartLowModels = new Map<string, T.Group>();
-  private cockpitModels = new Map<string,T.Group>();
   private kartId = 'apex';
   private startGate?: RaceStartGate;
   private scenery: TiranaScenery | null = null;
@@ -478,12 +475,11 @@ export class KartRenderer {
     const { signal } = this.loading;
     const loader = new GLTFLoader(), textures = new T.TextureLoader();
     // Show the selected paint and chassis first, even on a slow connection.
-    // The race stays locked until Turi and every opponent rig are ready.
+    // The two drivers and fitted rigs supply the cockpit views themselves.
     this.requestDetail(this.kartId);
     const assets = [
       loadRacingTuri(loader,signal),
       loadRaceModel(loader,'/assets/kart-royale/karts/race-driver-lod.glb',signal),
-      loadRaceModel(loader,COCKPIT_URL + 'kart.glb',signal),
       ...raceRigLoads(loader,KARTS.map(k => k.id),signal)
     ];
     // Keep all PBR inputs bound from the first draw. TextureLoader replaces
@@ -515,9 +511,8 @@ export class KartRenderer {
       return;
     }
 
-    const [turi, driver, cockpit, ...rigs] = models.map(r => (r as PromiseFulfilledResult<{ scene:T.Group }>).value.scene);
+    const [turi, driver, ...rigs] = models.map(r => (r as PromiseFulfilledResult<{ scene:T.Group }>).value.scene);
     this.driverModels = [turi,driver];
-    this.cockpitModels.set('kart',cockpit);
     KARTS.forEach(({id},i) => {
       const scene = rigs[i];
       applyRacingKartFinish(prepareVehicleAsset(scene,id,this.kartModels.get(id)?.userData.vehicleFit),true);
@@ -728,8 +723,6 @@ export class KartRenderer {
       if (rig.driver instanceof TuriKartDriver) rig.driver.mount(rig.body, rig.steeringWheel);
       else rig.body.add(rig.driver.root);
     }
-    const cabin=this.cockpitModels.get(cockpitStyle(kartId));
-    if(!rig.driver && !low && cabin && rig.driverEye)rig.cockpit=new RacingCockpit(cabin,model,rig.body,rig.driverEye);
     this.rigs.set(model, rig);
     return model;
   }
@@ -1072,7 +1065,6 @@ export class KartRenderer {
       this.cameraMode === 'driver' && !this.rearView &&
       r.id === this.me &&
       this.state !== 'garage';
-    rig.cockpit?.update(driver,steer,r.speed);
     if(rig.driver)rig.driver.root.visible=!(r.id===this.me&&this.actionCareer?.mode==='onfoot');
     if (rig.aero) rig.aero.rotation.x += ((r.braking ? .35 : r.turbo > 0 ? -.12 : 0) - rig.aero.rotation.x) * smooth;
     for (const light of rig.lights) light.emissiveIntensity = light.name === 'brake_light' ? (r.braking ? 4 : .3) : .8 + (r.throttle || 0) * 1.5 + (r.turbo > 0 ? 2 : 0);
@@ -1776,17 +1768,12 @@ export class KartRenderer {
       return;
     }
 
-    // Follow the actual seat. The head and cabin are attached to the sprung
-    // body, while a bare model's local eye may be on its rigid frame.
+    // Turi's head follows the sprung body. A helmet driver's eye socket
+    // may instead be on the rigid frame.
     let sprung=false, drop=.3;
     if(rig?.driver instanceof TuriKartDriver){
       rig.driver.eye(eye);
       sprung=true;
-      this.camera.near=.025;
-    }else if(rig?.cockpit){
-      rig.cockpit.eye(eye);
-      sprung=true;
-      drop=.035*24;
       this.camera.near=.025;
     }else if(rig?.driverEye){
       if(rig.eyeMount){
@@ -2260,7 +2247,6 @@ export class KartRenderer {
     this.raceGuest?.dispose();
     this.releaseTuriSurface?.();
     this.driverModels.forEach((model) => this.release(model, true));
-    this.cockpitModels.forEach((model) => this.release(model, true));
     this.kartModels.forEach((model) => this.release(model, true));
     this.kartLowModels.forEach((model) => this.release(model, true));
     this.textures.forEach((t) => t.dispose());
