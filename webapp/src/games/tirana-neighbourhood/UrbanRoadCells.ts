@@ -21,15 +21,19 @@ import {EnvironmentMaterials} from '../tirana-environment/EnvironmentMaterials';
 import {WORLD} from '../tiranastreets/shared/world.mjs';
 import {surfaceGeometry} from '../tirana-environment/riverGeometry';
 import {staticRoadBends,roadRing,splitRoadCells,junctionCutSteps,cutJunctionStrip,type Road} from '../tirana-environment/roadSurfaceCore.mjs';
-import {asphaltFinish,ASPHALT_WEAR_GLSL,streetWearBands,warpAsphaltUV} from '../tirana-environment/asphaltWear.mjs';
+import {asphaltFinish,streetWearBands,warpAsphaltUV} from '../tirana-environment/asphaltWear.mjs';
+import {asphaltWearShader} from '../tirana-environment/asphaltMask';
 import {alignPavement,grassMedian,pavementFinish,pathAggregate,PAVEMENT_FINISH_GLSL} from '../tirana-environment/pavementFinish.mjs';
 import {URBAN_ASPHALT} from '../tirana-environment/urbanDaylight.mjs';
+import {wetStreetPresentation} from '../tirana-environment/wetStreetPresentation.mjs';
 import {carriagewayEdgeCuts,footingsForCell,type PanelGrid} from '../tirana-environment/streetEdgeFit';
 import {groundFootprints,pavingCell,prepareRoadSurfaceIndex} from '../tirana-environment/roadSurfaceRegistry';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 type Cell={key:string;x:number;z:number;roads:Road[];bounds:number[];root?:T.Group;paving?:T.Mesh;used?:number};
 type District={key:string;roads:Road[];bounds:number[];root?:T.Group;used:number};
 const ASPHALT_REPEAT_METRES=URBAN_ASPHALT.repeatMetres, PAVEMENT_REPEAT_METRES=3;
+// CinematicAtmosphere scales the material's dry uniform linearly with rain film.
+const ROAD_FILM_DELTA=URBAN_ASPHALT.roughness*(1-wetStreetPresentation(1,1).roughnessScale);
 const SURFACE_RADIUS=2200, RETAIN_RADIUS=2700, DISTRICT_CACHE=64;
 const SURFACE_FLOATS=3072*3, TRIANGLE_CHUNK_FLOATS=64*9;
 const districtKey=({a,b}:Road)=>`${Math.floor((a[0]+b[0])/1920)}:${Math.floor((a[1]+b[1])/1920)}`;
@@ -39,7 +43,7 @@ const distanceToBounds=(viewer:{x:number;z:number},b:number[])=>Math.hypot(Math.
 /** Break up repeated micro textures at street/block scale. Coordinates come
  * from the existing surface geometry (metres), not UVs or camera position, so
  * adjacent cells and district reloads produce exactly the same surface tone.
- * No added texture, draw call, geometry or CPU-side render updates. */
+ * The optional baked asphalt field adds no geometry or per-frame CPU work. */
 type PathAsphaltScan={map:{value:T.Texture|null};normalMap:{value:T.Texture|null};roughnessMap:{value:T.Texture|null};ready:{value:number}};
 function createPathAsphaltScan():PathAsphaltScan{
  return {map:{value:null},normalMap:{value:null},roughnessMap:{value:null},ready:{value:0}};
@@ -82,7 +86,7 @@ export function applyStreetWeathering(material:T.MeshStandardMaterial,amount:num
     ${scan?'uniform sampler2D pathAsphaltMap; uniform sampler2D pathAsphaltNormal; uniform sampler2D pathAsphaltRough; uniform float pathAsphaltReady;':''}
     ${treeRim?'varying vec2 vTreeBrickUv;':''}
     ${reviewStreetFinish?DURRES_RETAIL_SURFACE_WEIGHT_GLSL:''}
-    ${pavement?'varying vec3 vPaving; vec2 jointTilt=vec2(0.); float stoneEdge=0.;'+PAVEMENT_FINISH_GLSL:'varying float vStreetBands;'+ASPHALT_WEAR_GLSL}
+    ${pavement?'varying vec3 vPaving; vec2 jointTilt=vec2(0.); float stoneEdge=0.;'+PAVEMENT_FINISH_GLSL:'varying float vStreetBands;'+asphaltWearShader(material,shader,renderer)}
     varying vec2 vCorridorMaterial;
     vec2 stoneBond(vec2 metres,vec2 metresAA,vec2 tile,float stagger){
     ${treeRim?`
@@ -556,7 +560,23 @@ export function applyStreetWeathering(material:T.MeshStandardMaterial,amount:num
     // asphalt scan's fissures, for known non-asphalt drive surfaces.
     if(concreteRoad||compactedRoad)
      roughnessFactor=roughness*(concreteRoad?.92:1.);`);
-   shader.fragmentShader=warpAsphaltUV(shader.fragmentShader,T.ShaderChunk,'vUrbanSurface','vStreetBands');
+   shader.fragmentShader=warpAsphaltUV(shader.fragmentShader,T.ShaderChunk,'vUrbanSurface','vStreetBands')
+    .replace('#include <shadowmap_pars_fragment>',`$&
+      #ifdef TIRANA_BINDER
+       #include <shadowmask_pars_fragment>
+      #endif`)
+    .replace('#include <lights_physical_fragment>',`
+      #ifdef TIRANA_BINDER
+       // Existing roofs and shelters cast into the scene shadow map. Use
+       // it only on a wet gutter or a sealed joint, after the close scan.
+       float rainFilm=clamp((${URBAN_ASPHALT.roughness.toFixed(3)}-roughness)/${ROAD_FILM_DELTA.toFixed(5)},0.,1.);
+       if(rainFilm>0. && tiranaRunoff>0. && !concreteRoad && !compactedRoad){
+         float runoff=rainFilm*min(1.,tiranaRunoff)*getShadowMask();
+         diffuseColor.rgb*=1.-.15*runoff;
+         roughnessFactor*=1.-.23*runoff;
+       }
+      #endif
+      #include <lights_physical_fragment>`);
    exposure?.bind(shader);
   }
   if(closeRange&&!treeRim)applyCloseStreetScan(shader,renderer,pavement,closeRange);

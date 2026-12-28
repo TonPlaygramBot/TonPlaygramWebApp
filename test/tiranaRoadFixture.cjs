@@ -14,6 +14,12 @@ module.exports=async function roadFixture(load,three,roadCore,fixtureAltitude){
   groundFootprints:function*(){return new paving.PavingMasks();},
   dependencies:{
    '../tirana-east/refineSurface':load('tirana-east/refineSurface.ts',{three}),
+   '../tirana-environment/RoadExposure':load('tirana-environment/RoadExposure.ts',{three}),
+   '../tirana-environment/wetStreetPresentation.mjs':await import(env+'wetStreetPresentation.mjs'),
+   '../tirana-environment/asphaltMask':load('tirana-environment/asphaltMask.ts',{
+    three,'./asphaltWear.mjs':await import(env+'asphaltWear.mjs'),
+    './asphaltMask.generated':load('tirana-environment/asphaltMask.generated.ts',{})
+   }),
    './asphaltShoulder':shoulder,
    './closeStreetScan':load('tirana-neighbourhood/closeStreetScan.ts',{'./asphaltShoulder':shoulder}),
    './sidewalkTreeSoil':{},
