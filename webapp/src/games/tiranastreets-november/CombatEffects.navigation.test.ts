@@ -329,3 +329,24 @@ it('lands bounded crash fragments on the mapped floor at different frame rates',
     expect(pool.free).toHaveLength(pool.capacity);
   }
 });
+
+it('reuses the Career metal batch, retires idle draws and revives it without adding sparks',()=>{
+  const fx=new CombatEffects(new T.Scene(),undefined,true);
+  fixtures.push(fx);
+  const metal=fx['pools'][2].mesh;
+  for(const hz of [30,60,120]){
+    advance(fx,1,hz);
+    expect(metal.visible).toBe(false);
+    fx.surfaceHit(patch,normal,'car');
+    advance(fx,1,hz);
+    expect(metal.visible).toBe(true);
+    expect(metal.count).toBe(4);
+    expect(metal.instanceMatrix.updateRanges).toEqual([{start:0,count:4*16}]);
+    const color=new T.Color();
+    metal.getColorAt(0,color);
+    expect(color.r).toBeGreaterThan(1);
+    expect(pose(metal).elements.every(Number.isFinite)).toBe(true);
+    advance(fx,hz*2,hz);
+    expect(metal.count).toBe(0);
+  }
+});

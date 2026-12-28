@@ -1,4 +1,6 @@
 import * as T from 'three';
+import {bindStreetSky,streetSkyKey} from '../tirana-neighbourhood/streetSky';
+import type {StreetGlassWeather} from '../tirana-neighbourhood/upperFacade';
 import {nearbyIndex} from '../tirana-street-life/streetModels.mjs';
 import type {CanopyTree} from '../tirana-street-life/canopyRegistry.mjs';
 import {LANA_PLANTS,LANA_VERGE,LANA_TRUNK_LEVELS} from './lanaBankData.mjs';
@@ -27,7 +29,7 @@ export const LANA_TREES:BankTree[]=LANA_VERGE.filter(([k])=>k==='tree').map(([,x
     crown:4.56+seed%5*.41,zone:'lana-verge',accuracy:id?'mapped':'inferred bank planting',speciesAccuracy:'generic-canopy'};
 });
 
-function makePool(){
+function makePool(weather?:StreetGlassWeather){
   const painted=new T.MeshStandardMaterial({vertexColors:true,roughness:.77});
   const leaves=new T.MeshStandardMaterial({vertexColors:true,roughness:.94,side:T.DoubleSide});
   // Fade the last band on the GPU between spatial-index refreshes. The
@@ -44,8 +46,28 @@ function makePool(){
         transformed*=bankLOD;
       #endif
     `);
+    if(weather && streetSkyKey(weather)){
+      bindStreetSky(shader,weather);
+      shader.uniforms.lanaWeather=weather;
+      // Backlit tips only. Retain the darker authored bases and avoid a
+      // per-fragment scattering pass, second sun or second terrain lift.
+      shader.vertexShader='uniform vec3 paneSun; uniform vec2 lanaWeather;\n'+
+        shader.vertexShader.replace('transformed*=bankLOD;', `
+          transformed*=bankLOD;
+          #ifdef USE_COLOR
+            if(lanaVergeBand.y>60. && bankLOD>.01){
+              vec3 eyeToPlant=vec3(bankDelta.x,-cameraPosition.y,bankDelta.y);
+              vec3 sight=eyeToPlant*inversesqrt(max(.01,dot(eyeToPlant,eyeToPlant)));
+              float through=smoothstep(.12,.89,dot(sight,paneSun));
+              float tip=smoothstep(.01,.36,position.y+position.z*(1.625/4.2));
+              float daylight=smoothstep(.015,.19,paneSun.y)*(1.-lanaWeather.y)*(1.-.78*lanaWeather.x);
+              vColor.rgb*=1.+vec3(.78,.46,.10)*tip*through*daylight*bankLOD;
+            }
+          #endif
+        `);
+    }
   };
-  leaves.customProgramCacheKey=()=>'lana-bank-band-v1';
+  leaves.customProgramCacheKey=()=>'lana-bank-band-v1'+streetSkyKey(weather);
   const lamp=new T.MeshStandardMaterial({color:0xfff2d6,emissive:0xffd296,emissiveIntensity:0,roughness:.35});
   const batch=(name:string,geo:T.BufferGeometry,material:T.MeshStandardMaterial,n:number)=>{
     const mesh=new T.InstancedMesh(geo,material,n);
@@ -128,7 +150,7 @@ export class LanaBanks {
   private previous?:boolean;
   private dead=false;
 
-  constructor(blocked?:Veto){
+  constructor(blocked?:Veto, private readonly weather?:StreetGlassWeather){
     this.group.name='Tirana · banks of the Lana';
     this.group.visible=false;
     // Widely spaced benches and lamps only need a 3×3 search. The much
@@ -158,7 +180,7 @@ export class LanaBanks {
     this.group.visible=!!(seats.length+lamps.length+plants.length);
     if(!this.pool){
       if(!this.group.visible)return;
-      this.pool=makePool();
+      this.pool=makePool(this.weather);
       this.pool.lamp.emissiveIntensity=intensity;
       this.group.add(...this.pool.meshes);
     }
