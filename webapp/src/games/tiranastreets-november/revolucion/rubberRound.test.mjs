@@ -22,8 +22,11 @@ function approach(career=true) {
   const k=s.session.field.supportKarts.find(k=>k.kind==='rubber');
   for(let i=0;i<80 && !k.round.active;i++) step();
   assert.ok(k.round.active);
-  assert.equal(k.round.focus,null);
-  while(k.round.life>.24 && k.round.active) step();
+  assert.ok(k.round.life>.24);
+  if(career){
+    assert.deepEqual(k.round.focus?.point,toWorld(s.tour.district,k.round));
+    assert.equal(k.round.focus?.remaining,k.round.life);
+  }else assert.equal(k.round.focus,null);
   return {s,march:{joined:true,state:s},step,k,r:k.round};
 }
 
@@ -33,7 +36,7 @@ test('Career close-up tracks the swept black round through one real hit at 30, 6
     const camera=new PerspectiveCamera(74,390/844,.15,600);
     const free={clearance:()=>true,clear:()=>true};
     let left=0, slowed=0, contact=0;
-    for(let i=0;i<hz;i++) {
+    for(let i=0;i<hz*2;i++) {
       const focus=incomingRound(march,'solo',false);
       const dt=roundClock(focus,1/hz);
       if (dt<1/hz) slowed+=1/hz;
@@ -54,7 +57,7 @@ test('Career close-up tracks the swept black round through one real hit at 30, 6
       for (let j=0;j<budget.steps;j++) step();
     }
     assert.equal(s.events.filter(e=>e==='hit').length,1);
-    assert.ok(slowed>.55 && slowed<.8 && contact>0);
+    assert.ok(slowed>.8 && slowed<1.65 && contact>0, String(slowed));
     assert.equal(incomingRound(march,'solo',false),null);
     assert.equal(camera.fov,74);
     assert.equal(r.focus,null);

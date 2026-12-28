@@ -204,17 +204,19 @@ function warn(s,k,other) {
 // same shield, scenery and press checks as flight(). Do not guide a missed
 // shot, issue damage or slow an attack that is heading toward another actor.
 export function rubberFocus(s,r) {
-  if (!r.active || !(r.life>0 && r.life<=.24) || !s.session.config?.career ||
+  if (!r.active || !(r.life>0) || !s.session.config?.career ||
       s.session.guard || !exposed(s,-1)) return null;
   const end={x:r.x+r.vx*r.life,y:r.y+r.vy*r.life,z:r.z+r.vz*r.life};
   const hit=sweep(s,r,end,roundRadius,patrolAuthor);
   if (hit?.target!==-1 || hit.material!=='body' || pressBetween(s,r,hit)) return null;
   const district=s.tour.district;
   for (const side of [1.65,-1.65]) {
-    const eye={x:hit.x-.94*hit.dx+side*hit.dz, y:hit.y+.58,
-      z:hit.z-.94*hit.dz-side*hit.dx};
+    // Track the real round from release. A constant lens offset keeps it
+    // legible in portrait without moving it or scaling up the collision mesh.
+    const eye={x:r.x-.94*hit.dx+side*hit.dz, y:r.y+.58,
+      z:r.z-.94*hit.dz-side*hit.dx};
     if (clearPath(s,eye,hit) && clearPath(s,eye,r))
-      return {eye:toWorld(district,eye),point:toWorld(district,r),impactUntil:0};
+      return {eye:toWorld(district,eye),point:toWorld(district,r),remaining:r.life,impactUntil:0};
   }
   return null;
 }

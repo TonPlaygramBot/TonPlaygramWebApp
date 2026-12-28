@@ -17,10 +17,12 @@ export function incomingRound(march,mode,calm) {
   return null;
 }
 
-// At most .24 simulated seconds (under .8 wall seconds). Scale the
-// accumulator's input only. No additional ticks and no variable step.
+// Start tracking on release and ease into slow motion for the last .24 s.
+// Only scale the accumulator input. Keep the shared fixed step intact.
 export function roundClock(focus,dt) {
-  return focus && !focus.impactUntil ? dt*.31 : dt;
+  if (!focus || focus.impactUntil) return dt;
+  const t=Math.min(1,Math.max(0,(focus.remaining-.24)/.16));
+  return dt*(.31+.48*t*t*(3-2*t));
 }
 
 // A side cut on the existing lens. Never modify look input, pitch, FOV,

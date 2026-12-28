@@ -185,7 +185,7 @@ export class CareerDistricts {
   // A held control must be lifted before firing the Career weapon again.
   filter(intent:StreetIntent) {
     if (!intent.fire) this.suppressed=false;
-    else if (this.active?.joined && this.active.state.session!.field.player.rescue) this.suppressed=true;
+    else if (this.active?.joined && this.active.state.session?.field?.player.rescue) this.suppressed=true;
     if (this.suppressed) intent.fire=false;
     const m=this.active;
     if (!m?.joined) return;
