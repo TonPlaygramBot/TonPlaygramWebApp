@@ -116,3 +116,30 @@ Përveç përmirësimit të fasadës, hyrja prej 22 604 bajtesh kërkon vendin e
 - Kaluan 6 testet e CareerEntrance, 2 të InternationalHotelExterior dhe riprovimi i 21 testeve të ngarkimit të qytetit.
 - Kontrolli i plotë i TypeScript për Career kaloi pas korrigjimeve të tipeve. Pas ndryshimit të hyrjes kaloi edhe kontrolli i përqendruar i tri moduleve të prekura.
 - Për të përsëritur provën grafike me modelin e afërt të fikur, ndiq komandën e mësipërme për reviewCareerModels.mjs. Skedari i gjashtë është lobby-wait.jpg. Për të provuar mungesën e skedarit ose daljen gjatë shkarkimit përdor CareerEntrance.navigation.test.ts.
+
+Paketimi i drejtpërdrejtë me Vite 4.5.14 kaloi me burimet lokale të PR #27054 dhe korrigjimet e tipeve, para shtesës së dyerve gjatë pritjes. U përpunuan 4 356 module. Për riprodhim, nga webapp përdor `node --max-old-space-size=4096 --input-type=module -e "import {build} from 'vite';await build({build:{outDir:'/tmp/tirana-vite-review',copyPublicDir:false}})"` me një direktori dalëse të re dhe hapësirë për asetet publike. Projekti përdor shtojcën e vet për kopjimin e aseteve. Vite raportoi ndarje joefektive të disa importeve dinamike dhe paketa të mëdha, përfshirë NativeLandmarkLayer me 19 087 644 bajte para kompresimit HTTP. Kjo provë nuk ekzekutoi prodhimin e paketave të shkarkimit pas Vite.
+
+Pas përfshirjes së `c1fc8c3d` nga main, u ruajt edhe [piloti i personazheve të ambienteve](https://github.com/TonPlaygramBot/TonPlaygramWebApp/pull/27053). Kaluan 30 kontrolle të personazheve, kushteve të shfaqjes dhe ngarkimit të qytetit, përfshirë 21 kontrollet e mësipërme. Pamjet e sheshit dhe paketimi Vite i paraprijnë këtij bashkimi.
+
+## Riprovimi vizual i dyerve në Career
+
+Skena aktive e Career, versioni `a36a9edf`, me korrigjimin e dyerve dhe të radhës. E njëjta faqe dhe të njëjtat kushte të kontrolluara në Chromium si më lart. Komanda e ngarkimit të modelit të hyrjes ktheu HTTP 200. Regjistrimi konfirmoi mënyrën solo, pronarin e fasadës dhe shfaqjen e grupit të detajuar në skenë. Pozicioni i kamerës dhe synimi përputhen me rreshtin Hyrje në tabelën e mësipërme. Pamjet para dhe pas janë nga dy ngarkime në faza të ndryshme të përgatitjes së qytetit. Nuk mund t'i atribuohet çdo ndryshim në tokë ose numrin e objekteve vetëm fasadës.
+
+| Para, pa modelin e afërt | Pas, duke pritur modelin |
+| --- | --- |
+| ![Para korrigjimit](career-door-before.jpg) | ![Konturi i dyerve gjatë shkarkimit](career-door-after.jpg) |
+| Modeli i ngarkuar, ora 13:59 | Modeli i ngarkuar, ora 19:00 |
+| ![Xhamat dhe dorezat](career-door-day.jpg) | ![Ndriçimi në hyrje](career-door-night.jpg) |
+| Sheshi ditën në PR #27054 | Sheshi në mbrëmje pas korrigjimit |
+| ![Hotel nga sheshi](career-square.jpg) | ![Hotel pas shiut](career-square-night.jpg) |
+
+Në riprovim, fara 123 dhe 45 sekonda simulimi japin orën 13:59. Me 950 sekonda simulimi ora bëhet 19:00, me shiun të ndalur dhe lagështinë e mbetur 0,741. Vlera e natës e regjistruar në skenë kaloi nga 0 në 1. Nuk u provua një udhëtim gjatë reshjeve.
+
+| Kuadri | Thirrje | Trekëndësha | Tekstura |
+| --- | ---: | ---: | ---: |
+| Hyrje gjatë shkarkimit | 297 | 1 792 864 | 82 |
+| Hyrje me GLB, ditë | 319 | 1 784 470 | 125 |
+| Hyrje me GLB, mbrëmje | 319 | 1 784 470 | 125 |
+| Nga sheshi, mbrëmje | 275 | 1 061 614 | 114 |
+
+Mbetet për t’u kontrolluar brezi i gjelbër midis shtrimit dhe hyrjes me një referencë të verifikuar në terren. Kostoja e kuadrit me afërsisht 1,8 milionë trekëndësha në profilin ekonomik kërkon matje në telefon. Pamjet nuk provojnë 30 ose 60 FPS.
