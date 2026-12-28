@@ -1,10 +1,11 @@
 import {useEffect,useRef,type PointerEvent,type ReactNode} from 'react';
 import {screenStick} from './street-career/humanRoster.mjs';
+import {SteeringControlIcon} from './DrivingControlIcons';
 import {captureCityPointer} from './captureCityPointer';
 import {isNewSample,useEarlySamples,type PointerSample} from './pointerSamples';
 
 type Props={
-  label:string;className:string;disabled:boolean;deadzone?:number;fastInput?:boolean;children?:ReactNode;
+  label:string;className:string;disabled:boolean;deadzone?:number;fastInput?:boolean;steering?:boolean;children?:ReactNode;
   claim:(id:number,x:number,y:number)=>boolean;
   release:(id:number)=>void;
   move:(x:number,y:number)=>void;
@@ -18,7 +19,7 @@ export function MovementStick(props:Props){
   const reset=()=>{
     if(owner.current!==null)latest.current.release(owner.current);
     owner.current=null;bounds.current=null;latest.current.move(0,0);
-    if(knob.current)knob.current.style.transform='translate(0px,0px)';
+    if(knob.current)knob.current.style.transform=latest.current.steering?'rotate(0deg)':'translate(0px,0px)';
   };
   useEffect(()=>{
     const hidden=()=>{if(document.hidden)reset();};
@@ -26,6 +27,7 @@ export function MovementStick(props:Props){
     return()=>{window.removeEventListener('blur',reset);document.removeEventListener('visibilitychange',hidden);reset();};
   },[]);
   useEffect(()=>{if(props.disabled)reset();},[props.disabled]);
+  useEffect(()=>{reset();},[props.steering]);
   // Fixed thumb pads cache their rect until the viewport or layout changes.
   useEffect(()=>{
     if(!props.fastInput)return;
@@ -57,7 +59,7 @@ export function MovementStick(props:Props){
     const radius=Math.min(rect.width,rect.height)*.39;
     const value=screenStick(e.clientX-rect.left-rect.width/2,e.clientY-rect.top-rect.height/2,radius,latest.current.deadzone);
     latest.current.move(value.x,value.y);
-    if(knob.current)knob.current.style.transform=`translate(${value.x*radius*.8}px,${-value.y*radius*.8}px)`;
+    if(knob.current)knob.current.style.transform=latest.current.steering?`rotate(${value.x*100}deg)`:`translate(${value.x*radius*.8}px,${-value.y*radius*.8}px)`;
   };
   useEarlySamples(surface,!!props.fastInput,drag);
   const release=(e:PointerEvent<HTMLDivElement>)=>{if(owner.current===e.pointerId)reset();};
@@ -70,6 +72,6 @@ export function MovementStick(props:Props){
       owner.current=e.pointerId;
       if(captureCityPointer(e.currentTarget,e.pointerId,reset))drag(e);
     }} onPointerMove={drag} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}>
-    <span ref={knob} aria-hidden="true">↑</span>{props.children}
+    <span ref={knob} aria-hidden="true">{props.steering?<SteeringControlIcon/>:"↑"}</span>{props.children}
   </div>;
 }

@@ -20,7 +20,7 @@ import {PocketVisuals} from '../PocketVisuals';
 import {beginCityFrame} from '../renderSettings';
 import {alignVehicle} from '../../tirana-east/terrainTransforms';
 import {groundHeight} from '../../tirana-east/terrainCore.mjs';
-import { driverEye, driverFov, driverDirection, driverUp } from '../shared/driverView.mjs';
+import { driverEye, driverCockpitFraming, driverDirection, driverUp } from '../shared/driverView.mjs';
 import * as T from 'three';
 import {RoyaleRelayMarker} from '../battle-royale/RoyaleRelayMarker';
 import type {RoyaleRelayView} from '../battle-royale/royaleRelay.mjs';
@@ -425,7 +425,8 @@ export class StreetRenderer extends CityRenderer {
         }
       }
     }
-    const d = car?driverDirection(car,this.yaw,this.pitch):direction3(this.yaw, this.pitch);
+    const cockpit=car&&drivingView==='cockpit'?driverCockpitFraming(car,this.camera.aspect,this.pitch):null;
+    const d = car?driverDirection(car,this.yaw,cockpit?.pitch??this.pitch):direction3(this.yaw, this.pitch);
     if(car&&this.vehicleView==='cockpit'){const up=driverUp(car);this.camera.up.set(up.x,up.y,up.z);}
     if(car&&this.vehicleView==='cockpit')this.camera.lookAt(
       this.camera.position.x + d.x,
@@ -437,7 +438,7 @@ export class StreetRenderer extends CityRenderer {
     const speedFov=car&&drivingView&&drivingView!=='cockpit'&&!calmDriving
       ? Math.min(5,Math.abs(car.speed)*.14)+(drive?.extraFov??0) : 0;
     const baseFov=this.settings.fov-(sight.mode==='iron'?17:0)+speedFov;
-    const fov=aircraft&&sim.flight.view==='pilot'?pilotView(aircraft,this.yaw,this.pitch,this.camera.aspect).fov:car&&this.vehicleView==='cockpit'?driverFov(this.camera.aspect):2*Math.atan(Math.tan(baseFov*Math.PI/360)/zoom)*180/Math.PI;
+    const fov=aircraft&&sim.flight.view==='pilot'?pilotView(aircraft,this.yaw,this.pitch,this.camera.aspect).fov:cockpit?cockpit.fov:2*Math.atan(Math.tan(baseFov*Math.PI/360)/zoom)*180/Math.PI;
     const previousFov = this.camera.fov;
     // An exterior speed boost must not bleed into the cockpit or the first foot frame.
     this.camera.fov = changedView || (drivingView&&calmDriving) || Math.abs(fov - previousFov) < .01 ? fov : T.MathUtils.lerp(
