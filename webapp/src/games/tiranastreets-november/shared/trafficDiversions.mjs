@@ -25,10 +25,11 @@ function entry(street, a, b) {
   const {x,z,s,c,length}=street;
   const dx=b.x-a.x, dz=b.z-a.z;
   let start=0, end=1;
-  for (const [at,travel,min,max] of [
-    [(a.x-x)*c-(a.z-z)*s,dx*c-dz*s,-buffer,buffer],
-    [(a.x-x)*s+(a.z-z)*c,dx*s+dz*c,-length-buffer,buffer]
-  ]) {
+  // Also called at the traffic update rate. Keep the slab test allocation-free.
+  for (let axis=0;axis<2;axis++) {
+    const at=axis ? (a.x-x)*s+(a.z-z)*c : (a.x-x)*c-(a.z-z)*s;
+    const travel=axis ? dx*s+dz*c : dx*c-dz*s;
+    const min=axis ? -length-buffer : -buffer, max=buffer;
     if (Math.abs(travel)<1e-7) {
       if (at<min || at>max) return;
       continue;
@@ -36,9 +37,15 @@ function entry(street, a, b) {
     const u=(min-at)/travel, v=(max-at)/travel;
     start=Math.max(start,Math.min(u,v));
     end=Math.min(end,Math.max(u,v));
-    if (start>=end) return;
+    if (start>end || end===0) return;
   }
   return start;
+}
+
+function inside(street,p) {
+  const dx=p.x-street.x,dz=p.z-street.z;
+  const along=dx*street.s+dz*street.c;
+  return Math.abs(dx*street.c-dz*street.s)<buffer && along<buffer && along>-street.length-buffer;
 }
 
 function verge(street,gate,edge,heading,clearStreetPoint) {
@@ -81,7 +88,7 @@ function streetLayouts(streets,graph,lanePoint,clearStreetPoint) {
 
 function layout({street,mx,mz,edges},graph,lanePoint,clearStreetPoint) {
   const {s,c}=street;
-  const blocked=new Map(), incoming=new Map(), candidates=[];
+  const blocked=new Map(), incoming=new Map(), candidates=[], nearby=[];
   for (const edge of edges) {
     const [ax,az]=graph.nodes[edge.from];
     // Index both directions explicitly. A one-way approach is absent
@@ -90,6 +97,7 @@ function layout({street,mx,mz,edges},graph,lanePoint,clearStreetPoint) {
     if (!incoming.has(edge.to)) incoming.set(edge.to,[]);
     incoming.get(edge.to).push(edge);
     if (span>120) continue;
+    nearby.push(edge);
     const a=lanePoint(edge,0), b=lanePoint(edge);
     const t=entry(street,a,b);
     if (t!=null) blocked.set(edge,t);
@@ -112,8 +120,7 @@ function layout({street,mx,mz,edges},graph,lanePoint,clearStreetPoint) {
     posts.push(post);
     if (posts.length===2) break;
   }
-  return {blocked,posts,avoid:approaches(graph,incoming,blocked,false),
-    busAvoid:approaches(graph,incoming,blocked,true)};
+  return {blocked,posts,incoming,nearby};
 }
 
 // Trace the closure to the last usable turn for each vehicle class. A narrow
@@ -133,16 +140,63 @@ function approaches(graph,incoming,blocked,bus) {
   return avoid;
 }
 
+// Cars already inside when the calendar changes may follow a short, legal
+// chain out. Relax only directed lanes originating inside the closed area.
+// Each chosen edge strictly reduces distance to an open lane, so the exit
+// cannot loop or send a bus against the direction of a one-way street.
+function escapeRoutes(graph,blocked,bus) {
+  const cost=new Map(), routes=new Map();
+  const interior=[];
+  for (const [edge,t] of blocked) {
+    if (t!==0 || bus && !edge.busLane) continue;
+    interior.push(edge);
+    if (graph.links[edge.to].some(e=>(!bus || e.busLane) && !blocked.has(e)))
+      cost.set(edge.to,0);
+  }
+  let changed=true;
+  while (changed) {
+    changed=false;
+    for (const edge of interior) {
+      const distance=edge.len+(cost.get(edge.to)??Infinity);
+      if (distance>=(cost.get(edge.from)??Infinity)) continue;
+      cost.set(edge.from,distance);
+      routes.set(edge.from,edge);
+      changed=true;
+    }
+  }
+  return routes;
+}
+
+// Clip the path actually driven from the last junction, including the
+// lateral offset between two lanes. Check each nearby district separately:
+// exiting one closure never gives permission to cross the next one.
+export function diversionDistance(plan,edge,from,to,distance) {
+  const streets=plan.nearby.get(edge);
+  if (!streets) return Infinity;
+  let gap=Infinity;
+  for (const street of streets) {
+    const t=entry(street,from,to);
+    if (t>0 || t===0 && !inside(street,from)) gap=Math.min(gap,distance*t);
+  }
+  return gap;
+}
+
 export function trafficDiversions(state,graph,lanePoint,clearStreetPoint) {
   const calendar=calendars.get(state);
   if (!calendar || calendar.plan) return calendar?.plan;
-  const blocked=new Map(), avoid=new Set(), busAvoid=new Set();
+  const blocked=new Map(), incoming=new Map(), nearby=new Map();
   const sites=streetLayouts(calendar.streets,graph,lanePoint,clearStreetPoint);
   for (const street of calendar.streets) {
     const site=sites.get(street.district);
     for (const [edge,t] of site.blocked) blocked.set(edge,Math.min(t,blocked.get(edge)??1));
-    for (const edge of site.avoid) avoid.add(edge);
-    for (const edge of site.busAvoid) busAvoid.add(edge);
+    for (const [node,edges] of site.incoming) {
+      if (!incoming.has(node)) incoming.set(node,new Set());
+      for (const edge of edges) incoming.get(node).add(edge);
+    }
+    for (const edge of site.nearby) {
+      if (!nearby.has(edge)) nearby.set(edge,[]);
+      nearby.get(edge).push(street);
+    }
     for (const [i,post] of site.posts.entries()) {
       const id='march-traffic-'+street.district+'-'+i;
       if (state.npcs.some(n=>n.id===id)) continue;
@@ -150,13 +204,18 @@ export function trafficDiversions(state,graph,lanePoint,clearStreetPoint) {
         motion:'idle',anim:'signal-stop',speed:0,health:100,weapon:null,downUntil:0});
     }
   }
-  calendar.plan={blocked,avoid,busAvoid};
+  // A fork may have two different closures ahead. Backtrack from their
+  // union, or each district would incorrectly see the other as a bypass.
+  calendar.plan={blocked,nearby,
+    avoid:approaches(graph,incoming,blocked,false),
+    busAvoid:approaches(graph,incoming,blocked,true),
+    escape:escapeRoutes(graph,blocked,false),busEscape:escapeRoutes(graph,blocked,true)};
   return calendar.plan;
 }
 
 // Prefer a legal side road, then a legal return lane. Drivers caught inside
 // a new closure still need to clear it. The normal bus restrictions apply.
-export function openExits(plan, exits, from, bus) {
+export function openExits(plan, exits, from, bus, position) {
   const legal=exits.filter(edge=>!bus || edge.busLane);
   for (const restricted of [bus ? plan.busAvoid : plan.avoid,plan.blocked]) {
     const open=legal.filter(edge=>!restricted.has(edge));
@@ -165,6 +224,10 @@ export function openExits(plan, exits, from, bus) {
       return onward.length ? onward : open;
     }
   }
-  const forward=legal.filter(edge=>edge.to!==from);
-  return forward.length ? forward : legal;
+  if (position && legal.length) {
+    const escape=(bus ? plan.busEscape : plan.escape).get(legal[0].from);
+    if (escape && legal.includes(escape) && plan.nearby.get(escape)?.some(street=>
+      inside(street,position))) return [escape];
+  }
+  return [];
 }
