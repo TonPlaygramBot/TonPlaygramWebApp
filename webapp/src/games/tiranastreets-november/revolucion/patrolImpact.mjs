@@ -63,5 +63,20 @@ export function patrolImpact(s,hit,kind) {
   if (player) s.armor=pose.armor;
   const body=player ? s : a;
   body.stamina=pose.stamina=Math.max(0,body.stamina-6);
-  if (points>0) requestRescue(s,hit.target,kind);
+  if (!player || !s.session.config?.career) {
+    if (points>0) requestRescue(s,hit.target,kind);
+    return;
+  }
+  // Count physical impacts, never a cloud or a protected hit. A player
+  // already at the non-lethal health floor can still need an ambulance.
+  if (pose.softContact) return;
+  const hits=s.session.field.patrolHits;
+  const head=kind==='rubber' && (hit.head || hit.y-(a.level||0)>1.48);
+  const limit=kind==='rubber' ? 7 : 3;
+  hits[kind]=Math.min(limit,hits[kind]+1);
+  if (head || hits[kind]>=limit) requestRescue(s,-1,kind);
+  else {
+    s.duel.message=(kind==='rubber' ? 'Rubber impacts ' : 'Canister impacts ')+hits[kind]+'/'+limit;
+    s.duel.messageTime=1.5;
+  }
 }

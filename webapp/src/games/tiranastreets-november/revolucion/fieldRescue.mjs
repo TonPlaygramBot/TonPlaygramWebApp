@@ -3,7 +3,7 @@
 import { createAmbulance, dispatchAmbulance, stepAmbulance } from './ambulance.mjs';
 
 export function rescueService() {
-  return { ambulance:createAmbulance(), patients:/** @type {number[]} */([]), transported:0 };
+  return { patrolHits:{rubber:0,canister:0}, ambulance:createAmbulance(), patients:/** @type {number[]} */([]), transported:0 };
 }
 
 const patientAt=(u,id)=>id===-1 ? u.field.player : u.crowd.agents[id];
@@ -21,7 +21,8 @@ export function requestRescue(s,id,kind) {
   const body=player ? s.player : p;
   // Officer care goes directly to the same ambulance queue. A volunteer
   // is never pulled from a civilian to generate an assist on a police rig.
-  p.rescue=officer ? 'waiting' : 'down';
+  const walking=player && u.config?.career && kind==='canister';
+  p.rescue=officer ? 'waiting' : walking ? 'retreat' : 'down';
   if (officer) {
     pose.action=p.extinguishing=null;
     pose.flareAge=pose.flareCue=pose.withdraw=pose.rejoin=0;
@@ -36,7 +37,7 @@ export function requestRescue(s,id,kind) {
   p.seenFall=true;
   p.retreat=false;
   body.vx=body.vz=0;
-  pose.fall=1.3;
+  pose.fall=walking ? 0 : 1.3;
   pose.dash=pose.guard=0;
   s.duel.engaged=true;
   if (player) {
@@ -85,10 +86,20 @@ function discharge(s,id,p,transported) {
   const u=s.session, player=id===-1;
   const pose=player ? s.duel.player : p.duel;
   const body=player ? s.player : p;
+  const treated=p.rescue==='treatment';
+  if (player && u.config?.career) {
+    u.field.patrolHits.rubber=u.field.patrolHits.canister=0;
+    body.vx=body.vz=s.blur=0;
+    if (treated) {
+      pose.health=Math.min(100,pose.health+30);
+      u.field.assisted++;
+      s.events.push('pickup');
+    }
+  }
   clearPatient(p);
   p.immune=4;
   p.eyeSting=p.exposure=0;
-  pose.fall=transported ? 0 : .58;
+  pose.fall=transported || treated ? 0 : .58;
   pose.immunity=Math.max(pose.immunity,2);
   pose.health=Math.max(pose.health,55);
   pose.balance=Math.max(pose.balance,62);
@@ -121,6 +132,12 @@ export function stepRescues(s,dt) {
   for (const id of f.patients) {
     const p=patientAt(u,id), pose=id===-1 ? s.duel.player : p.duel;
     p.rescueAge+=dt;
+    if (id===-1 && (p.rescue==='retreat' || p.rescue==='treatment')) {
+      pose.immunity=Math.max(1,pose.immunity);
+      s.contact.respite=Math.max(.15,s.contact.respite);
+      if (van.phase==='idle') dispatchAmbulance(van,-1,p,true);
+      continue;
+    }
     // Hold the settled portion of the original 1.3s fall, after impact.
     pose.fall=Math.max(.8,pose.fall);
     pose.immunity=Math.max(1,pose.immunity);
@@ -162,6 +179,8 @@ export function stepRescues(s,dt) {
 
 export function rescueLabel(f) {
   const p=f.player;
+  if (p.rescue==='retreat') return 'Drejt ambulancës';
+  if (p.rescue==='treatment') return 'Po merr ndihmë';
   if (p.rescue==='aboard') return 'Në ambulancë';
   if (p.rescue==='loading') return f.ambulance.phase==='collect' ? 'Po të marrin me barelë' : 'Ambulanca po vjen';
   if (p.rescue==='waiting') return 'Në pritje të ambulancës';
