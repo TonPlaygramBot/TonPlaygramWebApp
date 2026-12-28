@@ -10,6 +10,7 @@ import type {RoyaleInsertionSample} from '../battle-royale/royaleInsertion.mjs';
 import {LANA_SKI_Y} from './lanaJetSki.mjs';
 import { AutoNeutralHostPolicy } from './autoNeutralHostPolicy.mjs';
 import { GameplayFrameStats } from './gameplayFrameStats.mjs';
+import { CareerGpuTimer } from './CareerGpuTimer';
 import {DispatchMarker} from './DispatchMarker';
 import {AliDemiPitchLayer} from './AliDemiPitchLayer';
 import {WORLD} from '../shared/world.mjs';
@@ -206,9 +207,17 @@ export class StreetRenderer extends CityRenderer {
   private autoNeutralPolicy=new AutoNeutralHostPolicy();
   private autoNeutralReceipt:{at:number;sample:{fps:number;p95:number;longestMs:number;samples:number}}|null=null;
   observedFps = 0;
-  suspendGameplayTiming() { this.suspendCareerBudget();this.gameplayFrameStats.suspend();this.autoNeutralStats.suspend();this.autoNeutralReceipt=null;this.autoNeutralPolicy.suspend(); }
+  private gpuTimer?: CareerGpuTimer;
+  stopGpuTiming() {
+    if (!this.gpuTimer) return;
+    this.gpuTimer.dispose();
+    this.gpuTimer = undefined;
+    this.metrics.gpuMs = undefined;
+    if (this.scene.userData.soloFrameTiming) delete this.scene.userData.soloFrameTiming.gpuMs;
+  }
+  suspendGameplayTiming() { this.stopGpuTiming();this.suspendCareerBudget();this.gameplayFrameStats.suspend();this.autoNeutralStats.suspend();this.autoNeutralReceipt=null;this.autoNeutralPolicy.suspend(); }
   private lootAt = -Infinity;
-  metrics = { p95: 0, drawCalls: 0, triangles: 0, geometries: 0, textures: 0 };
+  metrics = { p95: 0, gpuMs: undefined as number | undefined, drawCalls: 0, triangles: 0, geometries: 0, textures: 0 };
   readonly details: ReturnType<typeof attachEnhancements>;
   constructor(root: HTMLDivElement, {careerDetail=false} = {}) {
     super(root, {careerDetail});
@@ -541,6 +550,7 @@ export class StreetRenderer extends CityRenderer {
       this.lootAt = refreshLoot;
       this.bodyRig.syncLoot(this.simulation.streetKitOnly ? [] : this.simulation.loot.filter(l=>!l.collected&&(l.x-this.simulation!.player.x)**2+(l.z-this.simulation!.player.z)**2<90**2).sort((a,b)=>((a.x-this.simulation!.player.x)**2+(a.z-this.simulation!.player.z)**2)-((b.x-this.simulation!.player.x)**2+(b.z-this.simulation!.player.z)**2)).slice(0,24), this.simulation.claimed);
     }
+    this.gpuTimer?.begin(refreshLoot);
   }
   override render(state: State | null, id: string, dt: number, lobby: boolean) {
     if(this.royaleWeather&&state?.mode&&state.mode!=='royale-local-3d')this.setRoyaleWeather(undefined);
@@ -644,14 +654,15 @@ export class StreetRenderer extends CityRenderer {
     const shot=this.royaleInsertion;
     const jet=shot?{id:'royale-insertion-visual',kind:'jet' as const,x:shot.x,y:shot.y,z:shot.z,
       heading:shot.heading,speed:0,airborne:true,pilot:null,roofY:0,stairX:0,stairZ:0,nextMissile:0}:state?.jet;
-    super.render(
-      state
-        ? { ...state, traffic:traffic!, npcs: forces,jet }
-        : null,
-      id,
-      dt,
-      lobby
-    );
+    if (this.careerDetail && this.settings.showPerformance && state?.mode === 'solo'
+        && autoActive && autoVisible && autoContext) {
+      this.gpuTimer ??= new CareerGpuTimer(this.renderer.getContext());
+    } else if (this.gpuTimer) this.stopGpuTiming();
+    try {
+      super.render(state ? { ...state, traffic:traffic!, npcs: forces,jet } : null, id, dt, lobby);
+    } finally {
+      this.gpuTimer?.end();
+    }
     // Wall time between completed active render calls includes stalls that the
     // clamped simulation step hides. Pause/lobby/hidden do not enter samples.
     const completedAt=performance.now();
@@ -664,6 +675,7 @@ export class StreetRenderer extends CityRenderer {
       const info = this.renderer.info;
       this.metrics = {
         p95: sample.p95,
+        gpuMs: this.gpuTimer?.ms,
         drawCalls: info.render.calls,
         triangles: info.render.triangles,
         geometries: info.memory.geometries,
@@ -674,6 +686,7 @@ export class StreetRenderer extends CityRenderer {
   }
   override destroy() {
     if (this.disposed) return;
+    this.stopGpuTiming();
     this.venueGuest?.dispose();this.venueGuest=undefined;
     this.mediaGroup?.dispose();this.mediaGroup=undefined;
     this.entrance?.dispose();

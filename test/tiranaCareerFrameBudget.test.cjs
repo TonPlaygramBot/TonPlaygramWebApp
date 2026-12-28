@@ -108,3 +108,106 @@ test('preset recovery requires consecutive healthy full-resolution windows, incl
   window(16);
   assert.equal(game.graphics.preset, 'balanced');
 });
+
+const {CareerGpuTimer} = load('tiranastreets-november/street-career/CareerGpuTimer.ts');
+
+function timerContext() {
+  const ext = {TIME_ELAPSED_EXT: 1, GPU_DISJOINT_EXT: 2};
+  return {
+    CURRENT_QUERY: 3, QUERY_RESULT_AVAILABLE: 4, QUERY_RESULT: 5,
+    next: 0, deletes: 0, current: null, ready: false, disjoint: false, lost: false,
+    reads: 0, polls: 0, ends: 0, begins: 0, ns: 8_250_000,
+    isContextLost() { return this.lost; },
+    getExtension(name) { return name === 'EXT_disjoint_timer_query_webgl2' ? ext : null; },
+    createQuery() { return {id: ++this.next}; },
+    getQuery(target, selector) { return target === 1 && selector === this.CURRENT_QUERY ? this.current : undefined; },
+    getParameter() { const disjoint = this.disjoint; this.disjoint = false; return disjoint; },
+    getQueryParameter(query, selector) {
+      if (selector === this.QUERY_RESULT_AVAILABLE) { this.polls++; return this.ready; }
+      this.reads++;
+      return this.ns;
+    },
+    beginQuery(target, query) { this.begins++; this.current = query; this.ready = false; },
+    endQuery() { this.ends++; this.current = null; },
+    deleteQuery() { this.deletes++; }
+  };
+}
+
+test('GPU diagnostics never read pending results or allocate a query per draw', () => {
+  const gl = timerContext(), timer = new CareerGpuTimer(gl);
+  for (let time = 0; time < 1000; time++) { timer.begin(time); timer.end(); }
+  assert.equal(gl.next, 1);
+  assert.equal(gl.begins, 1);
+  assert.equal(gl.ends, 1);
+  assert.equal(gl.polls, 3);
+  assert.equal(gl.reads, 0);
+  assert.equal(timer.ms, undefined);
+  gl.ready = true;
+  timer.begin(1000); timer.end();
+  assert.equal(timer.ms, 8.25);
+  assert.equal(gl.reads, 1);
+  assert.equal(gl.next, 1);
+  assert.equal(gl.ends, 2);
+  timer.dispose(); timer.dispose();
+  assert.equal(gl.deletes, 1);
+  assert.equal(timer.ms, undefined);
+});
+
+test('discard interrupted GPU samples and clear stale diagnostics', () => {
+  const gl = timerContext(), timer = new CareerGpuTimer(gl);
+  timer.begin(0); timer.end();
+  gl.ready = true;
+  timer.begin(250); timer.end();
+  assert.equal(timer.ms, 8.25);
+  gl.disjoint = gl.ready = true;
+  timer.begin(500); timer.end();
+  assert.equal(timer.ms, undefined);
+  assert.equal(gl.reads, 1);
+  gl.ready = true;
+  timer.begin(750); timer.end();
+  assert.equal(timer.ms, 8.25);
+  timer.begin(3000); timer.end();
+  assert.equal(timer.ms, undefined);
+  timer.dispose();
+});
+
+test('never close another active profiler query or consume its disjoint flag', () => {
+  const gl = timerContext(), other = {};
+  gl.current = other;
+  gl.disjoint = true;
+  const timer = new CareerGpuTimer(gl);
+  timer.begin(0); timer.end();
+  assert.equal(gl.next, 0);
+  assert.equal(gl.disjoint, true);
+  gl.current = null;
+  timer.begin(250);
+  gl.current = other;
+  timer.end();
+  assert.equal(gl.current, other);
+  assert.equal(gl.ends, 0);
+  assert.equal(gl.deletes, 1);
+});
+
+test('release an interrupted draw, but issue no GL commands after context loss', () => {
+  for (const lost of [true, false]) {
+    const gl = timerContext(), timer = new CareerGpuTimer(gl);
+    timer.begin(0);
+    gl.lost = lost;
+    timer.dispose(); timer.end(); timer.begin(500);
+    assert.equal(gl.ends, lost ? 0 : 1);
+    assert.equal(gl.deletes, lost ? 0 : 1);
+    assert.equal(gl.begins, 1);
+    assert.equal(timer.ms, undefined);
+  }
+});
+
+test('WebGL1, denied extension, blocked query or unavailable allocation omit GPU time', () => {
+  for (const context of [{}, {getExtension: () => null}, {getExtension() { throw Error('denied'); }},
+    {createQuery: () => null}, {getQuery() { throw Error('blocked'); }}]) {
+    const gl = Object.keys(context).length ? Object.assign(timerContext(), context) : context;
+    const timer = new CareerGpuTimer(gl);
+    timer.begin(0); timer.end(); timer.dispose();
+    assert.equal(timer.ms, undefined);
+    assert.ok(!gl.begins);
+  }
+});
