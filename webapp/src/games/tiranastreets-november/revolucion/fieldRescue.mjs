@@ -8,16 +8,27 @@ export function rescueService() {
 
 const patientAt=(u,id)=>id===-1 ? u.field.player : u.crowd.agents[id];
 
-/** @param {'rubber'|'canister'} kind */
+/** @param {'rubber'|'canister'|'burn'|'evacuation'} kind */
 export function requestRescue(s,id,kind) {
   const u=s.session, f=u?.field;
   if (!f || s.paused || s.outcome || s.tour?.walking || u.inCustody) return false;
   const player=id===-1, p=patientAt(u,id);
-  if (!p || (!player && (p.side!==1 || p.helper || p.paired || p.held || p.hidden || p.visible===false)) ||
-      p.immune || p.rescue || (player && s.player.custodyPose)) return false;
+  const officer=kind==='burn' || kind==='evacuation';
+  if (officer && (!u.config?.career || player || p?.side!==-1 || p.withdrawn || p.boarding || p.evac)) return false;
+  if (!p || (!player && ((!officer && p.side!==1) || p.helper || p.paired || p.held || p.hidden || p.visible===false)) ||
+      (!officer && p.immune) || p.rescue || (player && s.player.custodyPose)) return false;
   const pose=player ? s.duel.player : p.duel;
   const body=player ? s.player : p;
-  p.rescue='down';
+  // Officer care goes directly to the same ambulance queue. A volunteer
+  // is never pulled from a civilian to generate an assist on a police rig.
+  p.rescue=officer ? 'waiting' : 'down';
+  if (officer) {
+    pose.action=p.extinguishing=null;
+    pose.flareAge=pose.flareCue=pose.withdraw=pose.rejoin=0;
+    if (pose.flareSources) pose.flareSources.length=0;
+    p.shield=p.surge=pose.reach=0;
+    p.responding=p.closing=p.fallingBack=false;
+  }
   p.rescueAge=0;
   p.incident=kind;
   p.injury=8;
@@ -51,14 +62,21 @@ function clearPatient(p) {
 }
 
 export function resetRescues(f,crowd) {
+  // Only Career officer pickups survive leaving a district. Their IDs,
+  // stretcher and route still belong to this exact district on return.
+  let retained=0;
   for (const id of f.patients) {
     if (id<0) continue;
+    if (crowd.agents[id].side<0) {
+      f.patients[retained++]=id;
+      continue;
+    }
     const a=crowd.agents[id];
     clearPatient(a);
     a.duel.fall=0;
   }
-  f.patients.length=0;
-  f.ambulance=createAmbulance();
+  f.patients.length=retained;
+  if (!f.patients.includes(f.ambulance.patient)) f.ambulance=createAmbulance();
 }
 
 // Return through the gathering's own open entrance, keeping the same run,
@@ -110,7 +128,7 @@ export function stepRescues(s,dt) {
     // If all volunteers are blocked or occupied, dispatch a crew anyway.
     // Allow an uninterrupted last second of hands-on care to finish.
     if (p.rescue==='down' && p.rescueAge>=5 && (!p.help || p.rescueAge>=6.3)) p.rescue='waiting';
-    if (p.rescue==='waiting' && (next===undefined || id===-1)) next=id;
+    if (p.rescue==='waiting' && p.rescueAge>=0 && (next===undefined || id===-1)) next=id;
   }
   if (van.phase==='idle' && next!==undefined) {
     const p=patientAt(u,next);
@@ -123,8 +141,22 @@ export function stepRescues(s,dt) {
     p.rescue='aboard';
     if (id>=0) p.hidden=true;
   } else if (event==='complete') {
-    discharge(s,id,p,van.loaded);
     f.patients.splice(f.patients.indexOf(id),1);
+    if (p.side!==-1) {
+      discharge(s,id,p,van.loaded);
+    } else if (van.loaded) {
+      clearPatient(p);
+      p.withdrawn=p.hidden=p.inTransit=true;
+      p.duel.fall=0;
+      f.transported++;
+      u.crowd.evacuated++;
+    } else {
+      // A blocked route isn't a pickup. Give other patients a turn and
+      // wait before doing another set of clearance sweeps for this one.
+      p.rescue='waiting';
+      p.rescueAge=-2;
+      f.patients.push(id);
+    }
   }
 }
 

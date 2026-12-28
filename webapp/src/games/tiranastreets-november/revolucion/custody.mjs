@@ -2,7 +2,7 @@
 // the grip. Turi's trip uses the fixed tick without advancing mission time.
 import { cameraBlocked } from './arcadePhysics.mjs';
 import { breakFree } from './contactRelease.mjs';
-import { knockDown, legInjury } from './evacuation.mjs';
+import { careerKneeHit, knockDown, legInjury } from './evacuation.mjs';
 import { custodyBayFor, vanDoorway as door, vanLit } from './parkedVan.mjs';
 import { stepMarcherGait } from './marcherGait.mjs';
 import { stepOfficerMotion } from './officerMotion.mjs';
@@ -281,7 +281,7 @@ function escape(s,t,p,a,van) {
   // take ownership. Preserve the hit location already resolved by physics.
   if (hit?.head || a.duel.fall || hit?.legHit) {
     a.duel.rejoin=0;
-    if (hit?.head || a.duel.fall) knockDown(s,a);
+    if (!careerKneeHit(s,hit?.legHit) && (hit?.head || a.duel.fall)) knockDown(s,a);
     else legInjury(s,a,hit.legHit);
   }
   // Keep the walk position. If already on the step, clear the van collider.
