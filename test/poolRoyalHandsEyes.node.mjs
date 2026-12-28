@@ -18,6 +18,46 @@ const settle = (players, input = frame, count = 100) => {
   players.group.updateWorldMatrix(true, true);
 };
 
+test('cue projection and wrist collision reuse topology but always follow the current pose', () => {
+  const modelRoot = new THREE.Group(), leftHand = new THREE.Bone(), arm = new THREE.Bone();
+  const geometry = new THREE.BufferGeometry();
+  // Triangle 012 supports the cue, 123 straddles the wrist, 345 is forearm only.
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute([
+    0, 2, 0, .1, 2, 0, .1, 2.1, 0, .2, 2, 0, .4, 2, 0, .4, 2.1, 0
+  ], 3));
+  geometry.setIndex([0, 1, 2, 1, 2, 3, 3, 4, 5]);
+  geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(
+    [0, 0, 0, 1, 1, 1].flatMap(i => [i, 0, 0, 0]), 4));
+  geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(
+    Array(6).fill([1, 0, 0, 0]).flat(), 4));
+  const mesh = new THREE.SkinnedMesh(geometry, new THREE.MeshBasicMaterial());
+  modelRoot.add(mesh, leftHand, arm);
+  mesh.bind(new THREE.Skeleton([leftHand, arm]));
+  const human = { modelRoot, model: modelRoot, bones: { leftHand }, leftFingers: [] };
+  const scene = {
+    clothY: 1, railY: 1.1, inner: { halfWidth: 2, halfLength: 3 }, outer: { halfWidth: 3, halfLength: 4 },
+    balls: [{ position: new THREE.Vector3(.16, 2.02, 0), radius: .01 }]
+  };
+  const cue = { back: new THREE.Vector3(.16, 2.02, -1), tip: new THREE.Vector3(.16, 2.02, 1), radius: .01 };
+  try {
+    const first = poolRoyalHandContact(human, scene);
+    assert.equal(first.clear, false, 'a ball intersects the wrist seam');
+    assert.ok(Math.abs(bridgeCueClearance(human, cue) - .05) < 1e-6, 'the shaft uses the palm only');
+    assert.equal(poolRoyalHandContact(human, scene).clear, false, 'projection cannot overwrite a later collision');
+    scene.balls[0].position.x = .35;
+    assert.equal(poolRoyalHandContact(human, scene).clear, true, 'do not include a second ring');
+    modelRoot.position.y = -1.1;
+    assert.ok(bridgeCueClearance(human, cue) > 1, 'fresh parent transform on the next frame');
+    const next = poolRoyalHandContact(human, scene);
+    assert.ok(next.lift > .1 && next.lift < .12, 'new pose touches the cloth');
+    assert.equal(first.bounds.min.y, 2, 'previous bounds stay immutable');
+  } finally {
+    mesh.skeleton.dispose();
+    mesh.material.dispose();
+    geometry.dispose();
+  }
+});
+
 test('detailed hands preserve avatar size, valid skinning, UVs and the original shared asset', async () => {
   const model = await loadPoseModel();
   const source = model.getObjectByName('Wolf3D_Body').geometry;

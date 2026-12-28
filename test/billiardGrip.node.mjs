@@ -177,6 +177,59 @@ async function forEachLocalTable(t, check) {
   }
 }
 
+test('fine aim near a ball eases the bridge fingers without lifting the cue or delaying a shot', async t => {
+  await forEachLocalTable(t, ({ game, m, players, scene, unit, cueRadius }) => {
+    const actor = players.players[0], human = actor.human;
+    const cueBall = new THREE.Vector3(0, m.ballY, .295 * m.playL);
+    // Place the object ball on the thumb side, where it can change the
+    // spread without actually obstructing the shaft or displacing the palm.
+    const anchor = cueBall.clone().add(new THREE.Vector3(
+      -CFG.bridgeHandSide * players.referenceScale,
+      CFG.bridgePalmTableLift * players.referenceScale - m.ballR,
+      CFG.bridgeHandBackFromBall * players.referenceScale + .07 * unit
+    ));
+    const obstacle = anchor.clone().setY(m.ballY);
+    const joint = human.leftFingers.find(b => b.name.endsWith('Middle1'));
+    const tip = human.leftFingers.find(b => b.name.endsWith('Middle4'));
+    let nowMs = 0;
+    function sample(clearance, yaw = 0, hz = 60, striking = false) {
+      obstacle.x = anchor.x + Math.sqrt((m.ballR + clearance * unit) ** 2 - (anchor.y - m.ballY) ** 2);
+      const aimForward = new THREE.Vector3(Math.sin(yaw), 0, -Math.cos(yaw));
+      const cueTip = cueBall.clone().addScaledVector(aimForward, -m.ballR);
+      const cueBack = cueTip.clone().addScaledVector(aimForward, -m.cueLength);
+      cueBack.y += .025 * m.cueLength;
+      nowMs += 1000 / hz;
+      players.update(1 / hz, {
+        activeSeat: 'A', state: striking ? 'striking' : 'dragging', cueBall, aimForward,
+        cueBack, cueTip, cueRadius, power: .2, nowMs, bridgeRailY: m.clothY + m.railH,
+        bridgeBounds: { halfWidth: m.playW / 2, halfLength: m.playL / 2 },
+        bridgeObstacles: [{ position: cueBall, radius: m.ballR }, { position: obstacle, radius: m.ballR }]
+      });
+      scene.updateMatrixWorld(true);
+      const gap = bridgeCueClearance(human, { back: cueBack, tip: cueTip, radius: cueRadius }) / unit;
+      assert.ok(gap >= 0 && gap < .001, game + ' cue clearance ' + gap);
+      assert.ok(actor.handClear && (striking || players.readyToShoot), game + ' bridge planted');
+      return { pad: point(tip), knuckle: joint.quaternion.clone().normalize() };
+    }
+    for (const hz of [30, 60, 120]) {
+      for (const edge of [.12, .16]) {
+        const before = sample(edge, -.001, hz);
+        const after = sample(edge, .001, hz);
+        assert.ok(before.pad.distanceTo(after.pad) < .005 * unit, game + ' fingertip jump at ' + edge);
+        assert.ok(before.knuckle.angleTo(after.knuckle) < .05, game + ' knuckle snap at ' + edge);
+      }
+    }
+    const compact = sample(.119), open = sample(.161), mid = sample(.14);
+    const range = compact.knuckle.angleTo(open.knuckle);
+    assert.ok(range > .4, game + ' retains the full finger spread');
+    for (const pose of [compact, open]) {
+      assert.ok(Math.abs(pose.knuckle.angleTo(mid.knuckle) - range / 2) < .01, game + ' continuous spread');
+    }
+    const hit = sample(.18, 0, 60, true);
+    assert.ok(hit.pad.distanceTo(mid.pad) < .0001 * unit, game + ' frozen at impact');
+  });
+});
+
 test('on an inward walk the rounded end of the carried cue stays above the rail', async t => {
   await forEachLocalTable(t, ({ game, m, players, scene, cueRadius, unit }) => {
     const actor = players.players[0];

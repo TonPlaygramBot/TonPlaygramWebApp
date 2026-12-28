@@ -1,12 +1,15 @@
 import * as THREE from 'three';
+import { bridgeSkin, updateBridgeSkin } from './poolRoyalBridgeSkin.ts';
 import { CFG, type HumanRig } from './poolRoyalReferenceHuman.ts';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const point = (bone: THREE.Object3D) => bone.getWorldPosition(new THREE.Vector3());
 const clamp = THREE.MathUtils.clamp;
-const samples = new WeakMap<HumanRig, { mesh: THREE.SkinnedMesh; indices: number[] }[]>();
 const bridgeFits = new WeakMap<HumanRig, { key: string; shift: number }>();
 const padFits = new WeakMap<HumanRig, Map<string, Map<THREE.Bone, THREE.Quaternion>>>();
+
+type FixedBridge = 'open' | 'compact' | 'raised';
+export type BridgeStyle = FixedBridge | { fan: number };
 
 export type BridgeCue = { back: THREE.Vector3; tip: THREE.Vector3; radius: number; bridgeRoll?: number };
 
@@ -91,7 +94,7 @@ function palmQuaternion(forward: THREE.Vector3, side: THREE.Vector3) {
 }
 
 function bridgeFingers(human: HumanRig, rotation: THREE.Quaternion,
-  style: 'open' | 'compact' | 'raised' = 'open', precise = false) {
+  style: FixedBridge = 'open', precise = false) {
   const chainFor = (digit: string) => {
     const label = human.model?.userData.playerCharacterId === 'turi'
       ? digit === 'Thumb' ? 'Index' : digit === 'Index' ? 'Thumb' : digit
@@ -132,33 +135,40 @@ function bridgeFingers(human: HumanRig, rotation: THREE.Quaternion,
   for (let i = 0; i < Math.min(3, thumb.length); i++) aimBone(thumb[i], thumb[i + 1], point(thumb[i]).add(directions[i].clone().normalize().applyQuaternion(rotation)));
 }
 
+// Fit only the two endpoint poses per rig. Blend their local joint rotations
+// before solving the wrist against the actual skin, shaft and obstacles.
+// Never cache a separate set of knuckles for every angle of the player's aim.
+const fingerBlends = new WeakMap<HumanRig, { start: THREE.Quaternion[]; open: THREE.Quaternion[] }>();
+
+function poseBridgeFingers(human: HumanRig, channel: THREE.Quaternion, style: BridgeStyle,
+  precise: boolean, plant: boolean) {
+  if (typeof style === 'string') {
+    bridgeFingers(human, channel, style, precise);
+    if (plant && style !== 'raised') plantBridgePads(human, style);
+    return;
+  }
+  const fingers = human.leftFingers;
+  let blend = fingerBlends.get(human);
+  if (!blend) {
+    blend = { start: fingers.map(() => new THREE.Quaternion()), open: fingers.map(() => new THREE.Quaternion()) };
+    fingerBlends.set(human, blend);
+  }
+  const { start, open } = blend;
+  fingers.forEach((bone, i) => start[i].copy(bone.quaternion));
+  bridgeFingers(human, channel, 'open', precise);
+  if (plant) plantBridgePads(human, 'open');
+  fingers.forEach((bone, i) => {
+    open[i].copy(bone.quaternion);
+    bone.quaternion.copy(start[i]);
+  });
+  bridgeFingers(human, channel, 'compact', precise);
+  if (plant) plantBridgePads(human, 'compact');
+  fingers.forEach((bone, i) => bone.quaternion.slerp(open[i], 1 - style.fan).normalize());
+}
+
 /** Skin vertices are cached once; contact uses the visible palm/fingers, not joint centres. */
 export function bridgeSkinBounds(human: HumanRig) {
-  let entries = samples.get(human);
-  if (!entries) {
-    entries = [];
-    const handBones = new Set([human.bones.leftHand, ...human.leftFingers]);
-    human.model!.traverse(object => {
-      const mesh = object as THREE.SkinnedMesh;
-      if (!mesh.isSkinnedMesh) return;
-      const { skinIndex, skinWeight } = mesh.geometry.attributes;
-      const indices: number[] = [];
-      for (let i = 0; i < skinIndex.count; i++) {
-        let weight = 0;
-        for (let j = 0; j < 4; j++) if (handBones.has(mesh.skeleton.bones[skinIndex.getComponent(i, j)])) weight += skinWeight.getComponent(i, j);
-        if (weight > 0.8) indices.push(i);
-      }
-      if (indices.length) entries!.push({ mesh, indices });
-    });
-    samples.set(human, entries);
-  }
-  human.modelRoot.updateMatrixWorld(true);
-  const box = new THREE.Box3(), vertex = new THREE.Vector3();
-  for (const { mesh, indices } of entries) for (const index of indices) {
-    mesh.getVertexPosition(index, vertex).applyMatrix4(mesh.matrixWorld);
-    box.expandByPoint(vertex);
-  }
-  return box;
+  return updateBridgeSkin(human, false);
 }
 
 // The four supporting pads have different lengths. Pivot each finger at its
@@ -195,9 +205,11 @@ function fitFingerFlexion(human: HumanRig, limit: number) {
     pads.set(bone, { joint, origin, direction, angle: Infinity });
   }
   const vertex = new THREE.Vector3();
-  for (const { mesh, indices } of samples.get(human)!) {
+  // bridgeSkinBounds has already sampled this pose.
+  for (const { mesh, indices, points, palmCount } of bridgeSkin(human).patches) {
     const { skinIndex, skinWeight } = mesh.geometry.attributes;
-    for (const i of indices) {
+    for (let n = 0; n < palmCount; n++) {
+      const i = indices[n];
       let slot = 0;
       for (let j = 1; j < 4; j++) {
         if (skinWeight.getComponent(i, j) > skinWeight.getComponent(i, slot)) slot = j;
@@ -206,7 +218,7 @@ function fitFingerFlexion(human: HumanRig, limit: number) {
       if (!pad) continue;
       // The lowest vertex changes as the finger bends. Stop at the first
       // point on the pad that would meet the cloth during that rotation.
-      mesh.getVertexPosition(i, vertex).applyMatrix4(mesh.matrixWorld).sub(pad.origin);
+      vertex.subVectors(points[n], pad.origin);
       const along = vertex.dot(pad.direction);
       if (along <= 0) continue;
       const pitch = Math.atan2(vertex.y, along);
@@ -239,48 +251,56 @@ export function bridgeCueClearance(human: HumanRig, cue: BridgeCue, sideShift = 
 }
 
 function bridgeCueSections(human: HumanRig, cue: BridgeCue) {
-  if (!samples.has(human)) bridgeSkinBounds(human);
+  human.modelRoot.updateMatrixWorld(true);
+  const skin = bridgeSkin(human);
   const axis = cue.tip.clone().sub(cue.back).normalize();
   const side = new THREE.Vector3(axis.z, 0, -axis.x).normalize();
   const up = new THREE.Vector3().crossVectors(axis, side).normalize();
-  const triangles: THREE.Triangle[] = [];
-  for (const { mesh, indices } of samples.get(human)!) {
-    if (!mesh.geometry.index) continue;
-    const vertices = new Map<number, THREE.Vector3>();
-    for (const index of indices) {
-      const v = mesh.getVertexPosition(index, new THREE.Vector3()).applyMatrix4(mesh.matrixWorld).sub(cue.back);
-      vertices.set(index, new THREE.Vector3(v.dot(side), v.dot(up), 0));
-    }
-    const index = mesh.geometry.index;
-    for (let i = 0; i < index.count; i += 3) {
-      const a = vertices.get(index.getX(i)), b = vertices.get(index.getX(i + 1)), c = vertices.get(index.getX(i + 2));
-      if (a && b && c) triangles.push(new THREE.Triangle(a, b, c));
+  for (const { mesh, indices, points, palmCount } of skin.patches) {
+    for (let n = 0; n < palmCount; n++) {
+      const v = mesh.getVertexPosition(indices[n], points[n]).applyMatrix4(mesh.matrixWorld).sub(cue.back);
+      v.set(v.dot(side), v.dot(up), 0);
     }
   }
-  return triangles;
+  return skin.shaft;
 }
 
 function fitBridgeChannel(human: HumanRig, cue: BridgeCue, bridge: THREE.Vector3,
-  clothY: number, style: string) {
+  clothY: number, style: BridgeStyle) {
   const axis = cue.tip.clone().sub(cue.back).normalize();
   const along = bridge.clone().sub(cue.back).dot(axis);
   const height = cue.back.y + axis.y * along - clothY;
   // Never reuse a reach-limited approach fit at full address.
-  const key = `${human.poseT > .95}:${style}:${cue.bridgeRoll ?? 0}:${height.toFixed(3)}:${axis.y.toFixed(3)}:${cue.radius.toFixed(4)}`;
+  const spread = typeof style === 'string' ? style : style.fan;
+  const key = `${human.poseT > .95}:${spread}:${cue.bridgeRoll ?? 0}:${height.toFixed(3)}:${axis.y.toFixed(3)}:${cue.radius.toFixed(4)}`;
   const cached = bridgeFits.get(human);
   if (cached?.key === key) return cached.shift;
-  const sections = bridgeCueSections(human, cue);
+  // During a continuous fan the shaft fit changes with every small adjustment.
+  // Clip to the cue's vertical band once and reject distant faces before
+  // paying for the exact closest-point test at each lateral offset.
+  const limit = cue.radius + .0008 * CFG.humanScale;
+  const sections = bridgeCueSections(human, cue).filter(({ a, b, c }) =>
+    Math.min(a.y, b.y, c.y) <= limit && Math.max(a.y, b.y, c.y) >= -limit);
   if (!sections.length) return 0;
-  const gap = 0.0008 * CFG.humanScale;
+  const origin = new THREE.Vector3(), closest = new THREE.Vector3();
+  const blockedAt = (shift: number) => {
+    origin.x = -shift;
+    for (const face of sections) {
+      const { a, b, c } = face;
+      if (Math.min(a.x, b.x, c.x) > origin.x + limit || Math.max(a.x, b.x, c.x) < origin.x - limit) continue;
+      if (face.closestPointToPoint(origin, closest).distanceToSquared(origin) < limit * limit) return true;
+    }
+    return false;
+  };
   // Approach the cue from the thumb side. Stop at skin contact; never jump
   // through a finger to another clear interval on the opposite side.
   const step = 0.004 * CFG.humanScale;
   let safe = 0.065 * CFG.humanScale;
-  if (bridgeCueClearance(human, cue, safe, sections) < gap) return 0;
+  if (blockedAt(safe)) return 0;
   let blocked = safe;
   for (let i = 0; i < 34; i++) {
     blocked = safe - step;
-    if (bridgeCueClearance(human, cue, blocked, sections) < gap) break;
+    if (blockedAt(blocked)) break;
     safe = blocked;
   }
   // A high shaft can clear the entire sweep. Keep the hand centred instead
@@ -288,7 +308,7 @@ function fitBridgeChannel(human: HumanRig, cue: BridgeCue, bridge: THREE.Vector3
   if (safe === blocked) return 0;
   for (let i = 0; i < 12; i++) {
     const middle = (safe + blocked) * 0.5;
-    if (bridgeCueClearance(human, cue, middle, sections) >= gap) safe = middle;
+    if (!blockedAt(middle)) safe = middle;
     else blocked = middle;
   }
   bridgeFits.set(human, { key, shift: safe });
@@ -316,7 +336,7 @@ export function createBridgeMotion(human: HumanRig) {
 export type BridgeMotion = ReturnType<typeof createBridgeMotion>;
 
 export function refinePoolRoyalBridge(human: HumanRig, bridgeTarget: THREE.Vector3,
-  forward: THREE.Vector3, clothY: number, style: 'open' | 'compact' | 'raised' = 'open', cue?: BridgeCue, shoulderLift = 0, surfaceY = clothY, bridgeMotion?: BridgeMotion) {
+  forward: THREE.Vector3, clothY: number, style: BridgeStyle = 'open', cue?: BridgeCue, shoulderLift = 0, surfaceY = clothY, bridgeMotion?: BridgeMotion) {
   const weight = THREE.MathUtils.smoothstep(human.poseT, 0.1, 0.95);
   if (!weight) return;
   const b = human.bones;
@@ -379,7 +399,7 @@ export function refinePoolRoyalBridge(human: HumanRig, bridgeTarget: THREE.Vecto
   if (bridgeMotion && fit < 1) bridgeMotion.position.copy(wrist);
   if (bridgeMotion && !fit) {
     worldQuaternion(b.leftHand!, rotation);
-    bridgeFingers(human, channel, style, true);
+    poseBridgeFingers(human, channel, style, true, false);
     bridgeMotion.capture(0);
     return;
   }
@@ -405,9 +425,9 @@ export function refinePoolRoyalBridge(human: HumanRig, bridgeTarget: THREE.Vecto
     worldQuaternion(b.leftHand!, rotation);
     if (shoulderLift) relaxArmRoll(human, b.leftUpperArm!, b.leftLowerArm!, b.leftHand!);
   };
-  place(); bridgeFingers(human, channel, style, Boolean(cue));
+  place();
   // A parallel cushion bridge deliberately raises the outside fingers.
-  if (cue && !cue.bridgeRoll && style !== 'raised') plantBridgePads(human, style);
+  poseBridgeFingers(human, channel, style, Boolean(cue), Boolean(cue && !cue.bridgeRoll));
   // Settle the skinned finger pads onto the cloth or cushion and resolve
   // the arm at its real length after each correction.
   for (let i = 0; i < 4; i++) {
