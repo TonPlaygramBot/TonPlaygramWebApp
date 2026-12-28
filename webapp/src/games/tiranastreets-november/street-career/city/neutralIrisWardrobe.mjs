@@ -42,37 +42,44 @@ function sleeves(body){
  body.parent.add(o);o.bind(body.skeleton,body.bindMatrix);o.frustumCulled=false;o.castShadow=false;o.receiveShadow=true;
  return o;
 }
-function sunglasses(model,head){
- const group=new T.Group();group.name='Neutral reflective sunglasses';model.add(group);model.updateMatrixWorld(true);head.attach(group);
- const frame=new T.MeshStandardMaterial({color:0x22232b,roughness:.27,metalness:.32});
- const lenses=new T.MeshPhysicalMaterial({color:0x8da8b7,metalness:.88,roughness:.13,clearcoat:.85,clearcoatRoughness:.1,envMapIntensity:1.1,vertexColors:true,side:T.DoubleSide});
- const hinge=new T.MeshStandardMaterial({color:0x9b9ea5,roughness:.23,metalness:.8});
+function swimmingGoggles(model,head){
+ const group=new T.Group();group.name='Clear upright swimming goggles';model.add(group);model.updateMatrixWorld(true);head.attach(group);
+ const gasket=new T.MeshStandardMaterial({color:0x4d6471,roughness:.61,metalness:0});
+ const rimMat=new T.MeshStandardMaterial({color:0x99b6c3,roughness:.30,metalness:0});
+ const clear=new T.MeshPhysicalMaterial({color:0xe1f3fb,metalness:0,roughness:.09,clearcoat:.85,transparent:true,opacity:.08,depthWrite:false,side:T.DoubleSide});
+ const bandMat=new T.MeshStandardMaterial({color:0x647d8b,roughness:.57,metalness:0,side:T.DoubleSide});
+ const adjusterMat=new T.MeshStandardMaterial({color:0x8899a2,roughness:.35,metalness:0});
  function mesh(name,geometry,material){const o=new T.Mesh(geometry,material);o.name=name;o.castShadow=false;o.receiveShadow=true;group.add(o);return o;}
- const cy=1.742,cent=.0385,rx=.034,ry=.022;
+ const cy=1.742,cent=.037,rx=.028,ry=.018,steps=48,rings=4;
  const curveZ=(x,r=1)=>.158-5.6*x*x+.002*(1-r*r);
- for(const s of [-1,1]){
-  const pts=[],cols=[],indices=[],ring=[],steps=48,rings=5;
-  const corner=a=>{const c=Math.cos(a),q=Math.sin(a);return [Math.sign(c)*Math.pow(Math.abs(c),.67),Math.sign(q)*Math.pow(Math.abs(q),.72)];};
-  function point(r,a){
-   const [u,v]=corner(a),x=s*cent+rx*r*u,y=cy+ry*r*v+.006*s*r*u;return new T.Vector3(x,y,curveZ(x,r));
-  }
+ for(const sign of [-1,1]){
+  const pts=[],indices=[],outer=[],seal=[];
+  const shape=a=>{const c=Math.cos(a),q=Math.sin(a);return [Math.sign(c)*Math.pow(Math.abs(c),.86),Math.sign(q)*Math.pow(Math.abs(q),.92)];};
+  function point(r,a){const [u,v]=shape(a),x=sign*cent+rx*r*u,y=cy+ry*r*v+.0025*sign*r*u;return new T.Vector3(x,y,curveZ(x,r));}
   for(let i=0;i<=rings;i++)for(let k=0;k<steps;k++){
-   const a=k/steps*Math.PI*2,r=i/rings,q=point(r,a);pts.push(...q.toArray());
-   const gradient=T.MathUtils.clamp((q.y-(cy-ry))/(2*ry),0,1);
-   const c=new T.Color(0x718797).lerp(new T.Color(0xc6d7e4),gradient*.68);cols.push(c.r,c.g,c.b);
-   if(i===rings)ring.push(q);
+   const q=point(i/rings,k/steps*Math.PI*2);pts.push(...q.toArray());if(i===rings){outer.push(q);seal.push(q.clone().add(new T.Vector3(0,0,-.0025)));}
   }
   for(let i=0;i<rings;i++)for(let k=0;k<steps;k++){const j=(k+1)%steps,b=i*steps+k,c=i*steps+j,d=b+steps,e=c+steps;indices.push(b,c,d,c,e,d);}
-  const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(pts,3));geo.setAttribute('color',new T.Float32BufferAttribute(cols,3));geo.setIndex(indices);geo.computeVertexNormals();
-  mesh('Curved mirrored lens',geo,lenses);
-  mesh('Continuous sport frame',new T.TubeGeometry(new T.CatmullRomCurve3(ring,true,'centripetal'),64,.0025,6,true),frame);
-  const x=s*(cent+rx),z=curveZ(x);
-  const temple=[new T.Vector3(x,cy+.006,z),new T.Vector3(s*.079,cy+.004,.115),new T.Vector3(s*.082,cy+.002,.101),new T.Vector3(s*.085,cy-.002,.092)];
-  mesh('Short temple visible beside hair',new T.TubeGeometry(new T.CatmullRomCurve3(temple,false,'centripetal'),20,.0025,6,false),frame);
-  const h=mesh('Small silver hinge',new T.BoxGeometry(.005,.006,.007),hinge);h.position.set(s*.077,cy+.005,z-.003);
+  const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(pts,3));geo.setIndex(indices);geo.computeVertexNormals();
+  const lens=mesh('Transparent swim lens',geo,clear);lens.renderOrder=2;
+  mesh('Soft silicone eye gasket',new T.TubeGeometry(new T.CatmullRomCurve3(seal,true,'centripetal'),64,.0033,8,true),gasket);
+  mesh('Clear lens rim',new T.TubeGeometry(new T.CatmullRomCurve3(outer,true,'centripetal'),64,.0016,6,true),rimMat);
+  const x=sign*(cent+rx),hook=mesh('Strap adjuster',new T.BoxGeometry(.008,.010,.006),adjusterMat);
+  hook.position.set(sign*.069,cy+.002,curveZ(x)+.001);
  }
- const bridge=[[-.008,cy+.004,.157],[0,cy+.009,.158],[.008,cy+.004,.157]].map(p=>new T.Vector3(...p));
- mesh('Raised bridge',new T.TubeGeometry(new T.CatmullRomCurve3(bridge,false,'centripetal'),16,.0023,6,false),frame);
+ const bridge=[[-.009,cy+.002,.154],[0,cy+.005,.159],[.009,cy+.002,.154]].map(v=>new T.Vector3(...v));
+ mesh('Adjustable narrow silicone bridge',new T.TubeGeometry(new T.CatmullRomCurve3(bridge,false,'centripetal'),16,.0022,7,false),gasket);
+ // The source has thick curled hair. Route outside its measured head silhouette,
+ // rather than straight through hair or as projecting eyewear temples.
+ const path=[[-.069,.137],[-.083,.108],[-.120,.076],[-.148,.039],[-.160,-.018],[-.154,-.072],[-.130,-.117],[-.096,-.148],[-.050,-.170],[0,-.178],[.05,-.171],[.093,-.151],[.124,-.117],[.145,-.075],[.145,-.020],[.143,.039],[.118,.076],[.083,.108],[.069,.137]];
+ const curve=new T.CatmullRomCurve3(path.map(([x,z],i)=>new T.Vector3(x,cy+.001+.003*Math.sin(i/(path.length-1)*Math.PI),z)),false,'centripetal');
+ const bandPoints=[],indices=[],segments=112;
+ for(let i=0;i<=segments;i++){
+  const q=curve.getPointAt(i/segments);
+  bandPoints.push(q.x,q.y-.0045,q.z,q.x,q.y+.0045,q.z);
+  if(i<segments){const j=i*2;indices.push(j,j+1,j+2,j+1,j+3,j+2);}
+ }
+ const band=new T.BufferGeometry();band.setAttribute('position',new T.Float32BufferAttribute(bandPoints,3));band.setIndex(indices);band.computeVertexNormals();mesh('Continuous adjustable swim strap',band,bandMat);
  return group;
 }
 /** Render-only wardrobe, mounted after the verified source and before visible
@@ -82,7 +89,7 @@ export function mountNeutralIrisWardrobe(model,id){
  const head=humanoidBones(model).get('head');let body;model.traverse(o=>{if(o.isSkinnedMesh)body=o;});
  if(!head||!body?.isSkinnedMesh)return null;
  const sleeve=sleeves(body);if(!sleeve)return null;
- const glasses=sunglasses(model,head);let disposed=false;
+ const glasses=swimmingGoggles(model,head);let disposed=false;
  return {sleeve,glasses,dispose(){
   if(disposed)return;disposed=true;
   sleeve.removeFromParent();sleeve.geometry.dispose();sleeve.material.dispose(); // shared skeleton belongs to original body

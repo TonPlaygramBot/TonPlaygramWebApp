@@ -47,7 +47,7 @@ for(const phase of [0,.6,1.6,2.4,3.6,4.8]){
   }
   if(wardrobeMeshes.has(o)){wardrobeInside+=hitsInside;wardrobeDeep+=hitsDeep;}
   if(hitsInside)console.log('OVERLAP',phase,o.name,hitsInside,hitsDeep);
-  dump.push({name:o.name,positions:points,indices:o.geometry.index?Array.from(o.geometry.index.array):null,color:o.material.color.toArray(),vertexColor:o.geometry.attributes.color?Array.from(o.geometry.attributes.color.array):null,roughness:o.material.roughness,metalness:o.material.metalness});
+  dump.push({name:o.name,positions:points,indices:o.geometry.index?Array.from(o.geometry.index.array):null,color:o.material.color.toArray(),vertexColor:o.geometry.attributes.color?Array.from(o.geometry.attributes.color.array):null,roughness:o.material.roughness,metalness:o.material.metalness,opacity:o.material.opacity});
  });
  bg.dispose();staticBody.material.dispose();
  sampleTotal+=probes;insideTotal+=inside;deepTotal+=deep;report.push({phase,probes,inside,deep,maxDepth});
