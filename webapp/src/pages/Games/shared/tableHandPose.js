@@ -129,6 +129,9 @@ export function createTableFingerBend(bones, side, tile = false, surfaceGapRatio
         : null;
       joints.push({
         joint, digit, axis, lateral, segment,
+        // Fold from knuckle to fingertip. Close the thumb last so it
+        // settles over the curled fingers and opens first on release.
+        knockLag: (digit === 'thumb' ? .12 : 0) + (segment - 1) * .04,
         rest: joint.quaternion.clone().normalize(),
         weight: digit === 'thumb' ? [0.17, 0.11, 0.085][segment - 1] : [0.14, 0.26, 0.20][segment - 1]
       });
@@ -189,7 +192,8 @@ export function createTableFingerBend(bones, side, tile = false, surfaceGapRatio
       const normalAngle = weight * T.MathUtils.clamp(amount, -1, 2.1);
       // Domino's knock uses a compact fist, not a fully splayed pass.
       const fist = f.digit === 'thumb' ? KNOCK_THUMB_FLEX : KNOCK_FINGER_FLEX;
-      const angle = knock ? T.MathUtils.lerp(normalAngle, fist[f.segment - 1], knock) : normalAngle;
+      const angle = knock ? T.MathUtils.lerp(normalAngle, fist[f.segment - 1],
+        T.MathUtils.smoothstep(knock, f.knockLag, 1)) : normalAngle;
       const rotation = f.joint.quaternion.copy(f.rest);
       if (aperture && f.digit === 'thumb' && f.segment === 1 && setback.lengthSq()) {
         rotation.multiply(bend.setFromAxisAngle(setback, aperture * (1 - closing)));

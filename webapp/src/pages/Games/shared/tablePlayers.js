@@ -553,9 +553,14 @@ function poseActor(entry, tile) {
     } else if (offer > 0) {
       passGrip.wristRoll = 1.32 * turnPalm + .12 * offer - .13 * lower;
       passGrip.spread = .88 * turnPalm;
-      passGrip.middle = T.MathUtils.lerp(curl, .05, turnPalm);
-      passGrip.ring = T.MathUtils.lerp(curl, .15, turnPalm) + .12 * lower;
-      passGrip.pinky = T.MathUtils.lerp(curl, .26, turnPalm) + .21 * lower;
+      // Open radially, then fold the little finger in before returning
+      // to the rack. All weights follow the same clock as the wrist.
+      const openMiddle = step(phase, .18, .43) * (1 - step(phase, .61, .92));
+      const openRing = step(phase, .22, .46) * (1 - step(phase, .58, .88));
+      const openLittle = step(phase, .26, .49) * (1 - step(phase, .55, .84));
+      passGrip.middle = T.MathUtils.lerp(curl, .05, openMiddle);
+      passGrip.ring = T.MathUtils.lerp(curl, .15, openRing) + .12 * lower;
+      passGrip.pinky = T.MathUtils.lerp(curl, .26, openLittle) + .21 * lower;
       passGrip.thumb = T.MathUtils.lerp(curl, 0.18, offer);
       passGrip.index = T.MathUtils.lerp(curl, 0.06, offer);
       passGrip.support = T.MathUtils.lerp(curl, 0.16, offer);
