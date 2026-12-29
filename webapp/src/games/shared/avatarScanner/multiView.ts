@@ -1,9 +1,9 @@
 import {Matrix3,Vector3,MathUtils} from 'three'
 import {makeSurface,oval,type Point,type Surface} from './portrait'
 import topology from './topology'
-import {blendViews} from './blendViews'
+import {blendViews,fitRear} from './blendViews'
 export type Photo={image:HTMLCanvasElement,points:Point[],index:number}
-export type ScanSummary={angles:number[],pixels:number[],blend:{left:number,right:number},depthChange:number}
+export type ScanSummary={angles:number[],pixels:number[],blend:{left:number,right:number},depthChange:number,rear?:boolean}
 export type MultiSurface=Surface & {scan?:ScanSummary}
 const {clamp,radToDeg}=MathUtils
 const template=topology.base.map(([x,y,z])=>new Vector3(x*10,(y-2.66)*10,(z+2.43)*10))
@@ -55,7 +55,7 @@ export function fitCamera(shape:Vector3[],obs:Vector3[]){
    ab+=weights[i]*(r.x*x+r.y*y);aa+=weights[i]*(x*x+y*y)
   }
   const s=ab/aa
-  if(!(s>.05)||w.z<=.12)throw Error('Përdor pamje treçerekëshe, ku duken të dy sytë.')
+  if(!(s>.05)||w.z<=.12)throw Error('Turn slightly toward the camera so both eyes are visible.')
   const yaw=radToDeg(Math.atan2(-w.x,w.z))
   const roll=radToDeg(Math.atan2(v.x,u.x))
   const pitch=radToDeg(Math.asin(clamp(w.y,-1,1)))
@@ -72,33 +72,33 @@ export function fitCamera(shape:Vector3[],obs:Vector3[]){
 }
 export function measure(input:Photo){
  const {image,points,index}=input,n=index+1
- if(points.length<468||points.slice(0,468).some(p=>![p.x,p.y,p.z].every(Number.isFinite)))throw Error('Fotoja '+n+' nuk ka një portret të qartë.')
+ if(points.length<468||points.slice(0,468).some(p=>![p.x,p.y,p.z].every(Number.isFinite)))throw Error('View '+n+' needs a clearer portrait.')
  const observations=obs(input)
  const size=observations[10].distanceTo(observations[152])
- if(size<168)throw Error('Fotoja '+n+' është shumë nga larg. Afroje kamerën që të duken qartë tiparet.')
+ if(size<168)throw Error('Move closer for view '+n+' so facial details are clear.')
  if([10,152,1,33,263,61,291,9].some(i=>points[i].x<.008||points[i].x>.992||points[i].y<.008||points[i].y>.992))
-  throw Error('Fytyra është prerë në foton '+n+'. Përfshi ballin, sytë dhe mjekrën.')
+  throw Error('View '+n+' cuts off part of your face. Include your forehead, eyes and chin.')
  const camera=fitCamera(template,observations)
  const {yaw,pitch,roll}=camera
- if(Math.abs(roll)>22||Math.abs(pitch)>28)throw Error('Te fotoja '+n+' mbaje kokën drejt dhe kamerën në nivelin e syve.')
- if(Math.abs(yaw)>64)throw Error('Te fotoja '+n+' kthehu pak drejt kamerës. Duhet të duken të dy sytë.')
- if(camera.error>13)throw Error('Fotoja '+n+' është e paqartë. Provo sërish me ndriçim të njëtrajtshëm.')
+ if(Math.abs(roll)>22||Math.abs(pitch)>28)throw Error('For view '+n+', keep your head upright and the camera at eye level.')
+ if(Math.abs(yaw)>64)throw Error('Turn slightly toward the camera in view '+n+' so both eyes are visible.')
+ if(camera.error>13)throw Error('View '+n+' is unclear. Try again in even lighting.')
  return {...input,observations,yaw,camera,pixels:Math.round(size)}
 }
 export type Measured=ReturnType<typeof measure>
 export function classify(pictures:Photo[]){
- if(pictures.length!==3)throw Error('Zgjidh tri foto për skanimin.')
+ if(pictures.length!==3)throw Error('Use one front portrait, or a front portrait with both side views.')
  const sorted=pictures.map(measure).sort((a,b)=>a.yaw-b.yaw)
  const [left,front,right]=sorted
  const frontal=sorted.filter(q=>Math.abs(q.yaw)<=12)
- if(!frontal.length)throw Error('Mungon pamja nga përballë. Shiko drejt kamerës në njërën foto.')
+ if(!frontal.length)throw Error('Include one view looking straight at the camera.')
  if(left.yaw> -19||right.yaw<19){
-  if(left.yaw> -19&&right.yaw<19)throw Error('Këndet janë shumë të ngjashme. Në dy foto ktheje hundën 30–45° nga anë të kundërta.')
-  const direction=left.yaw> -19?'majtas':'djathtas'
+  if(left.yaw> -19&&right.yaw<19)throw Error('The angles are too similar. Turn 30–45° in opposite directions for the two side views.')
+  const direction=left.yaw> -19?'left':'right'
   const pair=sorted.filter(v=>v!==frontal[0]&&(left.yaw> -19?v!==right:v!==left))
-  throw Error('Mungon pamja me hundën '+direction+' në ekran. Zëvendëso foton '+(pair[0].index+1)+' me një kënd 30–45°.')
+  throw Error('Replace view '+(pair[0].index+1)+' with a 30–45° turn toward the '+direction+' side of the image.')
  }
- if(Math.abs(front.yaw)>12)throw Error('Për pamjen qendrore shiko drejt kamerës.')
+ if(Math.abs(front.yaw)>12)throw Error('Look straight at the camera for the front view.')
  return {left,front,right}
 }
 function normals(shape:Vector3[]){
@@ -118,7 +118,7 @@ export function refineDepth(shape:Vector3[],sides:Measured[]){
  const cams=sides.map(v=>fitCamera(start,v.observations))
  for(let j=0;j<2;j++){
   if(cams[j].error>11||Math.abs(cams[j].yaw)<14||cams[j].yaw*sides[j].yaw<=0)
-   throw Error('Fotoja '+(sides[j].index+1)+' nuk përputhet mirë me pamjen përballë. Provo të njëjtën shprehje në kënd 35°.')
+   throw Error('View '+(sides[j].index+1)+' does not align with the front. Keep the same expression and turn about 35°.')
  }
  let delta=shape.map((p,i)=>{
   // Regularized least squares in object space. Ignore the far silhouette.
@@ -147,15 +147,29 @@ export function refineDepth(shape:Vector3[],sides:Measured[]){
  for(let i=0;i<shape.length;i++)shape[i].z+=delta[i]
  return Math.sqrt(delta.reduce((a,b)=>a+b*b,0)/delta.length)
 }
-export function reconstruct(pictures:Photo[],progress:(value:string)=>void=()=>{}):MultiSurface{
- const {front,left,right}=classify(pictures)
+export function reconstruct(pictures:Photo[],progress:(value:string)=>void=()=>{},rear?:HTMLCanvasElement):MultiSurface{
+ const triple=pictures.length===1?undefined:classify(pictures)
+ const front=triple?.front??measure(pictures[0])
+ if(Math.abs(front.yaw)>12)throw Error('Look straight at the camera for the front view.')
  const s:MultiSurface=makeSurface(front.image,front.points)
  try{
-  const depthChange=refineDepth(s.points,[left,right])
-  progress('Po bashkoj detajet nga të tria fotot…')
-  const blend=blendViews(s,front.points,[left,right])
-  if(!(blend.left>.001&&blend.right>.001))throw Error('Njëra anë nuk duket mjaftueshëm. Provo në kënd 35° me të dy sytë të dukshëm.')
-  s.scan={angles:[left,front,right].map(i=>Math.round(i.yaw)),pixels:[left.pixels,front.pixels,right.pixels],blend,depthChange}
+  if(triple){
+   const {left,right}=triple
+   const depthChange=refineDepth(s.points,[left,right])
+   progress('Blending details from all three face views…')
+   const blend=blendViews(s,front.points,[left,right])
+   if(!(blend.left>.001&&blend.right>.001))throw Error('One side is too hard to see. Turn about 35° and keep both eyes visible.')
+   s.scan={angles:[left,front,right].map(i=>Math.round(i.yaw)),pixels:[left.pixels,front.pixels,right.pixels],blend,depthChange}
+  }else{
+   progress('Estimating profiles from the front portrait…')
+   // No invented camera observations or triangulation from duplicate views.
+   s.scan={angles:[Math.round(front.yaw)],pixels:[front.pixels],blend:{left:0,right:0},depthChange:0}
+  }
+  if(rear){
+   progress('Fitting the back of the head…')
+   s.rear=fitRear(rear)
+   s.scan.rear=true
+  }
   return s
  }catch(error){s.face.dispose();throw error}
 }

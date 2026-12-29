@@ -35,7 +35,8 @@ import {BikeVisuals} from './BikeVisuals';
 import {createGramenoMemorial} from './GramenoMemorial';
 import {prepareModelWheels,prepareLegacyWheels,collectRollingWheels,rollWheels,type RollingWheel} from './rollingWheels';
 import {prepareVehicleMaterials} from './vehicleMaterials';
-import {CAREER_TURI,loadCareerAppearanceWithin} from './street-career/careerAppearanceGate.mjs';
+import {loadCareerAppearanceWithin} from './street-career/careerAppearanceGate.mjs';
+import {avatarBody} from '../shared/avatarScanner/bodies';
 import {ORIGINAL_TURI_URL,selectedPlayerUrl} from './playerCatalog.mjs';
 import {prepareTuriWardrobe,normalizeTuriOutfit,selectedTuriOutfit} from './turiWardrobe.mjs';
 import {HumanModelLoader} from './HumanModelLoader';
@@ -824,7 +825,8 @@ export class CityRenderer {
     this.collectionFleet.update([...state.cars,...state.traffic],viewer,0);
   }
   protected initialCityVisualsReady():Promise<unknown>|undefined{return undefined;}
-  async load(onProgress?: (message: string) => void, careerAppearance = false, personalOutfit?: string) {
+  protected loadedAvatarBody?: string;
+  async load(onProgress?: (message: string) => void, careerAppearance = false, personalOutfit?: string, personalBody?: string) {
     if(this.disposed)return;
     const playerAbort = new AbortController();this.playerAbort = playerAbort;
     const loader = new CityAssetLoader(playerAbort.signal);loader.configure(this.renderer);
@@ -835,7 +837,8 @@ export class CityRenderer {
     let unattachedCity: THREE.Group | undefined;
     const vehicleSources = new Map<string, ReturnType<GLTFLoader['loadAsync']>>();
     try {
-      const chosen=careerAppearance?CAREER_TURI.url:selectedPlayerUrl();this.playerModel=chosen?'local-player':'character';
+      const body=avatarBody(personalBody);
+      const chosen=careerAppearance?body.url:selectedPlayerUrl();this.playerModel=chosen?'local-player':'character';
       const files = [
         "character",
         "sedan",
@@ -861,16 +864,27 @@ export class CityRenderer {
             source = name === 'local-player'
               ? (async()=>{
                   if (careerAppearance) {
-                    try {
-                      return await loadCareerAppearanceWithin({
-                        signal:playerAbort.signal,
-                        read:(path: string,signal: AbortSignal)=>loadPlayerModelBytes(path,{signal}),
-                        parse:(bytes: ArrayBuffer,path:string)=>humanLoader.parseAsync(bytes,new URL('.',new URL(path,window.location.href)).href),
-                        disposeLate:(result: Awaited<ReturnType<HumanModelLoader['parseAsync']>>)=>this.disposeObject(result.scene)
-                      }) as Awaited<ReturnType<HumanModelLoader['parseAsync']>>;
-                    } catch(error) {
-                      if (!playerAbort.signal.aborted) discardPlayerModelBytes(url);
-                      throw error;
+                    const loadBody=async (asset: ReturnType<typeof avatarBody>)=>{
+                      try {
+                        const result=await loadCareerAppearanceWithin({
+                          signal:playerAbort.signal,
+                          read:(path: string,signal: AbortSignal)=>loadPlayerModelBytes(path,{signal}),
+                          parse:(bytes: ArrayBuffer,path:string)=>humanLoader.parseAsync(bytes,new URL('.',new URL(path,window.location.href)).href),
+                          disposeLate:(late: Awaited<ReturnType<HumanModelLoader['parseAsync']>>)=>this.disposeObject(late.scene)
+                        },asset) as Awaited<ReturnType<HumanModelLoader['parseAsync']>>;
+                        this.loadedAvatarBody=asset.id;
+                        return result;
+                      } catch(error) {
+                        if (!playerAbort.signal.aborted) discardPlayerModelBytes(asset.url);
+                        throw error;
+                      }
+                    };
+                    try { return await loadBody(body); }
+                    catch(error) {
+                      if (playerAbort.signal.aborted || body.id==='turi') throw error;
+                      // The selected local body is optional. Keep the verified
+                      // default and use its matching head fit if loading fails.
+                      return loadBody(avatarBody());
                     }
                   }
                   const load = (path: string) => loadPlayerModelBytes(path,{signal:playerAbort.signal})

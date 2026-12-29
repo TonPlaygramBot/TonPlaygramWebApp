@@ -78,6 +78,6 @@ test('lobby selector and playable render template share the outfit without modif
   assert.match(file('./PlayerPicker.tsx'),/outfit=\{outfit\}.*onState=\{onPreview\}/);
   assert.match(file('./PlayerPicker.tsx'),/selectStartingLoadout\(loadout\)/);
   assert.match(file('./PlayerPreview.tsx'),/wardrobe\.current\?\.set\(outfit\)/);
-  assert.match(file('./PlayerPreview.tsx'),/\},\[url,label,onState\]\)/);
-  assert.match(file('./cityBaseRenderer.ts'),/name===.local-player.\)prepareTuriWardrobe\(wrapper,selectedTuriOutfit\(\)\)/);
+  assert.match(file('./PlayerPreview.tsx'),/\},\[url,label,onState,personalHead,onHeadReady\]\)/);
+  assert.match(file('./cityBaseRenderer.ts'),/name===.local-player.\)prepareTuriWardrobe\(wrapper,personalOutfit\?normalizeTuriOutfit\(personalOutfit\):selectedTuriOutfit\(\)\)/);
 });

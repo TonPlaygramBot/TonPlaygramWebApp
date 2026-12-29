@@ -1,4 +1,4 @@
-import { oval, type Point, type Surface } from './portrait'
+import { oval, sheet, type Point, type RearFit, type Surface } from './portrait'
 import topology from './topology'
 const {base,faces}=topology
 
@@ -192,4 +192,79 @@ export function blendViews(surface:Surface,front:Point[],sides:SideView[]){
  ctx.putImageData(img,0,0)
  surface.face.needsUpdate=true
  return contribution
+}
+
+// A rear view has no face landmarks. Estimate the crown and the silhouette
+// against a plain background, excluding the neck, shoulders and image border.
+// Retain only small, masked color samples in normalized head coordinates.
+export function fitRear(image:HTMLCanvasElement):RearFit{
+ const retry='Center the back of your head against a plain, contrasting background. Include the full outline from crown to neck.'
+ const scale=Math.min(1,448/Math.max(image.width,image.height))
+ const w=Math.round(image.width*scale),h=Math.round(image.height*scale)
+ if(Math.min(w,h)<140)throw Error(retry)
+ const canvas=sheet(w,h),ctx=canvas.getContext('2d',{willReadFrequently:true})!
+ ctx.drawImage(image,0,0,w,h)
+ const data=ctx.getImageData(0,0,w,h).data
+ canvas.width=canvas.height=1
+ const at=(x:number,y:number)=>4*(Math.round(y)*w+Math.round(x))
+ const median=(a:number[])=>a.sort((a,b)=>a-b)[Math.floor(a.length/2)]
+ const border:number[]=[]
+ for(let i=1;i<=18;i++){
+  border.push(at(w*i/19,h*.018),at(w*.018,h*i/28),at(w*.982,h*i/28))
+ }
+ const [red,green,blue,alpha]=[0,1,2,3].map(c=>median(border.map(p=>data[p+c])))
+ const distance=(p:number)=>alpha<48?data[p]:Math.hypot(data[p]-red,data[p+1]-green,data[p+2]-blue)
+ const noise=median(border.map(distance))
+ if(noise>50)throw Error(retry)
+ const threshold=Math.max(26,noise*2.1+12)
+ const mask=new Uint8Array(w*h)
+ for(let i=0;i<mask.length;i++)if(data[4*i+3]>220&&distance(i*4)>threshold)mask[i]=1
+
+ // Find the horizontal span containing the optical center. Small gaps
+ // within hair are OK for locating the contour, never for texture sampling.
+ const spans:number[]=[],centers:number[]=[]
+ const reach=(y:number,step:number)=>{
+  let edge=Math.floor(w/2)
+  for(let x=edge;x>=0&&x<w;x+=step){
+   if(mask[y*w+x])edge=x
+   if(Math.abs(x-edge)>.028*w)break
+  }
+  return edge
+ }
+ for(let y=0;y<h;y++){
+  const l=reach(y,-1),r=reach(y,1)
+  spans.push(r-l);centers.push((r+l)/2)
+ }
+ const crown=spans.findIndex((v,y)=>v>.15*w&&spans[y+3]>.15*w&&spans[y+6]>.15*w)
+ if(crown<h*.01||crown>h*.39)throw Error(retry)
+ const band=(a:number,b:number)=>spans.slice(crown+Math.round(a*h),crown+Math.round(b*h))
+ const width=median(band(.18,.42))
+ if(width<Math.max(100,.32*w,.32*h)||width>.965*w)throw Error(retry)
+ const cx=median(centers.slice(crown+Math.round(.18*h),crown+Math.round(.42*h)))
+ if(Math.abs(cx-w/2)>.15*w||cx-.5*width<2||cx+.5*width>w-3)throw Error(retry)
+ // The contour should broaden from a rounded crown before tapering at the neck.
+ const neck=spans.findIndex((v,y)=>y>crown+.68*width&&v<.72*width&&spans[y+3]<.72*width)
+ const height=neck<0?width*1.16:Math.min(width*1.32,neck-crown+width*.09)
+ if(height<width*.88||crown+height>h||spans[crown+2]>.88*width)throw Error(retry)
+ const size=96,field=new Uint8ClampedArray(size*size*4)
+ let samples=0
+ for(let j=0;j<size;j++)for(let i=0;i<size;i++){
+  const u=i/(size-1)-.5,v=j/(size-1)-.5
+  const weight=1-smooth(.31,.46,Math.hypot(u,v))
+  if(!weight)continue
+  const x=Math.round(cx+u*width),y=Math.round(crown+(.5+v)*height)
+  let r=0,g=0,b=0,n=0
+  // The whole filter footprint must be foreground.
+  for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+   const k=(y+dy)*w+x+dx
+   if(!mask[k])continue
+   n++;r+=data[4*k];g+=data[4*k+1];b+=data[4*k+2]
+  }
+  if(n!==9)continue
+  const k=(j*size+i)*4
+  field[k]=r/n;field[k+1]=g/n;field[k+2]=b/n;field[k+3]=weight*255
+  samples++
+ }
+ if(samples<size*size*.48)throw Error(retry)
+ return {size,field,breadth:clamp(width/height/.84,.91,1.09)}
 }
