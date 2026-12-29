@@ -1,7 +1,7 @@
 // @vitest-environment node
 import {afterEach,beforeEach,expect,test,vi} from 'vitest'
 import {BufferGeometry,Color,Float32BufferAttribute,Vector3} from 'three'
-import {ear,scanEars} from './earFit'
+import {ear,earSetback,scanEars} from './earFit'
 import type {Photo} from './multiView'
 
 const skin=[192,138,112]
@@ -116,4 +116,92 @@ test('the near camera resolves ear depth independently without changing frontal 
   expect(p.getX(0)).toBeGreaterThan(80)
   expect(p.getX(p.count-1)).toBeLessThan(80)
  }finally{mesh.geometry.dispose();mesh.material.dispose();scalp.dispose()}
+})
+
+
+test('a local change in the frontal outline moves just the measured part of one auricle',()=>{
+ const straight=photo(18,16),narrow=photo(18,16)
+ const image=narrow.image as unknown as Canvas
+ // Keep the crest, attachment height and lobe identical.
+ for(let y=164;y<176;y++)for(let x=246;x<255;x++)image.pixels.set([0,255,0,255],4*(y*image.width+x))
+ const normal=scanEars(straight,skin),pinched=scanEars(narrow,skin)
+ expect(normal.left!.height).toBe(pinched.left!.height)
+ expect(normal.left!.flare).toBe(pinched.left!.flare)
+ expect(normal.right).toEqual(pinched.right)
+ const before=ear(1,skin,75,normal),after=ear(1,skin,75,pinched)
+ try{
+  const peak=(mesh:typeof before,v:number)=>{
+   const p=mesh.geometry.getAttribute('position')
+   const y=normal.left!.centerY+v*normal.left!.height/2
+   let x=0
+   for(let i=0;i<p.count;i++)if(Math.abs(p.getY(i)-y)<2)x=Math.max(x,p.getX(i))
+   return x
+  }
+  expect(peak(before,0)-peak(after,0)).toBeGreaterThan(2)
+  expect(peak(before,.65)).toBeCloseTo(peak(after,.65),4)
+ }finally{
+  for(const mesh of [before,after]){mesh.geometry.dispose();mesh.material.dispose()}
+ }
+})
+
+test('masked oblique textures preserve separate upper and lower details in each ear',()=>{
+ const left=photo(36,15),right=photo(17,35)
+ const stripe=(side:Photo,y:number,color:number[])=>{
+  const image=side.image as unknown as Canvas
+  for(let j=y;j<y+3;j++)for(let i=0;i<image.width;i++){
+   const k=4*(j*image.width+i)
+   if(image.pixels[k+1]!==255)image.pixels.set(color,k)
+  }
+ }
+ stripe(left,151,[75,52,43,255])
+ stripe(right,171,[231,173,137,255])
+ stripe(left,168,[18,57,221,255]) // incompatible foreground
+ const fits=scanEars(photo(17,15),skin,{left,right})
+ expect(scanEars(photo(17,15),skin).left?.detail).toBeUndefined()
+ for(const side of [1,-1]){
+  const mesh=ear(side,skin,75,fits)
+  const map=mesh.material.map!
+  try{
+   const {width,height,data}=map.image as {width:number,height:number,data:Uint8Array}
+   expect([width,height]).toEqual([64,96])
+   expect(map.flipY).toBe(false)
+   const uv=mesh.geometry.getAttribute('uv')
+   expect(uv.count).toBe(mesh.geometry.getAttribute('position').count)
+   expect(Array.from(uv.array).every(x=>x>=0&&x<=1)).toBe(true)
+   const red=Array.from({length:height},(_,j)=>data[4*(j*width+width/2)])
+   if(side===1){
+    expect(Math.min(...red.slice(0,height/2))).toBeLessThan(105)
+    expect(Math.max(...red)).toBeLessThanOrEqual(skin[0])
+   }else{
+    expect(Math.max(...red.slice(height/2))).toBeGreaterThan(215)
+    expect(Math.min(...red)).toBeGreaterThanOrEqual(skin[0])
+   }
+   expect(data.some((v,k)=>k%4===1&&v===255||k%4===2&&v>175)).toBe(false)
+  }finally{mesh.geometry.dispose();map.dispose();mesh.material.dispose()}
+ }
+})
+
+test('ear placement follows measured cheek depth while the forward folds clear the temple',()=>{
+ const fits=scanEars(photo(17,17),skin,{left:{...photo(37,17),yaw:-36},right:{...photo(17,37),yaw:36}})
+ const fit=fits.left!,back=earSetback(fit,-8)
+ expect(back).toBeGreaterThan(earSetback(fit,3)+5)
+ expect(earSetback(fit,-100)).toBeLessThanOrEqual(37)
+ const scalp=new BufferGeometry(),samples:number[]=[]
+ for(let y=-66;y<6;y+=2)for(let z=-52;z<0;z+=2){
+  for(const sign of [-1,1])samples.push(sign*79,y,z)
+ }
+ scalp.setAttribute('position',new Float32BufferAttribute(samples,3))
+ for(const side of [-1,1]){
+  const mesh=ear(side,skin,75,fits,scalp,-8)
+  try{
+   const p=mesh.geometry.getAttribute('position'),uv=mesh.geometry.getAttribute('uv')
+   const fold:number[]=[]
+   for(let i=0;i<p.count;i++)if(Math.hypot(uv.getX(i)-.24,uv.getY(i)-.28)<.04)fold.push(side*p.getX(i))
+   expect(fold.length).toBeGreaterThan(2)
+   expect(Math.min(...fold)).toBeGreaterThan(79)
+   expect(side*p.getX(p.count-1)).toBeLessThan(79)
+   expect(p.getZ(0)).toBeLessThan(-back+2)
+  }finally{mesh.geometry.dispose();mesh.material.map?.dispose();mesh.material.dispose()}
+ }
+ scalp.dispose()
 })

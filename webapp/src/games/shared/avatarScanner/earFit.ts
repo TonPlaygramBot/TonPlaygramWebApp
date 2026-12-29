@@ -1,14 +1,14 @@
-import {BufferGeometry,Color,Float32BufferAttribute,MathUtils,Mesh,MeshStandardMaterial} from 'three'
+import {BufferGeometry,Color,DataTexture,Float32BufferAttribute,LinearFilter,LinearMipmapLinearFilter,SRGBColorSpace,MathUtils,Mesh,MeshStandardMaterial} from 'three'
 import type {Photo} from './multiView'
 
 const {lerp,clamp,smoothstep}=MathUtils
 type RGB=[number,number,number]
 type EarFit={
  height:number,centerY:number,flare:number,lobe:number,breadth:number,setback:number,
- tones:Uint8ClampedArray,oblique:boolean
+ tones:Uint8ClampedArray,oblique:boolean,outline:number[],crest?:number,detail?:Uint8Array
 }
 export type EarFits={left?:EarFit,right?:EarFit}
-const cols=16,rows=24
+const cols=16,rows=24,detailWidth=64,detailHeight=96
 const median=(a:number[])=>a.sort((a,b)=>a-b)[a.length>>1]
 const difference=(a:number[],b:number[])=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2])
 
@@ -61,13 +61,13 @@ function trace({points,w,h,rgba}:Frame,sign:number,skin:number[]){
   while(end<58*px&&raw(x+sign*end,y))end++
   const outer=x+sign*(end+3)
   if(outer<1||outer>w-2||end>=58*px||raw(outer,y))return
-  return {width:end/px,read(u:number){
+  return {width:end/px,read(u:number,interior=false){
    if(u*px<1.5||u*px>end-2)return
    const rgb=raw(x+sign*u*px,y)
    if(!rgb)return
    // Preserve natural local shading, reject foreground with an unrelated hue.
    const light=(rgb[0]+rgb[1]+rgb[2])/(skin[0]+skin[1]+skin[2]+1)
-   if(light<.33||light>1.42||difference(rgb,skin.map(v=>v*light))>52)return
+   if(light<(interior ? .18 : .33)||light>1.42||difference(rgb,skin.map(v=>v*light))>52)return
    return rgb
   }}
  }
@@ -76,9 +76,9 @@ function trace({points,w,h,rgba}:Frame,sign:number,skin:number[]){
 }
 
 type Trace=NonNullable<ReturnType<typeof trace>>
-function peak(view:Trace){
+function peak(view:Trace,start=-18,end=19){
  let widest=0,level=0
- for(let y=-18;y<=19;y++){
+ for(let y=start;y<=end;y++){
   const a=view.at(y-1),b=view.at(y),c=view.at(y+1)
   if(!a||!b||!c)continue
   const breadth=median([a.width,b.width,c.width])
@@ -101,12 +101,15 @@ function fit(front:Frame,skin:number[],sign:number,side?:SidePhoto):EarFit|undef
  while(bottom<56&&(view.at(bottom+1)?.width??0)>cutoff)bottom++
  if(top<=-34||top>2||bottom>=56||bottom-top<28||bottom-top>74)return
  const height=clamp(bottom-top+8,51,68)
- const centerY=clamp(view.eye-(top+bottom+4)*.5,-34,-13)
+ const centerY=clamp(view.eye-(top+bottom+6)*.5,-36,-13)
  const lower=view.at(lerp(top,bottom,.8))?.width??widest*.5
  const lobe=clamp(lower/widest,.29,.69)
  const profileImage=side&&frame(side)
  const angled=profileImage&&trace(profileImage,sign,skin)
- const extent=angled?peak(angled).widest:0
+ // A turned view also exposes the hair above the ear. Search the band
+ // of the observed frontal crest, not the widest point of the temple.
+ const shift=angled?clamp(Math.round(angled.eye-view.eye),-5,5):0
+ const extent=angled?peak(angled,Math.max(top+3,level-7)+shift,Math.min(bottom-4,level+8)+shift).widest:0
  // Oblique views reveal the bowl and part of the temporal scalp. Only use
  // the near profile, with a bounded influence on the inferred depth.
  const projected=extent>=widest+4&&extent<49?extent:0
@@ -114,7 +117,7 @@ function fit(front:Frame,skin:number[],sign:number,side?:SidePhoto):EarFit|undef
  let visible=0,profile=0
  for(let j=0;j<rows;j++){
   const v=(j+.5)/rows,offset=lerp(top,bottom,v)
-  const a=view.at(offset),b=angled?.at(offset)
+  const a=view.at(offset),b=angled?.at(offset+shift)
   if(!a)continue
   for(let i=0;i<cols;i++){
    const u=(i+.5)/cols
@@ -135,12 +138,21 @@ function fit(front:Frame,skin:number[],sign:number,side?:SidePhoto):EarFit|undef
  // component from the turned outline to recover the helix's depth behind
  // the cheek. Subtract the crest-to-centre distance along the tilted ear.
  const yaw=-sign*(side?.yaw??0)*Math.PI/180
- let setback=11
+ let setback=11,crest:number|undefined
  if(oblique&&yaw>.37&&yaw<1.13){
-  const crest=(projected-widest*Math.cos(yaw))/Math.sin(yaw)
-  if(crest>7&&crest<62)setback=clamp(lerp(11,crest-.41*breadth,.65),8,25)
+  const depth=(projected-widest*Math.cos(yaw))/Math.sin(yaw)
+  if(depth>7&&depth<62){
+   crest=depth-.41*breadth
+   setback=clamp(lerp(11,crest,.65),8,25)
+  }
  }
- return {height,centerY,flare:clamp(widest,10,21),lobe,breadth,setback,tones,oblique}
+ const outline=Array.from({length:13},(_,i)=>{
+  const y=lerp(top,bottom,i/12)
+  const widths=[-1,0,1].map(d=>view.at(clamp(y+d,top,bottom))?.width??0)
+  return clamp(median(widths)/widest,0,1)
+ })
+ const detail=oblique&&angled?earDetail(angled,skin,top+shift,bottom+shift,breadth):undefined
+ return {height,centerY,flare:clamp(widest,10,21),lobe,breadth,setback,tones,oblique,outline,crest,detail}
 }
 
 export function scanEars(front:Photo,skin:number[],sides?:{left:SidePhoto,right:SidePhoto}):EarFits{
@@ -163,15 +175,83 @@ const contour=rim.flatMap((p,i)=>{
  const at=(offset:number)=>rim[(i+offset+rim.length)%rim.length]
  return [p,p.map((x,k)=>(9*(x+at(1)[k])-at(-1)[k]-at(2)[k])/16)]
 })
+// Intersect a normalized height with the same helix outline used by the
+// geometry. Photo columns are measured inwards from the visible outer rim.
+// Keeping that reference at every height prevents a drifting cheek from
+// sliding the ear canal or a second ear onto the lobe.
+function span(v:number){
+ let lo=1,hi=-1
+ for(let i=0;i<contour.length;i++){
+  const a=contour[i],b=contour[(i+1)%contour.length]
+  if((v-a[1])*(v-b[1])>0||a[1]===b[1])continue
+  const x=lerp(a[0],b[0],(v-a[1])/(b[1]-a[1]))
+  lo=Math.min(x,lo);hi=Math.max(x,hi)
+ }
+ return {lo,hi}
+}
+
+function earDetail(view:Trace,skin:number[],top:number,bottom:number,breadth:number){
+ const data=new Uint8Array(detailWidth*detailHeight*4)
+ for(let j=0;j<detailHeight;j++){
+  const t=(j+.5)/detailHeight,y=lerp(top,bottom,t)
+  const {lo,hi}=span(1-2*t)
+  const a=view.at(Math.floor(y)),b=view.at(Math.ceil(y))
+  for(let i=0;i<detailWidth;i++){
+   const u=(i+.5)*2/detailWidth-1,offset=(hi-u)*breadth*.5
+   const k=4*(j*detailWidth+i)
+   const inside=u>lo&&u<hi
+   const p=inside&&a?.read(a.width-offset,true),q=inside&&b?.read(b.width-offset,true)
+   const mix=smoothstep(offset,0,2)*smoothstep(u-lo,0,.16)*.84
+   for(let ch=0;ch<3;ch++){
+    const color=p&&q?lerp(p[ch],q[ch],y-Math.floor(y)):p?p[ch]:q?q[ch]:skin[ch]
+    data[k+ch]=Math.round(lerp(skin[ch],color,mix))
+   }
+   data[k+3]=255
+  }
+ }
+ return data
+}
+
+// Fit a smooth lateral envelope to the actual pinna, from crest to lobe.
+// The cut through the skin stays embedded. Only the exposed bowl and rim
+// can move and both faces of the closed mesh receive the same correction.
+function fitOutline(positions:number[],side:number,fit:EarFit,width:number){
+ const {centerY,height,outline,flare}=fit,last=outline.length-1
+ const envelope=outline.map(()=>-Infinity)
+ const band=(y:number)=>clamp((.5+(centerY-y)/height)*last,0,last)
+ for(let i=0;i<positions.length;i+=3){
+  const j=Math.round(band(positions[i+1]))
+  envelope[j]=Math.max(envelope[j],side*positions[i])
+ }
+ const peak=Math.max(...envelope)
+ const adjustment=outline.map((w,i)=>{
+  const target=lerp(peak,width+flare,.18)-flare*(1-w)
+  return clamp(target-envelope[i],-6,6)
+ })
+ for(let i=0;i<positions.length;i+=3){
+  const t=band(positions[i+1]),j=Math.min(last-1,Math.floor(t))
+  const exposure=smoothstep(positions[i]*side-width,-5,7)
+  positions[i]+=side*exposure*lerp(adjustment[j],adjustment[j+1],t-j)*.8
+ }
+}
+
+// The triangulated projection is relative to the measured cheek, which
+// need not be on the template's zero-depth plane. Share this placement
+// with the scalp's photo mask to keep the ear out of the sideburn.
+export function earSetback(fit?:EarFit,cheekZ?:number){
+ return fit?.crest!==undefined&&cheekZ!==undefined?
+  clamp(lerp(fit.setback,fit.crest-cheekZ,.72),8,37):fit?.setback??11
+}
+
 const spine=[.97,.89,.68,.44,.22]
-export function ear(side:number,skin:number[],width:number,fits?:EarFits,scalp?:BufferGeometry){
+export function ear(side:number,skin:number[],width:number,fits?:EarFits,scalp?:BufferGeometry,cheekZ?:number){
  const fit=side>0?fits?.left:fits?.right
  const height=fit?.height??60,centerY=fit?.centerY??-24
  const breadth=fit?.breadth??29,flare=fit?.flare??15
  // The photographed crest can sit behind the widest part of the temple.
  // Anchor the bowl just outside the fitted skull at this depth and adjust
  // its tilt so the posterior rim retains its frontal prominence.
- const setback=fit?.setback??11
+ const setback=earSetback(fit,cheekZ)
  const base=width+3+(flare-15)*.44
  let lift=0
  if(fit?.oblique&&scalp){
@@ -186,10 +266,28 @@ export function ear(side:number,skin:number[],width:number,fits?:EarFits,scalp?:
   }
  }
  const tilt=.57-lift/(breadth*.5+4),along=Math.sqrt(1-tilt*tilt)
+ // A single centre anchor can bury the forward folds in a broad temple.
+ // Sample the fitted scalp at the front of the bowl from lobe to crest.
+ // Tilt the front out locally while leaving the measured outer edge fixed.
+ const support=Array.from({length:7},(_,i)=>{
+  if(!fit?.oblique||!scalp)return 0
+  const v=i/3-1,a=-.29*breadth+v*4.3,y=centerY+v*height*.5,z=-setback-a*along
+  const p=scalp.getAttribute('position')
+  let total=0,lateral=0
+  for(let k=0;k<p.count;k++){
+   const x=p.getX(k)*side
+   if(x<width-16)continue
+   const d=(p.getY(k)-y)**2+(p.getZ(k)-z)**2
+   if(d>=100)continue
+   const weight=(1-d/100)**2
+   total+=weight;lateral+=weight*x
+  }
+  return total?clamp(lateral/total+3-(base+lift+a*tilt),0,7):0
+ })
  const pigment=new Color(skin[0]/255,skin[1]/255,skin[2]/255).convertSRGBToLinear()
  const positions:number[]=[],colors:number[]=[],indices:number[]=[]
  const count=contour.length
- const sample=new Color(),patch=new Color()
+ const sample=new Color(),patch=new Color(),uv:number[]=[]
  function point(u:number,v:number,r:number,back:boolean){
   const upper=smoothstep(v,-.69,-.17)
   const lobe=1+((fit?.lobe??.47)-.47)*(1-upper)
@@ -205,7 +303,9 @@ export function ear(side:number,skin:number[],width:number,fits?:EarFits,scalp?:
   const rimRound=Math.sqrt(Math.max(0,1-r**4))
   const z=back?-8*rimRound:(1.2+fold*3.3+helix*5-bowl*2.8-canal*1.1)*rimRound
   const a=u*breadth*.5*lobe+v*4.3
-  const x=base+lift+a*tilt+z*along
+  const t=clamp((v+1)*3,0,6),row=Math.min(5,Math.floor(t))
+  const seat=lerp(support[row],support[row+1],smoothstep(t-row,0,1))
+  const x=base+lift+a*tilt+z*along+seat*(1-smoothstep(u,-.57,.4))
   positions.push(side*x,centerY+height*v*.5,-setback-a*along+z*tilt)
   const shade=back ? .77 : .90+.07*helix+.074*fold-.23*bowl-.31*canal-.13*upper*hill((r-.72)/.11,0)
   sample.copy(pigment)
@@ -214,22 +314,13 @@ export function ear(side:number,skin:number[],width:number,fits?:EarFits,scalp?:
    const j=clamp(Math.floor((.5-v*.5)*rows),0,rows-1)
    const k=(j*cols+i)*4,t=fit.tones
    if(t[k+3])sample.lerp(patch.setRGB(t[k]/255,t[k+1]/255,t[k+2]/255).convertSRGBToLinear(),.24)
-  }else if(fit&&!back){
-   // Sample the measured bowl continuously. Ignore absent taps instead
-   // of stamping hard-edged colour cells around the helix.
-   const x=clamp((u*.5+.5)*cols-.5,0,cols-1),y=clamp((.5-v*.5)*rows-.5,0,rows-1)
-   const i=Math.min(cols-2,Math.floor(x)),j=Math.min(rows-2,Math.floor(y))
-   let weight=0,red=0,green=0,blue=0
-   const t=fit.tones
-   for(let a=i;a<=i+1;a++)for(let b=j;b<=j+1;b++){
-    const k=4*(b*cols+a)
-    const w=(1-Math.abs(x-a))*(1-Math.abs(y-b))*t[k+3]/255
-    weight+=w;red+=t[k]*w;green+=t[k+1]*w;blue+=t[k+2]*w
-   }
-   if(weight){
-    patch.setRGB(red/(weight*255),green/(weight*255),blue/(weight*255)).convertSRGBToLinear()
-    sample.lerp(patch,weight*.65)
-   }
+  }else if(fit?.detail){
+   // Collapse each posterior meridian onto its neutral border. Sending
+   // the whole first back ring to one UV would stretch the bowl over it.
+   const radius=back&&r?r:1
+   if(back&&!r)uv.push(0,0)
+   else uv.push(clamp(.5+.5*u/radius,0,1),clamp(.5-.5*v/radius,0,1))
+   sample.setRGB(1,1,1)
   }
   // The neck adapter reads vertex zero as the unmodified inner-ear tone.
   if(positions.length===3)colors.push(.62*pigment.r,.62*.91*pigment.g,.62*.91*pigment.b)
@@ -256,12 +347,22 @@ export function ear(side:number,skin:number[],width:number,fits?:EarFits,scalp?:
  point(0,0,0,true)
  for(let i=0;i<count;i++)indices.push(end,previous+i,previous+(i+1)%count)
  if(side<0)indices.reverse()
+ if(fit)fitOutline(positions,side,fit,width)
  const geometry=new BufferGeometry()
  geometry.setAttribute('position',new Float32BufferAttribute(positions,3))
  geometry.setAttribute('color',new Float32BufferAttribute(colors,3))
  geometry.setIndex(indices)
  geometry.computeVertexNormals()
- const result=new Mesh(geometry,new MeshStandardMaterial({vertexColors:true,roughness:.81}))
+ const material=new MeshStandardMaterial({vertexColors:true,roughness:.81})
+ if(fit?.detail){
+  geometry.setAttribute('uv',new Float32BufferAttribute(uv,2))
+  const map=new DataTexture(fit.detail,detailWidth,detailHeight)
+  map.colorSpace=SRGBColorSpace
+  map.magFilter=LinearFilter;map.minFilter=LinearMipmapLinearFilter
+  map.generateMipmaps=true;map.needsUpdate=true
+  material.map=map
+ }
+ const result=new Mesh(geometry,material)
  result.name=side>0?'Ear_L':'Ear_R'
  return result
 }
