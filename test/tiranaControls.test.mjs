@@ -26,6 +26,39 @@ test('changing targets applies immediately and a background gap never bursts',()
   assert.equal(p.shouldRender(8,50),false);assert.equal(p.shouldRender(8,120),true);
   assert.equal(p.shouldRender(30000,120),true);assert.equal(p.shouldRender(30000,120),false);
 });
+test('Career accepts rounded RAF callbacks at and below the selected refresh rate',()=>{
+  for(const [hz,fps] of [[30,30],[30,60],[59.94,60],[60,60],[90,90],[119.88,120],[120,120]]){
+    for(const precision of [1,2]){
+      const pacer=new FramePacer();
+      for(let i=0;i<hz*30;i++){
+        const stamp=precision*Math.round((i*1000/hz+.7)/precision);
+        assert.ok(pacer.shouldRender(stamp,fps,'raf'), `${hz} Hz, ${precision} ms clock, frame ${i}`);
+      }
+    }
+  }
+});
+test('rounded RAF timestamps retain Career caps, including paused and club draws',()=>{
+  for(const hz of [60,90,120,144]) for(const fps of [3,15,30,...FRAME_RATES]){
+    const pacer=new FramePacer();
+    let count=0;
+    for(let i=0;i<hz*10;i++){
+      const drawn=pacer.shouldRender(Math.round(i*1000/hz),fps,'raf');
+      if(drawn) count++;
+      if(hz%fps===0) assert.equal(drawn,i%(hz/fps)===0, `${fps} FPS on ${hz} Hz, frame ${i}`);
+    }
+    assert.ok(Math.abs(count-Math.min(fps,hz)*10)<=1,`${fps} FPS on ${hz} Hz: ${count} frames`);
+  }
+});
+test('RAF tolerance is opt-in, never redrawing a late frame or delaying a new target',()=>{
+  const timer=new FramePacer(),raf=new FramePacer();
+  assert.ok(timer.shouldRender(0,60));
+  assert.equal(timer.shouldRender(16,60),false);
+  for(const stamp of [0,16,49,30032]){
+    assert.ok(raf.shouldRender(stamp,60,'raf'));
+    assert.equal(raf.shouldRender(stamp,60,'raf'),false);
+  }
+  assert.ok(raf.shouldRender(30032,120,'raf'));
+});
 test('every career weapon thumbnail is present and is a small WebP',async()=>{
   const {WEAPONS}=await import('../webapp/src/games/tiranastreets/shared/weapons.mjs');
   for(const w of WEAPONS.filter(w=>!['fpsGunAttack','punch','egg','tomato'].includes(w.id))){

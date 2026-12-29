@@ -18,7 +18,7 @@ function load(file) {
 
 const {CareerFrameBudget, AutomaticGraphics, DynamicResolution, GRAPHICS_PROFILES} =
   load('tiranastreets-november/graphicsQuality.ts');
-const {renderPixelRatio} = load('tiranastreets/renderSettings.ts');
+const {FramePacer, renderPixelRatio} = load('tiranastreets/renderSettings.ts');
 
 function fixture(ceiling = 'balanced', deviceRatio = 1, width = 390, height = 844) {
   const budget = new CareerFrameBudget();
@@ -40,6 +40,20 @@ function fixture(ceiling = 'balanced', deviceRatio = 1, width = 390, height = 84
     }
   };
 }
+
+test('rounded 60 Hz callbacks retain full resolution while sustained 30 Hz still scales down', () => {
+  for (const hz of [60, 30]) {
+    const game = fixture(), pacer = new FramePacer();
+    let previous = 0;
+    for (let i = 0; i <= hz * 5; i++) {
+      const stamp = Math.round(i * 1000 / hz);
+      if (!pacer.shouldRender(stamp, 60, 'raf')) continue;
+      game.draw(stamp - previous);
+      previous = stamp;
+    }
+    assert.equal(game.resolution.scale, hz === 60 ? 1 : .9);
+  }
+});
 
 test('very slow active frames still reduce Career resolution without discarding nearby detail first', () => {
   const game = fixture();
