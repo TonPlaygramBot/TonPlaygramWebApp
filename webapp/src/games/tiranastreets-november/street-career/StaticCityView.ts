@@ -10,6 +10,21 @@ const pageSize = {channel:96, glass:24, paint:8, shell:12};
 const PAGES_PER_BLOCK = 8;
 const identity = new Matrix4();
 
+// Same support point as Frustum.intersectsBox. Keep leaf bounds contiguous
+// and test the plane which rejected the page last time first. A moving
+// camera still gets an exact test against its current planes on every draw.
+function rejection(frustum:Frustum,bounds:Float64Array,offset:number,first:number){
+  const planes=frustum.planes;
+  let plane=first;
+  for(let j=0;j<6;j++){
+    const p=planes[plane],n=p.normal;
+    if(n.x*bounds[offset+(n.x>=0?3:0)]+n.y*bounds[offset+(n.y>=0?4:1)]+
+       n.z*bounds[offset+(n.z>=0?5:2)]+p.constant<0)return plane;
+    if(++plane===6)plane=0;
+  }
+  return -1;
+}
+
 function prepare(mesh:Mesh, role:Role) {
   const page = pageSize[role]*3;
   const geometry=mesh.geometry, index=geometry.index, p=geometry.getAttribute('position');
@@ -21,17 +36,30 @@ function prepare(mesh:Mesh, role:Role) {
   if(!mesh.matrixWorld.equals(identity))return;
   const original=index.array;
   if(!(original instanceof Uint16Array || original instanceof Uint32Array))return;
-  const bounds:Box3[]=[];
+  const pages=Math.ceil(index.count/page);
+  const bounds=new Float64Array(pages*6), lastPlane=new Uint8Array(pages);
+  const blocks:Box3[]=[];
+  const box=new Box3();
+  // Zero-copy views into the immutable source. Reuse them across frames.
+  const ranges:(Uint16Array | Uint32Array)[]=[];
   // Include the same DEM lift used in CityRelief. The camera's datum changes
   // later. A page that crosses a tile boundary owns all its vertices.
   // Read each index once. Retain the two most recent elevations for
   // vertical pairs of wall vertices and the shared diagonal of each quad.
+  // Repeated vertices only need to contribute to each leaf once. A
+  // fixed scratch table is enough: collisions just re-test a vertex.
+  const seen=new Uint32Array(256);
   let x0=NaN,z0=NaN,h0=0,x1=NaN,z1=NaN,h1=0;
-  for(let start=0;start<index.count;start+=page){
-    const box=new Box3(),end=Math.min(start+page,index.count);
+  for(let start=0,iPage=0;start<index.count;start+=page,iPage++){
+    const end=Math.min(start+page,index.count);
+    seen.fill(0);
+    ranges.push(original.subarray(start,end));
     let left=Infinity,bottom=Infinity,near=Infinity,right=-Infinity,top=-Infinity,far=-Infinity;
     for(let i=start;i<end;i++){
-      const v=original[i],x=p.getX(v),z=p.getZ(v);
+      const v=original[i], slot=v&255;
+      if(seen[slot]===v+1)continue;
+      seen[slot]=v+1;
+      const x=p.getX(v),z=p.getZ(v);
       if(x!==x0||z!==z0){
         const h=x===x1&&z===z1?h1:cityAltitude(x,z);
         x1=x0;z1=z0;h1=h0;
@@ -42,23 +70,19 @@ function prepare(mesh:Mesh, role:Role) {
       bottom=Math.min(bottom,y);top=Math.max(top,y);
       near=Math.min(near,z);far=Math.max(far,z);
     }
+    // Keep the one metre allowance for precision and animated water.
     box.min.set(left-1,bottom-1,near-1);
     box.max.set(right+1,top+1,far+1);
-    bounds.push(box); // margins for precision and animated water
+    box.min.toArray(bounds,iPage*6);
+    box.max.toArray(bounds,iPage*6+3);
+    if(iPage%PAGES_PER_BLOCK===0)blocks.push(new Box3());
+    blocks[blocks.length-1].union(box);
   }
-  // Adjacent pages follow the same waterway or frontage. A conservative
-  // union can reject the whole run without changing a single visible page.
-  const blocks:Box3[]=[];
-  if(bounds.length>=PAGES_PER_BLOCK*2){
-    for(let first=0;first<bounds.length;first+=PAGES_PER_BLOCK){
-      const box=new Box3(),end=Math.min(first+PAGES_PER_BLOCK,bounds.length);
-      for(let i=first;i<end;i++)box.union(bounds[i]);
-      blocks.push(box);
-    }
-  }
-  const inView=new Uint8Array(blocks.length);
+  // One bit per page in a block. Zero represents an entirely hidden block.
+  const visibility=new Uint8Array(blocks.length);
   // One dynamic index per existing mesh. No extra draw per visible sector.
-  const packed=original.slice(), visible=new Uint8Array(bounds.length);
+  const packed=original.slice();
+  const offsets=new Uint32Array(blocks.length);
   index.setUsage(DynamicDrawUsage);
   const positions='data' in p?p.data:p;
   const positionVersion=positions.version;
@@ -73,24 +97,33 @@ function prepare(mesh:Mesh, role:Role) {
     indexVersion=index.version;
   };
   const update=(frustum:Frustum)=>{
-    let changed=false;
-    for(let first=0,b=0;first<bounds.length;first+=PAGES_PER_BLOCK,b++){
-      const outside=blocks.length>0 && !frustum.intersectsBox(blocks[b]);
-      // On exit, clear any pages left over from the previous view once.
-      if(outside && !inView[b])continue;
-      if(blocks.length)inView[b]=outside?0:1;
-      const end=Math.min(first+PAGES_PER_BLOCK,bounds.length);
-      for(let i=first;i<end;i++){
-        const bit=!outside && frustum.intersectsBox(bounds[i])?1:0;
-        if(bit!==visible[i]){changed=true;visible[i]=bit;}
+    let dirty=blocks.length;
+    for(let b=0;b<blocks.length;b++){
+      let mask=0;
+      if(frustum.intersectsBox(blocks[b])){
+        const first=b*PAGES_PER_BLOCK,end=Math.min(first+PAGES_PER_BLOCK,pages);
+        for(let i=first;i<end;i++){
+          const plane=rejection(frustum,bounds,i*6,lastPlane[i]);
+          if(plane<0)mask|=1<<(i-first);
+          else lastPlane[i]=plane;
+        }
       }
+      if(mask!==visibility[b]){visibility[b]=mask;dirty=Math.min(dirty,b);}
     }
-    if(!changed)return;
-    used=0;
-    for(let i=0;i<visible.length;i++){
-      if(!visible[i])continue;
-      const end=Math.min((i+1)*page,index.count);
-      for(let j=i*page;j<end;j++)packed[used++]=original[j];
+    if(dirty===blocks.length)return;
+    // Everything preceding the first changed block is already packed.
+    used=offsets[dirty];
+    for(let b=dirty;b<visibility.length;b++){
+      offsets[b]=used;
+      let mask=visibility[b];
+      while(mask){
+        // Copy only populated bits, in the original triangle order.
+        const bit=31-Math.clz32(mask&-mask);
+        const range=ranges[b*PAGES_PER_BLOCK+bit];
+        packed.set(range,used);
+        used+=range.length;
+        mask&=mask-1;
+      }
     }
     if(used) { upload(used); cropped=true; }
   };
