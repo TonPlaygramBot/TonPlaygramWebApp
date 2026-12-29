@@ -1,17 +1,29 @@
 import type { BusinessDoor } from '../../../tirana-street-life/businessDoor.mjs';
+import { collectionColour, collectionCounter, collectionWall, isCollection } from './shopCollections';
 import type { BusinessRoom } from './BusinessRoom';
 
 // These are visual cues, not floor-plan surveys. See docs/tirana-business-185.
 // Use a chain's products only for matching trades. A clothing store in the
 // archive also happens to be named Mon Cheri.
 export function shopReference({ id, name, kind, trade: doorTrade }: BusinessDoor) {
+  if (kind === 'grocery' && doorTrade === 'supermarket') {
+    if (/^spar$/i.test(name)) return 'spar';
+    if (/^big market$/i.test(name)) return 'big';
+    if (/^conad$/i.test(name)) return 'conad';
+    if (id === 'node/8833033917' && /^kmy$/i.test(name)) return 'kmy';
+  }
+  if (kind === 'finance' && doorTrade === 'money_transfer' && /^western union$/i.test(name)) return 'western';
   if (kind === 'cafe') {
+    if (doorTrade === 'cafe' && /^mulliri(?: (?:i )?vjet[ëe]r)?$/i.test(name)) return 'mulliri';
     if (/^mon ch[eé]ri(?: (?:coffee|caffee) shop)?$/i.test(name)) return 'mon';
     if (/^sophie(?: caffe(?: (?:&|and) snacks)?)?$/i.test(name)) return 'sophie';
     if (id === 'node/4602176085' && name === 'Harli Kafe') return 'harli20';
     if (id === 'node/10101347122' && name === 'Harli') return 'harli';
   }
   if (kind === 'tech') {
+    if (doorTrade === 'telecommunication' && /^digicom$/i.test(name)) return 'digicom';
+    if (['telecommunication', 'electronics', 'mobile_phone'].includes(doorTrade) && /^digitalb$/i.test(name))
+      return 'digitalb';
     if (doorTrade === 'electronics' && name === 'Neptun') return 'appliances';
     if (
       (doorTrade === 'mobile_phone' || doorTrade === 'telecommunication') &&
@@ -50,7 +62,9 @@ export function localTable(door: BusinessDoor) {
 }
 
 export function localAccent(door: BusinessDoor) {
-  switch (shopReference(door)) {
+  const ref = shopReference(door);
+  if (isCollection(ref)) return collectionColour(ref);
+  switch (ref) {
     case 'mon':
       return 0x743929;
     case 'harli':
@@ -71,6 +85,10 @@ export function localAccent(door: BusinessDoor) {
 export function localBackdrop(r: BusinessRoom, door: BusinessDoor) {
   const reference = shopReference(door);
   const { box } = r;
+  if (isCollection(reference)) {
+    collectionWall(r, reference);
+    return true;
+  }
   if (reference === 'mon') {
     box(0xb75125, 0, 1.52, -3.24, 3.12, 3.03, 0.11);
     box(0x211b20, 0, 2.34, -3.14, 3.04, 0.78, 0.08);
@@ -182,6 +200,10 @@ export function localBackdrop(r: BusinessRoom, door: BusinessDoor) {
 
 export function fitLocalShop(r: BusinessRoom, door: BusinessDoor) {
   const reference = shopReference(door);
+  if (isCollection(reference)) {
+    collectionCounter(r, reference);
+    return true;
+  }
   // Reserve the readable space next to the attendant for the featured
   // item. The register moves to the far end only in rooms using it.
   if (!reference || ['harli', 'harli20', 'rock', 'papa'].includes(reference)) return false;
@@ -312,6 +334,21 @@ export function fitLocalShop(r: BusinessRoom, door: BusinessDoor) {
 
 export function localWelcome(door: BusinessDoor): [string, string] | undefined {
   switch (shopReference(door)) {
+    case 'spar':
+    case 'big':
+      return ['Supermarket', 'Perimet e freskëta i ke në arkat ngjitur me kasën.'];
+    case 'conad':
+      return ['Supermarket', 'Kavanozat me turshi i kemi në të djathtë.'];
+    case 'kmy':
+      return ['Supermarket', 'Pranë kasës kemi edhe salca dhe nudëlls.'];
+    case 'mulliri':
+      return ['Kafene', 'Si e përgatit kafen në shtëpi? Për moka ta bluajmë këtu.'];
+    case 'digicom':
+      return ['Internet', 'Po kërkon lidhje me fibër optike? Shiko pajisjet në banak.'];
+    case 'digitalb':
+      return ['Televizion', 'Të interesojnë kanalet sportive? Shiko ekranin në të djathtë.'];
+    case 'western':
+      return ['Sportel', 'Për informacion mbi transfertat, mund të presësh këtu.'];
     case 'sim':
       return ['Telefoni', 'Po kërkon kartë SIM për udhëtimin? Shiko stendën në të djathtë.'];
     case 'appliances':

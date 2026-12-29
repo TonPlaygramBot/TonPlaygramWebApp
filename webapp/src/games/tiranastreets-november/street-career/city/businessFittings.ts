@@ -36,11 +36,6 @@ export const trades: Record<BusinessKind, [string, string]> = {
 export function tradeWelcome(door: BusinessDoor): [string, string] {
   const welcome = localWelcome(door);
   if (welcome) return welcome;
-  if (door.trade === 'optician') return ['Optikë', 'Shiko skeletet në stendë. Cila formë të pëlqen?'];
-  if (door.trade === 'travel_agency' || door.trade === 'office_travel_agent')
-    return ['Agjenci udhëtimi', 'Po planifikon një udhëtim? Broshurat i gjen mbi banak.'];
-  if (door.trade === 'mobile_phone' || door.trade === 'telecommunication')
-    return ['Telefoni', 'Mund t’i krahasosh telefonat mbi banak.'];
   return tradeDisplay(door.trade)?.welcome ?? trades[door.kind];
 }
 
@@ -65,7 +60,6 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
   const { kind } = door;
   const optics = door.trade === 'optician';
   const travel = door.trade === 'travel_agency' || door.trade === 'office_travel_agent';
-  const phones = door.trade === 'mobile_phone' || door.trade === 'telecommunication';
   const bakery = door.id === 'user-byrektore-unit2';
   const food = ['cafe', 'bar', 'dining', 'bakery', 'gelato'].includes(kind);
   const display = ['bakery', 'deli', 'gelato'].includes(kind);
@@ -153,7 +147,7 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
   function plant(x: number, z: number, y: number, flowers = false) {
     round(0xb16951, x, y + 0.135, z, 0.31, 0.27);
     round(0x633d2c, x, y + 0.274, z, 0.275, 0.012);
-    for (let j = 0; j < (flowers ? 7 : 10); j++) {
+    for (let j = 0; j < (flowers ? 6 : 10); j++) {
       const a = j * 2.4;
       const h = 0.22 + r.random() * 0.27;
       part(
@@ -193,7 +187,10 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
     round(c, x, y + 0.122, z, 0.094, 0.244);
     round(c, x, y + 0.27, z, 0.046, 0.08);
     round(brass, x, y + 0.315, z, 0.047, 0.023);
-    round(ivory, x, y + 0.13, z, 0.096, 0.069);
+    // Face labels into the shop instead of wrapping a second cylinder around
+    // each bottle. Reuse the box batch already drawn for product packaging.
+    if (z < -2.8) box(ivory, x, y + 0.13, z + 0.046, 0.065, 0.069, 0.009);
+    else box(ivory, x - Math.sign(x) * 0.046, y + 0.13, z, 0.009, 0.069, 0.065);
   }
   const kit = { r, accent, pick, round };
   if (plan?.counter) {
@@ -226,57 +223,6 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
         }
       }
     }
-  } else if (food) {
-    box(ink, -1.22, 1.09, -1.46, 0.87, 0.08, 0.41);
-    box(0x5f5851, -1.22, 1.34, -1.64, 0.87, 0.46, 0.08);
-    part('metal', 0xcac2b7, -1.22, 1.52, -1.46, 0.89, 0.21, 0.43);
-    for (const x of [-1.42, -1.03]) {
-      round(ink, x, 1.37, -1.39, 0.135, 0.09);
-      round(ivory, x, 1.18, -1.37, 0.105, 0.1);
-      part('ring', ivory, x + 0.06, 1.19, -1.37, 0.054, 0.054, 0.055);
-      part('glow', light, x, 1.52, -1.24, 0.072, 0.024, 0.01);
-    }
-  } else if (optics) {
-    // Two staggered trays with separate temples, rims and bridges.
-    for (let j = 0; j < 3; j++) {
-      const z = -1.29 - j * 0.17,
-        y = 1.088 + j * 0.107;
-      box(ink, -1.28, (1.045 + y) / 2, z, 1.65, y - 1.045, 0.164);
-      for (let i = 0; i < 6; i++) {
-        const x = -1.945 + i * 0.265,
-          c = i % 2 ? brass : 0x9e7151;
-        box(c, x, y + 0.046, z + 0.054, 0.036, 0.007, 0.008);
-        for (const dir of [-1, 1]) {
-          part('ring', c, x + 0.047 * dir, y + 0.044, z + 0.054, 0.076, 0.062, 0.032);
-          box(c, x + 0.083 * dir, y + 0.035, z, 0.008, 0.01, 0.126, -0.29);
-        }
-      }
-    }
-  } else if (travel) {
-    // A travel desk with a tilted globe and tiered brochure rail.
-    round(ink, -1.77, 1.072, -1.48, 0.264, 0.05);
-    round(brass, -1.77, 1.178, -1.48, 0.035, 0.192);
-    part('fruit', 0x51889d, -1.77, 1.371, -1.48, 0.416, 0.416, 0.416);
-    part('ring', brass, -1.77, 1.371, -1.48, 0.56, 0.56, 0.108, 0, 0.85, 0.31);
-    for (let i = 0; i < 2; i++) {
-      const y = 1.077 + 0.11 * i,
-        z = -1.345 - i * 0.136;
-      box(ink, -0.929, (y + 1.045) / 2, z, 0.795, y - 1.045, 0.127);
-      for (let j = 0; j < 4; j++) {
-        const x = -1.211 + j * 0.188;
-        box(pick(), x, y + 0.141, z, 0.163, 0.28, 0.029, -0.19);
-        box(ivory, x, y + 0.204, z + 0.006, 0.123, 0.026, 0.008, -0.19);
-      }
-    }
-  } else if (phones) {
-    box(ivory, -1.28, 1.082, -1.45, 1.56, 0.069, 0.346);
-    for (let i = 0; i < 5; i++) {
-      const x = -1.85 + i * 0.285;
-      box(ink, x, 1.142, -1.45, 0.121, 0.05, 0.127);
-      box(ink, x, 1.247, -1.45, 0.119, 0.221, 0.024, -0.29);
-      part('glow', pick(), x, 1.247, -1.436, 0.105, 0.197, 0.006, -0.29);
-      box(ink, x, 1.341, -1.463, 0.036, 0.014, 0.009, -0.29);
-    }
   }
   for (const side of [-1, 1]) {
     plant(side * 2.09, 2.78, 0, kind === 'florist');
@@ -291,7 +237,8 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
             const c = pick();
             round(c, side * 2.035 + j * 0.155, y + 0.152, -3.052, 0.116, 0.256);
             round(brass, side * 2.035 + j * 0.155, y + 0.284, -3.052, 0.123, 0.024);
-            round(ivory, side * 2.035 + j * 0.155, y + 0.151, -3.052, 0.118, 0.084);
+            if (bakery) round(ivory, side * 2.035 + j * 0.155, y + 0.151, -3.052, 0.118, 0.084);
+            else box(ivory, side * 2.035 + j * 0.155, y + 0.151, -2.995, 0.084, 0.084, 0.012);
           } else {
             box(pick(), side * 2.035 + j * 0.155, y + 0.155, -3.052, 0.126, 0.25, 0.185);
             box(ivory, side * 2.035 + j * 0.155, y + 0.135, -2.955, 0.084, 0.081, 0.01);
@@ -402,6 +349,10 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
       wood(x, y, 0.778, 0.648, 0.046, 3.516);
       lamp(side * 2.023, y - 0.03, 0.778, 0.027, 3.382);
       if (y > 2.2) continue;
+      if (kind === 'apparel') {
+        // Run the rail through the hanging hooks, clear of the upper shelf.
+        part('metal', brass, x, y + 0.995, 0.778, 0.025, 0.025, 3.44);
+      }
       for (let i = 0; i < count; i++) {
         const z = -0.936 + ((i + 0.5) * 3.414) / count;
         const color = pick();
@@ -412,7 +363,9 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
             box(color, x, top + 0.56, z, 0.412, 0.702, 0.103);
             for (const a of [-1, 1])
               box(color, x + a * 0.235, top + 0.731, z, 0.126, 0.35, 0.097, 0, 0, a * 0.37);
+            // A hook lies in the XY plane around the Z-axis rail.
             part('ring', brass, x, top + 0.948, z, 0.097, 0.099, 0.12);
+            box(ivory, x - side * 0.211, top + 0.43, z, 0.011, 0.072, 0.05);
             break;
           case 'sports':
             part('fruit', color, x, top + 0.2, z, 0.398, 0.398, 0.398);
@@ -421,8 +374,9 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
             plant(x, z, top, true);
             break;
           case 'footwear':
-            part('fruit', color, x, top + 0.091, z, 0.419, 0.154, 0.178);
-            box(ink, x, top + 0.031, z, 0.354, 0.061, 0.158);
+            part('fruit', color, x - side * 0.026, top + 0.083, z, 0.354, 0.113, 0.156);
+            box(color, x + side * 0.109, top + 0.108, z, 0.117, 0.126, 0.142);
+            box(ivory, x, top + 0.019, z, 0.414, 0.038, 0.164);
             break;
           case 'tech':
             box(ink, x, top + 0.195, z, 0.06, 0.287, 0.417, 0, 0, -side * 0.12);
