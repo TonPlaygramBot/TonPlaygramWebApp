@@ -36,7 +36,6 @@ export default function registerMine(bot) {
       case 'status':
       default:
         await updateMiningRewards(user);
-        await user.save();
         ctx.reply(`Mining: ${user.isMining ? 'active' : 'inactive'}\nPending rewards: ${user.minedTPC} TPG\nBalance: ${user.balance}`);
         break;
     }

@@ -193,7 +193,7 @@ router.post('/complete', authenticate, async (req, res) => {
     { upsert: true, new: true, setDefaultsOnInsert: true }
   );
   ensureTransactionArray(user);
-  user.minedTPC += config.reward;
+  user.$inc('minedTPC', config.reward);
   user.transactions.push({
     amount: config.reward,
     type: 'task',
@@ -374,7 +374,7 @@ router.post('/verify-post', authenticate, async (req, res) => {
       { upsert: true, new: true, setDefaultsOnInsert: true }
     );
     ensureTransactionArray(user);
-    user.minedTPC += config.reward;
+    user.$inc('minedTPC', config.reward);
     user.transactions.push({
       amount: config.reward,
       type: 'task',
@@ -413,7 +413,7 @@ router.post('/verify-post', authenticate, async (req, res) => {
 
     await PostRecord.create({ telegramId, tweetId: providedId });
     ensureTransactionArray(user);
-    user.minedTPC += config.reward;
+    user.$inc('minedTPC', config.reward);
     user.transactions.push({
       amount: config.reward,
       type: 'task',

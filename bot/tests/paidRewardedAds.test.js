@@ -7,6 +7,8 @@ import mongoose from 'mongoose';
 import {MongoMemoryServer} from 'mongodb-memory-server';
 import User from '../models/User.js';
 import router from '../routes/paidRewardedAds.js';
+import {claimRewards,updateMiningRewards,MINING_SESSION_MS} from '../utils/miningUtils.js';
+import {resolveAccountBalance} from '../utils/userUtils.js';
 import {SDK_URL,paidAdConfig,parsePaidPostback,secretMatches,estimateUnits,dayKey} from '../utils/rewardedAdPolicy.js';
 
 const SECRET='A'.repeat(48),REPORT='B'.repeat(48),BOT='isolated-test-token';
@@ -40,7 +42,7 @@ test('paid configuration fails closed and provider event validation is strict',(
  assert.equal(parsePaidPostback(event(id,{reward_event_type:'non_valued',estimated_price:''}),cfg).valued,false);
 });
 
-test('real Mongo receipt, pending TPG and history update atomically, no spoof or double-credit',async t=>{
+test('real Mongo verified receipt, pending TPG and atomic claim survive concurrent events',async t=>{
  const db=await MongoMemoryServer.create();
  await mongoose.connect(db.getUri());await User.init();
  Object.assign(process.env,env);
@@ -80,17 +82,35 @@ test('real Mongo receipt, pending TPG and history update atomically, no spoof or
  assert.equal((await read()).minedTPC,0);
  const paid=await Promise.all(Array.from({length:8},()=>callback(ad1)));
  assert.ok(paid.every(x=>x.status===200));
- let state=await read();assert.equal(state.minedTPC,50);assert.equal(state.balance,0);assert.equal(state.transactions.length,1);
- assert.equal(state.transactions[0].transactionId,'paid-ad-'+ad1);assert.equal(state.transactions[0].status,'pending');
+ let state=await read();assert.equal(state.minedTPC,50);assert.equal(state.balance,0);assert.equal(state.transactions.length,0);assert.equal(resolveAccountBalance(state),0,'pending ad must not become spendable');
  assert.equal(state.paidAdAttempts.find(x=>x.id===ad1).estimatedUnits,15000);
  assert.equal((await callback(ad2,{reward_event_type:'non_valued',estimated_price:''})).status,200);
  assert.equal((await callback(ad2)).status,200);
  assert.equal((await callback(ad3,{telegram_id:''})).status,200);
- state=await read();assert.equal(state.minedTPC,100);assert.equal(state.transactions.length,2);
+ state=await read();assert.equal(state.minedTPC,100);assert.equal(state.transactions.length,0);
  assert.equal(state.paidAdAttempts.filter(a=>a.status==='credited').length,2);
  const report=await fetch(base+'/report?day='+dayKey(),{headers:{Authorization:'Bearer '+REPORT}});
  assert.equal(report.status,200);const data=await report.json();assert.equal(data.credited,2);assert.equal(data.rejected,1);assert.equal(data.tpgCredited,100);assert.equal(data.estimatedUSD,.003);assert.equal(data.settled,false);
  assert.equal((await fetch(base+'/report')).status,403);
+ // Two stale mining documents settle the same expired session only once;
+ // the previously verified ad credits survive both.
+ await User.updateOne({_id:u._id},{$set:{isMining:true,lastMineAt:new Date(Date.now()-MINING_SESSION_MS-1000)}});
+ const expiryDocs=await Promise.all([User.findById(u._id),User.findById(u._id)]);
+ await Promise.all(expiryDocs.map(updateMiningRewards));
+ state=await read();assert.equal(state.minedTPC,100);assert.equal(state.balance,1000);
+ assert.equal(state.transactions.filter(x=>x.type==='mining').length,1);
+ // A late provider callback from a previous day's synthetic reservation
+ // competes with two claims. No real provider or traffic is involved.
+ const late='e'.repeat(32), priorDate=new Date(Date.now()-24*60*60_000);
+ await User.updateOne({_id:u._id},{$push:{paidAdAttempts:{id:late,requestId:randomUUID(),day:dayKey(priorDate),createdAt:priorDate,zone:'1001',subZone:'1002',reward:50,status:'pending',adultConfirmed:true,consentVersion:'test'}}});
+ const docs=await Promise.all([User.findById(u._id),User.findById(u._id)]);
+ const [a,b,lateResponse]=await Promise.all([claimRewards(docs[0]),claimRewards(docs[1]),callback(late)]);
+ assert.equal(lateResponse.status,200);
+ state=await read();assert.equal(a+b+state.minedTPC,150);
+ assert.equal(state.balance,1000+a+b);
+ const final=await claimRewards(await User.findById(u._id));
+ state=await read();assert.equal(a+b+final,150);assert.equal(state.minedTPC,0);assert.equal(state.balance,1150);
+ assert.equal(state.transactions.filter(x=>x.type==='claim').reduce((n,x)=>n+x.amount,0),150);
  process.env.TPG_PAID_ADS_ENABLED='false';
  assert.equal((await post('/status',{},111111)).body.enabled,false);
  assert.equal((await post('/start',body(),111111)).status,503);

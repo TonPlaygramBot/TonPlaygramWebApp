@@ -22,7 +22,7 @@ export default function registerTasks(bot) {
         { $setOnInsert: { referralCode: telegramId.toString() } },
         { upsert: true, new: true, setDefaultsOnInsert: true }
       );
-      user.minedTPC += config.reward;
+      user.$inc('minedTPC', config.reward);
       await user.save();
       return ctx.reply(`Task completed! You earned ${config.reward} TPG.`);
     }

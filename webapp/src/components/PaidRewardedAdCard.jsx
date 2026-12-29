@@ -48,7 +48,7 @@ export default function PaidRewardedAdCard(){
   const data=await post('/api/ads/paid/status',{});
   if(!alive.current||data?.error)return null;
   if(lastCredited.current!==null&&data.credited>lastCredited.current){
-   setMessage('Reward verified and added to Earn TPG.');
+   setMessage('Reward verified and added to pending Earn TPG.');
    window.dispatchEvent(new Event('tasksUpdated'));
   }
   lastCredited.current=data.credited??null;
@@ -110,7 +110,7 @@ export default function PaidRewardedAdCard(){
     </div>
     <span className="text-sm font-semibold">{status.reward} TPG</span>
    </div>
-   <p className="text-xs text-subtext">Optional sponsored ad; internal TPG is granted only for a provider-confirmed paid view. Unavailable or unpaid attempts may consume a daily slot.</p>
+   <p className="text-xs text-subtext">Optional sponsored ad; verified rewards are added to pending Earn TPG and become available through Claim. Unavailable or unpaid attempts may consume a daily slot.</p>
    <label className="flex gap-2 items-start text-xs"><input type="checkbox" checked={adult} onChange={e=>setAdult(e.target.checked)} disabled={busy}/> I am 18 or older.</label>
    <label className="flex gap-2 items-start text-xs"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)} disabled={busy}/> I agree to optional Monetag advertising and its processing of advertising data. <a href="https://monetag.com/privacy-policy/" target="_blank" rel="noopener noreferrer" className="underline">Privacy</a></label>
    <button type="button" onClick={watch} disabled={busy||!adult||!consent||status.attempts>=status.limit} className="px-3 py-2 bg-primary hover:bg-primary-hover text-white-shadow text-sm rounded w-full disabled:opacity-50">
