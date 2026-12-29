@@ -7,6 +7,8 @@ export type Face=(u:number,y:number,out:number)=>Point;
 type Add=(color:number,geometry:T.BufferGeometry)=>void;
 const tau=Math.PI*2;
 const glass=0x345663,sky=0x435c68,dark=0x28434a,bronze=0x97754e;
+// Dedicated Taivani light channel; do not recolour the shared trim material.
+export const TAIVANI_RIBBON_LIGHT=0xfb2450;
 
 // Local +u always reads left to right from outside, on either ring winding.
 export function face({x,z,nx,nz}:Pick<FacadeEdge,'x'|'z'|'nx'|'nz'>):Face {
@@ -194,6 +196,10 @@ function terraceRibbon(o:Exterior,bays:FacadeEdge[],colour:number){
       o.quad(colour,pt(a,0,0),pt(b,0,0),pt(b,.93,0),pt(a,.93,0));
       o.quad(colour,pt(a,.93,0),pt(b,.93,0),pt(b,.93,-.21),pt(a,.93,-.21));
       o.quad(colour,pt(a,0,-.21),pt(b,0,-.21),pt(b,0,0),pt(a,0,0));
+      // The dated evening reference shows two illuminated edges, rather than
+      // a solid red fascia. Keep the fittings within the authored concrete band.
+      for(const low of [.028,.78])
+        o.quad(TAIVANI_RIBBON_LIGHT,pt(a,low,.018),pt(b,low,.018),pt(b,low+.12,.018),pt(a,low+.12,.018));
     }
     run+=e.length;
   }
