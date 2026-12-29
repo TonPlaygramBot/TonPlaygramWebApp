@@ -1,0 +1,11 @@
+import type {Player} from '../../shared/engine.mjs';
+type Point={x:number;z:number};
+type Anchor=Point&{y:number};
+export type CivicCastGroup={id:string;seed:number;center:Point;anchors:Point[]};
+export type CivicCastWorld={surface:(x:number,z:number,below?:number)=>number;clearance:(p:Anchor,height:number,radius:number)=>boolean};
+export const CIVIC_SQUARE:Readonly<Point>|undefined;
+export function squareCivicCastPlan(world:unknown,staticClear?:(p:Point)=>boolean):CivicCastGroup[];
+export function squareCastBudget(args:{quality:string;cores:number;memory?:number;saveData?:boolean}):number;
+export function squareCastAllowed(args:{budget:number;active:boolean;hidden:boolean;solo:boolean;paused:boolean;freeRoam:boolean;player:Player;nearDist:number;calm:boolean}):boolean;
+export function squareCastAnchors(group:Pick<CivicCastGroup,'anchors'>,world:CivicCastWorld,ground:(x:number,z:number)=>number,clear:(p:Anchor)=>boolean):Anchor[]|null;
+export function squareCastSelection(groups:CivicCastGroup[],viewer:Point,budget:number,resident?:string[]):CivicCastGroup[];

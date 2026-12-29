@@ -1,6 +1,8 @@
 import {frameIncomingRound} from './city/rubberRoundPresentation.mjs';
 import {VenueMediaGroup} from './city/VenueMediaGroup';
 import {NeutralVenueVisit} from './city/NeutralVenueGuest';
+import {SquareCivicCast} from './city/SquareCivicCast';
+import {squareCivicCastPlan,squareCastAnchors,squareCastAllowed,squareCastBudget,type CivicCastGroup} from './city/squareCivicCastPolicy.mjs';
 import {guestAllowed,guestAnchors,peacefulCastSeed,nextPeacefulCast} from './city/venueGuestPolicy.mjs';
 import {PyramidCrown} from './PyramidCrown';
 import {PeerStream} from './city/PeerStream';
@@ -56,6 +58,8 @@ export class StreetRenderer extends CityRenderer {
   private entrance?:CareerEntrance;
   private pyramidCrown?:PyramidCrown;
   private venueGuest?:NeutralVenueVisit;
+  private squareCivicCast?:SquareCivicCast;
+  private squareCivicPlan?:CivicCastGroup[];
   private venueGuestPreference:string|null=null;
   private peacefulCastCursor?:number;
   private mediaGroup?:VenueMediaGroup;
@@ -606,6 +610,35 @@ export class StreetRenderer extends CityRenderer {
         this.qualitySetting==='high'&&this.quality==='high',autoState,
         this.careerDetail && state.mode==='solo' && !lobby && !replay && !this.royaleInsertion ? this : undefined
       );
+    // The fictional civic cast is a separate, read-only presentation layer
+    // inside the existing city square. Never attach likenesses to actors in
+    // simulation, conflict, targeting, navigation or the multiplayer roster.
+    const square=WORLD.landmarks.find(l=>l.id==='square');
+    const squareDistance=p&&square?Math.hypot(p.x-square.x,p.z-square.z):Infinity;
+    const squareBudget=squareCastBudget({quality:this.quality,cores:autoNav.hardwareConcurrency,memory:autoNav.deviceMemory,saveData:autoNav.connection?.saveData});
+    const squareSim=this.simulation;
+    if(this.careerDetail&&squareDistance<60&&squareBudget>0&&p&&state&&squareSim&&square){
+      if(!this.squareCivicPlan){
+        this.squareCivicPlan=squareCivicCastPlan(WORLD,anchor=>!!squareCastAnchors({anchors:[anchor]},squareSim.world,groundHeight,()=>true));
+      }
+      const near=this.squareCivicPlan.reduce((d,slot)=>Math.min(d,Math.hypot(p.x-slot.center.x,p.z-slot.center.z)),Infinity);
+      // No visible cast during a local active encounter or non-civilian
+      // presence. This never changes the underlying game.
+      const calm=!state.effects.some(e=>Math.hypot(e.x-square.x,e.z-square.z)<65)&&
+        !state.npcs.some(n=>Math.hypot(n.x-square.x,n.z-square.z)<65&&
+          (n.health<=0||n.anim==='hit'||n.anim==='aim'||n.anim==='shoot'||n.kind!=='civilian'));
+      const permitted=squareCastAllowed({budget:squareBudget,active:autoActive&&autoContext,hidden:!autoVisible,
+        solo:state.mode==='solo',paused:squareSim.paused,freeRoam:state.missionId===FREE_ROAM.id,player:p,nearDist:near,calm});
+      if(permitted&&this.squareCivicPlan.length===13&&!this.squareCivicCast){
+        this.squareCivicCast=new SquareCivicCast(this.squareCivicPlan);
+        this.scene.add(this.squareCivicCast.group);
+      }
+      const clear=(a:{x:number;y:number;z:number})=>!state.npcs.some(n=>Math.hypot(n.x-a.x,n.z-a.z)<1.4)&&
+        !state.traffic.some(c=>Math.hypot(c.x-a.x,c.z-a.z)<2.5)&&Math.hypot(p.x-a.x,p.z-a.z)>.8;
+      this.squareCivicCast?.update(permitted,squareBudget,p,squareSim.world,groundHeight,clear,state.elapsed,!!this.reduceMotion?.matches);
+    }else if(this.squareCivicCast){
+      this.squareCivicCast.dispose();this.squareCivicCast=undefined;
+    }
     // A user-approved cosmetic guest appears only at the recreational court,
     // with no simulation ID, and only in peaceful unarmed free roam.
     const guestDistance=p?Math.hypot(p.x-WEST_COURT.x,p.z-WEST_COURT.z):Infinity;
@@ -694,6 +727,7 @@ export class StreetRenderer extends CityRenderer {
   override destroy() {
     if (this.disposed) return;
     this.stopGpuTiming();
+    this.squareCivicCast?.dispose();this.squareCivicCast=undefined;this.squareCivicPlan=undefined;
     this.venueGuest?.dispose();this.venueGuest=undefined;
     this.mediaGroup?.dispose();this.mediaGroup=undefined;
     this.entrance?.dispose();
@@ -714,3 +748,4 @@ export class StreetRenderer extends CityRenderer {
     super.destroy();
   }
 }
+
