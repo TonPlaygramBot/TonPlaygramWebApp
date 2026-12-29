@@ -7,6 +7,8 @@ import type { Kit } from '../../revolucion/arcade.mjs';
 import type { MarchAudio } from '../../revolucion/sound';
 import type { District } from '../../revolucion/districtLife.mjs';
 import type { CareerMarch } from './careerMarch.mjs';
+import {careerGuestRoster} from './careerGuestRoster';
+import type {GuestContext} from './CareerMarchGuests';
 import type { CareerMarchView } from './CareerMarchView';
 import { cityEvents, marchDistance, meters, streamedMarch } from './events.mjs';
 
@@ -49,11 +51,17 @@ export class CareerDistricts {
   active?:CareerMarch;
   get joined() { return !!this.active?.joined; }
 
+  private readonly guests:GuestContext;
   private readonly renderer:StreetRenderer;
   private readonly loadLayer:typeof load;
   constructor(renderer:StreetRenderer, loadLayer=load) {
     this.renderer=renderer;
     this.loadLayer=loadLayer;
+    this.guests={
+      roster:new Map(),reserved:new Set(),citizenAssets:new Set(),
+      source:id=>renderer.humans.venueCitizen(id),
+      budget:()=>renderer.quality==='battery'?2:renderer.quality==='high'?4:3
+    };
   }
 
   private visit(site:Site, March:typeof CareerMarch) {
@@ -73,6 +81,9 @@ export class CareerDistricts {
   private refresh(events:Site[], player:Point, March:typeof CareerMarch) {
     const site=this.site!;
     const battery=this.renderer.quality==='battery';
+    this.guests.roster=careerGuestRoster(events);
+    this.renderer.marchGuestIds=this.guests.reserved;
+    this.renderer.marchCitizenAssets=this.guests.citizenAssets;
     this.active=this.visit(site,March);
     this.flow??=this.active.createFlow();
     this.flow.events=events;
@@ -130,7 +141,7 @@ export class CareerDistricts {
     this.failureUntil=0;
     void this.loadLayer().then(async layer=>{
       if (token!==this.generation) return;
-      const view=new layer.CareerMarchView(this.renderer.scene,this.renderer.camera);
+      const view=new layer.CareerMarchView(this.renderer.scene,this.renderer.camera,this.guests);
       this.view=view;
       const ready=await view.ready;
       if (token!==this.generation || !this.loading) return;
@@ -337,6 +348,10 @@ export class CareerDistricts {
     this.active=undefined;
     this.view?.dispose();
     this.view=undefined;
+    this.guests.reserved.clear();
+    this.guests.roster.clear();
+    this.renderer.marchGuestIds=undefined;
+    this.renderer.marchCitizenAssets=undefined;
     this.audio?.dispose();
     this.audio=undefined;
   }

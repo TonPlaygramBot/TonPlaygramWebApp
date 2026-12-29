@@ -31,7 +31,7 @@ export class NeutralVenueGuest {
  private irisWardrobe?:NeutralIrisWardrobe|null;
  private readonly flagTextureOverride?:T.Texture;
  private readonly facing:number;
- private readonly decorations:boolean;
+ private readonly decorations:boolean|'march';
  private normalizer?:T.Group;
  private chest?:T.Bone;
  private head?:T.Bone;
@@ -43,7 +43,7 @@ export class NeutralVenueGuest {
  private readonly angle=new T.Quaternion();
  private readonly yAxis=new T.Vector3(0,1,0);
  private readonly xAxis=new T.Vector3(1,0,0);
- constructor(seed:number,flagTextureOverride?:T.Texture,assetOverride?:VenueGuest,facing=.28,decorations=true){this.facing=facing;this.decorations=decorations;this.asset=assetOverride??guestAtVisit(seed);this.flagTextureOverride=flagTextureOverride;this.group.name='Neutral leisure guest';this.group.visible=false;}
+ constructor(seed:number,flagTextureOverride?:T.Texture,assetOverride?:VenueGuest,facing=.28,decorations:boolean|'march'=true){this.facing=facing;this.decorations=decorations;this.asset=assetOverride??guestAtVisit(seed);this.flagTextureOverride=flagTextureOverride;this.group.name='Neutral leisure guest';this.group.visible=false;}
  update(allowed:boolean,anchor:{x:number;y:number;z:number}|null,time:number,calmMotion:boolean,conversationRole?:'speaker'|'listener') {
   this.allowed=allowed&&anchor!==null&&!this.dead;
   this.group.visible=this.allowed&&!!this.model;
@@ -85,7 +85,7 @@ export class NeutralVenueGuest {
    decoded=(await new GLTFLoader().parseAsync(bytes,'' )).scene;
    if(abort.signal.aborted||this.dead||!this.allowed)return;
    if(!verifyGuestModel(decoded,this.asset))throw Error('Guest rig mismatch');
-   if(!this.decorations){
+   if(!this.decorations || this.decorations==='march' && this.asset.url.endsWith('-duo.glb')){
     let mapsValid=false;
     decoded.traverse(o=>{if(o instanceof T.SkinnedMesh&&o.material instanceof T.MeshStandardMaterial){
      const dim=(t:T.Texture|null,side:number)=>{
@@ -104,11 +104,12 @@ export class NeutralVenueGuest {
    this.normalizer.add(decoded);this.group.add(this.normalizer);this.model=decoded;decoded=undefined;
    const bones=humanoidBones(this.model);this.chest=bones.get('spine1');this.head=bones.get('head');
    this.chestRest=this.chest?.quaternion.clone();this.headRest=this.head?.quaternion.clone();
-   if(this.decorations){
+   if(this.decorations===true){
    this.venueFlag=createNeutralVenueFlag(this.model,this.group,this.asset.url,this.flagTextureOverride)??undefined;
    this.accessories=mountNeutralGuestAccessories(this.model,this.asset.id);
    this.placard=mountNeutralGuestPlacard(this.model,this.asset.id);
-   if(this.asset.id==='venue-guest-7'){
+   }
+   if(this.decorations && this.asset.id==='venue-guest-7'){
     this.irisWardrobe=mountNeutralIrisWardrobe(this.model,this.asset.id);
     if(!this.irisWardrobe){
      this.accessories?.dispose();this.accessories=undefined;
@@ -118,7 +119,6 @@ export class NeutralVenueGuest {
      this.normalizer?.removeFromParent();this.normalizer=undefined;
      throw Error('Guest wardrobe fit mismatch');
     }
-   }
    }
    this.model.traverse(o=>{if(o instanceof T.Mesh){o.castShadow=false;o.receiveShadow=true;}});
    this.group.visible=this.allowed;
@@ -137,8 +137,10 @@ export class NeutralVenueVisit {
  private readonly actors:NeutralVenueGuest[];
  readonly count:number;
  readonly meetsFriends:boolean;
+ readonly ids:readonly string[];
  constructor(seed:number){
   const assets=guestVisit(seed);
+  this.ids=assets.map(a=>a.id);
   this.count=assets.length;
   this.meetsFriends=this.count===1 && assets[0].url.endsWith('/arber.glb');
   this.actors=assets.map((asset,i)=>new NeutralVenueGuest(seed,undefined,asset,

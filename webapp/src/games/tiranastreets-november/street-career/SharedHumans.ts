@@ -301,7 +301,7 @@ export class SharedHumans {
       pavingWeight?this.measurePaving:undefined);
     a.neutralDetail?.apply(n,a.gaitSpeed,dt,a.animation);
   }
-  update(npcs:readonly NPC[],viewer:Point,time:number,dt:number,battery=false,camera?:T.Camera,neutralManualHigh=false,neutralSoloScope=true,neutralPairQuality=true,neutralAuto:AutoNeutralState='off',paving?:PavingSource){
+  update(npcs:readonly NPC[],viewer:Point,time:number,dt:number,battery=false,camera?:T.Camera,neutralManualHigh=false,neutralSoloScope=true,neutralPairQuality=true,neutralAuto:AutoNeutralState='off',paving?:PavingSource,reserved?:ReadonlySet<string>){
     if(this.dead)return;
     this.paving=neutralSoloScope?paving:undefined;
     // Pausing at High is not a quality downgrade. The explicit renderer
@@ -342,19 +342,31 @@ export class SharedHumans {
       this.remove(id);
     }
     if(!this.neutralPairBudget)this.closeSecondNeutralDetail();
+    // Keep the original sources available for the styled march companions.
+    // An ordinary local pedestrian must borrow a different face, including
+    // during the first frame of a district handoff or a failed asset load.
+    const poolForCity=reserved?.size?this.cast.filter(a=>!reserved.has(a.id)):this.cast;
     for(const n of selected){
       const role=actorRole(n.kind);
       const royale=n.kind==='royale-opponent';
       let asset=royale?(ROYALE_CATALOGUE.find(a=>a.id===n.avatarId)??ROYALE_HUMANS[stableActorHash(n.id)%ROYALE_HUMANS.length]):n.kind==='civilian'||n.kind==='dealer'||n.kind==='gang'
         ? this.cast.find(a=>a.id===`tirana-citizen-${stableActorHash(n.id)%8}`)||chooseSharedHuman(n,available)
         : chooseSharedHuman(n,available);
+      if(!royale&&reserved?.size){
+        const previous=this.actors.get(n.id);
+        if(previous&&reserved.has(previous.asset))this.remove(n.id);
+        if(reserved.has(asset.id)){
+          const id='tirana-citizen-'+(4+stableActorHash(n.id)%4);
+          asset=poolForCity.find(a=>a.id===id)??chooseSharedHuman(n,poolForCity);
+        }
+      }
       const requestedVisualAssetId=asset.id;
       this.request(asset);
       const shown=this.actors.get(n.id);
       // Keep a loaded actor during a slow request, but allow the requested
       // original to replace a temporary fallback as soon as it is available.
       if(!this.sources.has(asset.url)){
-        const pool=royale?ROYALE_CATALOGUE:this.cast;
+        const pool=royale?ROYALE_CATALOGUE:poolForCity;
         const fallback=shown&&shown.role===role?pool.find(a=>a.id===shown.asset):undefined;
         if(fallback)asset=fallback;
         else if(this.failed.has(asset.url))asset=pool.find(a=>a.url.startsWith('/')&&a.roles.includes(role)&&this.sources.has(a.url))||asset;

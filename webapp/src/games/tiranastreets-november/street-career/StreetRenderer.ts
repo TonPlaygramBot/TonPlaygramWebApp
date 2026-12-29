@@ -2,7 +2,7 @@ import {FireEngine} from './city/FireEngine';
 import {attachAvatarHead} from '../../shared/avatarScanner/gameAdapter';
 import {avatarScope} from '../../shared/avatarScanner/storage';
 import {frameIncomingRound} from './city/rubberRoundPresentation.mjs';
-import {VenueMediaGroup} from './city/VenueMediaGroup';
+import {VenueMediaGroup,venueMediaRoles} from './city/VenueMediaGroup';
 import {NeutralVenueVisit} from './city/NeutralVenueGuest';
 import {SquareCivicCast} from './city/SquareCivicCast';
 import {squareCivicCastPlan,squareCastAnchors,squareCastAllowed,squareCastBudget,type CivicCastGroup} from './city/squareCivicCastPolicy.mjs';
@@ -108,6 +108,8 @@ export class StreetRenderer extends CityRenderer {
   private mediaGroup?:VenueMediaGroup;
   private readonly reduceMotion=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
   marchPose?:MarchPose;
+  marchGuestIds?:ReadonlySet<string>;
+  marchCitizenAssets?:ReadonlySet<string>;
   incomingRound:ReturnType<typeof import('../revolucion/supportKart.mjs').rubberFocus> = null;
   get calmRoundView() { return !!this.reduceMotion?.matches || this.settings.shake===0; }
   private vehicleTransfer?:ReturnType<typeof sampleVehicleTransfer>;
@@ -673,7 +675,8 @@ export class StreetRenderer extends CityRenderer {
         state.mode==='solo'&&state.phase==='active'&&dt>0&&!lobby&&!replay&&this.qualitySetting==='high'&&this.quality==='high',
         state.mode==='solo',
         this.qualitySetting==='high'&&this.quality==='high',autoState,
-        this.careerDetail && state.mode==='solo' && !lobby && !replay && !this.royaleInsertion ? this : undefined
+        this.careerDetail && state.mode==='solo' && !lobby && !replay && !this.royaleInsertion ? this : undefined,
+        state.mode==='solo'?this.marchCitizenAssets:undefined
       );
     // The fictional civic cast is a separate, read-only presentation layer
     // inside the existing city square. Never attach likenesses to actors in
@@ -700,7 +703,7 @@ export class StreetRenderer extends CityRenderer {
       }
       const clear=(a:{x:number;y:number;z:number})=>!state.npcs.some(n=>Math.hypot(n.x-a.x,n.z-a.z)<1.4)&&
         !state.traffic.some(c=>Math.hypot(c.x-a.x,c.z-a.z)<2.5)&&Math.hypot(p.x-a.x,p.z-a.z)>.8;
-      this.squareCivicCast?.update(permitted,squareBudget,p,squareSim.world,groundHeight,clear,state.elapsed,!!this.reduceMotion?.matches);
+      this.squareCivicCast?.update(permitted,squareBudget,p,squareSim.world,groundHeight,clear,state.elapsed,!!this.reduceMotion?.matches,this.marchGuestIds);
     }else if(this.squareCivicCast){
       this.squareCivicCast.dispose();this.squareCivicCast=undefined;
     }
@@ -727,10 +730,12 @@ export class StreetRenderer extends CityRenderer {
         this.scene.add(this.venueGuest.group);
       }
       const anchors=permitted&&sim&&this.venueGuest?guestAnchors(sim.world,groundHeight,this.venueGuest.count,clear):null;
-      this.venueGuest?.update(permitted,anchors,state?.elapsed||0,!!this.reduceMotion?.matches);
+      const claimed=this.venueGuest?.ids.some(id=>this.marchGuestIds?.has(id));
+      this.venueGuest?.update(permitted&&!claimed,anchors,state?.elapsed||0,!!this.reduceMotion?.matches);
       // Keep the leisure group entirely outside encounters, targets and
       // network state. Each companion needs their own clear patch of paving.
-      if(this.venueGuest?.meetsFriends && this.venueGuest.group.visible && sim && state && p){
+      if(this.venueGuest?.meetsFriends && this.venueGuest.group.visible && sim && state && p &&
+        !venueMediaRoles.some(role=>this.marchGuestIds?.has(role.id))){
         if(!this.mediaGroup){
           this.mediaGroup=new VenueMediaGroup();
           this.scene.add(this.mediaGroup.group);
