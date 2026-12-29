@@ -132,6 +132,23 @@ test('inspects built chunks and expands the known Drei provider only when bundle
   assert.equal(withoutProvider.assets.length, 0);
 });
 
+test('leaves only the exact consent-gated SDK out of the frozen source and build inventories', async t => {
+  const code = [
+    'const SDK_URL = "https://yoszi.com/sdk.js";',
+    'const script = "https://yoszi.com/other.js";',
+    'const asset = "https://yoszi.com/image.png";',
+    'const other = "https://example.com/sdk.js";'
+  ].join('\n');
+  const options = await fixture(t, {
+    'webapp/src/Ad.jsx': code,
+    'webapp/dist/assets/main.js': code
+  });
+  const expected = ['https://example.com/sdk.js', 'https://yoszi.com/image.png', 'https://yoszi.com/other.js'];
+  for (const entries of [await collectStaticExternalAssets(options), (await collectBuiltExternalAssetInventory(options)).assets]) {
+    assert.deepEqual(entries.map(asset => asset.url).sort(), expected);
+  }
+});
+
 test('includes first-party TonConnect UI assets without bulk importing the live third-party wallet registry', async t => {
   const options = await fixture(t, {
     'webapp/src/app.jsx': 'import { TonConnectUIProvider } from "@tonconnect/ui-react";const game="https://cdn.example.com/game-texture.png";',
