@@ -1,4 +1,5 @@
 // @vitest-environment node
+import {StreetCovers,fittedCover} from './StreetCovers';
 import {expect,it} from 'vitest';
 import * as T from 'three';
 import {careerRepairEligible,applyStreetWeathering,UrbanRoadCells} from './UrbanRoadCells';
@@ -84,3 +85,42 @@ it('shares the shutter profile in the two existing batches with default-off cach
   maps.dispose();
  }
 });
+
+it('keeps cover rims on supported asphalt after junction cuts, streams one batch and releases it',()=>{
+ const p=[0,0,3,100,0,3,100,0,-3,0,0,-3];
+ const strip={positions:p,indices:[0,1,2,0,2,3]};
+ const road={a:[0,0],b:[100,0],w:6};
+ expect(fittedCover(road,strip,0)?.x).toBeCloseTo(42);
+ expect(fittedCover({...road,bridge:true},strip,0)).toBeUndefined();
+ expect(fittedCover(road,strip,6)).toBeUndefined();
+ p[3]=p[6]=42.25;
+ expect(fittedCover(road,strip,0)).toBeUndefined();
+ const group=new T.Group(),owner=new T.Group(),covers=new StreetCovers(group);
+ const sites=Array.from({length:30},(_,i)=>({x:i*2-30,z:0,yaw:0}));
+ covers.add(owner,sites);covers.add(owner,sites);
+ covers.update({x:300,z:0},false);expect(group.children.length).toBe(0);
+ covers.update({x:0,z:0},true);
+ const batch=group.children[0] as T.InstancedMesh;
+ expect(batch.count).toBe(10);
+ covers.update({x:0,z:0},false);expect(batch.count).toBe(24);
+ covers.remove(owner);covers.update({x:0,z:0},false);expect(batch.visible).toBe(false);
+ let released=0;
+ batch.geometry.addEventListener('dispose',()=>released++);
+ covers.dispose();covers.dispose();
+ expect(group.children.length).toBe(0);expect(released).toBe(1);
+});
+
+it('streams the actual Career road district near Skënderbej with covers attached to loaded strips',()=>{
+ const layer=new UrbanRoadCells(false,true,undefined,true);
+ const district=layer['districts'].find(d=>d.key==='0:0')!;
+ layer['selectedDistricts'].add(district);
+ for(const step of layer['buildDistrict'](district))void step;
+ const covers=layer['covers']!;
+ const placed=covers['owners'].get(district.root!)!;
+ expect(placed?.length).toBeGreaterThan(0);
+ covers.update(placed[0],false);
+ expect(layer.group.getObjectByName('Career · cast iron street kit')?.visible).toBe(true);
+ layer['releaseDistrict'](district);
+ expect(covers['owners'].size).toBe(0);
+ layer.dispose();
+},120000);

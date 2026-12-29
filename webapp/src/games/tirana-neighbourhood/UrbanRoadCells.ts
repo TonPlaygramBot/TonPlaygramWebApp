@@ -5,6 +5,7 @@ import {SidewalkTreeSoil,isTreeSoilPavement} from './sidewalkTreeSoil';
 import {DURRES_RETAIL_SURFACE_WEIGHT_GLSL} from './durresRetailFinish';
 import {reviewedBridgePavingFor} from '../tirana-environment/reviewedBridgePaving.mjs';
 import {squarePathContact,SQUARE_CONTACT_PATH_Y,SQUARE_CONTACT_PATH_DETAIL_Y} from '../tirana-environment/squarePavingContact';
+import {StreetCovers,fittedCover} from './StreetCovers';
 import {CrossingSlopes,CurbBatch,CURB_STYLE,PATH_LEVEL,ROAD_LEVEL} from './sidewalkLevels';
 import {SIDEWALK_HEIGHT} from '../tiranastreets/shared/streetLayout.mjs';
 import {coversCrossing,STREET_DETAILS} from '../tirana-street-detail/sharedRoadDetails.mjs';
@@ -683,6 +684,8 @@ export class UrbanRoadCells {
   if(!this.dead)this.closeRange.value=closeStreetRange(preset);
  }
  readonly exposure=new RoadExposure();
+ private covers?:StreetCovers;
+ private coverRoads?:WeakSet<Road>;
  private asphalt=new T.MeshStandardMaterial({color:0x777b78,roughness:URBAN_ASPHALT.roughness,metalness:URBAN_ASPHALT.metalness});
  get aerialLightingSurface(){return this.asphalt;}
  private pavement=new T.MeshStandardMaterial({color:0xb5afa3,roughness:.92});
@@ -698,7 +701,11 @@ export class UrbanRoadCells {
   // Index source records only. Tessellating every road in the region here used
   // hundreds of MB before the loading UI could paint on a phone.
   const districts=new Map<string,District>();
+  if(careerDetail){this.covers=new StreetCovers(this.group);this.coverRoads=new WeakSet();}
+  let ordinal=-1;
   for(const r of WORLD.roads){
+   ordinal++;
+   if(this.coverRoads&&ordinal%11===0&&!r.walk&&!r.bridge)this.coverRoads.add(r);
    if(r.tunnel||!Number.isFinite(r.w)||r.w<=0)continue;
    const key=districtKey(r);
    if(!districts.has(key))districts.set(key,{key,roads:[],used:0,bounds:[Infinity,Infinity,-Infinity,-Infinity]});
@@ -801,6 +808,7 @@ export class UrbanRoadCells {
   this.opening=undefined;
  }
  private *buildDistrict(d:District):Generator<void,void>{
+  const covers:{x:number;z:number;yaw:number}[]=[];
   const root=new T.Group();root.name=`Complete road surfaces ${d.key}`;
   // White edge lines arrive before the road stream. Partition only the
   // viewer's nearest blocks, freezing the anchor for this job. Keep the
@@ -871,6 +879,10 @@ export class UrbanRoadCells {
         cutJunctionStrip(batch,firstIndex,masks,y,packedStyle,lateral);
         compactStreetIndices(batch,firstIndex);
        }
+       if((packedStyle&REPAIR)&&this.coverRoads?.has(record)){
+        const cover=fittedCover(record,batch,firstIndex);
+        if(cover)covers.push(cover);
+       }
        // Flush the district's indexed batch before another strip.
        if(batch.positions.length>=4096*3){yield* publish(batch,!!r.walk);yield;}
       }else for(let i=1;i<ring.length-1;i++){
@@ -892,6 +904,7 @@ export class UrbanRoadCells {
     if(priority&&!root.parent)this.group.add(root);
     yield;
    }
+   this.covers?.add(root,covers);
    d.root=root;root.visible=this.selectedDistricts.has(d);if(!root.parent)this.group.add(root);this.districtCache.add(d);this.trimDistrictCache();
   }finally{if(d.root!==root)this.releaseDistrictRoot(root);}
  }
@@ -921,7 +934,7 @@ export class UrbanRoadCells {
   const stale=[...this.districtCache].filter(d=>!this.selectedDistricts.has(d)).sort((a,b)=>a.used-b.used);
   while(this.districtCache.size>DISTRICT_CACHE&&stale.length)this.releaseDistrict(stale.shift()!);
  }
- private releaseDistrictRoot(root:T.Group){root.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});root.clear();root.removeFromParent();}
+ private releaseDistrictRoot(root:T.Group){this.covers?.remove(root);root.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});root.clear();root.removeFromParent();}
  private releaseDistrict(d:District){if(d.root)this.releaseDistrictRoot(d.root);d.root=undefined;this.districtCache.delete(d);}
  private *buildRoad(cell:Cell):Generator<void,void>{
   const root=new T.Group();root.name=`Pavement detail ${cell.key}`;
@@ -1031,11 +1044,12 @@ export class UrbanRoadCells {
    while(this.cache.size>(battery?CITY_CACHE.battery:CITY_CACHE.high)&&stale.length)this.release(stale.shift()!);
   }
   if(this.opening?.district.root)this.releaseOpening();
+  this.covers?.update(viewer,battery);
   const loadedDistricts=[...this.selectedDistricts].filter(d=>d.root).length;
   this.group.userData={cachedCells:this.cache.size,pendingJobs:this.jobs.length,
    cachedDistricts:this.districtCache.size,loadedDistricts,pendingDistricts:this.selectedDistricts.size-loadedDistricts,
    ready:loadedDistricts===this.selectedDistricts.size,radius:SURFACE_RADIUS};
  }
  private release(c:Cell){this.treeSoil?.evict(c.key);c.root?.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});c.root?.removeFromParent();c.root=undefined;c.paving=undefined;this.cache.delete(c);}
- dispose(){if(this.dead)return;this.dead=true;this.closeRange.value=0;this.pathAsphaltScan.ready.value=0;this.pathAsphaltScan.map.value=this.pathAsphaltScan.normalMap.value=this.pathAsphaltScan.roughnessMap.value=null;this.treeSoil?.dispose();this.treeSoil=undefined;this.pavingPanels=undefined;this.releaseOpening();this.districtJobs.dispose();this.jobs.dispose();this.slopes=undefined;this.materials.dispose();for(const d of this.districtCache)this.releaseDistrict(d);this.districts=[];this.selectedDistricts.clear();for(const c of this.cache)this.release(c);this.asphalt.dispose();this.pavement.dispose();this.group.clear();this.group.removeFromParent();}
+ dispose(){if(this.dead)return;this.dead=true;this.covers?.dispose();this.closeRange.value=0;this.pathAsphaltScan.ready.value=0;this.pathAsphaltScan.map.value=this.pathAsphaltScan.normalMap.value=this.pathAsphaltScan.roughnessMap.value=null;this.treeSoil?.dispose();this.treeSoil=undefined;this.pavingPanels=undefined;this.releaseOpening();this.districtJobs.dispose();this.jobs.dispose();this.slopes=undefined;this.materials.dispose();for(const d of this.districtCache)this.releaseDistrict(d);this.districts=[];this.selectedDistricts.clear();for(const c of this.cache)this.release(c);this.asphalt.dispose();this.pavement.dispose();this.group.clear();this.group.removeFromParent();}
 }
