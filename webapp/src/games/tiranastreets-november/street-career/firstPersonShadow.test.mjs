@@ -68,3 +68,47 @@ for (const grouped of [false, true]) {
     assert.equal(dispose.mock.callCount(), 1);
   });
 }
+
+test('packed Career weights preserve the cutoff and borrow only the vertex buffers', () => {
+  const {actor, mesh, geometry} = makeSkin(false);
+  const joints = new Uint8Array(48), weights = new Uint8Array(48);
+  for (let k = 0; k < 48; k += 4) {
+    joints[k] = joints[k+2] = 1;
+    weights[k] = 70;
+    weights[k+2] = k === 0 ? 7 : 6;
+    weights[k+1] = 255 - weights[k] - weights[k+2];
+  }
+  geometry.setAttribute('skinIndex', new T.Uint8BufferAttribute(joints, 4));
+  geometry.setAttribute('skinWeight', new T.Uint8BufferAttribute(weights, 4, true));
+  geometry.setIndex(Array.from({length: 12}, (_, i) => i));
+  const release = maskHead(actor), active = mesh.geometry;
+  assert.equal(active.drawRange.count, 9);
+  assert.deepEqual([...active.index.array.slice(0, 9)], [3,4,5,6,7,8,9,10,11]);
+  assert.notEqual(active.index, geometry.index);
+  const position = geometry.attributes.position;
+  assert.equal(active.attributes.position, position);
+  let disposed = 0;
+  active.addEventListener('dispose', () => {
+    assert.deepEqual(active.attributes, {});
+    disposed++;
+  });
+  release();
+  assert.equal(disposed, 1);
+  assert.equal(mesh.geometry, geometry);
+  assert.equal(geometry.attributes.position, position);
+  assert.deepEqual([...geometry.index.array], Array.from({length: 12}, (_, i) => i));
+});
+
+test('a separate hand mesh keeps its geometry and restores its culling flags', () => {
+  const {actor, mesh, geometry} = makeSkin(false);
+  geometry.attributes.skinIndex.array.fill(0);
+  const dispose = mock.method(geometry, 'dispose');
+  const release = maskHead(actor);
+  assert.equal(mesh.geometry, geometry);
+  assert.equal(mesh.frustumCulled, false);
+  assert.equal(mesh.castShadow, true);
+  release();
+  assert.equal(mesh.frustumCulled, true);
+  assert.equal(mesh.castShadow, false);
+  assert.equal(dispose.mock.callCount(), 0);
+});

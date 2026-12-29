@@ -316,7 +316,11 @@ export class StreetRenderer extends CityRenderer {
     this.bodyRig.update(actor, march?{...p,weapon:'',speed:escort?.speed??retreat?.speed??p.speed,
       x:step ? step.x : p.x,z:step ? step.z : p.z}:p,
       march?{...pose,yaw,y:pose.y+(step ? escort.rise : 0),guard:march.guard}:pose, state.elapsed, dt, transfer?.car??car,
-      firstPerson,undefined,glide?chute:undefined,state.mode==='royale-local-3d',this.royalePickupTimes.get(state),undefined,march);
+      firstPerson,undefined,glide?chute:undefined,state.mode==='royale-local-3d',this.royalePickupTimes.get(state),undefined,march,
+      // setEyeView commits the final mask after frameIncomingRound tests
+      // clearance. Never cut and restore the same skin twice per frame.
+      !!(firstPerson && march && this.incomingRound && state.mode==='solo' &&
+        this.firstPerson && !sim.flight.current && !this.calmRoundView));
     if(transfer&&actor.importedRig)poseVehicleTransfer(actor.group,actor.importedRig.bones,transfer,
       {x:p.x,y:pose.y,z:p.z},pose.yaw);
     const sight=streetOpticalView(p,sim.body,sim.access,!!car);
