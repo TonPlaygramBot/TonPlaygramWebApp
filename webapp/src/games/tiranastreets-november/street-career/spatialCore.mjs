@@ -339,15 +339,25 @@ export class StreetWorld {
           kind = 'wall';
         }
       }
+    // A rotated footprint fits inside this square at every heading.
+    // Use live centres in fleet order (including teleports and tie hits).
+    // Most camera/body rays are only a few metres long. Reject distant
+    // vehicles before sampling the terrain or constructing local ray boxes.
+    const minX = Math.min(a.x, end.x), maxX = Math.max(a.x, end.x),
+      minZ = Math.min(a.z, end.z), maxZ = Math.max(a.z, end.z);
     for (const car of cars) {
       if (car.id === ignoreCar) continue;
-      const size=vehicleSize(car);
+      const size = vehicleSize(car);
+      const reach = (size.width + size.length) * .5 + 1e-6;
+      if (car.x < minX - reach || car.x > maxX + reach ||
+          car.z < minZ - reach || car.z > maxZ + reach) continue;
       const c = Math.cos(car.heading),
         s = Math.sin(car.heading),
         x = a.x - car.x,
-        z = a.z - car.z;
+        z = a.z - car.z,
+        ground = groundHeight(car.x, car.z);
       const t = rayBox(
-        { x: x * c - z * s, y: a.y-groundHeight(car.x,car.z), z: x * s + z * c },
+        { x: x * c - z * s, y: a.y-ground, z: x * s + z * c },
         { x: d.x * c - d.z * s, y: d.y, z: d.x * s + d.z * c },
         {
           min: { x: -size.width/2, y: 0, z: -size.length/2 },
@@ -360,7 +370,7 @@ export class StreetWorld {
         objectId = car.id;
         kind = 'car';
         const p=pointAlong(a,d,t),px=(p.x-car.x)*c-(p.z-car.z)*s,pz=(p.x-car.x)*s+(p.z-car.z)*c;
-        const py=p.y-groundHeight(car.x,car.z),height=car.model==='tirana-bus'?3.5:1.5;
+        const py=p.y-ground,height=car.model==='tirana-bus'?3.5:1.5;
         const faces=[{gap:Math.abs(Math.abs(px)-size.width/2),x:Math.sign(px),y:0,z:0},
           {gap:Math.min(Math.abs(py),Math.abs(py-height)),x:0,y:py>height/2?1:-1,z:0},
           {gap:Math.abs(Math.abs(pz)-size.length/2),x:0,y:0,z:Math.sign(pz)}];

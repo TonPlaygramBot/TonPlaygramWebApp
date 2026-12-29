@@ -13,6 +13,7 @@ export class ThrowableSimulation {
     sim.event('throw',{weapon:weapon.id});
   }
   step(dt){
+    if (!this.items.length) return;
     const sim=this.sim,cars=sim.cars();
     for(const item of this.items){
       item.age+=dt;const to={x:item.x+item.vx*dt,y:item.y+item.vy*dt-4.9*dt*dt,z:item.z+item.vz*dt};
