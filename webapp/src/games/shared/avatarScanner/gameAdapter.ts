@@ -1,10 +1,10 @@
 import {
   Box3, BufferGeometry, Color, Float32BufferAttribute, Group, MathUtils,
-  Matrix4, Mesh, MeshStandardMaterial, Vector3
+  Matrix4, Mesh, MeshStandardMaterial, SkinnedMesh, Uint16BufferAttribute, Vector3
 } from 'three'
-import { neckSetbackFactor } from './neckWrap'
+import { neckDepthAt, neckSetbackFactor } from './neckWrap'
 import type { NeckFit } from './outline'
-import type { Object3D, SkinnedMesh } from 'three'
+import type { Object3D } from 'three'
 
 export interface AvatarMount {
   readonly group: Group
@@ -14,6 +14,10 @@ export interface AvatarMount {
   detach(): void
 }
 
+type CollarRing = [y:number, z:number, rx:number, rz:number, frontDrop:number]
+type BodyRing = [...CollarRing, neckWeight:number, headWeight:number]
+type CollarBinding = { skin: SkinnedMesh; joint: number; bind: Matrix4 }
+
 type HeadProfile = {
   bones: number
   joint: number
@@ -21,20 +25,21 @@ type HeadProfile = {
   eyeHeight: number
   // Material, vertex count and index count for every part replaced together.
   parts: readonly [string, number, number][]
-  collar: readonly number[][]
+  collar: readonly BodyRing[]
 }
 
 // Measured in each authored bind pose. Collar rows in millimetres give height,
-// centre depth, two radii and front drop. Each collar overlaps the upper body
-// and the scanned jaw as the neck turns.
+// centre depth, two radii and front drop. The last two values blend the
+// neck and head joints, leaving the remainder on the upper chest. Turi’s
+// high collar follows the head earlier than the two lower shirt openings.
 const profiles: Record<string, HeadProfile> = {
   turi: {
     bones: 66, joint: 5, pivot: [.00342, 1.48885, -.03815], eyeHeight: 1.59785,
     parts: [['Turi multi-view head', 130154, 288306]],
     collar: [
-      [1450, -40, 66, 64, 11], [1474, -38, 81, 77, 14],
-      [1483, -37, 75, 71, 13], [1505, -34, 61, 62, 9],
-      [1534, -30, 55, 57, 5], [1560, -25, 45, 49, 0]
+      [1450, -40, 66, 64, 11, 0, 0], [1474, -38, 81, 77, 14, .25, .55],
+      [1483, -37, 75, 71, 13, .16, .82], [1505, -34, 61, 62, 9, .06, .94],
+      [1534, -30, 55, 57, 5, 0, 1], [1560, -25, 45, 49, 0, 0, 1]
     ]
   },
   'rpm-current': {
@@ -44,16 +49,16 @@ const profiles: Record<string, HeadProfile> = {
       ['Wolf3D_Teeth', 84, 300], ['Wolf3D_Beard', 143, 708], ['Wolf3D_Headwear', 1486, 7494]
     ],
     collar: [
-      [1504, -31, 64, 65, 10], [1540, -25, 63, 64, 8],
-      [1584, -9, 53, 57, 4], [1635, 6, 51, 55, 0], [1684, 15, 44, 51, 0]
+      [1504, -31, 64, 65, 10, 0, 0], [1540, -25, 63, 64, 8, .6, 0],
+      [1584, -9, 53, 57, 4, .8, .1], [1635, 6, 51, 55, 0, .1, .9], [1684, 15, 44, 51, 0, 0, 1]
     ]
   },
   operator: {
     bones: 62, joint: 7, pivot: [-.00034, 1.58726, .04308], eyeHeight: 1.69668,
     parts: [['Skin', 886, 1344], ['Eyebrows', 48, 72], ['Hair', 3920, 5880], ['Eye', 48, 72]],
     collar: [
-      [1498, 45, 59, 60, 8], [1530, 45, 61, 63, 6],
-      [1570, 46, 54, 56, 5], [1613, 48, 51, 53, 3], [1658, 50, 44, 50, 0]
+      [1498, 45, 59, 60, 8, 0, 0], [1530, 45, 61, 63, 6, .62, .06],
+      [1570, 46, 54, 56, 5, .55, .4], [1613, 48, 51, 53, 3, .15, .85], [1658, 50, 44, 50, 0, 0, 1]
     ]
   }
 }
@@ -68,6 +73,13 @@ function headFit(skin: SkinnedMesh, avatar: Group, profile: HeadProfile) {
   if (bones.length !== profile.bones || boneInverses.length !== profile.bones || !bone?.isBone ||
       !inv || jointName(bone) !== 'head' || jointName(bone.parent) !== 'neck' ||
       bone.parent !== bones[profile.joint - 1]) return null
+  const chest = bones[profile.joint - 2]
+  if (!chest?.isBone || bone.parent?.parent !== chest ||
+      jointName(chest) !== (profile === profiles.operator ? 'chest' : 'spine2')) return null
+  for (const i of [profile.joint - 2, profile.joint - 1]) {
+    const inverse = boneInverses[i]
+    if (!inverse || !inverse.elements.every(Number.isFinite) || !inverse.determinant()) return null
+  }
   if (profile === profiles.turi && !bone.children.some(c => jointName(c) === 'headfront')) return null
 
   // The original head is authored in metres, facing forward. Convert into joint
@@ -95,12 +107,16 @@ function headFit(skin: SkinnedMesh, avatar: Group, profile: HeadProfile) {
         Math.abs(box.getCenter(p).x) < .06 && Math.abs(p.z) < .09)) return null
   const scale = MathUtils.clamp((target.x / size.x + target.z / size.z) * .5, .90, 1.10)
   center.y = profile.eyeHeight
-  const fit = toJoint.multiply(new Matrix4().makeTranslation(center.x, center.y, center.z))
-    .scale(new Vector3(scale, scale, scale))
-  return { bone, fit, center, scale }
+  const inBody = new Matrix4().makeTranslation(center.x, center.y, center.z).scale(new Vector3(scale, scale, scale))
+  const fit = toJoint.multiply(inBody)
+  // The neck vertices use the same eye-relative coordinates as the rigid head.
+  // Bind through the authored mesh, also when mounting mid-animation.
+  const binding = { skin, joint: profile.joint, bind: skin.bindMatrix.clone().multiply(inBody) }
+  return { bone, fit, center, scale, binding }
 }
 
-function collarFor(avatar: Group, center: Vector3, scale: number, rows: HeadProfile['collar']) {
+function collarFor(avatar: Group, center: Vector3, scale: number,
+  rows: readonly (CollarRing | BodyRing)[], binding?: CollarBinding) {
   const ear = avatar.getObjectByName('Ear_L') as Mesh | undefined
   const tint = ear?.geometry?.getAttribute('color')
   if (!tint?.count || !avatar.getObjectByName('HeadGeometry') || avatar.getObjectByName('NeckJoin')) return
@@ -127,20 +143,24 @@ function collarFor(avatar: Group, center: Vector3, scale: number, rows: HeadProf
   const rings = wrap ? rows.flatMap((row,j) => j === rows.length-1 ? [row] : [row,
     ...[1/3,2/3].map(t => row.map((v,k) => MathUtils.lerp(v, rows[j+1][k], t)))
   ]) : rows
+  const joints: number[] = [], weights: number[] = []
   const col = new Color(), below = new Color()
-  for (const [j, [y, z, rx, rz, slope]] of rings.entries()) {
+  for (const [j, [y, z, rx, rz, slope, neck, head]] of rings.entries()) {
     const f = j / (rings.length-1)
     // Fix both ends inside the authored shoulder and jaw sockets.
     const lower = f < .5 ? 2 : 1
     const fraction = f < .5 ? f*2 : f*2-1
     const width = widths ? MathUtils.lerp(widths[lower],widths[lower-1],fraction) : observed ? fit.width : 1
-    const radius = 1 + (width-1)*Math.sin(Math.PI*f)
-    const depthScale = depth === null ? Math.sqrt(radius) : 1 + (depth-1)*Math.sin(Math.PI*f)
+    const taper = Math.sin(Math.PI*f)
+    const radius = 1 + (width-1)*taper
     const tone = bands && bands[lower].clone().lerp(bands[lower-1],fraction)
     for (let i = 0; i < sides; i++) {
       const t = i * Math.PI * 2 / sides
       const c = Math.cos(t)
       const localHeight = (y - slope*c - center.y*1000)/scale
+      // A sloping ring crosses the profile at different heights front and back.
+      const depthScale = depth === null ? Math.sqrt(radius) :
+        1 + (neckDepthAt(fit?.depthContour, depth, localHeight)-1)*taper
       // Keep the bind-pose attachment rings fixed. Offset the exposed
       // rings in scanned head millimetres, independent of body scale.
       const shift = setback * neckSetbackFactor(localHeight) * MathUtils.smoothstep(Math.min(f,1-f),0,.32)
@@ -173,6 +193,11 @@ function collarFor(avatar: Group, center: Vector3, scale: number, rows: HeadProf
       pos.push((rx * radius * .001 * Math.sin(t) - center.x) / scale,
         localHeight * .001,
         ((z + rz * depthScale * c - nape) * .001 - center.z) / scale - shift*.001)
+      if (binding) {
+        const h = binding.joint
+        joints.push(h - 2, h - 1, h, 0)
+        weights.push(Math.max(0, 1 - neck - head), neck, head, 0)
+      }
       const a = j * sides + i, b = j * sides + (i + 1) % sides
       if (j) indices.push(a - sides, b - sides, a, b - sides, b, a)
     }
@@ -182,7 +207,14 @@ function collarFor(avatar: Group, center: Vector3, scale: number, rows: HeadProf
   g.setIndex(indices)
   g.computeVertexNormals()
   if (bands) g.setAttribute('color', new Float32BufferAttribute(colors, 3))
-  const join = new Mesh(g, new MeshStandardMaterial({ color: bands ? 0xffffff : skin, vertexColors: !!bands, roughness: .91 }))
+  const material = new MeshStandardMaterial({ color: bands ? 0xffffff : skin, vertexColors: !!bands, roughness: .91 })
+  const join = binding ? new SkinnedMesh(g, material) : new Mesh(g, material)
+  if (binding && join instanceof SkinnedMesh) {
+    g.setAttribute('skinIndex', new Uint16BufferAttribute(joints, 4))
+    g.setAttribute('skinWeight', new Float32BufferAttribute(weights, 4))
+    // Reuse only the actor's own skeleton. Never recalculate its inverses.
+    join.bind(binding.skin.skeleton, binding.bind)
+  }
   join.name = 'NeckJoin'
   avatar.add(join)
   return () => {
@@ -257,7 +289,7 @@ export function attachAvatarHead(
   if (!mount) return null
 
   group.name = 'TonPlayGram personal head'
-  const freeCollar = collarFor(group, mount.center, mount.scale, profile.collar)
+  const freeCollar = collarFor(group, mount.center, mount.scale, profile.collar, mount.binding)
   group.traverse(node => {
     if ((node as Mesh).isMesh) {
       node.castShadow = skin.castShadow

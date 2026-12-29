@@ -135,3 +135,27 @@ test('missing views, a jaw mask, hair, clothing or one isolated skin patch prese
  const patch=view(0,(x,down)=>Math.abs(x)<3&&Math.abs(down-104)<3?skin:undefined)
  expect(wrapNeck(fit,[patch],skin)).toBeUndefined()
 })
+
+test('taper comes from skin on both sides at distinct heights, not a single crop or a sparse saved contour',async()=>{
+ const {neckDepthAt}=await import('./neckWrap')
+ function taper(yaw:number){
+  const v=view(yaw,()=>skin)
+  const {x,sx,y,sy,u}=v
+  v.frame.span=(_,py)=>{
+   const down=(py-y)/sy
+   const cx=x-17*sx*u.z,r=sx*Math.hypot(55*u.x,(55+(down-102)*.21)*u.z)
+   return {l:cx-r,r:cx+r,width:2*r}
+  }
+  return v
+ }
+ const a=taper(51),b=taper(-47)
+ const both=wrapNeck(fit,[a,b],skin)!
+ expect(both.depthContour).toHaveLength(3)
+ const at=(height:number)=>neckDepthAt(both.depthContour,both.depth,height)
+ expect(at(-118)-at(-86)).toBeGreaterThan(.05)
+ expect(at(-97)).toBeGreaterThan(at(-90))
+ expect(at(-108)).toBeGreaterThan(at(-97))
+ expect(wrapNeck(fit,[a,a],skin)?.depthContour).toBeUndefined()
+ expect(neckDepthAt(new Array(3),1,-119)).toBe(1)
+ expect(neckDepthAt([.98,4,1],1,-92)).toBe(1)
+})

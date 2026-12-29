@@ -25,6 +25,16 @@ export function neckSetbackFactor(y:number){
  return smoothstep(y,-153,-110)*(1-smoothstep(y,-82,-46))
 }
 
+// Three skin-only observations along the exposed neck, in millimetres below
+// the eye line. Keep old scans and invalid optional GLB extras on the scalar fit.
+const levels=[86,102,118]
+export function neckDepthAt(contour:number[]|undefined,depth:number,y:number){
+ if(!Array.isArray(contour)||contour.length!==3||
+    contour.findIndex(v=>!Number.isFinite(v)||v<.84||v>1.16)!==-1)return depth
+ const t=clamp((-y-levels[0])/16,0,2),k=Math.min(1,Math.floor(t))
+ return lerp(contour[k],contour[k+1],smoothstep(t-k,0,1))
+}
+
 function widthAt(fit:NeckFit,y:number){
  const t=clamp((-y-82)/29,0,2),k=Math.min(1,Math.floor(t))
  return lerp(fit.contour[k],fit.contour[k+1],t-k)
@@ -36,7 +46,8 @@ function profile(v:RegisteredView,fit:NeckFit,skin:number[]){
  if(!v.face||Math.abs(v.w.x)<.32||v.v.y<.75)return
  const sign=Math.sign(v.w.x),ux=v.w.z/v.v.y,uz=Math.abs(v.w.x)/v.v.y
  const edges:{rx:number,edge:number}[]=[],centers:number[]=[]
- for(let h=-82;h>=-110;h-=2){
+ const bands:number[][]=levels.map(()=>[])
+ for(let h=-82;h>=-124;h-=2){
   const cx=v.x+v.sx*(v.u.y*h-17*v.u.z)
   const y=v.y-v.sy*(v.v.y*h-17*v.v.z)
   const span=v.frame.span(cx,y)
@@ -45,9 +56,16 @@ function profile(v:RegisteredView,fit:NeckFit,skin:number[]){
   if(!read(v,near-sign*5*v.sx,y,skin))continue
   const edge=sign*(near-cx)/v.sx,rx=55*widthAt(fit,h)*ux
   if(edge<Math.hypot(rx,35*uz)||edge>Math.hypot(rx,78*uz)+16*uz)continue
-  edges.push({rx,edge})
+  if(h>=-110)edges.push({rx,edge})
   if(read(v,far+sign*5*v.sx,y,skin)){
-   centers.push(sign*((near+far)/2-cx)/(v.sx*uz))
+   if(h>=-110)centers.push(sign*((near+far)/2-cx)/(v.sx*uz))
+   // Full span cancels translation of the model in this view. No extrapolation
+   // from a single edge when a chin or the shoulder hides the other one.
+   const half=(span.r-span.l)/(2*v.sx)
+   const depth=Math.sqrt(half*half-rx*rx)/uz
+   if(depth>38&&depth<74)levels.forEach((level,i)=>{
+    if(Math.abs(level+h)<=6)bands[i].push(depth)
+   })
   }
  }
  if(edges.length<5)return
@@ -55,7 +73,7 @@ function profile(v:RegisteredView,fit:NeckFit,skin:number[]){
  // that even the largest allowed neck depth cannot explain.
  const center=centers.length>=5?median(centers):undefined
  const shift=center??median(edges.map(({rx,edge})=>(edge-Math.hypot(rx,55*1.16*uz))/uz))
- return {sign,uz,edges,shift,center}
+ return {sign,uz,edges,shift,center,bands}
 }
 
 function fitProfiles(views:RegisteredView[],fit:NeckFit,skin:number[]){
@@ -86,14 +104,29 @@ function fitProfiles(views:RegisteredView[],fit:NeckFit,skin:number[]){
   const residual=p.edges.map(({rx,edge})=>edge-setback*p.uz-Math.hypot(rx,55*depth*p.uz))
   return p.sign*clamp(median(residual),-10,10)
  })
- return {depth,setback,offsets}
+ // Fit taper only when opposite views agree on at least two sections.
+ // The shared depth stays the size prior so changes cannot translate the neck.
+ const sections=levels.map((_,i)=>{
+  const a=left?.bands[i],b=right?.bands[i]
+  if(!a||!b||a.length<4||b.length<4)return
+  const l=median(a),r=median(b)
+  if(Math.abs(l-r)>6)return
+  return (l+r)/2
+ })
+ const seen=sections.filter((d):d is number=>d!==undefined)
+ let depthContour:number[]|undefined
+ if(seen.length>=2&&Math.max(...seen)-Math.min(...seen)>.75){
+  const mean=seen.reduce((s,v)=>s+v,0)/seen.length
+  depthContour=sections.map(d=>clamp(depth+clamp(((d??mean)-mean)*.7,-4,4)/55,.84,1.16))
+ }
+ return {depth,setback,offsets,depthContour}
 }
 
 // All projections are in the same eye-relative coordinates as the skull.
 // Only the small cylindrical colour field goes into the saved model. The
 // input canvases, masks and camera transforms stay local to reconstruction.
 export function wrapNeck(fit:NeckFit,views:RegisteredView[],skin:number[]){
- const {depth,setback,offsets}=fitProfiles(views,fit,skin)
+ const {depth,setback,offsets,depthContour}=fitProfiles(views,fit,skin)
  const raw=new Float32Array(rows*cols*4)
  const evidence=views.map(()=>new Float32Array(raw.length))
  const counts=views.map(()=>0)
@@ -103,7 +136,7 @@ export function wrapNeck(fit:NeckFit,views:RegisteredView[],skin:number[]){
   for(let j=0;j<rows;j++){
    const y=-46-107*j/(rows-1),offset=(j*cols+i)*4
    const width=widthAt(fit,y),factor=neckSetbackFactor(y)
-   p.set(55*width*s,y,-17-setback*factor+55*depth*c)
+   p.set(55*width*s,y,-17-setback*factor+55*neckDepthAt(depthContour,depth,y)*c)
    for(let n=0;n<views.length;n++){
     const v=views[n],facing=v.w.x*s+v.w.z*c
     if(facing<=.18)continue
@@ -145,5 +178,5 @@ export function wrapNeck(fit:NeckFit,views:RegisteredView[],skin:number[]){
    wrap.push(Math.round((sums[ch]+tone*3)/(sums[3]+3)))
   }
  }
- return {wrap,depth,setback,views:useful}
+ return {wrap,depth,setback,views:useful,...(depthContour?{depthContour}:{})}
 }

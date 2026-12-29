@@ -138,6 +138,80 @@ export function fitShell({C,R,pos}:Pick<Grid,'C'|'R'|'pos'>,observations:Plane[]
  return {pos:best,error:[initial,last]}
 }
 
+// A convex hull fitted to the crown cannot follow the inward curve between
+// the ear and nape. Sample the actual projected rear boundary at several
+// heights instead. Measurements are in eye-relative mm. Only the sagittal
+// depth is free, so neither the frontal nor the rear elevation can change.
+type SkullGrid=Pick<Grid,'C'|'R'|'pos'>
+const heights=[-65,-50,-35,-20,-5,10,25]
+function profileBands(view:View,pos:number[]){
+ const {w,u,v,frame,x,y,sx,sy}=view
+ if(!view.face||Math.abs(w.x)<.35||v.y<.82||Math.abs(u.z)<.3)return
+ const sign=Math.sign(w.x)
+ const bins=heights.map(()=>({extent:-Infinity,height:0}))
+ // Project onto a row passing through the middle of the skull. This
+ // accounts for a camera roll and pitch without misreading them as taper.
+ const levels=heights.map(h=>v.y*h-55*v.z)
+ for(let i=0;i<pos.length;i+=3){
+  if(pos[i+2]>-12)continue
+  const h=projected(pos,i,v),edge=sign*projected(pos,i,u)
+  for(let k=0;k<levels.length;k++)if(Math.abs(h-levels[k])<4&&edge>bins[k].extent){
+   bins[k]={extent:edge,height:h}
+  }
+ }
+ const samples=bins.map(({extent,height})=>{
+  if(!Number.isFinite(extent))return
+  const row=y-height*sy,mid=x+sx*(height*u.y-55*w.x)/v.y
+  const observed:number[]=[]
+  for(let j=-3;j<=3;j++){
+   const span=frame.span(mid,row+j*sy)
+   if(!span)continue
+   const edge=sign>0?span.r:span.l
+   const support=sign*(edge-x)/sx
+   if(Math.abs(support-extent)<=14&&span.width>=74*sx&&span.width<=238*sx)observed.push(support)
+  }
+  if(observed.length<5)return
+  observed.sort((a,b)=>a-b)
+  if(observed[observed.length-2]-observed[1]>8)return
+  return observed[observed.length>>1]-extent
+ })
+ return {samples,sign}
+}
+
+export function fitNape(grid:SkullGrid,views:View[]){
+ const {pos,C,R}=grid
+ const profiles=views.map(v=>profileBands(v,pos))
+ const a=profiles.find(p=>p?.sign===1),b=profiles.find(p=>p?.sign===-1)
+ if(!a||!b)return pos
+ const paired=a.samples.map((l,i)=>{
+  const r=b.samples[i]
+  return l!==undefined&&r!==undefined&&Math.abs(l-r)<6?(l+r)*.5:undefined
+ })
+ if(paired.filter(v=>v!==undefined).length<3)return pos
+ // Spread coherent measurements over neighbouring bands. Never pull the
+ // skull out to a single noisy point on the silhouette or an isolated ear.
+ const shifts=paired.map((d,i)=>{
+  if(d===undefined)return 0
+  const l=paired[i-1],r=paired[i+1]
+  if(l===undefined&&r===undefined)return 0
+  return clamp(.5*d+.25*((l??d)+(r??d)),-8,8)
+ })
+ const candidate=pos.slice()
+ for(let j=1;j<=R;j++)for(let k=0;k<=C;k++){
+  const i=3*(j*(C+1)+k),y=pos[i+1],z=pos[i+2]
+  const influence=smoothstep(-z,15,60)*smoothstep(y,-83,-57)*(1-smoothstep(y,0,32))
+  if(!influence)continue
+  const h=clamp((y-heights[0])/15,0,heights.length-1)
+  const lo=Math.min(Math.floor(h),heights.length-2)
+  candidate[i+2]-=influence*lerp(shifts[lo],shifts[lo+1],smoothstep(h-lo,0,1))
+ }
+ for(let attempt=0;attempt<4;attempt++){
+  if(preservesWinding(pos,candidate,C,R))return candidate
+  for(let i=2;i<pos.length;i+=3)candidate[i]=.5*(candidate[i]+pos[i])
+ }
+ return pos
+}
+
 // Register the visible sideburn and jaw strip to the actual near-side
 // landmarks. A global weak-perspective fit can miss the ear by several
 // pixels. Project *displacements* from the measured rim instead. Stop
@@ -268,5 +342,6 @@ export function mapHead(surface:Surface,photos:Measured[],frames:Map<HTMLCanvasE
  if(!surface.crown&&!reg)return
  const fit=fitShell(grid,planes)
  if(!fit)return
- return {...fit,views:views.length,paint:projectHair(grid,fit.pos,views)}
+ const pos=fitNape({...grid,pos:fit.pos},views)
+ return {...fit,pos,views:views.length,paint:projectHair(grid,pos,views)}
 }

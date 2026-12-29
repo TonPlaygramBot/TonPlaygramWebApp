@@ -66,6 +66,8 @@ test('preview closes the scan seam, samples from the eye line and releases its t
   const clear = previewNeck(head)!
   const neck = head.getObjectByName('NeckJoin') as T.Mesh
   const p = neck.geometry.getAttribute('position'), c = neck.geometry.getAttribute('color')
+  expect(neck).not.toBeInstanceOf(T.SkinnedMesh)
+  expect(neck.geometry.getAttribute('skinWeight')).toBeUndefined()
   expect(p.count).toBe(13*48)
   expect(c.count).toBe(p.count)
   expect(neck.geometry.index!.count).toBe(12*48*6)
@@ -97,6 +99,47 @@ test('corrupt or partial wrap ignores profile depth and falls back to legacy ban
     release()
   }
 })
+
+// Exercise actual deformed vertices, including an actor already in an idle
+// animation when the head is attached. Compare in chest and skull space so
+// the normalization wrapper and a tilted torso cannot hide a drifting seam.
+function verifyNeckAnchors(actor: T.Object3D, group: T.Group, hidden: T.Object3D[]) {
+  const join = group.getObjectByName('NeckJoin') as T.SkinnedMesh
+  expect(join.isSkinnedMesh).toBe(true)
+  expect(hidden.some(mesh => (mesh as T.SkinnedMesh).skeleton === join.skeleton)).toBe(true)
+  const head = group.parent!, neck = head.parent!, chest = neck.parent!
+  const { bones, boneInverses } = join.skeleton
+  const bind = boneInverses[bones.indexOf(head as T.Bone)].clone().invert().multiply(group.matrix)
+  const chestLocal = boneInverses[bones.indexOf(chest as T.Bone)].clone().multiply(bind)
+  const p = join.geometry.getAttribute('position'), weights = join.geometry.getAttribute('skinWeight')
+  let error = 0, neckInfluence = 0
+  for (let i = 0; i < p.count; i++) {
+    neckInfluence = Math.max(neckInfluence, weights.getY(i))
+    error = Math.max(error, Math.abs(1 - weights.getX(i) - weights.getY(i) - weights.getZ(i)))
+  }
+  expect(error).toBeLessThan(1e-6)
+  expect(neckInfluence).toBeGreaterThan(.2)
+  const rotations = [head, neck, chest].map(node => node.quaternion.clone())
+  for (const sign of [-1, 0, 1]) {
+    head.quaternion.copy(rotations[0]); head.rotateY(sign*.72).rotateX(.28*sign)
+    neck.quaternion.copy(rotations[1]); neck.rotateZ(.19*sign)
+    chest.quaternion.copy(rotations[2]); chest.rotateX(-.14*sign)
+    actor.updateMatrixWorld(true)
+    const base = new T.Matrix4().multiplyMatrices(chest.matrixWorld, chestLocal)
+    const vertex = new T.Vector3(), expected = new T.Vector3()
+    let drift = 0
+    for (let i = 0; i < 48; i++) {
+      for (const index of [i, p.count - 48 + i]) {
+        join.getVertexPosition(index, vertex).applyMatrix4(join.matrixWorld)
+        expected.fromBufferAttribute(p, index).applyMatrix4(index < 48 ? base : group.matrixWorld)
+        drift = Math.max(drift, vertex.distanceTo(expected))
+      }
+    }
+    expect(drift).toBeLessThan(1e-6)
+  }
+  ;[head, neck, chest].forEach((node, i) => node.quaternion.copy(rotations[i]))
+  actor.updateMatrixWorld(true)
+}
 
 for (const body of AVATAR_BODIES) test(body.label + ' replaces only its own face parts and follows the joint', async () => {
   const file = readFileSync(new URL('../../../../public' + body.url, import.meta.url))
@@ -147,7 +190,7 @@ for (const body of AVATAR_BODIES) test(body.label + ' replaces only its own face
   expect(v.getX(108)).toBeGreaterThan(basePosition.getX(108))
   next.detach()
   expect(next.group.getObjectByName('NeckJoin')).toBeUndefined()
-  mm.userData.neckFit = { ...bands, wrap, depth: .92, setback: 6 }
+  mm.userData.neckFit = { ...bands, wrap, depth: .92, depthContour: [.88,.92,.96], setback: 6 }
   const fitted = attachAvatarHead(actor, head, options)!
   const g = (fitted.group.getObjectByName('NeckJoin') as T.Mesh).geometry
   const p = g.getAttribute('position')
@@ -155,6 +198,7 @@ for (const body of AVATAR_BODIES) test(body.label + ' replaces only its own face
   expect(g.getAttribute('color').count).toBe(p.count)
   expect(p.array.slice(0,48*3)).toEqual(basePosition.array.slice(0,48*3))
   expect(p.array.slice(-48*3)).toEqual(basePosition.array.slice(-48*3))
+  verifyNeckAnchors(actor, fitted.group, hidden.map(([part]) => part))
   fitted.detach()
   expect(fitted.group.getObjectByName('NeckJoin')).toBeUndefined()
   mm.userData.neckFit = {width: NaN, rgb: [[300,0,0]], rear: true}
@@ -182,4 +226,25 @@ test('side measurements shift only the exposed neck, never its sockets or width'
  }
  expect(shifted.getZ(6*48+12)).toBeCloseTo(base.getZ(6*48+12)-.007,6)
  for(const invalid of [NaN,Infinity,-1,99])expect(sample(invalid).array).toEqual(base.array)
+})
+
+test('profile depth follows eye-relative height on a sloped ring and leaves both sockets fixed', () => {
+  const { head, mm } = scannedHead()
+  const sample = (depthContour?: number[]) => {
+    mm.userData.neckFit = { ...bands, wrap, depth: 1, depthContour }
+    const release = previewNeck(head)!
+    const p = (head.getObjectByName('NeckJoin') as T.Mesh).geometry.getAttribute('position')
+    release()
+    return p
+  }
+  const base = sample(), fitted = sample([.9, 1, 1.1])
+  expect(fitted.array.slice(0, 48*3)).toEqual(base.array.slice(0, 48*3))
+  expect(fitted.array.slice(-48*3)).toEqual(base.array.slice(-48*3))
+  expect(fitted.getZ(3*48)).toBeGreaterThan(base.getZ(3*48))
+  expect(fitted.getZ(9*48)).toBeLessThan(base.getZ(9*48))
+  // The middle ring is 112 mm below the eyes in front and 108 mm at the nape.
+  const front = 6*48, rear = front + 24
+  expect(fitted.getZ(front) - base.getZ(front)).toBeCloseTo(.0053*T.MathUtils.smoothstep(112,102,118), 7)
+  expect(base.getZ(rear) - fitted.getZ(rear)).toBeCloseTo(.0053*T.MathUtils.smoothstep(108,102,118), 7)
+  for (const bad of [[], [.9, NaN, 1.1], [.9, 1, 2]]) expect(sample(bad).array).toEqual(base.array)
 })
