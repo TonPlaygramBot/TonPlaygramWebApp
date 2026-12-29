@@ -24,6 +24,7 @@ export function PlayerPreview({url,label,outfit='original',onState,personalHead,
     let closed=false,contextLost=false,frame=0,model:T.Object3D|undefined,mixer:T.AnimationMixer|undefined,renderer:T.WebGLRenderer|undefined;
     const scene=new T.Scene();scene.background=new T.Color('#15232b');
     let personalMount:AvatarMount|null=null;
+    let visibility:IntersectionObserver|undefined;
     let posture:ReturnType<typeof createTuriPosture>;
     const camera=new T.PerspectiveCamera(34,1,.05,30);camera.position.set(0,1.05,3.6);
     const loader=new HumanModelLoader();let releaseMaterials:(()=>void)|undefined;
@@ -67,7 +68,17 @@ export function PlayerPreview({url,label,outfit='original',onState,personalHead,
           camera.position.y += dy;
         }
         renderer?.render(scene,camera);
-      };render();
+      };
+      // The enlarged hair/neck inspection can scroll the live actor completely
+      // out of sight. Suspend only this editor's loop until it re-enters.
+      if(personalHead && typeof IntersectionObserver!=='undefined'){
+        visibility=new IntersectionObserver(entries=>{
+          if(closed||contextLost||!entries.length)return;
+          cancelAnimationFrame(frame);
+          if(entries[entries.length-1].isIntersecting)frame=requestAnimationFrame(render);
+        });
+        visibility.observe(root);
+      }else render();
       void (async()=>{
         const bytes=await loadPlayerModelBytes(url,{signal:abort.signal});if(closed)return;
         const gltf=await loader.parseAsync(bytes,new URL('.',new URL(url,window.location.href)).href).catch(error=>{discardPlayerModelBytes(url);throw error;});
@@ -88,7 +99,7 @@ export function PlayerPreview({url,label,outfit='original',onState,personalHead,
       })().catch(error=>report(false,abort.signal.aborted?'The character download took too long. Tap Retry.':String(error?.message||error),true)).finally(()=>clearTimeout(timer));
     }catch{report(false,'WebGL is unavailable. Enable hardware graphics, then retry.');}
     return ()=>{
-      closed=true;wardrobe.current=undefined;clearTimeout(timer);abort.abort();cancelAnimationFrame(frame);observer?.disconnect();controls?.dispose();
+      closed=true;wardrobe.current=undefined;clearTimeout(timer);abort.abort();cancelAnimationFrame(frame);observer?.disconnect();visibility?.disconnect();controls?.dispose();
       mixer?.stopAllAction();if(model)mixer?.uncacheRoot(model);personalMount?.detach();releaseMaterials?.();disposeWeaponResources([scene]);loader.dispose();
       renderer?.domElement.removeEventListener('webglcontextlost',lost);renderer?.dispose();renderer?.forceContextLoss();renderer?.domElement.remove();
     };

@@ -2,6 +2,7 @@ import {
   Box3, BufferGeometry, Color, Float32BufferAttribute, Group, MathUtils,
   Matrix4, Mesh, MeshStandardMaterial, Vector3
 } from 'three'
+import type { NeckFit } from './outline'
 import type { Object3D, SkinnedMesh } from 'three'
 
 export interface AvatarMount {
@@ -104,13 +105,37 @@ function collarFor(avatar: Group, center: Vector3, scale: number, rows: HeadProf
   if (!tint?.count || !avatar.getObjectByName('HeadGeometry') || avatar.getObjectByName('NeckJoin')) return
   // The ear's inner rim is already in linear space and shaded to 62%.
   const skin = new Color(tint.getX(0), tint.getY(0) / .91, tint.getZ(0) / .91).multiplyScalar(.78 / .62)
-  const pos: number[] = [], indices: number[] = [], sides = 48
+  // Old and malformed saved heads keep the original body-specific collar.
+  const fit = avatar.getObjectByName('HeadGeometry')?.userData.neckFit as NeckFit | undefined
+  const observed = fit && Number.isFinite(fit.width) && fit.width >= .84 && fit.width <= 1.16 &&
+    Array.isArray(fit.rgb) && fit.rgb.length === 3 && fit.rgb.every(c =>
+      Array.isArray(c) && c.length === 3 && c.every(v => Number.isFinite(v) && v >= 0 && v <= 255))
+  const bands = observed ? fit.rgb.map(c => new Color(c[0]/255,c[1]/255,c[2]/255).convertSRGBToLinear()) : null
+  const widths = observed && Array.isArray(fit.contour) && fit.contour.length === 3 &&
+    fit.contour.every(v => Number.isFinite(v) && v >= .84 && v <= 1.16) ? fit.contour : null
+  const pos: number[] = [], indices: number[] = [], colors: number[] = [], sides = 48
   for (const [j, [y, z, rx, rz, slope]] of rows.entries()) {
+    const f = j / (rows.length-1)
+    // Fix both ends inside the authored shoulder and jaw sockets.
+    const lower = f < .5 ? 2 : 1
+    const fraction = f < .5 ? f*2 : f*2-1
+    const width = widths ? MathUtils.lerp(widths[lower],widths[lower-1],fraction) : observed ? fit.width : 1
+    const radius = 1 + (width-1)*Math.sin(Math.PI*f)
+    const tone = bands && bands[lower].clone().lerp(bands[lower-1],fraction)
     for (let i = 0; i < sides; i++) {
       const t = i * Math.PI * 2 / sides
-      pos.push((rx * .001 * Math.sin(t) - center.x) / scale,
+      if (tone) {
+        const visible = .5 + .5*Math.cos(t)*(fit?.rear ? -1 : 1)
+        // Soft occlusion up under the jaw and at the collar seam.
+        const localHeight = (y - slope*Math.cos(t) - center.y*1000)/scale
+        const depth = MathUtils.smoothstep(localHeight, -142, -79)
+        const occlusion = (1 - .85*depth) * (1 - .13*(1-f)**4)
+        const col = skin.clone().lerp(tone,.36+.52*visible).multiplyScalar(occlusion)
+        colors.push(col.r,col.g,col.b)
+      }
+      pos.push((rx * radius * .001 * Math.sin(t) - center.x) / scale,
         ((y - slope * Math.cos(t)) * .001 - center.y) / scale,
-        ((z + rz * Math.cos(t)) * .001 - center.z) / scale)
+        ((z + rz * Math.sqrt(radius) * Math.cos(t)) * .001 - center.z) / scale)
       const a = j * sides + i, b = j * sides + (i + 1) % sides
       if (j) indices.push(a - sides, b - sides, a, b - sides, b, a)
     }
@@ -119,7 +144,8 @@ function collarFor(avatar: Group, center: Vector3, scale: number, rows: HeadProf
   g.setAttribute('position', new Float32BufferAttribute(pos, 3))
   g.setIndex(indices)
   g.computeVertexNormals()
-  const join = new Mesh(g, new MeshStandardMaterial({ color: skin, roughness: .91 }))
+  if (bands) g.setAttribute('color', new Float32BufferAttribute(colors, 3))
+  const join = new Mesh(g, new MeshStandardMaterial({ color: bands ? 0xffffff : skin, vertexColors: !!bands, roughness: .91 }))
   join.name = 'NeckJoin'
   avatar.add(join)
   return () => {
@@ -127,6 +153,16 @@ function collarFor(avatar: Group, center: Vector3, scale: number, rows: HeadProf
     g.dispose()
     join.material.dispose()
   }
+}
+
+// Show the scanned neck during inspection without baking a second neck
+// into the head GLB. Each rig builds its own joint when worn.
+export function previewNeck(model: Group) {
+  if (!model.getObjectByName('HeadGeometry')?.userData.neckFit) return
+  return collarFor(model,new Vector3(),1,[
+    [-153,-19,63,58,2],[-133,-18,56,54,2],[-110,-17,52,53,2],
+    [-88,-16,50,53,1],[-46,-14,45,49,0]
+  ])
 }
 
 /**

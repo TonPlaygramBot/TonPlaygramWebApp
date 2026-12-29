@@ -47,6 +47,7 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
  const [head,setHead]=useState<Group|null>(null),[busy,setBusy]=useState(false),[reviewed,setReviewed]=useState(false)
  const [message,setMessage]=useState(''),[hair,setHair]=useState<Hair>('short'),[hue,setHue]=useState('#33271e')
  const [outfit,setOutfit]=useState<TuriOutfit>('original'),[useCareer,setUseCareer]=useState(false)
+ const [closeUp,setCloseUp]=useState<number|null>(null)
  const [angles,setAngles]=useState<string[]>([]),[retry,setRetry]=useState(0)
  // Changing body, clothing or Career settings must not re-encode the
  // saved textures or add another wrapper node on each save/reload.
@@ -72,7 +73,7 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
  },[])
  function install(next:Group|null,keep?:Surface){
   const last=owned.current
-  lastViews.current=null;encoded.current=null;owned.current=next;setHead(next);setReviewed(false);setAngles([])
+  lastViews.current=null;encoded.current=null;owned.current=next;setHead(next);setReviewed(false);setAngles([]);setCloseUp(null)
   if(last)retired.current.push({group:last,keep})
  }
  useEffect(()=>{for(const item of retired.current.splice(0))disposeHead(item.group,item.keep?.face)},[head])
@@ -106,7 +107,9 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
    const surface=await scanSet(photos.slice(0,count) as File[],m=>{if(current())setMessage(m)},
     mode==='collage'?{layout,rear}:undefined,controller.signal)
    if(!current()){surface.face.dispose();return}
-   try{install(createHead(surface,hair,hue))}catch(e){surface.face.dispose();throw e}
+   const style=surface.crown?'photo':hair==='photo'?'short':hair
+   setHair(style)
+   try{install(createHead(surface,style,hue))}catch(e){surface.face.dispose();throw e}
    raw.current=surface;setPhotos(empty());setMessage('Preparing the 3D preview…')
    requestAnimationFrame(()=>preview.current?.scrollIntoView({block:'nearest'}))
   }catch(e){if(current())setMessage(e instanceof Error?e.message:'Try a clearer photo.')}
@@ -144,8 +147,8 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
     if(v!==mode){setMode(v);setPhotos(empty());setMessage('')}
    }}>{modes[v]}</button>)}
   </div>
-  <p>{mode==='front'?'Look straight ahead in even light. The model estimates the two sides and back from your front photo.':
-    'Keep both eyes visible when you turn left and right. Centre the back of your head against a plain wall, with the crown and neck in view.'}</p>
+  <p>For hair and neck, include the top of your head down to the collar against a plain, contrasting wall. {mode==='front'?'Look straight ahead. The sides and back are estimated.':
+    'Keep both eyes visible when you turn left and right. Centre the back of your head in the rear view.'}</p>
   <label className="tpg-studio-consent"><input type="checkbox" checked={consent} disabled={busy} onChange={e=>{
    setConsent(e.target.checked);if(!e.target.checked)setPhotos(empty())
   }}/> These are my own photos. Processing stays on this device.</label>
@@ -167,9 +170,20 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
    {busy?'Working…':mode==='collage'?'Scan four panels':mode==='front'?'Build from front photo':'Scan '+count+' photos'}</button>
   {!head&&<p role="status">{message||(!scope?'Sign in to your account before scanning.':'Use a close-up with a neutral expression.')}</p>}
   {head&&<><section ref={preview} className="tpg-studio-result">
-   {angles.length>0&&<><div className="tpg-studio-angles">{angles.map((src,i)=><figure key={i}>
-    <img src={src} alt={'3D model · '+directions[i].split(' ')[0]}/><figcaption>{directions[i].split(' ')[0]}</figcaption>
-   </figure>)}</div><small>Views rendered from the 3D model. Unseen features are estimates.</small></>}
+   {angles.length>0&&<>
+    <div className="tpg-studio-angles" role="group" aria-label="Inspect head">{angles.map((src,i)=>
+     <button key={i} aria-pressed={closeUp===i} onClick={()=>setCloseUp(closeUp===i?null:i)}>
+      <img src={src} alt=""/>{directions[i].split(' ')[0]}
+     </button>)}</div>
+    {closeUp!==null&&<button className="tpg-studio-detail" aria-label="Close enlarged view" onClick={()=>setCloseUp(null)}>
+     <img src={angles[closeUp]} alt={'3D model · '+directions[closeUp].split(' ')[0]}/>
+    </button>}
+    <small>Tap a view to inspect the fit. Unseen features are estimates.</small>
+   </>}
+   {raw.current&&<div className="tpg-studio-fit">
+    <span>Hair · {raw.current.crown?'Crown sampled':'Estimated'}</span>
+    <span>Neck · {raw.current.neck?(raw.current.neck.rear?'Back sampled':'Front sampled'):'Estimated'}</span>
+   </div>}
    <label className="tpg-studio-body">Character body<select value={selected.id} disabled={busy} onChange={e=>{setReviewed(false);setBody(e.target.value)}}>
     {AVATAR_BODIES.map(item=><option value={item.id} key={item.id}>{item.label}</option>)}</select></label>
    <div className="tpg-studio-preview"><Suspense fallback={<p>Loading body…</p>}>
@@ -181,8 +195,9 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
   </section>
    {raw.current&&<div className="tpg-studio-style">
     <label>Hair<select value={hair} disabled={busy} onChange={e=>setHair(e.target.value as Hair)}>
+     {raw.current.crown&&<option value="photo">From photo</option>}
      <option value="short">Short</option><option value="crop">Crop</option><option value="bare">Shaved</option></select></label>
-    <label>Color<input type="color" value={hue} disabled={busy} onChange={e=>setHue(e.target.value)}/></label>
+    <label>Color<input type="color" value={hue} disabled={busy||hair==='photo'} onChange={e=>setHue(e.target.value)}/></label>
     <button disabled={busy} onClick={()=>{if(raw.current)install(createHead(raw.current,hair,hue),raw.current)}}>Apply hair</button>
    </div>}
    {selected.id==='turi'&&<div className="tpg-studio-style"><label>Outfit<select value={outfit} disabled={busy} onChange={e=>setOutfit(normalizeTuriOutfit(e.target.value))}>

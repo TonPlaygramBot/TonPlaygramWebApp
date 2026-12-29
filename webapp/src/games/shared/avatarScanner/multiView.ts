@@ -1,6 +1,8 @@
 import {Matrix3,Vector3,MathUtils} from 'three'
 import {makeSurface,oval,type Point,type Surface} from './portrait'
 import topology from './topology'
+import {scanOutline} from './outline'
+import {neutralPose} from './neutralPose'
 import {blendViews,fitRear} from './blendViews'
 export type Photo={image:HTMLCanvasElement,points:Point[],index:number}
 export type ScanSummary={angles:number[],pixels:number[],blend:{left:number,right:number},depthChange:number,rear?:boolean}
@@ -151,7 +153,8 @@ export function reconstruct(pictures:Photo[],progress:(value:string)=>void=()=>{
  const triple=pictures.length===1?undefined:classify(pictures)
  const front=triple?.front??measure(pictures[0])
  if(Math.abs(front.yaw)>12)throw Error('Look straight at the camera for the front view.')
- const s:MultiSurface=makeSurface(front.image,front.points)
+ const aligned=neutralPose(front.points,front.image.width,front.image.height,front.camera)
+ const s:MultiSurface=makeSurface(front.image,front.points,aligned)
  try{
   if(triple){
    const {left,right}=triple
@@ -170,6 +173,8 @@ export function reconstruct(pictures:Photo[],progress:(value:string)=>void=()=>{
    s.rear=fitRear(rear)
    s.scan.rear=true
   }
+  progress('Checking the hairline and neck…')
+  Object.assign(s,scanOutline(front,s.skin,rear,triple))
   return s
  }catch(error){s.face.dispose();throw error}
 }

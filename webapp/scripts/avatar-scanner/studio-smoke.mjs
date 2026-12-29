@@ -2,6 +2,7 @@
 // node webapp/scripts/avatar-scanner/studio-smoke.mjs [front|separate|collage]
 // Local component test. Only the bundled, original Turi GLB is used as input.
 import assert from 'node:assert/strict'
+import {writeFile} from 'node:fs/promises'
 import {fileURLToPath} from 'node:url'
 import {once} from 'node:events'
 import express from 'express'
@@ -39,6 +40,7 @@ try{
   return route.abort()
  })
  await page.goto(origin)
+ console.log('Local editor opened',mode)
  const files=page.locator('input[type=file]')
  assert.ok(await files.first().isDisabled())
  await page.locator('input[type=checkbox]').first().check()
@@ -50,14 +52,51 @@ try{
  }
  await page.evaluate(method=>window.fillPhotos(method),mode)
  await page.locator('.tpg-studio-primary').first().click()
+ console.log('Processing local fixture')
  const ready=async()=>{
   await page.waitForFunction(()=>document.querySelector('[role=status]')?.textContent.includes('Preview ready'))
   assert.equal(await page.locator('.tpg-studio-angles img').count(),4)
   assert.ok(await page.locator('.tpg-studio').evaluate(el=>el.scrollWidth<=el.clientWidth))
  }
  await ready()
+ console.log('Fit',await page.locator('.tpg-studio-fit').innerText())
+ assert.equal(await page.getByRole('combobox',{name:'Hair'}).inputValue(),'photo')
+ assert.match(await page.locator('.tpg-studio-fit').innerText(),mode==='front'?/Front sampled/:/Back sampled/)
+ await page.locator('.tpg-studio-angles button').nth(1).click()
+ assert.ok(await page.getByLabel('Close enlarged view').isVisible())
+ if(mode==='separate'){
+  // Count real draw calls on this canvas while the enlarged view is open.
+  const result=await page.locator('.player-preview canvas').evaluate(async canvas=>{
+   const gl=canvas.getContext('webgl2')
+   const draw=gl.drawElements
+   let draws=0
+   gl.drawElements=function(...args){draws++;return draw.apply(this,args)}
+   const frames=async n=>{while(n-->0)await new Promise(requestAnimationFrame)}
+   try{
+    canvas.closest('.tpg-studio-overlay').scrollTop=0
+    await frames(4)
+    if(canvas.getBoundingClientRect().top<innerHeight)throw Error('Expected an offscreen preview')
+    const start=draws
+    await frames(4)
+    const idle=draws-start
+    canvas.scrollIntoView({block:'center'})
+    await frames(5)
+    return {idle,resumed:draws>start+idle}
+   }finally{gl.drawElements=draw}
+  })
+  assert.deepEqual(result,{idle:0,resumed:true})
+  console.log('Offscreen preview paused and resumed',result)
+ }
+ await page.getByLabel('Close enlarged view').click()
+ const capture=async name=>{
+  if(!process.env.AVATAR_CAPTURE_DIR)return
+  const images=await page.locator('.tpg-studio-angles img').evaluateAll(els=>els.map(el=>el.src))
+  for(const [i,image] of images.entries())await writeFile(process.env.AVATAR_CAPTURE_DIR+'/'+mode+'-'+name+i+'.png',Buffer.from(image.split(',')[1],'base64'))
+ }
+ await capture('preview')
  const body=page.getByLabel('Character body')
  for(const id of ['rpm-current','operator']){
+  console.log('Selecting',id)
   await body.selectOption(id)
   await ready()
  }
@@ -68,6 +107,7 @@ try{
   await page.getByText(/Saved on this device/).waitFor()
   await page.reload()
   await ready()
+  await capture('reload'+i+'-')
   assert.equal(await body.inputValue(),'operator')
   assert.ok(await page.locator('input[type=checkbox]').last().isChecked())
  }
