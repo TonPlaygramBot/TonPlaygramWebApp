@@ -36,8 +36,12 @@ export function bareLowRiseEdge(b:any, rows:readonly Row[], character:Character)
 
 // Shares the exact projected window dimensions. No fitted glass is created
 // where the window shader has no bay, except the guarded one-edge fallback.
-export function narrowFacadeBay(b:any,rows:readonly Row[],length:number,character:Character,forceBare=false) {
- if(length<2.6||regionalWindowBayDimensions(length,character).columns||windowBayDimensions(length,character).columns||!rows.length||
+export function narrowFacadeBay(b:any,rows:readonly Row[],length:number,character:Character,forceBare=false,careerDetail=false) {
+ // A district pitch can admit one bay before the regional 4 m cap does.
+ // Career uses the regional count for both the projected wall and the close
+ // glass. In that gap only the projected narrow pane needs a matching mesh.
+ if(length<2.6||!rows.length||regionalWindowBayDimensions(length,character).columns||
+   (!careerDetail&&windowBayDimensions(length,character).columns)||
    !eligible(b)||!wallWindowProjection(b,rows,length,character,true,true,forceBare))return null;
  return {columns:1,glassWidth:windowGlassWidth(length,Math.min(1.08,character?.maxGlass??1.08))};
 }

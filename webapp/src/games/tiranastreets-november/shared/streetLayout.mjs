@@ -1,3 +1,4 @@
+import {cellKey as signalCellKey} from './spatialKeys.mjs';
 import { WORLD } from './world.mjs';
 import { spatialIndex } from '../../tirana-city-completion/placementCore.mjs';
 import { CITY_COMPLETION } from '../../tirana-city-completion/data.mjs';
@@ -247,13 +248,14 @@ for (const signal of SIGNALS) {
       z <= Math.floor((signal.z + pad) / 32);
       z++
     ) {
-      const key = `${x},${z}`;
+      const key = signalCellKey(x,z);
       if (!signalCells.has(key)) signalCells.set(key, []);
       signalCells.get(key).push(signal);
     }
 }
+const noSignals = Object.freeze([]);
 export const signalsNear = (x, z) =>
-  signalCells.get(`${Math.floor(x / 32)},${Math.floor(z / 32)}`) || [];
+  signalCells.get(signalCellKey(Math.floor(x / 32), Math.floor(z / 32))) || noSignals;
 const signalCycleSecond=(signal,seconds)=>(((seconds+signal.junction*1.7)%32)+32)%32;
 export function signalPhase(signal, seconds) {
   const t = signalCycleSecond(signal,seconds);

@@ -37,7 +37,7 @@ import { WEAPONS, WEAPON_BY_ID, STARTER_WEAPON, ensureStarterWeapons } from '../
 import {loadWeaponStoreAccount,type WeaponStoreAccount,type PackReceipt} from '../weaponStoreApi';
 import {saveCareerPack} from './packDelivery.mjs';
 import {careerStorage,matchesCareerAccount,selectedCareerAccount} from './careerStorage.mjs';
-import { collideDetailPosts } from '../../tirana-street-detail/sharedRoadDetails.mjs';
+import { collideDetailPosts, STREET_DETAILS } from '../../tirana-street-detail/sharedRoadDetails.mjs';
 import { CityAudio } from '../audio';
 import { StreetRenderer } from './StreetRenderer';
 import { StreetInput } from './StreetInput';
@@ -1024,9 +1024,11 @@ export class StreetCareerRuntime {
       ? this.state.cars.find((c) => c.id === p.carId)
       : undefined;
     this.s65Trip?.step(car, dt);
-    if (!p.aircraftId && !car && collideDetailPosts(p,.34)) p.speed=0;
-    for (const n of this.state.npcs)
-      if (n.motion !== 'drive') collideDetailPosts(n, 0.34);
+    if (STREET_DETAILS.posts.length) {
+      if (!p.aircraftId && !car && collideDetailPosts(p,.34)) p.speed=0;
+      for (const n of this.state.npcs)
+        if (n.motion !== 'drive') collideDetailPosts(n, 0.34);
+    }
     for (const event of this.simulation.events) {
       if (event.id <= this.eventAt) continue;
       this.eventAt = event.id;

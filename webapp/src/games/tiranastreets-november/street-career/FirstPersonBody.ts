@@ -142,19 +142,27 @@ export class FirstPersonBody {
     if(this.actor)this.bind(this.actor,firstPerson);
     this.frameDisplay(camera);
   }
-  private bind(actor: Actor, firstPerson: boolean) {
+  // The player's pose is resolved before the follow camera. A short
+  // incoming-round cut can show the whole player for several consecutive
+  // frames while the selected view (and pose) stays first person.
+  private syncEyeMask(actor: Actor, firstPerson: boolean) {
+    if (firstPerson === !!this.release) return;
+    this.release?.();
+    this.release = firstPerson ? maskHead(actor.group) : undefined;
+  }
+  private bind(actor: Actor, firstPerson: boolean, deferEyeMask = false) {
     if (!firstPerson || this.actor!==actor) this.foreground.clear();
     if (this.actor === actor) {
       if (this.firstPerson !== firstPerson) {
         this.turiArms?.reset();
         this.turiWrists?.reset();
-        this.release?.();
-        this.release = firstPerson ? maskHead(actor.group) : undefined;
         this.firstPerson = firstPerson;
       }
+      if (!deferEyeMask) this.syncEyeMask(actor, firstPerson);
       return;
     }
     this.release?.();
+    this.release = undefined;
     this.actor = actor;
     this.carry.reset();
     this.heldViewId=undefined;
@@ -194,7 +202,7 @@ export class FirstPersonBody {
     this.hasLocomotion = Object.values(actor.clips || {Walk:actor.walk, Run:actor.run})
       .some(action => action && /walk|run|sprint/i.test(action.getClip().name));
     this.firstPerson = firstPerson;
-    this.release = firstPerson ? maskHead(actor.group) : undefined;
+    if (!deferEyeMask) this.syncEyeMask(actor, firstPerson);
     this.motion = '';
     this.activeMotion = undefined;
     this.running = false;
@@ -360,9 +368,10 @@ export class FirstPersonBody {
     royale=false,
     pickupAt?:number,
     replayImpactAge?:number,
-    march?:MarchPose
+    march?:MarchPose,
+    deferEyeMask = false
   ) {
-    this.bind(actor, firstPerson);
+    this.bind(actor, firstPerson, deferEyeMask);
     // Resuming a backgrounded tab should not fast-forward a stride or a blend.
     // This is presentation only; the simulation retains its own fixed clock.
     dt = T.MathUtils.clamp(Number.isFinite(dt) ? dt : 0, 0, .1);
@@ -1081,6 +1090,7 @@ export class FirstPersonBody {
     for (const root of this.drops.values()) root.removeFromParent();
     this.drops.clear();
     this.release?.();
+    this.release = undefined;
     this.foreground.clear();
     this.weapon.removeFromParent();
     disposeWeaponResources([...this.models.values(), ...this.sharedArt.values()]);

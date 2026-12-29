@@ -567,7 +567,7 @@ export class MappedBuildingCells {
     const entrance=front?.start===edge.a?front:undefined;
     const ordinary=entrance??regionalWindowBayDimensions(edge.length,character);
     const narrow=!entrance&&this.photoFacades&&!details.length&&!ordinary.columns?
-     narrowFacadeBay(original,storeys,edge.length,character,original.p.indexOf(edge.a)===bareEdge&&bareEdge>=0):null;
+     narrowFacadeBay(original,storeys,edge.length,character,original.p.indexOf(edge.a)===bareEdge&&bareEdge>=0,this.careerDetail):null;
     const {columns,glassWidth}=narrow??ordinary;if(!columns)continue;
     const stoneSills:ReturnType<typeof reviewedFrontage>=[];
     const covered=coveredTo(this.partyWalls.get(edge.a),base);
