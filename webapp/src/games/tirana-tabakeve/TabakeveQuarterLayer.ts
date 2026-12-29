@@ -1,3 +1,4 @@
+import {unitTwoDoor, type BusinessDoor} from '../tirana-street-life/businessDoor.mjs';
 import {createByrektorePair} from './byrektorePair';
 import {EastBalconies} from './eastBalconies';
 import {VJOSA_HOST} from './eastFronts';
@@ -41,6 +42,8 @@ export class TabakeveQuarterLayer {
  private bigLondon?:T.Group;
  private lamce?:T.Group;
  private pikLoti?:T.Group;
+ private bakeryDoor?:BusinessDoor;
+ get bakeryEntrance(){return this.signs.visible?this.bakeryDoor:undefined;}
  private signs=new T.Group();private todiSigns=new T.Group();private materials:T.Material[]=[];private textures:T.Texture[]=[];
  private near=nearbyIndex(QUARTER.buildings);
  private cache=new Map<string,ReturnType<typeof quarterFacadeParts>>();
@@ -65,6 +68,7 @@ export class TabakeveQuarterLayer {
   const clearVjosa=vjosa&&!this.blocked?.(vjosa.x,vjosa.z,Math.max(4,vjosa.width))?vjosa:null;
   const primary=frontages?.bakery.releasedPose&&frontages.office.releasedPose;
   const renderedRow=primary&&reviewed.length===6&&this.buildMarketRow(clearVjosa?[...reviewed,clearVjosa]:reviewed);
+  if(options.careerDetail&&renderedRow)this.bakeryDoor=unitTwoDoor(reviewed);
   if(!renderedRow){
    if(frontages)this.buildPetroFrontages(frontages);else this.buildSigns();
   }

@@ -1,3 +1,4 @@
+import {businessDoor, doorDistance, type BusinessDoor, type BusinessSite} from './businessDoor.mjs';
 import {shelterGlazing} from './shelterGlazing';
 import {paintGenericFasciaText} from './genericFasciaText';
 import {stopMount} from './stopMount';
@@ -62,7 +63,7 @@ type Point={x:number;z:number};
 type Part=StreetPart & {barberFallback?:boolean};
 type Sign=ShopFace & {brand?:string;poster?:string;todiMark?:string};
 type TradeSign=NonNullable<ReturnType<typeof tradeSignFor>>;
-type Model=Point&{mount?:ReturnType<typeof stopMount>;seat?:PublicSeat;projecting?:ReturnType<typeof projectingSign>;cover?:Cover;clothVisible?:boolean;counter?:Counter;trim?:Part[];display?:WindowPlan;kit?:{name:string;width:number};tradeSign?:TradeSign;id:string;yaw:number;type:string;parts:Part[];signs:Sign[]};
+type Model=Point&{site?:BusinessSite;mount?:ReturnType<typeof stopMount>;seat?:PublicSeat;projecting?:ReturnType<typeof projectingSign>;cover?:Cover;clothVisible?:boolean;counter?:Counter;trim?:Part[];display?:WindowPlan;kit?:{name:string;width:number};tradeSign?:TradeSign;id:string;yaw:number;type:string;parts:Part[];signs:Sign[]};
 type Data=Pick<StreetLifeData,'storefronts'|'stops'|'fuel'|'advertising'>;
 
 /** Three standard geometry draws, one optional parasol batch and a sign-atlas draw. Packaged brand artwork
@@ -78,6 +79,17 @@ export class StreetLifeLayer {
  private shopPaving?:ShopPavingLayer;
  private outdoorCafes?:OutdoorCafeLayer;
  private west?:ReturnType<typeof createWestTerrace>;
+ // Share the existing streaming/visibility pass, never scan the POI archive from the HUD.
+ private doors:BusinessDoor[]=[];
+ nearestBusiness(point:Point,best?:BusinessDoor){
+  if(this.dead)return best;
+  let distance=best?doorDistance(best,point):Infinity;
+  for(const door of this.doors){
+   const d=doorDistance(door,point);
+   if(d<distance){distance=d;best=door;}
+  }
+  return best;
+ }
  private disposed=false;private dead=false;private last=-Infinity;
  private near:(p:Point,r:number,n:number)=>Model[];
  private nearTodi?:(p:Point,r:number,n:number)=>Model[];
@@ -167,6 +179,7 @@ export class StreetLifeLayer {
      const market:Model=regionalMarketFrontage(s,regionalMarketWidth);
      if (store) {
        market.display=windowPlan(store,market.parts);
+       if(options.careerDetail)market.site=store;
        finishShop(store,market);
      }
      models.push(market);
@@ -233,6 +246,8 @@ export class StreetLifeLayer {
     if(store&&!tradesOnly&&!store.wallPlaque&&!isEntrance)finishShop(store,model,this.labelsOnly);
     if(this.projecting&&store&&!store.wallPlaque&&!store.lowGallery&&!model.tradeSign&&store.id!==LAGUNA_BOULEVARD_ID&&store.id!==BAR_WEST_ID)
       model.projecting=projectingSign(store,model.display,!!model.cover);
+    if(options.careerDetail && model.display && store && store.id!==BAR_WEST_ID && store.id!==LAGUNA_BOULEVARD_ID)
+      model.site=store;
     models.push(model);
    }
   // Mount exactly once, through existing atlas and frame batches in both games.
@@ -254,6 +269,7 @@ export class StreetLifeLayer {
      const model:Model=arterialFrontageModel(s);
      model.cover=awningPlan(model,s);
      finishShop(s,model);
+     if(options.careerDetail && model.display)model.site=s;
      return model;
    });
   for(const model of models){
@@ -477,6 +493,7 @@ export class StreetLifeLayer {
    if(this.nearTodi)selected.push(...this.nearTodi(viewer,battery?45:70,22));
   this.projecting?.begin();
   this.windows?.begin();
+  this.doors.length=0;
   this.lettering?.begin();
   this.counters?.begin(seconds,battery);
   this.tradeSigns?.begin();this.outdoorCafes?.update(viewer,battery,this.retailMinute);
@@ -502,6 +519,10 @@ export class StreetLifeLayer {
    const travel=shutterTravel(model.id,this.retailMinute,open,this.minuteFraction);
    if(model.counter&&open!==false)this.counters?.add(model.counter,this.parent.matrix,distance,battery);
    if(model.display && (!model.kit || loadedKits?.has(model.kit.name))){
+    if(model.site && distance<12 && open!==false && travel===0){
+     const door=businessDoor(model.site,model.display,model.kit?model.kit.width/4:1);
+     if(door)this.doors.push(door);
+    }
     // Blender inserts follow NeighbourhoodLayer's ground transform and scale.
     if(model.kit){
      this.parent.position.y=.12;
