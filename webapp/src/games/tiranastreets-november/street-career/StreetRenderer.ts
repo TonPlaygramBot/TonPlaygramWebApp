@@ -1,4 +1,6 @@
 import {FireEngine} from './city/FireEngine';
+import {attachAvatarHead} from '../../shared/avatarScanner/gameAdapter';
+import {avatarScope} from '../../shared/avatarScanner/storage';
 import {frameIncomingRound} from './city/rubberRoundPresentation.mjs';
 import {VenueMediaGroup} from './city/VenueMediaGroup';
 import {NeutralVenueVisit} from './city/NeutralVenueGuest';
@@ -58,6 +60,43 @@ import {pilotView,angleDifference} from './flightView.mjs';
  * streamed city share one camera, effects budget and rendering lifecycle. */
 export class StreetRenderer extends CityRenderer {
   private engineCrew?:FireEngine;
+  private privateHead?: Awaited<ReturnType<typeof import('../../shared/avatarScanner/headModel').activePersonalHead>>;
+  private releasePrivateHead?: ()=>void;
+  private personalActor?: Actor;
+  private avatarRendererClosed=false;
+  private avatarIdentityChecked=0;
+  override async load(onProgress?:(message:string)=>void,careerAppearance=false){
+    if(careerAppearance && this.careerDetail){
+      // The optional local avatar must never delay or block loading the city.
+      let expired=false;
+      let timeout:ReturnType<typeof setTimeout>|undefined;
+      const attempt=import('../../shared/avatarScanner/headModel').then(async api=>{
+        const result=await api.activePersonalHead();
+        if(!result)return;
+        if(expired||this.avatarRendererClosed){api.disposeHead(result.head);return;}
+        this.privateHead=result;
+        this.releasePrivateHead=()=>{api.disposeHead(result.head);this.privateHead=undefined;this.releasePrivateHead=undefined;};
+      }).catch(()=>{});
+      await Promise.race([attempt,new Promise<void>(resolve=>{timeout=setTimeout(()=>{expired=true;resolve();},1500);})]);
+      clearTimeout(timeout);
+      if(this.avatarRendererClosed)return;
+    }
+    return super.load(onProgress,careerAppearance,this.privateHead?.outfit);
+  }
+  private applyPrivateHead(actor:Actor,state:State){
+    if(!this.privateHead)return;
+    const now=performance.now();
+    if(state.mode!=='solo'||((actor!==this.personalActor||now-this.avatarIdentityChecked>1000)&&this.privateHead.scope!==avatarScope())){
+      this.personalActor?.personalAvatarMount?.detach();
+      this.personalActor=undefined;this.releasePrivateHead?.();return;
+    }
+    if(now-this.avatarIdentityChecked>1000||actor!==this.personalActor)this.avatarIdentityChecked=now;
+    if(actor===this.personalActor)return;
+    this.personalActor?.personalAvatarMount?.detach();
+    this.personalActor=actor;
+    actor.personalAvatarMount=attachAvatarHead(actor.group,this.privateHead.head,{replaceTuriHead:true})??undefined;
+  }
+
   private entrance?:CareerEntrance;
   private pyramidCrown?:PyramidCrown;
   private venueGuest?:NeutralVenueVisit;
@@ -276,6 +315,7 @@ export class StreetRenderer extends CityRenderer {
   ) {
     const sim = this.simulation;
     if (!sim) return false;
+    this.applyPrivateHead(actor,state);
     const p = state.players[id],
       car = state.cars.find((c) => c.id === p.carId);
     const replay=this.royaleReplay;
@@ -744,6 +784,9 @@ export class StreetRenderer extends CityRenderer {
     }
   }
   override destroy() {
+    this.avatarRendererClosed=true;
+    this.personalActor?.personalAvatarMount?.detach();
+    this.releasePrivateHead?.();this.releasePrivateHead=undefined;this.personalActor=undefined;
     if (this.disposed) return;
     this.stopGpuTiming();
     this.squareCivicCast?.dispose();this.squareCivicCast=undefined;this.squareCivicPlan=undefined;

@@ -146,6 +146,7 @@ export class FirstPersonBody {
   // incoming-round cut can show the whole player for several consecutive
   // frames while the selected view (and pose) stays first person.
   private syncEyeMask(actor: Actor, firstPerson: boolean) {
+    actor.personalAvatarMount?.setFirstPerson(firstPerson);
     if (firstPerson === !!this.release) return;
     this.release?.();
     this.release = firstPerson ? maskHead(actor.group) : undefined;
