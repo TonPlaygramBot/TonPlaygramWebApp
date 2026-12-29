@@ -1,3 +1,4 @@
+import {MovableBins} from './city/movableBins.mjs';
 import {pyramidVisitors,walkVisitor} from './pyramidWalk.mjs';
 import {venueObstacles} from './city/venueSites.mjs';
 import {planVault, vaultSample, occupiedLanding} from './wallTraversal.mjs';
@@ -120,6 +121,7 @@ export class StreetSimulation {
     this.marketDelivery = civicWalk ? new MarketDelivery() : null;
     this.reneaResponse = new ReneaResponseSimulation(this);
     this.arrest = new ArrestSimulation(this);
+    if(this.streetKitOnly)this.bins=new MovableBins(this);
     this.throwables = new ThrowableSimulation(this);
     this.equipment = new EquipmentSimulation(this);
     this.holsterLegacyWeapon();
@@ -142,7 +144,7 @@ export class StreetSimulation {
       canAdvanceObjective: (s, p, m) => this.canAdvance(p, m),
       life: {
         pursuit: state.mode==='solo' ? new PolicePursuit(this) : undefined,
-        managedNPC: (n,dt) => !!n.airDeploying || walkVisitor(n,dt,this.state.elapsed,this.world.pyramid),
+        managedNPC: (n,dt) => !!n.airDeploying || this.bins?.officer(n,dt) || walkVisitor(n,dt,this.state.elapsed,this.world.pyramid),
         clear: (a, c, cars, ignore) =>
           this.world.clear(
             {
@@ -340,6 +342,7 @@ export class StreetSimulation {
       b.y = groundHeight(p.x,p.z)+0.08;
       return;
     }
+    this.bins?.push(dt);
     stepMotor(
       s,
       p,
@@ -366,6 +369,7 @@ export class StreetSimulation {
       }
     }else{
       this.arrest.step(dt);
+      this.bins?.step();
       this.economy.step(dt);
       if(this.mission.type==='free' && this.dispatch?.active?.stage) {
         const player=this.player;

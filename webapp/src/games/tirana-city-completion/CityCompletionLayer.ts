@@ -1,3 +1,5 @@
+import {shardBins} from './shardBins.mjs';
+import {WORLD} from '../tiranastreets/shared/world.mjs';
 import {parkingSurface,parkingSurfaces,syncParkingScan,type ParkingOptions} from './ParkingSurface';
 import {signMount} from './signMount.mjs';
 import {paintSignAtlas,type Glyph} from './SignArtwork';
@@ -68,8 +70,11 @@ export class CityCompletionLayer {
  private activeLenses:{id:string;index:number;lit:number;cross:boolean}[]=[];
  private color=new T.Color();
  private readonly paving?:PavingSource;
+ binMoves?:ReadonlyMap<string,Point & {y:number}>;
+ binRevision=0;
+ private renderedRevision=0;
  private hedgeRevision=-1;
- constructor(options:TreeLayerOptions & ParkingOptions & {standalone?:boolean;paving?:PavingSource}={},data=CITY_COMPLETION,private readonly controls?:SoloSignalPresentation, readTree?:(tree:CanopyTree)=>CanopyTree,
+ constructor(options:TreeLayerOptions & ParkingOptions & {standalone?:boolean;careerDetail?:boolean;paving?:PavingSource}={},data=CITY_COMPLETION,private readonly controls?:SoloSignalPresentation, readTree?:(tree:CanopyTree)=>CanopyTree,
    private readonly hedges?:HedgeOwner){
   this.paving=options.paving;
   this.recyclingEnabled=data===CITY_COMPLETION;
@@ -82,7 +87,8 @@ export class CityCompletionLayer {
   const restoredWaste=data===CITY_COMPLETION?todiWasteRestorations(data.fixtures,exclusion):[];
   // The standalone catalogue has no UrbanLighting pass.
   const keepFixture=options.standalone?keepLampCollider:keepStaticFixture;
-  const fixtures=[...restoredWaste,...data.fixtures
+  const reported=options.careerDetail&&data===CITY_COMPLETION?shardBins(WORLD.roads,groundHeight):[];
+  const fixtures=[...reported,...restoredWaste,...data.fixtures
     .filter(p=>data!==CITY_COMPLETION||keepFixture(p))
     .filter(p=>!controls||p.kind!=='traffic_signals'||!controlPoints.some(s=>
     s.id===p.id||Math.hypot(s.point[0]-p.point[0],s.point[1]-p.point[1])<9)),...controlPoints]
@@ -163,7 +169,10 @@ export class CityCompletionLayer {
   this.trees.update(seconds,viewer,battery,false,treeCamera);
   const refresh=seconds<this.last||seconds-this.last>=.25;
   const revision=this.hedges?.hedgeRevision??0;
-  if(!refresh&&revision===this.hedgeRevision){this.updateSignalLenses(seconds);return;}
+  const moved=!!this.binMoves?.size, binsDirty=this.binRevision!==this.renderedRevision;
+  this.renderedRevision=this.binRevision;
+  const plantsDirty=revision!==this.hedgeRevision;
+  if(!refresh&&!plantsDirty&&!binsDirty){this.updateSignalLenses(seconds);return;}
   this.hedgeRevision=revision;
   if(refresh)this.last=seconds;
   const radius=battery?110:210;
@@ -174,13 +183,17 @@ export class CityCompletionLayer {
   for(const [name,b] of this.batches){
    // Stream-in can precede the next fixture tick. Refresh just the
    // plants on that frame, keeping the other batches on their own clock.
-   if(!refresh&&name!=='shrub')continue;
+   if(!refresh&&!(plantsDirty&&name==='shrub')&&!(binsDirty&&name==='waste_container'))continue;
    const owner=name==='shrub'?this.hedges:undefined;
    const isBoard=name==='sign_pole'||name==='direction_pole';
    const limit=battery?Math.min(b.capacity,40):b.capacity;
    // Filter before applying the 40/220 visible shrub cap. A hidden
    // sample must not consume a slot needed by its visible neighbour.
    const points=b.near(viewer,radius,owner?Infinity:isBoard?Math.min(limit,boards):limit);let n=0;
+   if(name==='waste_container'&&moved)for(let i=0;i<points.length;i++){
+    const p=points[i],q=p.kind&&this.binMoves?.get(p.id);
+    if(q)points[i]={...p,x:q.x,z:q.z,y:q.y};
+   }
    if(isBoard)boards-=points.length;
    if(name!=='shrub')for(const p of points)mounted.set(p,p.kind==='direction'
     ?directionBase(this.paving,p.x,p.z,p.yaw,p.y)

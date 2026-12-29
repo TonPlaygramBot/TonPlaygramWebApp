@@ -1,3 +1,4 @@
+import {shardBins} from '../../../tirana-city-completion/shardBins.mjs';
 import { CITY_COMPLETION } from '../../../tirana-city-completion/data.mjs';
 import { todiWasteRestorations } from '../../../tirana-city-completion/todiWasteRestorations.mjs';
 import { mappedKiosks, selectStreetKioskPilot } from '../../../tirana-city-source/streetKioskPilotPlacement.mjs';
@@ -17,11 +18,11 @@ function box(id,{x,z,yaw=0},baseY,width,depth,h) {
 
 export function* careerFixtureSolids(world) {
   const bins=CITY_COMPLETION.fixtures;
-  for (const bin of [...bins,...todiWasteRestorations(bins)]) {
+  for (const bin of [...bins,...todiWasteRestorations(bins),...shardBins(world.roads??[],groundHeight)]) {
     const large=bin.kind==='waste_container';
     if ((!large && bin.kind!=='litter_bin') || !pointInUrbanBounds(bin,large?1.2:.5)) continue;
     const y=bin.y??groundHeight(bin.x,bin.z)+.065;
-    yield large ? box('bin:'+bin.id,bin,y,1.56,.99,1.285) : box('bin:'+bin.id,bin,y,.615,.642,1.09);
+    yield large ? {...box('bin:'+bin.id,bin,y,1.56,.99,1.285),wheeled:true,yaw:bin.yaw} : box('bin:'+bin.id,bin,y,.615,.642,1.09);
   }
   const places=NEIGHBOURHOOD.places;
   for (const site of mappedKiosks(places))

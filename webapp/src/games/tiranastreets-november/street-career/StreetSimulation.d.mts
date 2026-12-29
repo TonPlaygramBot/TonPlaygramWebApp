@@ -37,6 +37,7 @@ export type BodyState = {
   height: number;
   eye: number;
   grounded: boolean;
+  pushUntil?: number;
   groundAt: number;
   jumpUntil: number;
   landUntil: number;
@@ -106,6 +107,7 @@ export class StreetSimulation {
   reneaResponse: import('./ReneaResponseSimulation.mjs').ReneaResponseSimulation;
   combat: import('./CombatSimulation.mjs').CombatSimulation;
   flight: import('./FlightSimulation.mjs').FlightSimulation;
+  bins?: {moves:ReadonlyMap<string,{x:number;y:number;z:number}>;revision:number};
   arrest: import('./ArrestSimulation.mjs').ArrestSimulation;
   throwables: import('./ThrowableSimulation.mjs').ThrowableSimulation;
   equipment: import('./EquipmentSimulation.mjs').EquipmentSimulation;

@@ -4,6 +4,7 @@ export class CombatSimulation {
  constructor(sim:StreetSimulation);
  missiles: ({id:number;age:number;direction:Point&{y:number}}&Point&{y:number})[];
  fires:Map<string,{car:Car;until:number;street?:{fire:{age:number}|null}}>;
+ response?:{truck?:import('./city/FireEngine').EnginePose};
  fixtureFires:Map<string,Point & {y:number;until:number}>;
  streetImpact(hit:{point:Point & {y:number};objectId:string;kind:string;normal?:Point & {y:number}},weapon:'chalk'|'ink'|'flare',dir:Point & {y:number},car?:Car):void;
  fireSources(viewer:Point):(Point & {y:number})[];

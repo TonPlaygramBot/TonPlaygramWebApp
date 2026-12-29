@@ -1,3 +1,4 @@
+import {FireResponse} from './city/fireResponse.mjs';
 import { burnSeconds, ignition } from '../revolucion/vehicleFire.mjs';
 import { exitPoint } from './vehicleCore.mjs';
 import { reportCrime } from '../shared/cityLife.mjs';
@@ -12,6 +13,7 @@ export class CombatSimulation {
     this.missiles = [];
     this.fires = new Map();
     this.fixtureFires = new Map();
+    if(sim.streetKitOnly)this.response=new FireResponse(sim);
     this.serial = 0;
     this.injuryFeedback = new WeakMap();
   }
@@ -85,14 +87,19 @@ export class CombatSimulation {
   // from a splash radius or re-trace past a wall to a nearby fixture.
   streetImpact(hit,weapon,dir,car) {
     const {point,objectId,kind,normal}=hit;
-    const fixture=kind==='wall' && /^(?:bin:|trunk:|kiosk:|piramida-kiosk-)/.test(objectId);
+    const fixture=kind==='wall' && (/^(?:bin:|trunk:|kiosk:|piramida-kiosk-)/.test(objectId) ||
+      this.response && objectId!=null && !/^(?:signal:|lamp:|rail:|bridge:|pyramid-step)/.test(objectId));
     this.emit('hit',point,{weapon,objectId,hitKind:kind,nx:normal?.x??-dir.x,
       ny:normal?.y??-dir.y,nz:normal?.z??-dir.z,incident:dir});
     if (weapon!=='flare') return;
     const now=this.sim.state.elapsed,until=now+burnSeconds;
     if (fixture) {
       if (this.fixtureFires.has(objectId) || this.fixtureFires.size>=12) return;
-      this.fixtureFires.set(objectId,{...point,until});
+      // The burning contact stays on the surface. Structural collision and
+      // building ownership never change. Keep the district timer independent.
+      const fire={...point,until:this.response?now+300:until};
+      this.fixtureFires.set(objectId,fire);
+      this.response?.alert(objectId,fire);
       reportCrime(this.sim.state,this.sim.player,25);
     } else if (car) {
       // Civilian traffic brakes on ignition in updateTraffic. Keep occupied
@@ -105,7 +112,9 @@ export class CombatSimulation {
       car.speed=car.vx=car.vz=0;
       const c=Math.cos(car.heading),s=Math.sin(car.heading),dx=point.x-car.x,dz=point.z-car.z;
       const contact={x:c*dx-s*dz,z:s*dx+c*dz,y:point.y-groundHeight(car.x,car.z)};
-      this.fires.set(car.id,{car,street,contact,started:now,until});
+      const fire={car,street,contact,started:now,until};
+      this.fires.set(car.id,fire);
+      this.response?.alert(car.id,fire);
     } else return;
     this.emit('ignite',point,{objectId,weapon});
   }
@@ -146,6 +155,7 @@ export class CombatSimulation {
     }
   }
   step(dt) {
+    this.response?.step(dt);
     const missileTargets=this.missiles.length?this.sim.cars():[];
     for (let i = this.missiles.length-1; i >= 0; i--) {
       const m = this.missiles[i];
@@ -186,6 +196,15 @@ export class CombatSimulation {
           car.health=0;
           car.destroyed=true;
           car.damageCause='heat';
+          // Once destroyed a wreck stays disabled even when the fire crew
+          // arrives. Only the residual fire is suppressible afterwards.
+          if(this.response&&fire.contact&&this.fixtureFires.size<12){
+            const remains={x:car.x,z:car.z,y:groundHeight(car.x,car.z)+.84,until:this.sim.state.elapsed+270};
+            this.fixtureFires.set(id,remains);
+            const call=this.response.calls.get(id);
+            if(call)call.site=remains;
+            else this.response.alert(id,remains);
+          }
           this.emit('vehicle-disabled',{...car,y:groundHeight(car.x,car.z)+.8});
         }
         car.burning=false;

@@ -1,3 +1,4 @@
+import {FireEngine} from './city/FireEngine';
 import {frameIncomingRound} from './city/rubberRoundPresentation.mjs';
 import {VenueMediaGroup} from './city/VenueMediaGroup';
 import {NeutralVenueVisit} from './city/NeutralVenueGuest';
@@ -56,6 +57,7 @@ import {pilotView,angleDifference} from './flightView.mjs';
 /** Unified street campaign presentation: full-body combat, driving and the
  * streamed city share one camera, effects budget and rendering lifecycle. */
 export class StreetRenderer extends CityRenderer {
+  private engineCrew?:FireEngine;
   private entrance?:CareerEntrance;
   private pyramidCrown?:PyramidCrown;
   private venueGuest?:NeutralVenueVisit;
@@ -553,6 +555,10 @@ export class StreetRenderer extends CityRenderer {
         this.cutCount=sim.world.fractures.length;
         this.combatEffects.fracture(this.scene,sim.world.fractures,[this.humans.group,this.bodyRig.weapon,this.airMobility.group,this.collectionFleet.group]);
       }
+      const engine=sim.combat.response?.truck;
+      const nearEngine=engine&&Math.hypot(engine.x-this.camera.position.x,engine.z-this.camera.position.z)<175 ? engine : undefined;
+      if(nearEngine)this.engineCrew??=new FireEngine(this.scene);
+      this.engineCrew?.update(nearEngine,sim.state.elapsed,!!this.reduceMotion?.matches);
       const fires=sim.combat.fireSources(this.camera.position);
       this.combatEffects.update(dt,this.camera,fires,sim.combat.missiles,this.quality==='battery');
       this.missileMeshes.update(sim.combat.missiles);
@@ -691,6 +697,8 @@ export class StreetRenderer extends CityRenderer {
     if (squareSim) this.details.ground.setCareerFootfall(squareSim.state.mode==='solo', squareSim.state.elapsed,
       squareSim.body.grounded && !squareSim.player.carId && !squareSim.flight.current ? squareSim.player : undefined,
       squareSim.body.y, !!this.reduceMotion?.matches);
+    this.details.cityCompletion.binMoves=squareSim?.bins?.moves;
+    this.details.cityCompletion.binRevision=squareSim?.bins?.revision??0;
     this.details.update(
       state?.elapsed || 0,
       this.camera,
@@ -741,6 +749,7 @@ export class StreetRenderer extends CityRenderer {
     this.squareCivicCast?.dispose();this.squareCivicCast=undefined;this.squareCivicPlan=undefined;
     this.venueGuest?.dispose();this.venueGuest=undefined;
     this.mediaGroup?.dispose();this.mediaGroup=undefined;
+    this.engineCrew?.dispose();
     this.entrance?.dispose();
     this.pyramidCrown?.dispose();
     this.pyramidCrown=undefined;
