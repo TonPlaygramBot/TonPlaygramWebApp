@@ -30,7 +30,11 @@ The mobile component test uses four separate renders generated from the local Tu
 
 ## Career
 
-![Touch selection in the lobby](career-picker.png)
+| Touch selection | Third-person view |
+| --- | --- |
+| ![Ali in the lobby](career-picker.png) | ![Ali in solo Career](ali-career.png) |
+
+The local Chromium run mounted the application lobby and game components on their normal routes in a test router at 390 × 844 with software WebGL. Tapping Ali opened `/games/tiranastreets?mode=ai&activity=street-career&character=media-ali`. Both the selected identity and the loaded player body were `media-ali`. The game capture used fallback street finishes because the local test server missed four relative PNG URLs. It checks the selected character and camera. It does not measure phone performance.
 
 In **Games → Tirana 27 → Career**, tap a portrait or use the list. The first option uses the enabled local avatar when available. Choosing Turi explicitly keeps the authored player. A role reserves its own place in the shared city roster so the player cannot meet a copy in another march. Returning from a city club uses the public character ID scoped to the account and browser tab.
 
