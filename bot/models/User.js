@@ -134,6 +134,26 @@ const userSchema = new mongoose.Schema({
   },
 
   transactions: [transactionSchema],
+  // Provider-confirmed rewarded ads. Retention bounds the array; hidden from
+  // ordinary profile responses. Only the verified postback can credit a slot.
+  paidAdAttempts: {
+    type: [new mongoose.Schema({
+      id: { type: String, required: true },
+      requestId: { type: String, required: true },
+      day: { type: String, required: true },
+      createdAt: { type: Date, required: true },
+      zone: { type: String, required: true },
+      subZone: { type: String, required: true },
+      reward: { type: Number, required: true, min: 1, max: 50 },
+      status: { type: String, enum: ['pending', 'not_paid', 'credited'], required: true },
+      consentVersion: String,
+      adultConfirmed: Boolean,
+      resolvedAt: Date,
+      estimatedUnits: Number
+    }, { _id: false })],
+    default: undefined, select: false
+  },
+
 
   gifts: { type: [giftSchema], default: [] },
 
@@ -188,6 +208,7 @@ userSchema.index({ googleId: 1 }, { unique: true, sparse: true });
 // Ensure walletAddress remains unique when present
 userSchema.index({ walletAddress: 1 }, { unique: true, sparse: true });
 userSchema.index({ 'transactions.transactionId': 1 }, { unique: true, sparse: true });
+userSchema.index({ 'paidAdAttempts.id': 1 }, { unique: true, partialFilterExpression: { 'paidAdAttempts.id': { $type: 'string' } } });
 
 userSchema.pre('save', function(next) {
   if (!this.referralCode) {
@@ -216,3 +237,4 @@ userSchema.pre('save', function(next) {
 });
 
 export default mongoose.model('User', userSchema);
+

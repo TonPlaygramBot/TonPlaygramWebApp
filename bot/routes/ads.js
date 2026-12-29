@@ -3,8 +3,11 @@ import AdView from '../models/AdView.js';
 import User from '../models/User.js';
 import { getSpinInstagramReel } from '../services/spinInstagramReel.js';
 import { ensureTransactionArray } from '../utils/userUtils.js';
+import paidRewardedAds from './paidRewardedAds.js';
+import { paidAdConfig } from '../utils/rewardedAdPolicy.js';
 
 const router = Router();
+router.use('/paid',paidRewardedAds);
 const DAILY_LIMIT = 5;
 const REWARD = 50;
 const HOURLY_REWARD = 200;
@@ -32,10 +35,11 @@ router.post('/status', async (req, res) => {
     viewedAt: { $gte: startOfToday() }
   });
 
-  res.json({ count, remaining: Math.max(DAILY_LIMIT - count, 0) });
+  res.json({ count, remaining: Math.max(DAILY_LIMIT - count, 0), paidMode: paidAdConfig().enabled });
 });
 
 router.post('/watch', async (req, res) => {
+  if (paidAdConfig().enabled) return res.status(409).json({ error: 'Use Watch & Earn; provider confirmation is required.' });
   const { telegramId } = req.body;
   if (!telegramId) return res.status(400).json({ error: 'telegramId required' });
 
@@ -103,3 +107,4 @@ router.post('/quest-watch', async (req, res) => {
 });
 
 export default router;
+
