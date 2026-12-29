@@ -1,5 +1,6 @@
 import type { BusinessDoor, BusinessKind } from '../../../tirana-street-life/businessDoor.mjs';
 import type { BusinessRoom } from './BusinessRoom';
+import { furnishWash } from './washFittings';
 import { tradeDisplay } from './tradeDisplays';
 import { localWelcome, fitLocalShop, localAccent, localTable, localBackdrop } from './localShop';
 
@@ -24,6 +25,7 @@ export const trades: Record<BusinessKind, [string, string]> = {
   jewellery: ['Bizhuteri', 'Shiko unazat në vitrinë.'],
   workshop: ['Pajisje', 'Shiko pajisjet në raftet përgjatë murit.'],
   cycle: ['Biçikleta', 'Biçikletën në ekspozim e gjen pranë murit.'],
+  car_wash: ['Lavazh', 'Mirë se erdhe! Prit pas vijës së verdhë derisa të mbarojmë shpëlarjen.'],
   automotive: ['Automjete', 'Shiko gomat në ekspozim.'],
   sports: ['Sport', 'Topat i gjen në raftet e sallës.'],
   home: ['Shtëpi', 'Shiko këndin me ndenjëse pranë hyrjes.'],
@@ -58,6 +60,7 @@ const shelfCount: Partial<Record<BusinessKind, number>> = {
 
 export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
   const { kind } = door;
+  if (kind === 'car_wash') return furnishWash(r, door.name, night);
   const optics = door.trade === 'optician';
   const travel = door.trade === 'travel_agency' || door.trade === 'office_travel_agent';
   const bakery = door.id === 'user-byrektore-unit2';

@@ -218,6 +218,9 @@ export class CareerDistricts {
 
   step(sim:StreetSimulation, dt:number, elevation:number) {
     const m=this.active, site=this.site;
+    const pursued=sim.streetKitOnly && (sim.player.wanted || sim.player.arrest) && !sim.arrest?.locked;
+    sim.arrest?.protectInCrowd?.(!!pursued && (!!m?.inCrowd(sim.player) ||
+      this.nearby.some(other=>other.inCrowd(sim.player))));
     if (!m || !site) {
       this.flow?.step(sim,dt,undefined,this.nearby);
       return;
@@ -291,7 +294,7 @@ export class CareerDistricts {
     const body=m.state.player;
     const retreat=m.state.session?.field?.player.rescue==='retreat' && (body.vx || body.vz) ?
       {speed:Math.hypot(body.vx,body.vz),yaw:Math.atan2(-body.vx,-body.vz)+districts[m.event.district].yaw} : undefined;
-    this.renderer.marchPose=m.joined ? {retreat,hands:m.hands(),escort:m.escortPose(),guard:!!v.guard,fall:v.fall,health:v.health} : undefined;
+    this.renderer.marchPose=m.joined ? {retreat,hands:m.hands(),escort:m.escortPose(),guard:!!v.guard,fall:m.fall,health:v.health} : undefined;
     if (this.flow?.walkers.length) this.view.update(m.state,dt,m.joined,this.frames,this.flow.walkers);
     else this.view.update(m.state,dt,m.joined,this.frames);
   }

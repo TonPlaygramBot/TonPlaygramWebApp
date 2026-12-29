@@ -2,6 +2,7 @@ import {PYRAMID,pyramidWalk} from './pyramidWalk.mjs';
 import {planVault} from './wallTraversal.mjs';
 import {mappedPerimeterSolids} from '../../tirana-environment/mappedPerimeterPlan.mjs';
 import {careerFixtureSolids} from './city/careerFixtureSolids.mjs';
+import {careerTreeSolids} from './careerTreeSolids.mjs';
 import {royaleFixtureSolids} from './royaleFixtureSolids.mjs';
 import {fitInternationalHotelSolids} from '../../tirana-city-source/internationalHotelVolumes.mjs';
 import {petroRaisedLandingHeight} from '../../tirana-tabakeve/petroRaisedLanding.mjs';
@@ -64,7 +65,7 @@ const edgeHasMaterial=(b,a,c,q)=>{
  return solidAt(b,q[0]+nx,q[1]+nz)||solidAt(b,q[0]-nx,q[1]-nz);
 };
 const NO_ROYALE_STAIRS = Object.freeze([]);
-let cachedHomeStairs, cachedCareerFixtures;
+let cachedHomeStairs, cachedCareerFixtures, cachedCareerTrees;
 let cachedRoyaleStairs, cachedFixtures;
 export class StreetWorld {
   constructor(
@@ -108,6 +109,8 @@ export class StreetWorld {
       for (const stem of cachedFixtures) this.indexSolid(stem);
     }
     if (usingStandardWorld && mode==='solo') {
+      cachedCareerTrees ??= Array.from(careerTreeSolids(this.solids));
+      for (const trunk of cachedCareerTrees) this.indexSolid(trunk);
       cachedCareerFixtures ??= Array.from(careerFixtureSolids(WORLD));
       for (const fixture of cachedCareerFixtures) this.indexSolid(fixture);
     }
@@ -137,6 +140,9 @@ export class StreetWorld {
       maxZ: Math.max(...b.p.map((p) => p[1]))
     };
     this.solids.push(solid);
+    this.addToCells(solid);
+  }
+  addToCells(solid) {
     const {minX,maxX,minZ,maxZ}=solid;
     for (
         let x = Math.floor((minX - 1) / 40);
@@ -152,6 +158,24 @@ export class StreetWorld {
           if (!this.cells.has(key)) this.cells.set(key, []);
           this.cells.get(key).push(solid);
         }
+  }
+  // The original polygon may be shared by several Career sessions. Move
+  // a private copy and update both the walk and ray grids atomically.
+  rollBin(solid,x,z) {
+    if(!solid.wheeled)return false;
+    const y=groundHeight(x,z)+.065;
+    if(!this.clearance({x,z,y},1.285,.925,solid))return false;
+    for(let i=Math.floor((solid.minX-1)/40);i<=Math.floor((solid.maxX+1)/40);i++)
+      for(let j=Math.floor((solid.minZ-1)/40);j<=Math.floor((solid.maxZ+1)/40);j++){
+        const row=this.cells.get(i+','+j),k=row?.indexOf(solid);
+        if(k>=0)row.splice(k,1);
+      }
+    const dx=x-(solid.minX+solid.maxX)/2,dz=z-(solid.minZ+solid.maxZ)/2;
+    solid.p=solid.p.map(([a,b])=>[a+dx,b+dz]);
+    solid.minX+=dx;solid.maxX+=dx;solid.minZ+=dz;solid.maxZ+=dz;
+    solid.baseY=solid.minY=y;solid.h=y+1.285;
+    this.addToCells(solid);
+    return true;
   }
   nearby(x, z) {
     return this.cells.get(Math.floor(x / 40) + ',' + Math.floor(z / 40)) || [];
@@ -185,10 +209,12 @@ export class StreetWorld {
     }
     return y;
   }
-  clearance(p, height, radius = 0.34) {
+  clearance(p, height, radius = 0.34, ignore) {
     if(this.pyramid&&p.y<this.pyramid.floor(p.x,p.z)-.001)return false;
     for (const b of this.nearby(p.x, p.z)) {
-      if (b.pyramidStep || p.y + height <= b.minY + 0.001 || p.y >= b.h - 0.001) continue;
+      if (b===ignore || b.pyramidStep || p.y + height <= b.minY + 0.001 || p.y >= b.h - 0.001) continue;
+      // Reject distant fixtures in this 40 m cell before testing every edge.
+      if(p.x+radius<b.minX||p.x-radius>b.maxX||p.z+radius<b.minZ||p.z-radius>b.maxZ)continue;
       if(this.broken(b,p.x,p.y+radius,p.z,radius)&&this.broken(b,p.x,p.y+height-radius,p.z,radius))continue;
       if (solidAt(b, p.x, p.z)) return false;
       for (const ring of [b.p, ...(b.holes || [])])

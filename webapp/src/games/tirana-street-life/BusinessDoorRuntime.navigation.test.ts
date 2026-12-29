@@ -134,3 +134,33 @@ it('requires the loaded neighbourhood kit and matches the scaled salon door exac
   expect(windows.count).toBe(0);
   expect(layer.nearestBusiness(visitor)).toBeUndefined();
 });
+
+it('registers mapped wash portals without glass or a pavement obstruction only for Career', async () => {
+  const { ADDITIONAL_COMMERCIAL_FRONTAGES } = await import('./additionalCommercialFrontages.mjs');
+  const { todiVenues } = await import('./todiVenues.mjs');
+  const todi = todiVenues(NEIGHBOURHOOD, NEIGHBOURHOOD.storefronts, {
+    clear: () => true,
+    avoid: () => false
+  }).find((v) => v.key === 'wash')!;
+  const washes = [...ADDITIONAL_COMMERCIAL_FRONTAGES.filter((s) => s.kind === 'car_wash'), todi];
+  expect(washes.length).toBeGreaterThan(1);
+  stubArtwork();
+  for (const careerDetail of [true, false]) {
+    const layer = new StreetLifeLayer(undefined, { careerDetail });
+    layers.push(layer);
+    layer.setRetailTime(12);
+    for (const [i, wash] of washes.entries()) {
+      const dx = Math.sin(wash.yaw),
+        dz = Math.cos(wash.yaw);
+      const point = (out: number) => ({ x: wash.x + dx * out, z: wash.z + dz * out });
+      layer.update(i, point(1.4), true);
+      const entry = layer.nearestBusiness(point(1.4));
+      if (careerDetail) {
+        expect(entry, wash.id).toMatchObject({ id: wash.id, name: wash.name, kind: 'car_wash' });
+        expect(layer.nearestBusiness(point(-0.2))?.id).not.toBe(wash.id);
+      } else expect(entry).toBeUndefined();
+    }
+    layer.update(100, { x: 0, z: 0 }, true);
+    expect(layer.nearestBusiness(todi)).toBeUndefined();
+  }
+}, 60000);

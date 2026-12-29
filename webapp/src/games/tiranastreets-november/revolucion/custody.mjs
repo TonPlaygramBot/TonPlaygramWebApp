@@ -71,8 +71,71 @@ export function beginCustody(s,a,p) {
     s.session.playerYaw=yaw;
   }
   crowd.transfers.push({id,officer:a.id,age:0,inside:0,stuck:0,path:[],stop,view,
+    supporter:s.session.config?.career ? supporter(crowd,s,a) : -1,
     health:a.duel.health,armor:a.duel.armor,counted:!player && p.held,
     yaw,fromX:a.x,fromZ:a.z,delivered:false});
+}
+
+// An escort can start while the ordinary crowd clock is suspended. Reserve
+// one nearby marcher, using the same transfer clock for both kinds of arrest.
+function canHelp(b) {
+  return b.side>0 && !b.hidden && b.visible!==false && !b.held && !b.paired && !b.helper &&
+    !b.boarding && !b.inTransit && !b.aiding && !b.receiving && b.supportFor<0 && !b.rescue &&
+    !b.injury && !b.eyeSting && !b.retreating && !b.scattered && !b.slipping && b.slipAge<0 &&
+    !b.rush && !b.lightStep && !b.divert && !b.starBreak && !b.careRest && b.stamina>=22 &&
+    b.state!=='stumble' && b.state!=='recover' && b.duel.health>0 && !b.duel.action &&
+    !b.duel.fall && !b.duel.stun && !b.duel.rejoin;
+}
+
+function supporter(crowd,s,a) {
+  let best=Infinity, picked;
+  for (const b of crowd.agents) {
+    const pole=b.part==='flag';
+    if ((!pole && b.part!=='voice') || b.pole || !canHelp(b)) continue;
+    const distance=gap(b,a);
+    const score=distance+(pole ? 0 : 2);
+    if (distance>(pole ? 6.5 : 3.2) || score>=best || !clear(s,b,a,.22)) continue;
+    picked=b;
+    best=score;
+  }
+  if (!picked) return -1;
+  picked.pole=Number.EPSILON;
+  return picked.id;
+}
+
+function standDown(crowd,t) {
+  const b=crowd.agents[t.supporter];
+  if (!b) return;
+  b.pole=b.vx=b.vz=0;
+  t.supporter=-1;
+}
+
+function intervene(s,crowd,t,a,p,dt) {
+  const b=crowd.agents[t.supporter];
+  if (!b) return;
+  if (t.inside || t.age>3.5 || !canHelp(b) || !clear(s,b,a,.22)) return standDown(crowd,t);
+  const distance=gap(b,a);
+  const stride=Math.max(0,Math.min(4.45*dt,distance-1.28))/(distance || 1);
+  const q={x:b.x+(a.x-b.x)*stride,z:b.z+(a.z-b.z)*stride};
+  // No blow can go through the person being escorted or a solid divider.
+  if (gap(q,p)<.72 || !clear(s,b,q,.31) || Math.abs(q.x)>8.6 || q.z>2.85 || q.z< -69.85)
+    return standDown(crowd,t);
+  b.vx=(q.x-b.x)/dt;
+  b.vz=(q.z-b.z)/dt;
+  b.x=q.x; b.z=q.z;
+  b.yaw=Math.atan2(b.x-a.x,b.z-a.z);
+  b.duel.facing=-b.yaw;
+  if (b.gait) stepMarcherGait(b,dt);
+  if (distance>1.82) { b.pole=Number.EPSILON; return; }
+  b.pole+=dt/.44;
+  if (b.pole<1) return;
+  b.stamina-=10;
+  b.starBreak=2;
+  a.duel.gripHit={head:false,legHit:null};
+  a.duel.reaction=.36;
+  a.duel.dx=(a.x-b.x)/(distance || 1);
+  a.duel.dz=(a.z-b.z)/(distance || 1);
+  s.events?.push('clashBeat');
 }
 
 function setFeet(a,x,z,yaw,dt) {
@@ -165,7 +228,7 @@ function makeRoom(s,p,a,dt) {
   const dx=speed ? p.vx/speed : 0,dz=speed ? p.vz/speed : 0;
   const cx=(p.x+a.x)/2,cz=(p.z+a.z)/2;
   for (const b of s.session.crowd.agents) {
-    if (b.boarding || b.hidden || b.visible===false || b.paired || b.held || b.evac ||
+    if (b.boarding || b.pole || b.hidden || b.visible===false || b.paired || b.held || b.evac ||
         b.injury || b.aiding || b.receiving || b.knockedOut || b.duel?.fall ||
         b.duel?.action || b.state==='stumble' || b.state==='recover') continue;
     const rx=b.x-cx,rz=b.z-cz;
@@ -329,13 +392,16 @@ export function stepCustody(s,dt) {
     // Neighbouring districts have no player rig. A stale reservation
     // cannot move the visitor, the officer or the door in a different scene.
     if (!p) {
+      standDown(crowd,t);
       freeDoor(van,a);
       release(a);
       list.splice(i,1);
       continue;
     }
+    if (t.supporter>=0 && !a.duel.gripHit) intervene(s,crowd,t,a,p,dt);
     if (!t.delivered && (a.duel.gripHit || a.duel.health<t.health || a.duel.armor<t.armor ||
         a.duel.fall || a.duel.withdraw || a.knockedOut || a.limping || a.injury)) {
+      standDown(crowd,t);
       escape(s,t,p,a,van);
       list.splice(i,1);
       continue;
@@ -365,6 +431,7 @@ export function stepCustody(s,dt) {
     }
     // A completely sealed path cannot hold the result or the actors forever.
     if (!arrived && !van.charred && t.age<48) { i++; continue; }
+    standDown(crowd,t);
     freeDoor(van,a);
     release(a);
     if (player) p.custodyPose=null;
@@ -388,6 +455,7 @@ export function leaveCustody(s) {
   const i=crowd.transfers.findIndex(t=>t.id===-1);
   if (i>=0) {
     const [t]=crowd.transfers.splice(i,1);
+    standDown(crowd,t);
     const a=crowd.agents[t.officer];
     freeDoor(van,a);
     release(a);

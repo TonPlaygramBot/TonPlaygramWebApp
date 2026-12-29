@@ -31,7 +31,7 @@ function gate(index) {
 export function supportLine(index) {
   return {gate:gate(districts[index] ? index : 0), time:0, ready:true, stagger:0, age:0,
     officersHurt:0, marchersHurt:0, departed:false, notice:'', regroup:0, regroupReady:true, recallPatrols:false,
-    joined:0, assembling:false, party:/** @type {number[]} */ ([])};
+    advance:0, dispersed:false, joined:0, assembling:false, party:/** @type {number[]} */ ([])};
 }
 const wait=2, retreat=5, hold=8, total=wait+2*retreat+hold;
 const smooth=t=>t*t*(3-2*t);
@@ -67,9 +67,10 @@ function countInjuries(line,agents) {
 }
 
 function retreatMarchers(line,agents,s,dt) {
+  const outmatched=line.marchersHurt>5 || line.advance<0;
   if (!line.regroup) {
-    if (line.marchersHurt<=5) line.regroupReady=true;
-    if (line.marchersHurt<=5 || !line.regroupReady) return;
+    if (!outmatched) line.regroupReady=true;
+    if (!outmatched || !line.regroupReady) return;
     line.regroupReady=false;
     line.regroup=6;
     if (!s.contact.risk) {
@@ -77,14 +78,14 @@ function retreatMarchers(line,agents,s,dt) {
       s.noticeTime=2.2;
     }
     for (const a of agents) if (a.side>0) {
-      a.lineGoal.z=Math.min(2.65,a.z+4.6);
-      a.lineGoal.x=clamp(a.x+(a.x<0?-1:1)*1.44,-7.7,7.7);
+      a.lineGoal.z=Math.min(2.65,a.z+(line.advance<0 ? 7 : 4.6));
+      a.lineGoal.x=clamp(a.x+(a.x<0?-1:1)*(line.advance<0 ? 3.5 : 1.44),-7.7,7.7);
     }
   }
   line.regroup=Math.max(0,line.regroup-dt);
   for (const a of agents) {
     if (a.side<0) continue;
-    a.retreating=line.regroup>0 && !a.helper && !a.held && !a.paired && !a.hidden &&
+    a.retreating=line.regroup>0 && !a.helper && !a.pole && !a.held && !a.paired && !a.hidden &&
       a.visible!==false && !a.receiving && a.supportFor<0 && !a.relocating && !a.careRest;
     if (!a.retreating) continue;
     a.dispersing=true;
@@ -213,18 +214,27 @@ export function stepLine(crowd,frame,dt) {
   stepWithdrawal(crowd,frame,dt);
   const goal=rankDepth(crowd.agents,frame,crowd.rankGap);
   for (const t of frame.trucks) alignVehicle(t,frame,goal,dt);
+  const zone=s?.session?.config?.career && s.tour?.contest?.zones[s.tour.district];
+  const broken=zone?.owner==='marchers';
   if (s?.tour?.contest && !s.tour.walking && !s.duel?.practice) {
     countInjuries(line,crowd.agents);
+    // Read the existing district contest. Wait for a sustained lead and
+    // let it recede before turning the formation back to its normal posts.
+    if (zone) {
+      if (zone.lead>=.35 || line.recallPatrols || line.officersHurt>5) line.advance=1;
+      else if (zone.lead<=-.35 || line.marchersHurt>5) line.advance=-1;
+      else if (Math.abs(zone.lead)<.18) line.advance=0;
+    }
     retreatMarchers(line,crowd.agents,s,dt);
   }
   if (!line.time) {
     if (!s?.tour?.contest || s.tour.walking || s.duel?.practice) return;
-    if (!strained(line,frame.trucks)) {
+    if (!strained(line,frame.trucks) && line.advance<=0) {
       line.ready=true;
       line.stagger=0;
       return;
     }
-    if (!line.ready || line.officersHurt<=5 && (line.stagger+=dt)<.24) return;
+    if (!broken && (!line.ready || line.officersHurt<=5 && (line.stagger+=dt)<.24)) return;
     line.ready=false;
     line.time=total;
     line.stagger=0;
@@ -243,10 +253,10 @@ export function stepLine(crowd,frame,dt) {
   line.time=Math.max(line.departed ? retreat+1 : 0,line.time-dt);
   // Vehicle service alone only recalls its escorts. If the injury count
   // crosses the threshold mid-retreat, patrols join for the remaining time.
-  if (line.time>0 && !line.recallPatrols && line.officersHurt>5 && s?.duel?.van) {
+  if (line.time>0 && !line.recallPatrols && (broken || line.officersHurt>5) && s?.duel?.van) {
     rallyVan(line,s.duel.van);
   }
-  line.recallPatrols=line.time>0 && (line.recallPatrols || line.officersHurt>5);
+  line.recallPatrols=line.time>0 && (line.recallPatrols || broken || line.officersHurt>5);
   line.age=total-line.time;
   for (const t of frame.trucks) followVehicle(t,line,frame,dt);
   let left=0,right=0;

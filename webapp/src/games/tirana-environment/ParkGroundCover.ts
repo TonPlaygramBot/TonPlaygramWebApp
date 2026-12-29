@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { CareerGrass } from './CareerGrass';
 import { insideRing } from './surfaceCore.mjs';
 
 type Ring = number[][];
@@ -47,13 +48,16 @@ export class ParkGroundCover {
   private patches: Bounded[]=[];
   private meshes: T.InstancedMesh[]=[];
   private source?: T.Group;
+  private career?: CareerGrass;
+  private readonly originalTint=new T.Color();
   private loading=false;
   private retired=false;
   private lastX=Infinity;
   private lastZ=Infinity;
   private lastBattery?:boolean;
 
-  constructor(private errors: string[], private blocked: (x:number,z:number,pad:number)=>boolean) {
+  constructor(private errors: string[], private blocked: (x:number,z:number,pad:number)=>boolean,
+              private readonly lawn?:T.MeshStandardMaterial) {
     this.group.name='Tirana:3D park grass and groundcover';
   }
 
@@ -68,8 +72,52 @@ export class ParkGroundCover {
     }
   }
 
+  setCareerFootfall(active:boolean,seconds:number,feet:{x:number;z:number}|undefined,y:number,reduced:boolean){
+    if(this.retired)return;
+    if(!active){
+      if(this.career){
+        this.career.dispose();this.career=undefined;this.lastBattery=undefined;
+        this.lawn?.color.copy(this.originalTint);
+      }
+      return;
+    }
+    if(!this.career){
+      this.career=new CareerGrass();
+      this.group.add(this.career.mesh);
+      // Replace the spaced clump cards in Career. The existing scanned
+      // base remains visible between stems and beyond the near field.
+      for(const mesh of this.meshes)mesh.visible=false;
+      if(this.lawn){
+        this.originalTint.copy(this.lawn.color);
+        this.lawn.color.set(0x76aa72);
+      }
+    }
+    this.career.footfall(seconds,feet,y,reduced);
+  }
+
+  private nearby(x:number,z:number,radius:number){
+    return this.patches.filter(p=>p.minX<=x+radius&&p.maxX>=x-radius&&p.minZ<=z+radius&&p.maxZ>=z-radius);
+  }
+
+  private levelAt(nearby:Bounded[],x:number,z:number,margin:number){
+    for(const p of nearby){
+      if(x<p.minX+margin||x>p.maxX-margin||z<p.minZ+margin||z>p.maxZ-margin)continue;
+      const point=[x,z];
+      if(!insideRing(point,p.rings[0])||p.rings.some((h,i)=>
+        (i>0&&insideRing(point,h))||closeToEdge(x,z,h,margin)))continue;
+      if(!this.blocked(x,z,margin))return p.y;
+    }
+  }
+
   update(viewer?: {x:number;z:number}, battery=false) {
     if(this.retired||!viewer||!Number.isFinite(viewer.x)||!Number.isFinite(viewer.z))return;
+    if(this.career){
+      this.career.update(viewer,battery,this.lawn?.map??null,radius=>{
+        const nearby=this.nearby(viewer.x,viewer.z,radius);
+        return nearby.length?(x,z,r)=>this.levelAt(nearby,x,z,r):undefined;
+      });
+      return;
+    }
     const radius=battery?17:28;
     if(!this.meshes.length){
       if(!this.loading&&this.patches.some(p=>p.minX<=viewer.x+radius&&p.maxX>=viewer.x-radius&&p.minZ<=viewer.z+radius&&p.maxZ>=viewer.z-radius)){
@@ -97,7 +145,7 @@ export class ParkGroundCover {
             }
             const mesh=new T.InstancedMesh(model.geometry,model.material,LIMITS[i]);
             mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
-            mesh.count=0;mesh.receiveShadow=true;this.group.add(mesh);
+            mesh.count=0;mesh.visible=false;mesh.receiveShadow=true;this.group.add(mesh);
             return mesh;
           });
         },undefined,()=>{if(!this.retired)this.errors.push('Park ground cover: glTF unavailable');});
@@ -106,7 +154,7 @@ export class ParkGroundCover {
     }
     if(this.lastBattery===battery&&Math.hypot(viewer.x-this.lastX,viewer.z-this.lastZ)<2.3)return;
     this.lastBattery=battery;this.lastX=viewer.x;this.lastZ=viewer.z;
-    const nearby=this.patches.filter(p=>p.minX<=viewer.x+radius&&p.maxX>=viewer.x-radius&&p.minZ<=viewer.z+radius&&p.maxZ>=viewer.z-radius);
+    const nearby=this.nearby(viewer.x,viewer.z,radius);
     const limits=battery?BATTERY_LIMITS:LIMITS, counts=[0,0,0,0], d=new T.Object3D(), tint=new T.Color();
     if(nearby.length)for(let iz=Math.floor((viewer.z-radius)/STEP);iz<=Math.ceil((viewer.z+radius)/STEP);iz++){
       for(let ix=Math.floor((viewer.x-radius)/STEP);ix<=Math.ceil((viewer.x+radius)/STEP);ix++){
@@ -117,16 +165,15 @@ export class ParkGroundCover {
         if(counts[n]>=limits[n]||(distance>radius*.69&&chance>.58))continue;
         // Keep foliage clear of holes and outer edges even when individual meshes rotate.
         const margin=n===3?.30:.33;
-        const patch=nearby.find(p=>x>=p.minX+margin&&x<=p.maxX-margin&&z>=p.minZ+margin&&z<=p.maxZ-margin&&
-          insideRing([x,z],p.rings[0])&&!p.rings.slice(1).some(h=>insideRing([x,z],h))&&!p.rings.some(h=>closeToEdge(x,z,h,margin)));
-        if(!patch||this.blocked(x,z,margin))continue;
+        const level=this.levelAt(nearby,x,z,margin);
+        if(level===undefined)continue;
         // Irregular stands and short mown gaps stay fixed as the camera moves.
         const cover=.5+.27*Math.sin(.97*x+.81*z)+.23*Math.cos(1.37*z-.64*x);
         if(n!==3&&random(ix,iz,782)>.41+.75*cover)continue;
         const variation=random(ix,iz,355), fade=Math.min(1,(radius-distance)/5);
         const growth=(.35+.65*cover)*(.65+.55*variation);
         const horizontal=(n===3?1.9+variation:3.7+growth*1.6)*fade;
-        d.position.set(x,patch.y-.003,z);d.rotation.y=random(ix,iz,487)*Math.PI*2;
+        d.position.set(x,level-.003,z);d.rotation.y=random(ix,iz,487)*Math.PI*2;
         d.scale.set(horizontal,(n===3?2.6+variation:2.1*growth)*fade,horizontal);d.updateMatrix();
         const brightness=.78+variation*.38;
         tint.setRGB((1.5-.66*cover)*brightness,brightness,.9*brightness);
@@ -152,7 +199,7 @@ export class ParkGroundCover {
   }
 
   dispose(){
-    this.retire();for(const m of this.meshes)m.dispose();
+    this.retire();this.career?.dispose();this.career=undefined;for(const m of this.meshes)m.dispose();
     if(this.source)this.release(this.source);
     this.source=undefined;this.meshes=[];this.patches=[];this.group.clear();this.group.removeFromParent();
   }

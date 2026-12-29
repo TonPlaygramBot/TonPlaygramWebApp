@@ -713,12 +713,16 @@ export class FirstPersonBody {
       }
     } else if(p.weapon==='punch') {
       left=local(-.18,-.18,.3);r=local(.18,-.18,.3);
+    } else if(!a&&!p.arrest&&b.pushUntil!==undefined&&time<b.pushUntil) {
+      left=local(-.24,-.22,.54);r=local(.24,-.22,.54);
     } else if(p.arrest?.phase==='spray'&&!a) {
       // Brief eye-cover gesture, leaving punch and kick clips in charge.
       const flinch=Math.max(0,1-(time-p.arrest.at)/.65);
       left=local(-.19,-.29+.19*flinch,.32-.10*flinch);r=local(.20,-.29,.31);
     } else if(p.arrest&&p.arrest.phase!=='pursuit') {
-      left=local(-.12,-.25,.29);r=local(.12,-.25,.29);
+      const cuffs=p.arrest.phase==='down' ? T.MathUtils.smoothstep(time-p.arrest.at,.12,1.12) : 1;
+      const gap=.12-.066*cuffs, lift=.075*cuffs, reach=.29+.045*cuffs;
+      left=local(-gap,-.25+lift,reach);r=local(gap,-.25+lift,reach);
     }
     if (a?.kind === 'entering' || a?.kind === 'interacting') {
       r = local(0.13, -0.22, 0.3 + 0.35 * swing);

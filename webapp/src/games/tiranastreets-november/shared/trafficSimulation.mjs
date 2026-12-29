@@ -77,12 +77,21 @@ const trafficGrids=new WeakMap();
  * covers 60 m/s between rebuilds; narrow-phase tests always use live poses.
  * Population-count changes, actor-array replacements and time rewinds
  * invalidate immediately. In-place replacements refresh on the next tick. */
+const respondingTrucks=new WeakMap();
+export function setFireTruck(state,truck){
+  if(truck)respondingTrucks.set(state,truck);
+  else respondingTrucks.delete(state);
+  const grids=trafficGrids.get(state);
+  if(grids)grids.time=-Infinity;
+}
 export function citySpatialGrids(state){
   let grids=trafficGrids.get(state);
   if(!grids){grids={vehicles:new TrafficGrid([],3),people:new TrafficGrid([],3),time:-Infinity,count:0};trafficGrids.set(state,grids);}
   const count=state.cars.length+state.traffic.length+state.units.length+state.npcs.length+Object.keys(state.players).length;
   if(state.elapsed-grids.time>=.05-1e-8||state.elapsed<grids.time||count!==grids.count||grids.cars!==state.cars||grids.traffic!==state.traffic||grids.npcs!==state.npcs||grids.units!==state.units){
     grids.vehicles.reset(state.cars,state.traffic,state.units);
+    const truck=respondingTrucks.get(state);
+    if(truck)grids.vehicles.add(truck);
     grids.people.reset(state.npcs,Object.values(state.players));
     grids.time=state.elapsed;grids.count=count;grids.cars=state.cars;grids.traffic=state.traffic;grids.npcs=state.npcs;grids.units=state.units;
   }
@@ -380,7 +389,23 @@ function setTrafficEdge(car,edge){
   car.edgeWidth=edge.w;
 }
 /** Staggered 20 Hz nearby / 5 Hz distant traffic. All actors persist. */
+// Transient Career obstructions are not traffic actors or replicated state.
+const obstacles=new WeakMap();
+export function registerRoadObstacles(state,moves){obstacles.set(state,moves);}
+export function obstacleGap(car,moves){
+  const {width,length}=vehicleSize(car),c=Math.cos(car.heading),s=Math.sin(car.heading);
+  let gap=Infinity;
+  for(const bin of moves.values()){
+    const dx=bin.x-car.x,dz=bin.z-car.z;
+    if(Math.abs(dx)>42||Math.abs(dz)>42)continue;
+    const forward=-s*dx-c*dz;
+    if(forward>0&&Math.abs(c*dx-s*dz)<width*.5+.94)
+      gap=Math.min(gap,Math.max(0,forward-length*.5-1.24));
+  }
+  return gap;
+}
 export function updateTraffic(state,dt,onImpact){
+  const bins=obstacles.get(state);
   const g=roadGraph(),diversions=trafficDiversions(state,g,lanePoint,clearStreetPoint);
   const {vehicles,people}=citySpatialGrids(state);
   const viewers=Object.values(state.players);
@@ -450,6 +475,8 @@ export function updateTraffic(state,dt,onImpact){
     if ((civilian || plan) && car.cityPace !== undefined) target = Math.min(target, car.cityPace);
     // Drivers already committed to a closed approach stop short of the
     // officer. Don't trap a vehicle whose centre was inside when it closed.
+    const binGap=bins?.size?obstacleGap(car,bins):Infinity;
+    if(binGap<Infinity)target=Math.min(target,Math.sqrt(8*binGap));
     let diversionGap=Infinity;
     if (plan) {
       let remaining=diversionDistance(plan,e,car,goal,d);
@@ -489,6 +516,7 @@ export function updateTraffic(state,dt,onImpact){
     // impact path below; anticipation must not grant instantaneous perfect brakes.
     if((decision.reason!=='pedestrian'||decision.gap>=0)&&decision.gap<car.speed*step)car.speed=Math.max(0,decision.gap/step);
     if(junctionGap<car.speed*step){car.speed=junctionGap/step;car.trafficReason='junction';}
+    if(binGap<=car.speed*step){car.speed=binGap/step;car.trafficReason='obstruction';}
     if(diversionGap<=car.speed*step){car.speed=diversionGap/step;car.trafficReason='traffic-officer';}
     const oldX=car.x,oldZ=car.z;
     let move=car.speed*step;

@@ -1,3 +1,4 @@
+import {MovableBins} from './city/movableBins.mjs';
 import {pyramidVisitors,walkVisitor} from './pyramidWalk.mjs';
 import {venueObstacles} from './city/venueSites.mjs';
 import {planVault, vaultSample, occupiedLanding} from './wallTraversal.mjs';
@@ -120,6 +121,7 @@ export class StreetSimulation {
     this.marketDelivery = civicWalk ? new MarketDelivery() : null;
     this.reneaResponse = new ReneaResponseSimulation(this);
     this.arrest = new ArrestSimulation(this);
+    if(this.streetKitOnly)this.bins=new MovableBins(this);
     this.throwables = new ThrowableSimulation(this);
     this.equipment = new EquipmentSimulation(this);
     this.holsterLegacyWeapon();
@@ -142,7 +144,7 @@ export class StreetSimulation {
       canAdvanceObjective: (s, p, m) => this.canAdvance(p, m),
       life: {
         pursuit: state.mode==='solo' ? new PolicePursuit(this) : undefined,
-        managedNPC: (n,dt) => !!n.airDeploying || walkVisitor(n,dt,this.state.elapsed,this.world.pyramid),
+        managedNPC: (n,dt) => !!n.airDeploying || this.bins?.officer(n,dt) || walkVisitor(n,dt,this.state.elapsed,this.world.pyramid),
         clear: (a, c, cars, ignore) =>
           this.world.clear(
             {
@@ -340,6 +342,7 @@ export class StreetSimulation {
       b.y = groundHeight(p.x,p.z)+0.08;
       return;
     }
+    this.bins?.push(dt);
     stepMotor(
       s,
       p,
@@ -366,6 +369,7 @@ export class StreetSimulation {
       }
     }else{
       this.arrest.step(dt);
+      this.bins?.step();
       this.economy.step(dt);
       if(this.mission.type==='free' && this.dispatch?.active?.stage) {
         const player=this.player;
@@ -663,6 +667,9 @@ export class StreetSimulation {
       eye = this.eye(),
       forward = direction3(b.yaw, b.pitch),
       out = this.access.candidates();
+    // Reuse one snapshot for the door search and every line of sight
+    // in this query. Boarding or traffic changes are visible on the next call.
+    let cars;
     const add = (id, label, target, range, priority, kind, extra = {}) => {
       const point = { x: target.x, y: target.y ?? 1, z: target.z },
         l = Math.hypot(point.x - eye.x, point.y - eye.y, point.z - eye.z),
@@ -677,7 +684,7 @@ export class StreetSimulation {
         !this.world.clear(
           eye,
           point,
-          this.cars(),
+          cars ??= this.cars(),
           kind === 'vehicle' ? target.id : ''
         )
       )
@@ -756,10 +763,11 @@ export class StreetSimulation {
       add(aircraft.id, aircraft.kind === 'jet' ? 'FLY JET' : aircraft.civilian ? 'HELIKOPTER CIVIL' : 'FLY HELI',
         {...access,y:access.y+1},10,75,'aircraft');
     }
-    for (const car of this.cars()) {
+    for (const car of (cars ??= this.cars())) {
       if (car.destroyed || car.burning) continue;
       if (car.driver && car.driver !== 'npc') continue;
-      if (dist(p, car) > (car.model==='tirana-bus'?13:5.5)) continue;
+      const reach = car.model === 'tirana-bus' ? 13 : 5.5;
+      if (Math.abs(p.x-car.x) > reach || Math.abs(p.z-car.z) > reach || dist(p, car) > reach) continue;
       const doors = vehicleAnchors(car).doors.map((d) => carPoint(car, d));
       const side = dist(p, doors[0]) < dist(p, doors[1]) ? 0 : 1;
       const occupied =

@@ -63,7 +63,7 @@ type Point={x:number;z:number};
 type Part=StreetPart & {barberFallback?:boolean};
 type Sign=ShopFace & {brand?:string;poster?:string;todiMark?:string};
 type TradeSign=NonNullable<ReturnType<typeof tradeSignFor>>;
-type Model=Point&{site?:BusinessSite;mount?:ReturnType<typeof stopMount>;seat?:PublicSeat;projecting?:ReturnType<typeof projectingSign>;cover?:Cover;clothVisible?:boolean;counter?:Counter;trim?:Part[];display?:WindowPlan;kit?:{name:string;width:number};tradeSign?:TradeSign;id:string;yaw:number;type:string;parts:Part[];signs:Sign[]};
+type Model=Point&{portal?:BusinessDoor;site?:BusinessSite;mount?:ReturnType<typeof stopMount>;seat?:PublicSeat;projecting?:ReturnType<typeof projectingSign>;cover?:Cover;clothVisible?:boolean;counter?:Counter;trim?:Part[];display?:WindowPlan;kit?:{name:string;width:number};tradeSign?:TradeSign;id:string;yaw:number;type:string;parts:Part[];signs:Sign[]};
 type Data=Pick<StreetLifeData,'storefronts'|'stops'|'fuel'|'advertising'>;
 
 /** Three standard geometry draws, one optional parasol batch and a sign-atlas draw. Packaged brand artwork
@@ -145,7 +145,12 @@ export class StreetLifeLayer {
    const todi=todiVenues(NEIGHBOURHOOD,todiOccupied,{
     clear:clearCafe,blocked,avoid:(x,z,pad)=>avoidCafe(x,z,pad)||terraces.some(t=>Math.hypot(x-t.x,z-t.z)<pad+t.radius)
    }).filter(m=>pointInUrbanBounds(m,5));
-   models.push(...todi);
+   for(const venue of todi){
+    const model:Model=venue;
+    if(options.careerDetail&&venue.key==='wash')
+     model.portal=businessDoor({...venue,kind:'car_wash',street:'Rruga Todi Shkurti'},undefined);
+    models.push(model);
+   }
    todiConnectors.push(...todiGrandConnectors(NEIGHBOURHOOD,todiOccupied,todi.find(m=>m.key==='shard'),
     NEIGHBOURHOOD.storefronts.find(s=>kingsTrim(s)!==null),blocked).filter(m=>pointInUrbanBounds(m,5)));
    counters=coffeeCounters(candidates,{
@@ -246,6 +251,8 @@ export class StreetLifeLayer {
     if(store&&!tradesOnly&&!store.wallPlaque&&!isEntrance)finishShop(store,model,this.labelsOnly);
     if(this.projecting&&store&&!store.wallPlaque&&!store.lowGallery&&!model.tradeSign&&store.id!==LAGUNA_BOULEVARD_ID&&store.id!==BAR_WEST_ID)
       model.projecting=projectingSign(store,model.display,!!model.cover);
+    if(options.careerDetail&&this.tradeSigns&&store?.kind==='car_wash'&&Number.isFinite(store.hostHeight))
+      model.portal=businessDoor(store,undefined);
     if(options.careerDetail && model.display && store && store.id!==BAR_WEST_ID && store.id!==LAGUNA_BOULEVARD_ID)
       model.site=store;
     models.push(model);
@@ -515,8 +522,9 @@ export class StreetLifeLayer {
     this.seats.push(model.seat);
    }
    this.parent.position.set(model.x,height,model.z);this.parent.rotation.set(0,model.yaw,0);this.parent.updateMatrix();
-   const open=model.display?shopOpen(model.id,this.retailMinute):undefined;
+   const open=model.display||model.portal?shopOpen(model.id,this.retailMinute):undefined;
    const travel=shutterTravel(model.id,this.retailMinute,open,this.minuteFraction);
+   if(model.portal&&distance<12&&open!==false&&travel===0)this.doors.push(model.portal);
    if(model.counter&&open!==false)this.counters?.add(model.counter,this.parent.matrix,distance,battery);
    if(model.display && (!model.kit || loadedKits?.has(model.kit.name))){
     if(model.site && distance<12 && open!==false && travel===0){
