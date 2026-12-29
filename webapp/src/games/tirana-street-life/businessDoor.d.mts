@@ -20,6 +20,7 @@ export type BusinessKind =
   | 'workshop'
   | 'cycle'
   | 'automotive'
+  | 'car_wash'
   | 'sports'
   | 'home'
   | 'clinic'
@@ -34,6 +35,7 @@ export type BusinessSite = {
   x: number;
   z: number;
   yaw: number;
+  width?: number;
   buildingId?: string | number | null;
 };
 export type BusinessDoor = Pick<BusinessSite, 'id' | 'x' | 'z'> & {

@@ -1,6 +1,8 @@
 import * as T from 'three';
 import type { BusinessDoor } from '../../../tirana-street-life/businessDoor.mjs';
 import { BusinessAttendant } from './BusinessAttendant';
+import { WashBay } from './CarWash';
+import { WASH_LANES } from './washFittings';
 import { BusinessRoom } from './BusinessRoom';
 import { furnish } from './businessFittings';
 
@@ -16,6 +18,7 @@ export class BusinessInterior {
   private dead = false;
   private room: BusinessRoom;
   private worker: BusinessAttendant;
+  private bays?: WashBay[];
   private near = false;
   private facingClerk = false;
   private yaw = 0.115;
@@ -28,23 +31,40 @@ export class BusinessInterior {
     door: BusinessDoor,
     night: number,
     source: (index: number) => T.Object3D | undefined,
-    private proximity: (near: boolean) => void
+    private proximity: (near: boolean) => void,
+    vehicle: () => T.Object3D | undefined = () => undefined
   ) {
     let seed = 0;
     for (const letter of door.id) seed = (Math.imul(seed, 31) + letter.charCodeAt(0)) >>> 0;
     this.room = new BusinessRoom(seed, () => {
       this.dirty = true;
     });
-    this.worker = new BusinessAttendant(source, seed);
-    this.worker.group.position.set(0, 0, -2.28);
-    this.camera.position.set(0.58, 1.56, 2.8);
+    if (door.kind === 'car_wash') {
+      this.bays = WASH_LANES.map((_, lane) => new WashBay(this.scene, source, seed, vehicle, lane));
+      this.worker = this.bays[0].worker;
+      this.camera.position.set(1.04, 1.56, 2.8);
+      this.yaw = 0.18;
+    } else {
+      this.worker = new BusinessAttendant(source, seed);
+      this.worker.group.position.set(0, 0, -2.28);
+      this.scene.add(this.worker.group);
+      this.camera.position.set(0.58, 1.56, 2.8);
+    }
     const light = new T.DirectionalLight(0xffecd4, 1.28 - 0.6 * night);
     light.position.set(2, 4, 4);
     const ceiling = new T.HemisphereLight(0xfff4e6, 0xc6b9ac, 1.54);
     const counter = new T.PointLight(0xffdca0, 5.25, 4, 2);
     counter.position.set(-0.45, 2.72, -1.15);
     this.scene.background = new T.Color(0x787473);
-    this.scene.add(this.room.group, this.worker.group, ceiling, light, counter);
+    if (this.bays) {
+      ceiling.color.setHex(0xe6f9ff);
+      ceiling.groundColor.setHex(0x9fb4c2);
+      ceiling.intensity = 2.3;
+      counter.color.setHex(0xd9fbff);
+      counter.position.set(0, 3.25, -2.15);
+      counter.intensity = 8;
+    }
+    this.scene.add(this.room.group, ceiling, light, counter);
     try {
       furnish(this.room, door, night);
     } catch (error) {
@@ -101,9 +121,10 @@ export class BusinessInterior {
         this.dirty = true;
       }
     }
+    const across = p.x - this.worker.group.position.x;
     const distance = p.z - this.worker.group.position.z;
     if (this.facingClerk) {
-      const angle = Math.atan2(p.x, distance) - this.yaw;
+      const angle = Math.atan2(across, distance) - this.yaw;
       const deltaYaw = Math.atan2(Math.sin(angle), Math.cos(angle));
       const weight = reduced ? 1 : 1 - Math.exp(-dt * 12);
       this.yaw += deltaYaw * weight;
@@ -111,11 +132,13 @@ export class BusinessInterior {
       this.dirty = true;
       if (reduced || Math.abs(deltaYaw) + Math.abs(this.pitch + 0.053) < 0.002) this.facingClerk = false;
     }
-    if (this.worker.update(p.x, distance, dt, reduced)) this.dirty = true;
+    if (this.bays) {
+      for (const bay of this.bays) if (bay.update(p, this.yaw, dt, reduced)) this.dirty = true;
+    } else if (this.worker.update(across, distance, dt, reduced)) this.dirty = true;
     const near =
       this.worker.group.visible &&
-      Math.hypot(p.x, distance) < (this.near ? 3.25 : 2.92) &&
-      Math.cos(this.yaw - Math.atan2(p.x, distance)) > 0.77;
+      Math.hypot(across, distance) < (this.near ? 3.25 : 2.92) &&
+      Math.cos(this.yaw - Math.atan2(across, distance)) > 0.77;
     if (near !== this.near) {
       this.near = near;
       this.proximity(near);
@@ -137,7 +160,8 @@ export class BusinessInterior {
   dispose() {
     if (this.dead) return;
     this.dead = true;
-    this.worker.dispose();
+    if (this.bays) this.bays.forEach((bay) => bay.dispose());
+    else this.worker.dispose();
     this.room.dispose();
     this.scene.clear();
   }

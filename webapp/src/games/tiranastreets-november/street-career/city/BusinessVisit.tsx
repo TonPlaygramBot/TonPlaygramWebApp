@@ -55,7 +55,8 @@ export default function BusinessVisit({ door, game, onClose }: Props) {
       (value) => {
         setNear(value);
         if (!value) setTalk(false);
-      }
+      },
+      () => game.renderer.washVehicle
     );
     room.current = space;
     d.showModal();

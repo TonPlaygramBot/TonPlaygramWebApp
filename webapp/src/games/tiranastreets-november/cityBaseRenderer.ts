@@ -160,6 +160,7 @@ export class CityRenderer {
   private playerAbort?:AbortController;
   private humanMaterialReleases: ((instances?:THREE.Object3D)=>void)[] = [];
   private models = new Map<string, THREE.Group>();
+  get washVehicle() { return this.models.get('city-car'); }
   private actors = new Map<string, Actor>();
   private animations: THREE.AnimationClip[] = [];
   private sunlight = new THREE.DirectionalLight(0xffe3a4, 3.4);

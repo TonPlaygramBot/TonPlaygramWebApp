@@ -3,9 +3,10 @@ import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { humanoidBones, normalizePlayableHuman, solveHumanoidLimb } from '../humanoidRig.mjs';
 import { curlHumanoidFingers } from '../humanoidHands.mjs';
 
-function prepareAttendant(model: T.Object3D) {
+function prepareAttendant(model: T.Object3D, working: boolean) {
   const root = normalizePlayableHuman(model, 1.74);
   const bones = humanoidBones(model);
+  if (working) return { root, bones, pose() {} };
   // Solve once in the unparented, +Z-facing shop frame. The shop itself can
   // subsequently move/turn without feeding world coordinates back into IK.
   solveHumanoidLimb(root, bones, 'left', new T.Vector3(0.27, 0.93, 0.04));
@@ -25,6 +26,7 @@ function prepareAttendant(model: T.Object3D) {
     restChest = chest.quaternion.clone();
   return {
     root,
+    bones,
     pose(look: number, breath: number, greeting: number) {
       upper.quaternion.slerpQuaternions(restUpper, greetUpper, greeting);
       forearm.quaternion.slerpQuaternions(restForearm, greetForearm, greeting);
@@ -54,7 +56,8 @@ export class BusinessAttendant {
 
   constructor(
     private readonly source: (index: number) => T.Object3D | undefined,
-    private readonly seed: number
+    private readonly seed: number,
+    private readonly work?: (root: T.Group, bones: Map<string, T.Bone>, elapsed: number) => void
   ) {
     this.group.name = 'Business attendant';
     this.group.visible = false;
@@ -73,7 +76,7 @@ export class BusinessAttendant {
         model.traverse((o) => {
           if (o instanceof T.SkinnedMesh) this.skins.add(o.skeleton);
         });
-        this.rig = prepareAttendant(model);
+        this.rig = prepareAttendant(model, !!this.work);
         this.group.add(this.rig.root);
         this.group.visible = true;
       } catch {
@@ -85,7 +88,8 @@ export class BusinessAttendant {
     if (reduced) {
       if (this.wasReduced) return false;
       this.wasReduced = true;
-      this.rig.pose(0, 0, 0);
+      if (this.work) this.work(this.rig.root, this.rig.bones, this.elapsed);
+      else this.rig.pose(0, 0, 0);
       return true;
     }
 
@@ -94,11 +98,15 @@ export class BusinessAttendant {
     const distanceSq = x * x + z * z;
     const close = z > 0 && distanceSq < (this.wasClose ? 25 : 16);
     this.tick += Math.min(dt, 0.15);
-    if (this.wasReduced === false && this.tick < (close ? 1 / 20 : 1 / 10)) return false;
+    if (this.wasReduced === false && this.tick < (this.work ? 1 / 24 : close ? 1 / 20 : 1 / 10)) return false;
     this.wasReduced = false;
     const step = this.tick;
     this.tick = 0;
     this.elapsed += step;
+    if (this.work) {
+      this.work(this.rig.root, this.rig.bones, this.elapsed);
+      return true;
+    }
     this.greetingAge += step;
     this.greetingCooldown -= step;
     if (close && !this.wasClose && this.greetingCooldown <= 0) {

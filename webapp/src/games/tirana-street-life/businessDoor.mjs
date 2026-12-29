@@ -24,6 +24,7 @@ const uses = new Map(
     workshop: 'hardware doityourself paint electrical appliance lighting',
     cycle: 'bicycle',
     automotive: 'car_parts tyres car',
+    car_wash: 'car_wash',
     sports: 'sports fitness_centre sports_centre',
     home: 'furniture interior_decoration houseware bed retail gift art photo',
     clinic: 'clinic optician doctors dentist',
@@ -48,10 +49,13 @@ export function businessKind(site) {
 // Transfer to a separate walkable room only on the pavement side of the
 // actual rendered door. Local +Z faces out. Scale the 4 m Blender kit once.
 export function businessDoor(site, plan, scale = 1) {
-  if (!plan || plan.panes.length < 2) return;
   const kind = businessKind(site);
   if (!kind) return;
-  const pane = plan.panes.at(-1);
+  // The wash portal is a pair of posts with no glazed door. Its middle
+  // opens onto the same pavement as the sill of a conventional shop.
+  const wash = kind === 'car_wash';
+  if (wash ? !(site.width > 2) : !plan || plan.panes.length < 2) return;
+  const pane = wash ? { x: 0, z: 0.13 } : plan.panes.at(-1);
   const nx = Math.sin(site.yaw),
     nz = Math.cos(site.yaw);
   return {
@@ -63,7 +67,8 @@ export function businessDoor(site, plan, scale = 1) {
     x: site.x + pane.x * scale * nz + pane.z * nx,
     z: site.z - pane.x * scale * nx + pane.z * nz,
     nx,
-    nz
+    nz,
+    ...(wash && { halfWidth: site.width * 0.42 })
   };
 }
 

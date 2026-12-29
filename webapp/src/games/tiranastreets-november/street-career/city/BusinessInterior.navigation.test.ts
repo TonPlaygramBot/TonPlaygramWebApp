@@ -284,3 +284,71 @@ it.each([
     }
   }
 );
+
+it('runs offset wash cycles on shared rigs, swaps in the street car and frees only local resources', async () => {
+  const actor = readFileSync(
+    new FileURL('../../../../../public/assets/tirana-streets/population/citizen-0.glb', import.meta.url)
+  );
+  const loader = new GLTFLoader().register(() => ({
+    name: 'stub-image',
+    loadTexture: async () => new T.Texture()
+  }));
+  const model = (await loader.parseAsync(Uint8Array.from(actor).buffer, '')).scene;
+  const vehicle = new T.Group();
+  const paint = new T.MeshStandardMaterial({ name: 'Car_Paint', color: 0x336699 });
+  const shell = new T.Mesh(new T.BoxGeometry(1.8, 1.45, 4), paint);
+  vehicle.add(shell);
+  const releasePaint = vi.spyOn(paint, 'dispose'),
+    releaseBody = vi.spyOn(shell.geometry, 'dispose');
+  let ready = false;
+  const near = vi.fn();
+  const visit = new BusinessInterior(
+    mapped('car_wash'),
+    0,
+    () => (ready ? model : undefined),
+    near,
+    () => (ready ? vehicle : undefined)
+  );
+  visit.draw(renderer, 1 / 30, false);
+  expect(visit.scene.getObjectByName('Pressure spray')!.visible).toBe(false);
+  ready = true;
+  for (let i = 0; i < 10; i++) visit.draw(renderer, 1 / 30, false);
+  const jets = visit.scene.getObjectsByProperty('name', 'Pressure spray') as T.InstancedMesh<
+    T.BufferGeometry,
+    T.MeshBasicMaterial
+  >[];
+  const cars = visit.scene.getObjectsByProperty('name', 'Wash vehicle');
+  expect(cars).toHaveLength(2);
+  const clone = cars[0].children[0] as T.Mesh;
+  expect(clone.material).not.toBe(paint);
+  expect(clone.geometry).toBe(shell.geometry);
+  const film = vi.spyOn(clone.material as T.Material, 'dispose');
+  expect(jets).toHaveLength(2);
+  expect(jets.every((jet) => jet.visible)).toBe(true);
+  const first = jets[0].material.color.getHex();
+  expect(first).not.toBe(jets[1].material.color.getHex());
+  const matrix = new T.Matrix4();
+  jets[0].getMatrixAt(0, matrix);
+  for (let i = 0; i < 120; i++) visit.draw(renderer, 1 / 30, false);
+  const next = new T.Matrix4();
+  jets[0].getMatrixAt(0, next);
+  expect(next.elements.every(Number.isFinite)).toBe(true);
+  expect(matrix.equals(next)).toBe(false);
+  expect(first).not.toBe(jets[0].material.color.getHex());
+  visit.draw(renderer, 1 / 30, true);
+  render.mockClear();
+  for (let i = 0; i < 15; i++) visit.draw(renderer, 1 / 30, true);
+  expect(render).not.toHaveBeenCalled();
+  visit.walk(0, 1);
+  for (let i = 0; i < 42; i++) visit.draw(renderer, 1 / 30, true);
+  expect(near).toHaveBeenCalledWith(true);
+  const release = vi.spyOn(jets[0], 'dispose');
+  visit.dispose();
+  visit.dispose();
+  expect(visit.scene.children).toHaveLength(0);
+  expect(film).toHaveBeenCalledTimes(1);
+  expect(release).toHaveBeenCalledTimes(1);
+  expect(releaseBody).not.toHaveBeenCalled();
+  expect(releasePaint).not.toHaveBeenCalled();
+  expect(paint.color.getHex()).toBe(0x336699);
+});
