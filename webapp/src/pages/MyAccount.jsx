@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTonAddress } from '@tonconnect/ui-react';
 import {
@@ -59,6 +59,8 @@ import {
   FiTrash2
 } from 'react-icons/fi';
 
+const AvatarStudio = lazy(() => import('../games/shared/avatarScanner/AvatarStudio'));
+
 export default function MyAccount() {
   const [telegramId, setTelegramId] = useState(() => {
     try {
@@ -101,6 +103,7 @@ export default function MyAccount() {
   const [photoUrl, setPhotoUrl] = useState('');
   const [autoUpdating, setAutoUpdating] = useState(false);
   const [showAvatarPicker, setShowAvatarPicker] = useState(false);
+  const [showAvatarStudio, setShowAvatarStudio] = useState(false);
   const [showAvatarPrompt, setShowAvatarPrompt] = useState(false);
   const [showSaved, setShowSaved] = useState(false);
   const timerRef = useRef(null);
@@ -156,6 +159,7 @@ export default function MyAccount() {
     setDeleteStatus('');
     const result = await deleteAccount(profile.accountId);
     if (result?.success) {
+      try { const { avatarScope, removeAvatarHead } = await import('../games/shared/avatarScanner/storage'); const scope = avatarScope(profile.accountId); if (scope) await removeAvatarHead(scope); } catch { /* account deletion still succeeded */ }
       handleSignOut();
       return;
     }
@@ -647,6 +651,7 @@ export default function MyAccount() {
           setShowAvatarPrompt(false);
         }}
       />
+      {showAvatarStudio && !profileLocked && <Suspense fallback={<p role="status">Loading Avatar Studio…</p>}><AvatarStudio accountId={profile.accountId} onClose={() => setShowAvatarStudio(false)} /></Suspense>}
       <AvatarPickerModal
         open={showAvatarPicker}
         onClose={() => setShowAvatarPicker(false)}
@@ -773,6 +778,7 @@ export default function MyAccount() {
               <FiEdit3 className="w-4 h-4" />
               Change Avatar
             </button>
+            <button className="px-3 py-2 border border-border hover:bg-background/70 rounded-lg text-sm font-semibold" onClick={() => setShowAvatarStudio(true)}>Create 3D Avatar</button>
             <button
               onClick={async () => {
                 const url = getTelegramPhotoUrl();

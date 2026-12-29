@@ -57,6 +57,11 @@
     "@letele/playing-cards": "^0.1.0",
     "@react-three/drei": "^9.122.0",
     "@react-three/fiber": "^8.17.10",
+    "@tensorflow-models/face-landmarks-detection": "1.0.6",
+    "@tensorflow/tfjs-backend-cpu": "4.22.0",
+    "@tensorflow/tfjs-backend-wasm": "4.22.0",
+    "@tensorflow/tfjs-converter": "4.22.0",
+    "@tensorflow/tfjs-core": "4.22.0",
     "@tonconnect/sdk": "^4.0.2",
     "@tonconnect/ui-react": "^3.0.2",
     "@vitejs/plugin-react": "^4.0.0",
@@ -87,8 +92,8 @@
     "@types/react-dom": "^18.2.0",
     "fake-indexeddb": "^6.2.4",
     "jsdom": "26.1.0",
+    "meshoptimizer": "1.1.1",
     "typescript": "^5.4.0",
-    "vitest": "3.2.4",
-    "meshoptimizer": "1.1.1"
+    "vitest": "3.2.4"
   }
 }
