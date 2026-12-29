@@ -2,6 +2,7 @@ import type { Point, Car } from '../shared/engine.mjs';
 import type { RoyaleRoofRoute } from './royaleRoofStairs.mjs';
 export type Vec3 = Point & { y: number };
 export class StreetWorld {
+  readonly impacts?:{down:import('../../tirana-environment/FixtureFall').Falls};
   readonly residentialRoofStairs:readonly RoyaleRoofRoute[];
   readonly royaleRoofStairs:readonly RoyaleRoofRoute[];
   fractures:(Vec3&{objectId:string;radius:number})[];

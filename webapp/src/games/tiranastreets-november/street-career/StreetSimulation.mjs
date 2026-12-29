@@ -337,7 +337,7 @@ export class StreetSimulation {
       b.interaction = b.action?.kind === 'exiting' ? 'exiting' : 'driving';
       const car=s.cars.find(c=>c.id===p.carId);
       const steps=Math.max(1,Math.ceil(Math.abs(car?.speed||0)*dt/.35));
-      for(let i=0;i<steps&&p.carId;i++)movePlayer(s,p,dt/steps,(a,c,n)=>this.crashes.impact(a,c,n));
+      for(let i=0;i<steps&&p.carId;i++)movePlayer(s,p,dt/steps,(a,c,n)=>this.crashes.impact(a,c,n),s.mode==='solo'?this.world.impacts:undefined);
       if (Math.abs(p.speed) > 2) this.eventOnce('drive');
       b.y = groundHeight(p.x,p.z)+0.08;
       return;

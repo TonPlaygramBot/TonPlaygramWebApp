@@ -468,12 +468,13 @@ for (const b of cameraBuildings) {
       cells.get(key).push(b);
     }
 }
-export function collide(entity, radius, buildings = true, replacedFootprint) {
+export function collide(entity, radius, buildings = true, replacedFootprint, down) {
   let hit = false;
   const polys = [...(cells.get(`${Math.floor(entity.x / 40)},${Math.floor(entity.z / 40)}`)||[]),...shopObstaclesNear(entity.x,entity.z)];
   for (const building of buildings ? polys : []) {
     if(entity.x+radius<building.minX||entity.x-radius>building.maxX||
        entity.z+radius<building.minZ||entity.z-radius>building.maxZ)continue;
+    if (down?.has(building.id)) continue;
     if (replacedFootprint !== undefined && String(building.id) === replacedFootprint) continue;
     const p=building.p,holes=building.holes??[];
     let q = null,
@@ -548,18 +549,24 @@ export function collide(entity, radius, buildings = true, replacedFootprint) {
   return hit || x !== entity.x || z !== entity.z;
 }
 /** Query the full vehicle footprint, not just the grid cell under its center. */
-export function collideVehicle(car) {
+export function collideVehicle(car,impacts) {
   const shape=vehicleSize(car),radius=Math.hypot(shape.length,shape.width)/2;
   const polygons=new Set(shopObstaclesNear(car.x,car.z));
   for(let x=Math.floor((car.x-radius)/40);x<=Math.floor((car.x+radius)/40);x++)
     for(let z=Math.floor((car.z-radius)/40);z<=Math.floor((car.z+radius)/40);z++)
       for(const building of cells.get(`${x},${z}`)||[])polygons.add(building);
+  impacts?.addPoles(polygons,car,radius);
   const contacts=[];
   for(const building of polygons){
     if(car.x+radius<building.minX||car.x-radius>building.maxX||
        car.z+radius<building.minZ||car.z-radius>building.maxZ)continue;
+    if(impacts?.down.has(building.mountId??building.id))continue;
     const contact=vehiclePolygonContact(car,building);
-    if(contact){car.x+=contact.x;car.z+=contact.z;contacts.push(contact);}
+    if(!contact)continue;
+    if(!impacts?.release(car,building,contact,Math.max(.3,shape.width*shape.length/8.5))){
+      car.x+=contact.x;car.z+=contact.z;
+    }
+    contacts.push(contact);
   }
   const before={x:car.x,z:car.z};
   if(collide(car,shape.width/2,false))contacts.push({x:car.x-before.x,z:car.z-before.z,kind:'bank',id:'world-boundary'});
@@ -853,7 +860,7 @@ export function interact(state, id, action) {
     }
   }
 }
-export function movePlayer(state, p, dt, onCollision) {
+export function movePlayer(state, p, dt, onCollision, impacts) {
   const input =
     state.elapsed - p.inputAt > 0.45
       ? { ...emptyInput(), brake: true }
@@ -869,8 +876,9 @@ export function movePlayer(state, p, dt, onCollision) {
     // Broad-phase once per frame; exact contacts still run every physics step.
     const reach = Math.max(35, Math.abs(c.speed || 0) * Math.min(.1, dt) + 24);
     const nearbyCars = nearbyVehicleContacts(state,c,reach);
+    if(impacts)impacts.now=state.elapsed;
     driveVehicle(c,input,dt,()=>{
-      for(const contact of collideVehicle(c)){
+      for(const contact of collideVehicle(c,impacts)){
         if(onCollision)onCollision(c,null,contact);
         else slideVehicle(c,contact);
       }

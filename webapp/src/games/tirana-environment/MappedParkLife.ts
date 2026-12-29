@@ -25,6 +25,13 @@ export class MappedParkLife {
   private lastZ=Infinity;
   private battery?:boolean;
   private dead=false;
+  private down?:import('./FixtureFall').Falls;
+  private revision=0;
+  setFalls(down?:import('./FixtureFall').Falls){
+    if(this.down!==down||this.revision!==(down?.size??0)){
+      this.down=down;this.revision=down?.size??0;this.lastX=Infinity;
+    }
+  }
 
   constructor(options:StreetDetailOptions={}){
     const blocked=options.track?ribbonExclusion(options.track):undefined;
@@ -62,7 +69,8 @@ export class MappedParkLife {
     this.lastZ=viewer.z;
     for(const mesh of this.batches.values())mesh.count=0;
     for(const site of this.near(viewer,battery?160:360,battery?10:CAP)){
-      const mesh=this.batch(site.kit);
+      const broken=site.kit==='bench' && this.down?.size && this.down.has('bench:'+site.id.slice(4));
+      const mesh=this.batch(broken?'brokenBench':site.kit);
       mesh.setMatrixAt(mesh.count,this.matrix.makeRotationY(site.yaw).setPosition(site.x,0,site.z));
       mesh.setColorAt(mesh.count++,this.color.setHex(site.tint));
     }

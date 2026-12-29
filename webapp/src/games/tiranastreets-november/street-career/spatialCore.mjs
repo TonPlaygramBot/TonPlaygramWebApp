@@ -1,3 +1,4 @@
+import {StreetImpacts} from './StreetImpacts.mjs';
 import {PYRAMID,pyramidWalk} from './pyramidWalk.mjs';
 import {planVault} from './wallTraversal.mjs';
 import {mappedPerimeterSolids} from '../../tirana-environment/mappedPerimeterPlan.mjs';
@@ -90,6 +91,7 @@ export class StreetWorld {
       }))
     ]);
     this.cells = new Map();
+    if(mode==='solo')this.impacts=new StreetImpacts(this);
     this.fractures = [];
     this.legacyBounds = legacyBounds;
     this.solids = [];
@@ -140,6 +142,7 @@ export class StreetWorld {
       maxZ: Math.max(...b.p.map((p) => p[1]))
     };
     this.solids.push(solid);
+    this.impacts?.register(solid);
     this.addToCells(solid);
   }
   addToCells(solid) {
@@ -159,17 +162,20 @@ export class StreetWorld {
           this.cells.get(key).push(solid);
         }
   }
+  removeFromCells(solid) {
+    for(let i=Math.floor((solid.minX-1)/40);i<=Math.floor((solid.maxX+1)/40);i++)
+      for(let j=Math.floor((solid.minZ-1)/40);j<=Math.floor((solid.maxZ+1)/40);j++){
+        const row=this.cells.get(i+','+j),k=row?.indexOf(solid);
+        if(k>=0)row.splice(k,1);
+      }
+  }
   // The original polygon may be shared by several Career sessions. Move
   // a private copy and update both the walk and ray grids atomically.
   rollBin(solid,x,z) {
     if(!solid.wheeled)return false;
     const y=groundHeight(x,z)+.065;
     if(!this.clearance({x,z,y},1.285,.925,solid))return false;
-    for(let i=Math.floor((solid.minX-1)/40);i<=Math.floor((solid.maxX+1)/40);i++)
-      for(let j=Math.floor((solid.minZ-1)/40);j<=Math.floor((solid.maxZ+1)/40);j++){
-        const row=this.cells.get(i+','+j),k=row?.indexOf(solid);
-        if(k>=0)row.splice(k,1);
-      }
+    this.removeFromCells(solid);
     const dx=x-(solid.minX+solid.maxX)/2,dz=z-(solid.minZ+solid.maxZ)/2;
     solid.p=solid.p.map(([a,b])=>[a+dx,b+dz]);
     solid.minX+=dx;solid.maxX+=dx;solid.minZ+=dz;solid.maxZ+=dz;
@@ -267,7 +273,7 @@ export class StreetWorld {
       const q = { x: p.x, z: p.z };
       const bridge=tabakeveBridgeHeight(p.x,p.z),onBridge=bridge!==undefined&&p.y>=bridge-.16;
       if (
-        !airborne && !onBridge && collide(q, 0.34, true, this.pyramid ? PYRAMID.way : undefined) &&
+        !airborne && !onBridge && collide(q, 0.34, true, this.pyramid ? PYRAMID.way : undefined, this.impacts?.down) &&
         !this.nearby(p.x, p.z).some((b) => solidAt(b, p.x, p.z))
       ) {
         p.x = q.x;

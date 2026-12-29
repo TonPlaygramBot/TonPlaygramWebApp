@@ -14,11 +14,15 @@ export function crashResponse(a,b,normal){
   if(!Number.isFinite(ma)||ma<=0||mb!==Infinity&&(!Number.isFinite(mb)||mb<=0))return null;
   const restitution=b?.destroyed?.02:b?.08:normal.kind==='bank'?0:.04;
   const impulse=closing*(1+restitution)/(1/ma+1/mb);
-  const deltaA=impulse/ma,deltaB=Number.isFinite(mb)?impulse/mb:0;
+  const yields=!b&&Number.isFinite(normal.breakawayLoss);
+  const deltaA=yields?Math.min(closing,Math.max(0,normal.breakawayLoss)):impulse/ma,deltaB=Number.isFinite(mb)?impulse/mb:0;
   // Speed is m/s. Parking bumps and glancing scrapes stay cosmetic; mechanical
   // failure requires a severe change in velocity, not the closing speed alone.
   const damage=delta=>Math.min(150,Math.max(0,delta-5.5)**2*.2);
-  return {closing,deltaA,deltaB,damageA:damage(deltaA),damageB:damage(deltaB),
+  // A yielding support transfers little overall momentum, but can crease
+  // a panel. Only the vehicle's actual delta-v can injure its occupants.
+  const panelLoad=yields?Math.sqrt(deltaA*(2*closing-deltaA)):deltaA;
+  return {closing,deltaA,deltaB,panelLoad,damageA:damage(panelLoad),damageB:damage(deltaB),
     a:{x:av.x+deltaA*nx,z:av.z+deltaA*nz},b:{x:bv.x-deltaB*nx,z:bv.z-deltaB*nz}};
 }
 export class CrashSimulation{
@@ -55,12 +59,17 @@ export class CrashSimulation{
     if(!contact.visual||response.closing>=contact.visual+3){
       contact.visual=response.closing;
       const point={x:finite(normal.point?.x,a.x),y:groundHeight(a.x,a.z)+.65,z:finite(normal.point?.z,a.z)};
+      const severity=normal.breakawayLoss!==undefined?response.panelLoad:response.closing;
       const panelScuffs=[
-        collisionPanelScuff(a,vehicleSize(a),normal,normal.point||b,response.deltaA,point.y-.65),
+        collisionPanelScuff(a,vehicleSize(a),normal,normal.point||b,response.panelLoad,point.y-.65),
         b&&!b.destroyed?collisionPanelScuff(b,vehicleSize(b),{x:-normal.x,z:-normal.z},normal.point||a,response.deltaB,groundHeight(b.x,b.z)):null
       ].filter(Boolean);
-      this.sim.combat.emit('crash',point,{radius:Math.min(6,response.closing/5),severity:response.closing,panelScuffs});
-      this.sim.event('collision',{severity:response.closing});
+      if(this.sim.state.mode==='solo')for(const cue of panelScuffs){
+        const force=cue.objectId===a.id?response.panelLoad:response.deltaB;
+        if(force>6)cue.dent=Math.min(.19,(force-6)*.009);
+      }
+      this.sim.combat.emit('crash',point,{radius:Math.min(6,severity/5),severity,panelScuffs});
+      this.sim.event('collision',{severity});
     }
   }
 }

@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {PanelDents} from './street-career/PanelDents';
 import {GlassBreaks} from './GlassBreaks';
 import type {Effect} from './shared/engine.mjs';
 
@@ -22,6 +23,7 @@ export class SurfaceImpactMarks {
   private style:T.InstancedBufferAttribute;
   private environment?:T.Object3D;
   private feedback?:Feedback;
+  private dents=new PanelDents();
   private breaks=new GlassBreaks();
   private glass:T.Mesh[]=[];
   private glassAt=-Infinity;
@@ -134,13 +136,14 @@ export class SurfaceImpactMarks {
     return closest;
   }
   update(events:Contact[],now:number,vehicle:(id:string)=>T.Object3D|undefined,hiddenVehicleId?:string,viewer?:{x:number;y?:number;z:number},battery=false){
+    this.dents.clean(vehicle);
     let emitted=0,projected=0,scuffs=0;
     for(const event of events){
       if(event.id<=this.lastEvent)continue;this.lastEvent=event.id;
       if(event.kind==='crash'){
         for(const cue of event.panelScuffs?.slice(0,2)||[]){
           if(scuffs>=(battery?2:4)||viewer&&(cue.x-viewer.x)**2+(cue.z-viewer.z)**2>(battery?30:55)**2)continue;
-          if(cue.objectId===hiddenVehicleId||![cue.x,cue.y,cue.z,cue.nx,cue.ny,cue.nz,cue.size].every(Number.isFinite))continue;
+          if((cue.objectId===hiddenVehicleId&&!cue.dent)||![cue.x,cue.y,cue.z,cue.nx,cue.ny,cue.nz,cue.size].every(Number.isFinite))continue;
           const anchor=vehicle(cue.objectId);
           if(!anchor||!this.visible(anchor))continue;
           scuffs++;
@@ -234,6 +237,15 @@ export class SurfaceImpactMarks {
     normal.copy(hit.face.normal).applyMatrix3(this.normalMatrix.getNormalMatrix(mesh.matrixWorld)).normalize();
     if(normal.dot(this.ray.ray.direction)>0)normal.negate();
     if(Math.abs(normal.y)>.6)return;
+    if(cue.dent && this.dents.dent(mesh,cue.objectId,position,normal,cue.dent)){
+      // Re-project the scuff onto the folded panel rather than leaving it
+      // floating at the original point of impact.
+      const crease=this.ray.intersectObject(mesh,false)[0];
+      if(!crease?.face)return;
+      position.copy(crease.point);
+      normal.copy(crease.face.normal).applyMatrix3(this.normalMatrix.getNormalMatrix(mesh.matrixWorld)).normalize();
+      if(normal.dot(this.ray.ray.direction)>0)normal.negate();
+    }
     position.addScaledVector(normal,.012);mesh.worldToLocal(position);
     normal.applyMatrix3(this.normalMatrix.setFromMatrix4(mesh.matrixWorld).transpose()).normalize();
     const nearby=this.marks.find(mark=>mark.surface==='scuff'&&mark.anchor===mesh&&mark.position.distanceToSquared(position)<.14**2);
@@ -244,6 +256,6 @@ export class SurfaceImpactMarks {
   }
   private attached(object:T.Object3D):boolean{for(let o:T.Object3D|null=object;o;o=o.parent)if(o===this.environment)return true;return false;}
   private visible(object:T.Object3D):boolean{for(let o:T.Object3D|null=object;o;o=o.parent)if(!o.visible)return false;return true;}
-  reset(){this.breaks.reset();this.marks=[];this.lastEvent=0;this.mesh.count=0;this.glass=[];this.glassAt=-Infinity;}
+  reset(){this.dents.clear();this.breaks.reset();this.marks=[];this.lastEvent=0;this.mesh.count=0;this.glass=[];this.glassAt=-Infinity;}
   dispose(){this.reset();this.environment=undefined;this.feedback=undefined;this.mesh.geometry.dispose();(this.mesh.material as T.Material).dispose();this.mesh.removeFromParent();}
 }

@@ -28,8 +28,8 @@ export function* roadsideSolids(roads){
   let i=0;
   for(const {a,b,river} of CITY_GROUND_RAILINGS)
     yield section('street-rail:'+i++,a,b,river?.055:.105,river?1.16:.87,'metal');
-  for(const [id,,x,z,u,v,height] of PEDESTRIAN_RAILS)
-    yield section('foot-rail:'+id+':'+i++,[x,z],[u,v],.045,height,'metal');
+  for(const [panel,[id,,x,z,u,v,height]] of PEDESTRIAN_RAILS.entries())
+    yield {...section('foot-rail:'+id+':'+i++,[x,z],[u,v],.045,height,'metal'),breakaway:'railing',panel};
   // Use the renderer's accepted rail bays, including its road entrance
   // exclusions. Combine adjacent bays only on the same straight edge.
   for(const road of roads){
@@ -46,7 +46,7 @@ export function* roadsideSolids(roads){
   }
   const parks=new Set(MAPPED_PARKS.filter(p=>p.category==='park').map(p=>p.id));
   for(const [way,x,z,yaw] of PARK_FITTINGS)if(parks.has('way/'+way))
-    yield seat(way,x,z,yaw,.89,-.33,.27,1);
+    yield {...seat(way,x,z,yaw,.89,-.33,.27,1),breakaway:'bench'};
   for(const stop of BUS_STOPS)if(stop.bench)
     yield seat(stop.id,stop.x,stop.z,stop.yaw,.85,-1.09,-.65,.56);
 }

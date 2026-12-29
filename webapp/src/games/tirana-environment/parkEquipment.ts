@@ -1,7 +1,7 @@
 import * as T from 'three';
 
 type V = [number, number, number];
-export type ParkKit = 'bench' | 'rocker' | 'lookout' | 'swings';
+export type ParkKit = 'brokenBench' | 'bench' | 'rocker' | 'lookout' | 'swings';
 
 // One indexed, vertex-coloured buffer per kit. Parts are assembled once,
 // independently of the number of playgrounds or park seats in view.
@@ -107,10 +107,28 @@ export function finishParkEquipmentMaterial(material:T.MeshStandardMaterial){
 }
 
 
-function seat(p:Parts){
+function seat(p:Parts,broken:boolean){
   // A jointed stone pad, bowed iron armrests and separated hardwood slats.
   for(let i=0;i<4;i++)for(let j=0;j<2;j++){
     p.box([-.75+.5*i,.063,j*.46-.23],[.494,.116,.454],(i+j)%2?0xbab8ab:0xb1aea2);
+  }
+  if(broken){
+    // Retain the stone plinth and bolts. Stagger fracture ends so that
+    // adjacent hardwood slats come apart rather than scaling a whole seat.
+    for(let i=0;i<9;i++){
+      const split=.19*Math.sin(i*13.6), z=.48-i*.119;
+      for(const side of [-1,1]){
+        const span=.85-split*side;
+        p.box([split+side*(.043+span*.5),.175+.014*(i%3),z+side*.024],
+          [span,.046,.094],timber[i%5],.13*Math.cos(i),side*.046);
+      }
+    }
+    for(const x of [-.717,.717]){
+      p.box([x,.144,.193],[.151,.052,.108],iron);
+      p.rod([x,.167,.193],[x*.87,.235,-.54],.04,iron);
+      p.rod([x*.87,.235,-.54],[x*.65,.202,-.63],.032,iron);
+    }
+    return;
   }
   for(let i=0;i<5;i++){
     p.box([0,.521+.006*(i-2)**2,.22-i*.11],[1.78,.047,.098],timber[i]);
@@ -211,7 +229,7 @@ function swing(p:Parts){
 
 export function parkGeometry(kind:ParkKit) {
   const p=new Parts(true);
-  if(kind==='bench')seat(p);
+  if(kind==='bench'||kind==='brokenBench')seat(p,kind==='brokenBench');
   else {
     rubber(p,kind==='rocker'?1.70:2.91,kind==='swings'?0x447888:0xb75e4a);
     if(kind==='rocker')seesaw(p,0);
