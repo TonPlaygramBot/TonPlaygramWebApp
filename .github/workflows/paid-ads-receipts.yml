@@ -1,0 +1,51 @@
+name: Paid ad receipt and mining integration
+
+on:
+  pull_request:
+    paths:
+      - 'bot/routes/paidRewardedAds.js'
+      - 'bot/routes/ads.js'
+      - 'bot/utils/rewardedAdPolicy.js'
+      - 'bot/utils/miningUtils.js'
+      - 'bot/models/User.js'
+      - 'bot/tests/paidRewardedAds*.test.js'
+      - 'bot/tests/miningPendingLedger.mock.test.js'
+      - '.github/workflows/paid-ads-receipts.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-mongo:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    env:
+      MONGOMS_VERSION: '7.0.14'
+      MONGOMS_RUNTIME_DOWNLOAD: 'true'
+    steps:
+      - name: Check out only backend test sources
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            bot/package.json
+            bot/package-lock.json
+            bot/models/User.js
+            bot/middleware/auth.js
+            bot/utils/telegramAvatarSafety.js
+            bot/utils/miningUtils.js
+            bot/utils/userUtils.js
+            bot/utils/rewardedAdPolicy.js
+            bot/routes/paidRewardedAds.js
+            bot/tests/paidRewardedAds.test.js
+            bot/tests/paidRewardedAds.routes.test.js
+            bot/tests/miningPendingLedger.mock.test.js
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install locked backend dependencies without lifecycle scripts
+        run: npm ci --prefix bot --ignore-scripts --no-audit --no-fund
+      - name: Real disposable MongoDB and synthetic signed Telegram receipts
+        run: node --test --test-concurrency=1 bot/tests/paidRewardedAds.test.js bot/tests/paidRewardedAds.routes.test.js bot/tests/miningPendingLedger.mock.test.js

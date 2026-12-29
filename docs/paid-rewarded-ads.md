@@ -1,8 +1,6 @@
-# TonPlayGram sponsored ads: archived Monetag adapter (not mounted)
+# TonPlayGram sponsored ads: staged Monetag adapter (disabled by default)
 
-Registration with Monetag did not complete, and Artur chose another provider. The browser SDK loader has been removed and the server adapter is not mounted. The implementation below is retained as reference/test code only; these configuration flags cannot enable it through the public ads router. The active paid status returns disabled. Do not deploy this adapter or fetch its SDK to satisfy the frozen asset lockfile.
-
-This was a staged Monetag Rewarded Interstitial implementation for Earn. It cannot load an ad, reserve an attempt or award TPG until explicitly configured and reviewed. No account creation, provider contract acceptance, advertising spend, wallet setup, production balance adjustment, on-chain reward, or withdrawal is performed by this change.
+Publisher signup subsequently completed on December 29, 2026. TonPlaygramBot is registered as Mini App 3645972, main zone 12595706. Its dashboard explicitly issued https://libtl.com/sdk.js and the Rewarded Interstitial main zone is also the format's sub-zone, per the official Macro Reference. This is a staged integration, not provider moderation or live earnings. No SDK load or grant is enabled until all gates pass. It cannot load an ad, reserve an attempt or award TPG until explicitly configured and reviewed. No account creation, provider contract acceptance, advertising spend, wallet setup, production balance adjustment, on-chain reward, or withdrawal is performed by this change.
 
 ## Why this provider
 
@@ -10,18 +8,19 @@ The existing Earn daily video modal credits after a client timer. The legacy Ads
 
 ## Activation prerequisites
 
-1. Verify or create the publisher account following owner authorization. Use a dedicated Rewarded Interstitial zone (not popup or automatically displayed interstitial). Obtain the real main zone ID, rewarded sub-zone ID and SDK tag. Verify the exact host against the dashboard (https://yoszi.com/sdk.js is used by the reviewed official monetag-tg-sdk@1.0.4 package). Never paste an unreviewed script URL into config.
+1. Verify or create the publisher account following owner authorization. Use a dedicated Rewarded Interstitial zone (not popup or automatically displayed interstitial). Obtain the real main zone ID, rewarded sub-zone ID and SDK tag. The exact URL was issued by the publisher dashboard; the npm package host is not substituted. Review the external live script policy exception for this single URL and the SDK's data access before activation. Never paste an unreviewed script URL into config.
 2. Confirm the whole Mini App is approved. Request appropriate ad categories, including excluding sensitive age-restricted categories as necessary. Review applicable privacy, age assurance, consent, crypto/gaming rules; the staged self-declaration/consent UI does not establish legal eligibility. Review the updated privacy notice and account terms. Use genuine optional ads; no incentives for clicks, fake views, automated traffic or forced ads.
 3. Use a strong random URL-safe secret (at least 43 characters), held only by the server and provider's private postback configuration. No real secrets in code, client, screenshots or documentation. Review edge and application log redaction before activating a query-secret postback. Configure:
 
     TPG_PAID_ADS_ENABLED=false
     TPG_PAID_ADS_POLICY_APPROVED=false
     TPG_PAID_ADS_LEDGER_VERIFIED=false
+    TPG_PAID_ADS_SDK_REVIEWED=false
     TPG_PAID_ADS_SETTLE_PENDING=false
     TPG_PAID_ADS_REWARD=<approved internal TPG per impression, 1–50>
-    MONETAG_REWARDED_ZONE_ID=<main zone ID>
-    MONETAG_REWARDED_SUBZONE_ID=<rewarded interstitial sub-zone ID>
-    MONETAG_REWARDED_SDK_URL=https://yoszi.com/sdk.js
+    MONETAG_REWARDED_ZONE_ID=12595706
+    MONETAG_REWARDED_SUBZONE_ID=12595706
+    MONETAG_REWARDED_SDK_URL=https://libtl.com/sdk.js
     MONETAG_REWARDED_POSTBACK_SECRET=<private random secret>
     TPG_PAID_ADS_REPORT_SECRET=<different private random secret>
 
@@ -33,7 +32,7 @@ The provider callback URL template, with a real postback secret only in the priv
 
 Use the dashboard test/isolated staging configuration first. Check the placement, secret, impression-only logic and retries with synthetic data; never generate paid traffic from automated test views.
 
-4. Only after the provider and checks pass, verify legacy mining claim and all concurrent ledger mutation paths against the paid-ad atomic update, including a claim at the same time as a credit. Mining expiry now uses a session guard and does not reset pending task/ad credits; Claim transfers the freshly read pending amount with an atomic compare-and-update, and ordinary Earn additions use atomic increments. Confirm the real Mongo tests pass and audit all remaining balance writers and authorized wallet entry points before marking TPG_PAID_ADS_LEDGER_VERIFIED=true. Then set the enable and policy flags to true in a separately approved release. Both absent/false and invalid configuration are fail-closed. The existing daily video endpoint rejects unverified claims while paid mode is on. For routine shutdown, explicitly set TPG_PAID_ADS_SETTLE_PENDING=true and TPG_PAID_ADS_ENABLED=false to honor outstanding verified receipts without issuing new tickets; keep the approved zone and secret until the 48-hour claim window ends. Set both start/settlement flags to false for a fraud emergency. The old daily fallback is retained while paid mode is closed; the separate hourly quest and spin mechanics are unchanged and are not counted as paid ads.
+4. Only after the provider and checks pass, verify legacy mining claim and all concurrent ledger mutation paths against the paid-ad atomic update, including a claim at the same time as a credit. Mining expiry now uses a session guard and does not reset pending task/ad credits; Claim transfers the freshly read pending amount with an atomic compare-and-update, and ordinary Earn additions use atomic increments. Confirm the real Mongo tests pass and audit all remaining balance writers and authorized wallet entry points before marking TPG_PAID_ADS_LEDGER_VERIFIED=true. Then set the enable, SDK review and policy flags to true in a separately approved release. Do not claim a full video completed: Monetag's authenticated valued impression is emitted when a creative starts rendering, even though the SDK promise can resolve later. Rewarded Interstitial may contain non-video creative. Confirm that the application content, including its action games, and the actual TPG reward model are accepted by Monetag's moderation process; a created zone is not approval. Both absent/false and invalid configuration are fail-closed. The existing daily video endpoint rejects unverified claims while paid mode is on. For routine shutdown, explicitly set TPG_PAID_ADS_SETTLE_PENDING=true and TPG_PAID_ADS_ENABLED=false to honor outstanding verified receipts without issuing new tickets; keep the approved zone and secret until the 48-hour claim window ends. Set both start/settlement flags to false for a fraud emergency. The old daily fallback is retained while paid mode is closed; the separate hourly quest and spin mechanics are unchanged and are not counted as paid ads.
 
 ## Automatic flow
 

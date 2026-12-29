@@ -36,6 +36,11 @@ function normalizedHttpUrl(value) {
 export function isSupportedExternalAsset(value, { resourceType } = {}) {
   const url = normalizedHttpUrl(value);
   if (!url || LIVE_SCRIPT_HOSTS.has(url.hostname) || LIVE_METADATA_URLS.has(`${url.origin}${url.pathname}`)) return false;
+  // Runtime-only third-party advertising service: the exact dashboard-issued
+  // URL is not a game asset and must not be bundled or mirrored. The Earn
+  // loader is separately consent, signed reservation and policy gated.
+  // No other URL on this domain is exempt from the frozen source inventory.
+  if (url.href === 'https://libtl.com/sdk.js') return false;
   // Wikimedia File: articles describe attribution/licensing and return HTML,
   // even when their titles end in .jpg. Actual uploaded image URLs and the
   // Special:FilePath image redirect remain eligible resources.

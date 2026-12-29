@@ -5,9 +5,9 @@ export const DAY_MS = 86_400_000;
 export const CLAIM_WINDOW_MS = 48 * 60 * 60 * 1000;
 export const RETENTION_DAYS = 45;
 export const DAILY_LIMIT = 3;
-// SDK 1.0.4 published by Monetag/PropellerAds uses this HTTPS resource.
-// Before activation, compare it to the publisher dashboard's actual tag.
-export const SDK_URL = 'https://yoszi.com/sdk.js';
+// Exact tag issued on TonPlaygramBot's Monetag publisher dashboard, Dec 29.
+// Rewarded Interstitial's sub-zone is the main zone per the macro reference.
+export const SDK_URL = 'https://libtl.com/sdk.js';
 const ID = /^[a-f0-9]{32}$/;
 const REQUEST_ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const ZONE = /^[1-9][0-9]{0,14}$/;
@@ -23,8 +23,8 @@ export function paidAdConfig(env=process.env) {
   const secret=env.MONETAG_REWARDED_POSTBACK_SECRET;
   const reportSecret=env.TPG_PAID_ADS_REPORT_SECRET;
   const reward=Number(env.TPG_PAID_ADS_REWARD);
-  const verified=env.TPG_PAID_ADS_POLICY_APPROVED==='true'&&env.TPG_PAID_ADS_LEDGER_VERIFIED==='true'&&
-    env.MONETAG_REWARDED_SDK_URL===SDK_URL&&ZONE.test(zone||'')&&ZONE.test(subZone||'')&&
+  const verified=env.TPG_PAID_ADS_POLICY_APPROVED==='true'&&env.TPG_PAID_ADS_LEDGER_VERIFIED==='true'&&env.TPG_PAID_ADS_SDK_REVIEWED==='true'&&
+    env.MONETAG_REWARDED_SDK_URL===SDK_URL&&ZONE.test(zone||'')&&ZONE.test(subZone||'')&&zone===subZone&&
     STRONG_SECRET.test(secret||'')&&Number.isSafeInteger(reward)&&reward>0&&reward<=50;
   const enabled=verified&&env.TPG_PAID_ADS_ENABLED==='true';
   const canSettle=verified&&(enabled||env.TPG_PAID_ADS_SETTLE_PENDING==='true');

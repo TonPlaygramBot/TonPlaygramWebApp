@@ -3,13 +3,12 @@ import AdView from '../models/AdView.js';
 import User from '../models/User.js';
 import { getSpinInstagramReel } from '../services/spinInstagramReel.js';
 import { ensureTransactionArray } from '../utils/userUtils.js';
+import paidRewardedAds from './paidRewardedAds.js';
+import { paidAdConfig } from '../utils/rewardedAdPolicy.js';
 
 const router = Router();
-// The abandoned provider is not installed on the public router. Keep old
-// clients safely disabled rather than exposing a partially configured SDK.
-router.post('/paid/status', (_req, res) => res.json({ enabled: false, limit: 0 }));
-router.post('/paid/start', (_req, res) => res.status(503).json({ error: 'paid_ads_disabled' }));
-router.get('/paid/postback', (_req, res) => res.sendStatus(403));
+// Closed by default: all explicit provider policy and ledger gates must pass.
+router.use('/paid', paidRewardedAds);
 const DAILY_LIMIT = 5;
 const REWARD = 50;
 const HOURLY_REWARD = 200;
@@ -37,10 +36,11 @@ router.post('/status', async (req, res) => {
     viewedAt: { $gte: startOfToday() }
   });
 
-  res.json({ count, remaining: Math.max(DAILY_LIMIT - count, 0), paidMode: false });
+  res.json({ count, remaining: Math.max(DAILY_LIMIT - count, 0), paidMode: paidAdConfig().enabled });
 });
 
 router.post('/watch', async (req, res) => {
+  if (paidAdConfig().enabled) return res.status(409).json({ error: 'Use Watch & Earn; provider confirmation is required.' });
   const { telegramId } = req.body;
   if (!telegramId) return res.status(400).json({ error: 'telegramId required' });
 

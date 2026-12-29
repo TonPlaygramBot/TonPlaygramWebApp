@@ -12,8 +12,8 @@ import {resolveAccountBalance} from '../utils/userUtils.js';
 import {SDK_URL,paidAdConfig,parsePaidPostback,secretMatches,estimateUnits,dayKey} from '../utils/rewardedAdPolicy.js';
 
 const SECRET='A'.repeat(48),REPORT='B'.repeat(48),BOT='isolated-test-token';
-const env={TPG_PAID_ADS_ENABLED:'true',TPG_PAID_ADS_POLICY_APPROVED:'true',TPG_PAID_ADS_LEDGER_VERIFIED:'true',TPG_PAID_ADS_REWARD:'50',
- MONETAG_REWARDED_ZONE_ID:'1001',MONETAG_REWARDED_SUBZONE_ID:'1002',MONETAG_REWARDED_POSTBACK_SECRET:SECRET,
+const env={TPG_PAID_ADS_ENABLED:'true',TPG_PAID_ADS_POLICY_APPROVED:'true',TPG_PAID_ADS_LEDGER_VERIFIED:'true',TPG_PAID_ADS_SDK_REVIEWED:'true',TPG_PAID_ADS_REWARD:'50',
+ MONETAG_REWARDED_ZONE_ID:'1001',MONETAG_REWARDED_SUBZONE_ID:'1001',MONETAG_REWARDED_POSTBACK_SECRET:SECRET,
  MONETAG_REWARDED_SDK_URL:SDK_URL,TPG_PAID_ADS_REPORT_SECRET:REPORT,BOT_TOKEN:BOT};
 function signed(id){
  const p=new URLSearchParams({user:JSON.stringify({id}),auth_date:String(Math.floor(Date.now()/1000))});
@@ -23,13 +23,13 @@ function signed(id){
  return p.toString();
 }
 function event(id,overrides={}){
- return {secret:SECRET,ymid:id,zone_id:'1001',sub_zone_id:'1002',request_var:'earn_rewarded',
+ return {secret:SECRET,ymid:id,zone_id:'1001',sub_zone_id:'1001',request_var:'earn_rewarded',
     event_type:'impression',reward_event_type:'valued',telegram_id:'111111',estimated_price:'0.0015000',...overrides};
 }
 test('paid configuration fails closed and provider event validation is strict',()=>{
  assert.equal(paidAdConfig({}).enabled,false);
  const cfg=paidAdConfig(env);assert.equal(cfg.enabled,true);
- for(const [key,v] of Object.entries({TPG_PAID_ADS_ENABLED:'false',TPG_PAID_ADS_POLICY_APPROVED:'false',TPG_PAID_ADS_LEDGER_VERIFIED:'false',TPG_PAID_ADS_REWARD:'51',MONETAG_REWARDED_ZONE_ID:'bad',MONETAG_REWARDED_SUBZONE_ID:'',MONETAG_REWARDED_POSTBACK_SECRET:'short',MONETAG_REWARDED_SDK_URL:'https://unknown.example/script.js'}))
+ for(const [key,v] of Object.entries({TPG_PAID_ADS_ENABLED:'false',TPG_PAID_ADS_POLICY_APPROVED:'false',TPG_PAID_ADS_LEDGER_VERIFIED:'false',TPG_PAID_ADS_SDK_REVIEWED:'false',TPG_PAID_ADS_REWARD:'51',MONETAG_REWARDED_ZONE_ID:'bad',MONETAG_REWARDED_SUBZONE_ID:'',MONETAG_REWARDED_POSTBACK_SECRET:'short',MONETAG_REWARDED_SDK_URL:'https://unknown.example/script.js'}))
   assert.equal(paidAdConfig({...env,[key]:v}).enabled,false);
  assert.equal(secretMatches('é'.repeat(48),SECRET),false);
  assert.equal(estimateUnits('0.0015000'),15000);
@@ -102,7 +102,7 @@ test('real Mongo verified receipt, pending TPG and atomic claim survive concurre
  // A late provider callback from a previous day's synthetic reservation
  // competes with two claims. No real provider or traffic is involved.
  const late='e'.repeat(32), priorDate=new Date(Date.now()-24*60*60_000);
- await User.updateOne({_id:u._id},{$push:{paidAdAttempts:{id:late,requestId:randomUUID(),day:dayKey(priorDate),createdAt:priorDate,zone:'1001',subZone:'1002',reward:50,status:'pending',adultConfirmed:true,consentVersion:'test'}}});
+ await User.updateOne({_id:u._id},{$push:{paidAdAttempts:{id:late,requestId:randomUUID(),day:dayKey(priorDate),createdAt:priorDate,zone:'1001',subZone:'1001',reward:50,status:'pending',adultConfirmed:true,consentVersion:'test'}}});
  const docs=await Promise.all([User.findById(u._id),User.findById(u._id)]);
  const [a,b,lateResponse]=await Promise.all([claimRewards(docs[0]),claimRewards(docs[1]),callback(late)]);
  assert.equal(lateResponse.status,200);
