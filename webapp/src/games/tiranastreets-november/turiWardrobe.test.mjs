@@ -79,5 +79,6 @@ test('lobby selector and playable render template share the outfit without modif
   assert.match(file('./PlayerPicker.tsx'),/selectStartingLoadout\(loadout\)/);
   assert.match(file('./PlayerPreview.tsx'),/wardrobe\.current\?\.set\(outfit\)/);
   assert.match(file('./PlayerPreview.tsx'),/\},\[url,label,onState,personalHead,onHeadReady\]\)/);
-  assert.match(file('./cityBaseRenderer.ts'),/name===.local-player.\)prepareTuriWardrobe\(wrapper,personalOutfit\?normalizeTuriOutfit\(personalOutfit\):selectedTuriOutfit\(\)\)/);
+  // The fitted Career cast must keep its own clothes when borrowing Turi's motion.
+  assert.match(file('./cityBaseRenderer.ts'),/name===.local-player.\s*&&\s*!fitted\)prepareTuriWardrobe\(wrapper,personalOutfit\?normalizeTuriOutfit\(personalOutfit\):selectedTuriOutfit\(\)\)/);
 });

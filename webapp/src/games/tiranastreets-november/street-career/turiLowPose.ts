@@ -18,14 +18,31 @@ export class TuriLowPose {
   private readonly turn = new Quaternion();
   private readonly rotation = new Quaternion();
   private readonly parent = new Quaternion();
-  private readonly feet = new Map<string, Quaternion>();
+  private readonly feet = new Map<string, {rotation: Quaternion; height: number}>();
+  private readonly fitted: boolean;
+  private readonly stretch?: {fit: Object3D; scale: Vector3};
 
   constructor(private root: Object3D, private bones: Map<string, Bone>) {
     this.rest = new TuriRest(root, bones);
+    this.fitted = !!root.userData.careerCharacter;
+    const fit = root.children[0];
+    if (this.fitted && fit && (fit.scale.x !== fit.scale.y || fit.scale.z !== fit.scale.y)) {
+      this.stretch = {fit,scale:fit.scale.clone()};
+      fit.scale.setScalar(fit.scale.y);
+    }
     const inverse = root.getWorldQuaternion(new Quaternion()).invert();
     for (const side of sides) {
       const foot = bones.get(side+'foot');
-      if (foot) this.feet.set(side,foot.getWorldQuaternion(new Quaternion()).premultiply(inverse));
+      // Fitted Career templates are grounded at local Y=0 before the mixer
+      // runs. The ankle sits at a different height above each model's sole.
+      if (foot) this.feet.set(side,{
+        rotation: foot.getWorldQuaternion(new Quaternion()).premultiply(inverse),
+        height: this.fitted ? root.worldToLocal(foot.getWorldPosition(this.current)).y : .148
+      });
+    }
+    if (this.stretch) {
+      fit.scale.copy(this.stretch.scale);
+      fit.updateWorldMatrix(false,true);
     }
   }
 
@@ -43,12 +60,30 @@ export class TuriLowPose {
   // toward the character's own facing and keep the boot level in world space.
   // Royale lays its measured stride over these contacts afterwards.
   plant(blend: number, gait: number, speed: number, dx: number, dz: number, floor: number, idleWeight=0) {
+    // Measure joint angles in the unstretched rig space. Norest's wider
+    // wardrobe otherwise makes world-space IK shorten the legs as they bend.
+    if (!this.stretch) return this.plantFeet(blend,gait,speed,dx,dz,floor,idleWeight);
+    const {fit,scale} = this.stretch;
+    fit.scale.setScalar(scale.y);
+    try {
+      this.plantFeet(blend,gait,speed,dx,dz,floor,idleWeight);
+    } finally {
+      fit.scale.copy(scale);
+      fit.updateWorldMatrix(false,true);
+    }
+  }
+
+  private plantFeet(blend: number, gait: number, speed: number, dx: number, dz: number, floor: number, idleWeight: number) {
     const stride = MathUtils.smoothstep(speed,0,1.4);
     const still = MathUtils.smoothstep(idleWeight,.45,1);
     const phase = this.crouch ?? blend;
     // Lift before advancing and touch down only after the foot has stopped.
-    const step = MathUtils.smoothstep(phase,.1,.86);
-    const lift = MathUtils.smoothstep(phase,0,.33)*(1-MathUtils.smoothstep(phase,.58,1));
+    // A retargeted idle can rest its weight on the trailing shoe. Ease
+    // onto the leading one first, and reverse the same transfer on rising.
+    const support = this.fitted ? MathUtils.lerp(blend,MathUtils.smoothstep(phase,0,.25),still) : blend;
+    const step = MathUtils.smoothstep(phase,this.fitted ? .25 : .1,.86);
+    const lift = (this.fitted ? MathUtils.smoothstep(phase,.17,.45) : MathUtils.smoothstep(phase,0,.33))*
+      (1-MathUtils.smoothstep(phase,.58,1));
     const keepBend = still*(1-MathUtils.smoothstep(phase,0,.7));
     const spine = this.bones.get('spine');
     if (spine?.parent) {
@@ -62,8 +97,13 @@ export class TuriLowPose {
       const sign = side === 'left' ? 1 : -1;
       const travel = sign*Math.sin(gait)*stride;
       const offset = this.target.set(.151*sign+.14*dx*travel,0,.215+.105*dz*travel);
+      if (this.stretch) {
+        const {fit,scale} = this.stretch;
+        // Undo just the fitted width and depth on the target as well.
+        offset.sub(fit.position).divide(scale).multiplyScalar(scale.y).add(fit.position);
+      }
       this.root.localToWorld(offset);
-      offset.y = floor+.148+.045*Math.max(0,sign*Math.cos(gait))*stride;
+      offset.y = floor+rest.height+.045*Math.max(0,sign*Math.cos(gait))*stride;
       foot.getWorldPosition(this.current);
       const knee=foot.parent, thigh=knee.parent;
       if (keepBend && thigh) {
@@ -78,13 +118,15 @@ export class TuriLowPose {
       // Reading the unmodified clip in actor space works at every heading.
       const trailing = still ? MathUtils.smoothstep(-this.root.worldToLocal(this.axis.copy(this.current)).z,.04,.19) : 0;
       const transfer = MathUtils.lerp(blend,step*trailing,still);
-      const height = MathUtils.lerp(this.current.y,offset.y,blend);
+      const height = MathUtils.lerp(this.current.y,offset.y,support);
       this.current.lerp(offset,transfer);
       // A single reversible phase drives lift, travel and rotation. Changing
       // direction or pausing halfway through the step preserves the pose.
       this.current.y = height+.08*lift*trailing*still;
       foot.getWorldQuaternion(this.rotation);
-      this.rotation.slerp(this.root.getWorldQuaternion(this.parent).multiply(rest),transfer);
+      // A borrowed idle may pitch the leading foot too. Keep its horizontal
+      // contact but level both fitted shoes as the ankle height settles.
+      this.rotation.slerp(this.root.getWorldQuaternion(this.parent).multiply(rest.rotation),this.fitted ? support : transfer);
       if (!solveHumanoidLimb(this.root,this.bones,side,this.current,true)) continue;
       if (keepBend && thigh?.parent) {
         // The solver faces the knee forward. Ease out of the idle clip's

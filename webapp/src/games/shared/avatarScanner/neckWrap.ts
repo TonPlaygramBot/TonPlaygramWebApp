@@ -1,4 +1,5 @@
 import {MathUtils,Vector3} from 'three'
+import {anatomicalSection} from './anatomicalSection'
 import type {NeckFit} from './outline'
 import type {RegisteredView} from './headVolume'
 
@@ -64,9 +65,74 @@ export function neckDepthAt(contour:number[]|undefined,depth:number,y:number){
  return lerp(contour[k],contour[k+1],smoothstep(t-k,0,1))
 }
 
-function widthAt(fit:NeckFit,y:number){
- const t=clamp((-y-82)/29,0,2),k=Math.min(1,Math.floor(t))
- return lerp(fit.contour[k],fit.contour[k+1],t-k)
+export function neckWidthAt(contour:number[],y:number){
+ return anatomicalSection(contour,(-y-82)/29)
+}
+
+// Eye-relative millimetres at 55, 65, ... 155 mm down. Guide from
+// horizontal sections of Wolf3D_Head on the bundled Ready Player Me
+// body, rounded and softened at the chin (the jaw is a separate mesh).
+// The neck narrows below the ears, then slopes back over the shoulders.
+const halfWidth=[52,56,54,52,51,50,50,53,56,61,67]
+const nape=[71,76,76,75,76,78,82,86,91,97,103]
+const throat=[35,35,35,35,36,36,36,33,31,30,31]
+function section(samples:readonly number[],down:number){
+ return anatomicalSection(samples,(down-55)/10)
+}
+
+// Project the same surface when baking both photo fields and when
+// remeshing the exposed part of a collar. Angles keep the original UVs.
+export function neckPoint(out:Vector3,s:number,c:number,y:number,width:number,depth:number,setback:number){
+ const d=-y,attach=smoothstep(d,46,60)
+ const rear=smoothstep(-c,0,1)
+ // A noisy side crop must not push the upper nape through the skull.
+ const gain=attach*lerp(1,smoothstep(d,74,108),rear)*(1-smoothstep(d,116,151))
+ const front=section(throat,d),back=section(nape,d)
+ // The measured setback acts at the throat and flanks. Soften it
+ // posteriorly where it would add a second bulge to the cervical curve.
+ const shift=neckSetbackFactor(y)*setback*gain*(1-.68*rear)
+ const z=lerp(-back,front,.5+.5*c)+53*(depth-1)*c*gain-shift
+ // Paired neck muscles run from below the ears towards the collarbones.
+ // Broaden only the rear quadrants into the upper trapezius.
+ const t=smoothstep(d,65,155)
+ const ridge=1.5*(1-smoothstep(Math.abs(c-lerp(-.12,.82,t)),0,.3))
+ const flare=10*smoothstep(-c,0,.65)*smoothstep(d,110,160)
+ const radius=section(halfWidth,d)*(1+(width-1)*smoothstep(d,60,95))+ridge+flare
+ return out.set(lerp(45,radius,attach)*s,y,lerp(-14+49*c,z,attach))
+}
+
+// The skull and neck overlap below the ears. Invert the same non-circular
+// sections used by the photo bake to continue texels across that joint.
+// Cache one symmetric half of each atlas row, only while building a head.
+export function neckProjection(fit:NeckFit){
+ const half=cols/2,angles=new Float32Array(height*(half+1)),centre=new Float32Array(height)
+ const p=new Vector3()
+ for(let j=0;j<height;j++){
+  const y=-46-107*j/(height-1)
+  const w=neckWidthAt(fit.contour,y),d=neckDepthAt(fit.depthContour,fit.depth??1,y)
+  const offset=fit.setback??0
+  centre[j]=neckPoint(p,1,0,y,w,d,offset).z
+  for(let k=0;k<=half;k++){
+   const a=k*Math.PI/half
+   neckPoint(p,Math.sin(a),Math.cos(a),y,w,d,offset)
+   angles[j*(half+1)+k]=Math.atan2(p.x,p.z-centre[j])
+  }
+ }
+ function turn(j:number,x:number,z:number){
+  const a=Math.atan2(Math.abs(x),z-centre[j]),base=j*(half+1)
+  let lo=0,hi=half
+  while(hi-lo>1){
+   const k=(hi+lo)>>1
+   if(angles[base+k]<a)lo=k
+   else hi=k
+  }
+  const start=angles[base+lo]
+  return (lo+(a-start)/(angles[base+hi]-start))/cols
+ }
+ return (x:number,y:number,z:number)=>{
+  const v=clamp((-46-y)/107,0,1)*(height-1),j=Math.min(height-2,Math.floor(v))
+  return (x<0?-1:1)*lerp(turn(j,x,z),turn(j+1,x,z),v-j)
+ }
 }
 
 // A horizontal image row cuts a rolled neck obliquely. Eliminate height
@@ -83,7 +149,7 @@ function profile(v:RegisteredView,fit:NeckFit,skin:number[]){
   if(!span)continue
   const near=sign>0?span.r:span.l,far=sign>0?span.l:span.r
   if(!read(v,near-sign*5*v.sx,y,skin))continue
-  const edge=sign*(near-cx)/v.sx,rx=55*widthAt(fit,h)*ux
+  const edge=sign*(near-cx)/v.sx,rx=55*neckWidthAt(fit.contour,h)*ux
   if(edge<Math.hypot(rx,35*uz)||edge>Math.hypot(rx,78*uz)+16*uz)continue
   if(h>=-110)edges.push({rx,edge})
   if(read(v,far+sign*5*v.sx,y,skin)){
@@ -189,10 +255,10 @@ function bakeAtlas(fit:NeckFit,profile:ReturnType<typeof fitProfiles>,views:Regi
  const sample=[0,0,0],coarse=[0,0,0]
  for(let j=0;j<height;j++){
   const v=j/(height-1),y=-46-107*v,factor=neckSetbackFactor(y)
-  const rx=55*widthAt(fit,y),rz=55*neckDepthAt(depthContour,depth,y)
+  const w=neckWidthAt(fit.contour,y),d=neckDepthAt(depthContour,depth,y)
   for(let i=0;i<width;i++){
    const u=i/width,a=u*2*Math.PI,s=Math.sin(a),c=Math.cos(a)
-   p.set(rx*s,y,-17-setback*factor+rz*c)
+   neckPoint(p,s,c,y,w,d,setback)
    let r=0,g=0,b=0,total=0,coverage=0
    for(let n=0;n<views.length;n++){
     if(counts[n]<6)continue
@@ -261,8 +327,8 @@ export function wrapNeck(fit:NeckFit,views:RegisteredView[],skin:number[],onCont
   const a=2*Math.PI*i/cols,s=Math.sin(a),c=Math.cos(a)
   for(let j=0;j<rows;j++){
    const y=-46-107*j/(rows-1),offset=(j*cols+i)*4
-   const width=widthAt(fit,y),factor=neckSetbackFactor(y)
-   p.set(55*width*s,y,-17-setback*factor+55*neckDepthAt(depthContour,depth,y)*c)
+   const width=neckWidthAt(fit.contour,y),factor=neckSetbackFactor(y)
+   neckPoint(p,s,c,y,width,neckDepthAt(depthContour,depth,y),setback)
    for(let n=0;n<views.length;n++){
     const v=views[n],facing=v.w.x*s+v.w.z*c
     if(facing<=.18)continue

@@ -56,13 +56,13 @@ Run from the repository root with both sets of npm dependencies installed, plus 
 
 ```sh
 npm --prefix webapp run test:navigation -- src/games/shared/avatarScanner/ --maxWorkers=1 --minWorkers=1
-node --test webapp/scripts/avatar-scanner/adapter.test.mjs test/tiranaCareerAppearanceGate.test.mjs test/tiranaCareerPlayerWarmup.test.mjs webapp/src/games/tiranastreets-november/turiWardrobe.test.mjs
+node --test test/tiranaCareerAppearanceGate.test.mjs test/tiranaCareerPlayerWarmup.test.mjs webapp/src/games/tiranastreets-november/turiWardrobe.test.mjs
 node webapp/scripts/avatar-scanner/studio-smoke.mjs collage
 node webapp/scripts/avatar-scanner/studio-smoke.mjs separate
 node webapp/scripts/avatar-scanner/studio-smoke.mjs front
 ```
 
-Additional rig checks
+Additional rig checks use esbuild to resolve the adapter's extensionless TypeScript imports before running Node.
 ```sh
 cd webapp
 npx vitest run --config vitest.navigation.config.mjs src/games/shared/avatarScanner/avatarScanner.navigation.test.ts

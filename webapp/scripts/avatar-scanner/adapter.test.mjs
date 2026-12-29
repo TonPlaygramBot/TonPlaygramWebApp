@@ -9,7 +9,8 @@ import { attachAvatarHead } from '../../src/games/shared/avatarScanner/gameAdapt
 function fixture() {
   const rig = new T.Group()
   const bones = Array.from({ length: 66 }, () => new T.Bone())
-  const neck = bones[4], head = bones[5], front = bones[7]
+  const chest = bones[3], neck = bones[4], head = bones[5], front = bones[7]
+  chest.name = 'mixamorigSpine2'
   neck.name = 'mixamorigNeck'
   head.name = 'mixamorigHead'
   front.name = 'headfront'
@@ -20,6 +21,7 @@ function fixture() {
      0, 0, 0, 1
   ).invert()
   for (const bone of bones) rig.add(bone)
+  chest.add(neck)
   neck.add(head)
   head.add(front)
   head.applyMatrix4(bind)
@@ -88,6 +90,10 @@ test('refuses unsafe actors, missing opt-in and ambiguous heads without changing
   const {rig, avatar, skin} = fixture()
   assert.equal(attachAvatarHead(rig.clone(), avatar, opt), null)
   assert.equal(attachAvatarHead(clone(rig), avatar), null)
+  const detached = clone(rig)
+  detached.add(detached.getObjectByName('mixamorigNeck'))
+  assert.equal(attachAvatarHead(detached, avatar, opt), null)
+  assert.ok(detached.getObjectByName('Original').visible)
   const pair = new T.Group().add(clone(rig), clone(rig))
   assert.equal(attachAvatarHead(pair, avatar, opt), null)
   const local = clone(rig)

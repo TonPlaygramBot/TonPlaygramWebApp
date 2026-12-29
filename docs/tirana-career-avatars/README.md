@@ -1,5 +1,55 @@
 # Tirana 27 · Career and Avatar Studio
 
+## Side profiles, neck and low stance
+
+| Chromium WebGL check | Main 9da651b2 | Human guide |
+| --- | --- | --- |
+| First side | ![Baseline profile](profile-1-calibrated.png) | ![Guided first side](profile-1-human.webp) |
+| Second side | ![Opposite baseline](profile-2-calibrated.png) | ![Guided second side](profile-2-human.webp) |
+| Deliberately corrupted landmarks | ![Spikes in the old surface](noise-before.webp) | ![Repaired surface](noise-revised.webp) |
+| Norest, crouch on a flat diagnostic floor | ![Shoes above the floor](norest-before.webp) | ![Both soles grounded](norest-after.webp) |
+
+The first two baselines matched the previous PNGs byte for byte. Both runs
+used the same four local 520 × 580 Turi views from the studio fixture, pose
+estimates and 416 × 416 inspection camera. The GLB round trip retained
+16,756 vertices and 32,968 triangles. The changes apply when generating a
+head. Existing saved heads keep their baked mesh. Each body rebuilds its
+own neck on attachment.
+
+* The 468-point face prior corrects isolated outliers before UV mapping.
+  It checks triangle orientation after depth fitting. To repeat the noise
+  test, add 0.011 to normalized frontal X and add 0.10 to Z for even indices
+  or subtract 0.10 for odd indices at 1, 168, 323, 365, 234, 105, 93, 296,
+  60, 291, 127 and 356. Compare the 468 positions after side fitting with
+  the original clean result. RMS displacement fell from 12.096 to 0.887
+  model mm, with maximum displacement down from 49.79 to 4.85 mm.
+  The clean positions stayed identical. This measures stability under
+  synthetic errors. Accuracy on real people remains unmeasured.
+* To reproduce the head guide, sample the back of the Turi multi-view
+  head in bind space at the eye-relative heights in `portrait.ts`. Use
+  the centre of the head bounding box for Z and the eye line in
+  `gameAdapter.ts` for Y. Take the most posterior vertex within 2.5 mm
+  either side of each height. Scale the relative curvature to the fitted
+  skull and neck. At 70 mm below the eyes, the clean scalp centreline
+  moved from 90.00 to 76.18 mm behind the origin, meeting the 76 mm neck.
+* The neck uses softened horizontal sections of the bundled Ready Player
+  Me head. The texture projection follows the same shape with an inverse
+  lookup. For the `neckWrap` round trip at 3 widths, 33 heights and 129
+  angular samples each, the worst horizontal miss on a 320-pixel atlas
+  went from 11.58 pixels with the previous circular projection to 0.13.
+* The pose comparison uses the Norest GLB and Career motion controller on
+  a test floor. Across 20 guests and the personal Ready Player Me body,
+  the resting crouch gaps changed from 12–96 mm to 0–3 mm, rounded.
+  Up to 9 mm of shoe penetration remained at extreme step extension.
+  The original Turi model, movement calibration and Royale remain intact.
+
+Run the checks from the repository root with the webapp dependencies installed.
+
+```sh
+npm --prefix webapp run test:navigation -- shared/avatarScanner careerCast.navigation FirstPersonBody.groundMotion --maxWorkers=1 --minWorkers=1 --testTimeout=60000
+CHROMIUM_PATH=/usr/bin/chromium node webapp/scripts/avatar-scanner/studio-smoke.mjs separate
+```
+
 ## Registered ears and jaw detail
 
 The two baselines below match the renders from `3bba4ac1` byte for byte.

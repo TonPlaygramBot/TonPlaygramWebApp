@@ -3,7 +3,7 @@ import {
   LinearMipmapLinearFilter, MathUtils, Matrix4, Mesh, MeshStandardMaterial, RepeatWrapping,
   SkinnedMesh, SRGBColorSpace, Uint16BufferAttribute, Vector3
 } from 'three'
-import { decodeNeckAtlas, neckDepthAt, neckSetbackFactor } from './neckWrap'
+import { decodeNeckAtlas, neckDepthAt, neckPoint, neckWidthAt } from './neckWrap'
 import type { NeckFit } from './outline'
 import type { Object3D } from 'three'
 
@@ -149,6 +149,19 @@ function collarFor(avatar: Group, center: Vector3, scale: number,
   const rings = wrap ? rows.flatMap((row,j) => j === rows.length-1 ? [row] : [row,
     ...[1/3,2/3].map(t => row.map((v,k) => MathUtils.lerp(v, rows[j+1][k], t)))
   ]) : rows
+  // Preserve the shoulder socket and the rims of the shirts. Turi’s
+  // high collar has an extra rim. The exposed neck is in scan space.
+  const low = rows[rows === profiles.turi.collar ? 2 : 1]
+  const high = rows[rows.length-1]
+  // Portrait retains landmark indices through subdivision. Place the
+  // contact shadow below the photographed chin and each mandibular angle.
+  const face = (avatar.getObjectByName('Portrait') as Mesh | undefined)?.geometry?.getAttribute('position')
+  const down = (id:number, fallback:number) => {
+    const value = face && id < face.count ? -face.getY(id) : NaN
+    return Number.isFinite(value) && Math.abs(value-fallback) < 24 ? value : fallback
+  }
+  const chin = down(152,112) - 7, leftJaw = down(172,82), rightJaw = down(397,82)
+  const point = new Vector3()
   const joints: number[] = [], weights: number[] = []
   const col = new Color(), below = new Color()
   for (const [j, [y, z, rx, rz, slope, neck, head]] of rings.entries()) {
@@ -164,13 +177,22 @@ function collarFor(avatar: Group, center: Vector3, scale: number,
       const t = (i % sides) * Math.PI * 2 / sides
       const c = Math.cos(t)
       const localHeight = (y - slope*c - center.y*1000)/scale
-      // A sloping ring crosses the profile at different heights front and back.
-      const depthScale = depth === null ? Math.sqrt(radius) :
-        1 + (neckDepthAt(fit?.depthContour, depth, localHeight)-1)*taper
-      // Keep the bind-pose attachment rings fixed. Offset the exposed
-      // rings in scanned head millimetres, independent of body scale.
-      const shift = setback * neckSetbackFactor(localHeight) * MathUtils.smoothstep(Math.min(f,1-f),0,.32)
-      let nape = 0
+      const s = Math.sin(t)
+      let x = (rx * (wrap ? 1 : radius) * .001 * s - center.x) / scale
+      let localZ = ((z + rz * (wrap ? 1 : Math.sqrt(radius)) * c) * .001 - center.z) / scale
+      if (wrap) {
+        // Measure each vertex at its own height. The front and rear of
+        // a sloping ring need not sample the same photographed section.
+        const w = widths ? neckWidthAt(widths,localHeight) : width
+        const d = depth === null ? Math.sqrt(w) : neckDepthAt(fit?.depthContour, depth, localHeight)
+        neckPoint(point,s,c,localHeight,w,d,setback)
+        const start = (low[0]-low[4]*c-center.y*1000)/scale
+        const end = (high[0]-high[4]*c-center.y*1000)/scale
+        const mix = binding ? MathUtils.smoothstep(localHeight,start,Math.min(-74,start+48)) *
+          MathUtils.smoothstep(end-localHeight,0,end+70) : 1
+        x = MathUtils.lerp(x,point.x*.001,mix)
+        localZ = MathUtils.lerp(localZ,point.z*.001,mix)
+      }
       if (tone) {
         let shade = .85
         if (wrap) {
@@ -191,19 +213,20 @@ function collarFor(avatar: Group, center: Vector3, scale: number,
           // Extend the under-jaw shadow over the exposed flanks. Fade at
           // the front and nape, where the original colour bands are locked.
           if (setback) shade += .18*(1-MathUtils.smoothstep(Math.abs(c),.16,.92))
-          // Round the rear transition into the skull, leaving both sockets fixed.
-          if (j && j < rings.length-1) nape = (10-shift*.8)*MathUtils.smoothstep(-c,.1,1) *
-            MathUtils.smoothstep(localHeight,-117,-70)*(1-MathUtils.smoothstep(localHeight,-70,-46))
         } else {
           const visible = .5 + .5*c*(fit?.rear ? -1 : 1)
           col.copy(skin).lerp(tone,.36+.52*visible)
         }
         col.multiplyScalar((1 - shade*MathUtils.smoothstep(localHeight,-142,-79)) * (1 - .13*(1-f)**4))
+        if (wrap) {
+          const jaw = MathUtils.lerp(s < 0 ? leftJaw : rightJaw,chin,MathUtils.smoothstep(c,0,.85))
+          const gap = -localHeight - jaw
+          const shade = MathUtils.smoothstep(c,-.45,.34) * MathUtils.smoothstep(gap,-25,0)
+          col.multiplyScalar(1 - .39 * shade * (1-MathUtils.smoothstep(gap,0,35)))
+        }
         colors.push(col.r,col.g,col.b)
       }
-      pos.push((rx * radius * .001 * Math.sin(t) - center.x) / scale,
-        localHeight * .001,
-        ((z + rz * depthScale * c - nape) * .001 - center.z) / scale - shift*.001)
+      pos.push(x,localHeight*.001,localZ)
       if (binding) {
         const h = binding.joint
         joints.push(h - 2, h - 1, h, 0)

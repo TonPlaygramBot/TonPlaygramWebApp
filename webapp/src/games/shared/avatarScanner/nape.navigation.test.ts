@@ -2,6 +2,40 @@
 import {expect,test} from 'vitest'
 import {Vector3} from 'three'
 import {fitNape,type RegisteredView} from './headVolume'
+import {scalpGrid,type Surface} from './portrait'
+import {neckPoint} from './neckWrap'
+import topology from './topology'
+
+// Intersect a horizontal slice with the chin -> occiput meridian in the
+// same millimetres used by the collar. No image detector or GPU is needed.
+test.each([.9,1,1.1])('human nape meets the neck without a shelf at head scale %s',scale=>{
+ const points=topology.base.map(([x,y,z])=>new Vector3(10*x,10*(y-2.66),10*(z+2.43)).multiplyScalar(scale))
+ for(const style of ['photo','short','bare'] as const){
+  const {C,R,pos}=scalpGrid({points} as Surface,style)
+  const rear=(y:number)=>{
+   for(let j=0;j<R;j++){
+    const a=3*(j*(C+1)+C/2),b=a+3*(C+1)
+    if(pos[a+1]<=y&&pos[b+1]>y){
+     const t=(y-pos[a+1])/(pos[b+1]-pos[a+1])
+     return -(pos[a+2]*(1-t)+pos[b+2]*t)
+    }
+   }
+   throw Error('Missing cross section')
+  }
+  const neck=-neckPoint(new Vector3(),0,-1,-65,1,1,0).z
+  expect(Math.abs(rear(-65)-neck)).toBeLessThan(4)
+  expect(rear(-80)).toBeLessThan(neck)
+  expect(rear(-45)).toBeGreaterThan(neck)
+  expect(rear(-45)).toBeLessThan(neck+15)
+  for(let y=-75;y<0;y+=5){
+   expect(rear(y+5)).toBeGreaterThanOrEqual(rear(y)-.25)
+  }
+  for(let j=0;j<=R;j++){
+   const a=3*j*(C+1),b=a+3*C
+   expect(pos.slice(a,a+3)).toEqual(pos.slice(b,b+3))
+  }
+ }
+})
 
 // A known section of a head, including a duplicate UV column and two fixed
 // ends. A wider measured silhouette should change depth but never breadth.
