@@ -663,6 +663,9 @@ export class StreetSimulation {
       eye = this.eye(),
       forward = direction3(b.yaw, b.pitch),
       out = this.access.candidates();
+    // Reuse one snapshot for the door search and every line of sight
+    // in this query. Boarding or traffic changes are visible on the next call.
+    let cars;
     const add = (id, label, target, range, priority, kind, extra = {}) => {
       const point = { x: target.x, y: target.y ?? 1, z: target.z },
         l = Math.hypot(point.x - eye.x, point.y - eye.y, point.z - eye.z),
@@ -677,7 +680,7 @@ export class StreetSimulation {
         !this.world.clear(
           eye,
           point,
-          this.cars(),
+          cars ??= this.cars(),
           kind === 'vehicle' ? target.id : ''
         )
       )
@@ -756,10 +759,11 @@ export class StreetSimulation {
       add(aircraft.id, aircraft.kind === 'jet' ? 'FLY JET' : aircraft.civilian ? 'HELIKOPTER CIVIL' : 'FLY HELI',
         {...access,y:access.y+1},10,75,'aircraft');
     }
-    for (const car of this.cars()) {
+    for (const car of (cars ??= this.cars())) {
       if (car.destroyed || car.burning) continue;
       if (car.driver && car.driver !== 'npc') continue;
-      if (dist(p, car) > (car.model==='tirana-bus'?13:5.5)) continue;
+      const reach = car.model === 'tirana-bus' ? 13 : 5.5;
+      if (Math.abs(p.x-car.x) > reach || Math.abs(p.z-car.z) > reach || dist(p, car) > reach) continue;
       const doors = vehicleAnchors(car).doors.map((d) => carPoint(car, d));
       const side = dist(p, doors[0]) < dist(p, doors[1]) ? 0 : 1;
       const occupied =
