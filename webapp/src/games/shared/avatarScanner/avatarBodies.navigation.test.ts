@@ -57,7 +57,10 @@ for (const body of AVATAR_BODIES) test(body.label + ' replaces only its own face
   actor.traverse((mesh: T.Object3D) => original.set(mesh, mesh.visible))
   const mount = attachAvatarHead(actor, head, options)!
   expect(mount).toBeTruthy()
-  expect(mount.group.getObjectByName('NeckJoin')).toBeTruthy()
+  const baseNeck = mount.group.getObjectByName('NeckJoin') as T.Mesh
+  const basePosition = baseNeck.geometry.getAttribute('position')
+  expect(basePosition).toBeTruthy()
+  expect(baseNeck.geometry.getAttribute('color')).toBeUndefined()
   expect(mount.group.parent?.name).toMatch(/head$/i)
   expect(head.parent).toBeNull()
   expect(head.rotation.y).toBe(.25)
@@ -78,4 +81,19 @@ for (const body of AVATAR_BODIES) test(body.label + ' replaces only its own face
   expect(mount.group.visible).toBe(false)
   mount.detach()
   for (const [mesh, visible] of original) expect(mesh.visible).toBe(visible)
+  mm.userData.neckFit = { width: 1.13, contour: [1.09,1.12,1.15], rgb: [[164,102,88],[168,107,92],[170,115,90]], rear: true }
+  const next = attachAvatarHead(actor, head, options)!
+  const neck = next.group.getObjectByName('NeckJoin') as T.Mesh
+  const v = neck.geometry.getAttribute('position')
+  expect(neck.geometry.getAttribute('color').count).toBe(v.count)
+  expect(v.getX(12)).toBeCloseTo(basePosition.getX(12), 6)
+  expect(v.getX(v.count-36)).toBeCloseTo(basePosition.getX(v.count-36), 6)
+  expect(v.getX(108)).toBeGreaterThan(basePosition.getX(108))
+  next.detach()
+  expect(next.group.getObjectByName('NeckJoin')).toBeUndefined()
+  mm.userData.neckFit = {width: NaN, rgb: [[300,0,0]], rear: true}
+  const invalid = attachAvatarHead(actor, head, options)!
+  const safe = invalid.group.getObjectByName('NeckJoin') as T.Mesh
+  expect(safe.geometry.getAttribute('color')).toBeUndefined()
+  invalid.detach()
 }, 60000)

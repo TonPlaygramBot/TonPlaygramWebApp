@@ -113,3 +113,66 @@ test('three views without a rear retain the measured side blend',()=>{
   expect(surface.scan?.blend.right).toBeGreaterThan(.001)
  }finally{surface.face.dispose()}
 },30000)
+
+test('removes frontal yaw and pitch in object space without changing the photo projection',()=>{
+ const ref=photo(),angled=photo(10)
+ const a=12*Math.PI/180
+ angled.points=angled.points.map(p=>{
+  const y=p.y-.5
+  return {x:p.x,y:.5+y*Math.cos(a)-p.z*Math.sin(a),z:y*Math.sin(a)+p.z*Math.cos(a)}
+ })
+ const baseline=reconstruct([ref]),result=reconstruct([angled])
+ try{
+  expect(result.points).toHaveLength(468)
+  expect(Math.max(...result.points.map((p,i)=>p.distanceTo(baseline.points[i])))).toBeLessThan(.001)
+  expect(result.uv).not.toEqual(baseline.uv)
+ }finally{baseline.face.dispose();result.face.dispose()}
+},30000)
+
+function portraitWithOutline(top=20,neckWidth=160){
+ const input=photo()
+ input.image=new Canvas((x,y)=>{
+  if(y>278&&Math.abs(x-192)<neckWidth/2)return y<362?[169,113,82,255]:[16,16,20,255]
+  if(((x-192)/123)**2+((y-175)/(175-top))**2<1)return y<69?[40,21,11,255]:skin
+  return [0,255,0,255]
+ }) as unknown as HTMLCanvasElement
+ return input
+}
+
+test('fits crown height, hair colour and neck width without copying the wall, clothes or source image',async()=>{
+ const {scanOutline}=await import('./outline')
+ const high=scanOutline(portraitWithOutline(10,175),skin.slice(0,3))
+ const low=scanOutline(portraitWithOutline(36,132),skin.slice(0,3))
+ expect(high.crown!.rise).toBeGreaterThan(low.crown!.rise)
+ expect(high.crown!.rgb).toEqual([40,21,11])
+ expect(high.crown!.strip.filter((_,i)=>i%4===1).some(v=>v===255)).toBe(false)
+ expect(high.neck!.width).toBeGreaterThan(low.neck!.width)
+ expect(high.neck!.rgb[2]).toEqual([169,113,82])
+ expect(high.neck!.rear).toBe(false)
+ expect(JSON.stringify(high.neck)).not.toContain('image')
+})
+
+test('a tight crop across the chin cannot count as a visible neck',async()=>{
+ const {scanOutline}=await import('./outline')
+ const input=portraitWithOutline()
+ const image=input.image as unknown as Canvas
+ const original=image.color
+ const chin=input.points[152].y*image.height
+ image.color=(x,y)=>y>=chin?[16,16,20,255]:original(x,y)
+ const fit=scanOutline(input,skin.slice(0,3))
+ expect(fit.neck).toBeUndefined()
+ expect(fit.crown).toBeDefined()
+})
+
+test('prefers a visible nape, ignores silhouettes clipped at the crown and falls back on a uniform wall',async()=>{
+ const {scanOutline}=await import('./outline')
+ const back=new Canvas((x,y)=>{
+  if(Math.abs(x-192)<75&&y>229)return [161,104,79,255]
+  return ((x-192)/103)**2+((y-144)/129)**2<1?[40,21,11,255]:[0,255,0,255]
+ }) as unknown as HTMLCanvasElement
+ const observed=scanOutline(portraitWithOutline(),skin.slice(0,3),back)
+ expect(observed.neck?.rear).toBe(true)
+ expect(observed.neck?.rgb[2]).toEqual([161,104,79])
+ expect(scanOutline(portraitWithOutline(-55),skin.slice(0,3)).crown).toBeUndefined()
+ expect(scanOutline(photo(),skin.slice(0,3))).toEqual({crown:undefined,neck:undefined})
+})

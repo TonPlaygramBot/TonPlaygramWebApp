@@ -1,11 +1,12 @@
 import * as T from 'three'
+import {columns,rows,oval,type CrownFit,type NeckFit} from './outline'
 import topology from './topology'
 export type Point={x:number,y:number,z:number}
-export type Hair='crop'|'short'|'bare'
+export type Hair='photo'|'crop'|'short'|'bare'
 // Low-resolution head-space color and confidence, never a source photo.
 export type RearFit={size:number,field:Uint8ClampedArray,breadth:number}
-export type Surface={rear?:RearFit,face:T.CanvasTexture, points:T.Vector3[], uv:number[], rim:number[][], skin:number[], detail:number}
-export const oval=[10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109]
+export type Surface={crown?:CrownFit,neck?:NeckFit,rear?:RearFit,face:T.CanvasTexture, points:T.Vector3[], uv:number[], rim:number[][], skin:number[], detail:number}
+export {oval}
 const clamp=(v:number,a=0,b=1)=>Math.max(a,Math.min(b,v))
 const lerp=(a:number,b:number,t:number)=>a+(b-a)*t
 const fade=(a:number,b:number,v:number)=>T.MathUtils.smoothstep(v,a,b)
@@ -16,13 +17,14 @@ export function sheet(w:number,h:number) {
 function texture(c:HTMLCanvasElement){
  const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;t.userData.mimeType='image/jpeg';return t
 }
-export function makeSurface(input:HTMLCanvasElement,p:Point[]):Surface{
+export function makeSurface(input:HTMLCanvasElement,p:Point[],aligned?:T.Vector3[]):Surface{
  if(p.length<468)throw Error('No face found. Use a clear front portrait.')
  const W=input.width,H=input.height
  const raw=p.slice(0,468).map(a=>V(a.x*W,a.y*H,a.z*W))
- const origin=raw[33].clone().lerp(raw[263],.5)
- const slope=raw[263].clone().sub(raw[33]), a=Math.atan2(slope.y,slope.x)
- const rel=raw.map(q=>q.clone().sub(origin).applyAxisAngle(V(0,0,1),-a))
+ const object=aligned?.map(q=>V(q.x,-q.y,-q.z))??raw
+ const origin=object[33].clone().lerp(object[263],.5)
+ const slope=object[263].clone().sub(object[33]), a=Math.atan2(slope.y,slope.x)
+ const rel=object.map(q=>q.clone().sub(origin).applyAxisAngle(V(0,0,1),-a))
  const span=rel[454].x-rel[234].x, height=rel[152].y-rel[10].y
  if(span<100||height<130)throw Error('Move closer so your face fills more of the frame.')
  if(oval.some(i=>p[i].x<0||p[i].x>1||p[i].y<0||p[i].y>1))throw Error('Include your whole forehead, cheeks and chin.')
@@ -73,7 +75,10 @@ export function makeSurface(input:HTMLCanvasElement,p:Point[]):Surface{
   for(let y=Math.max(0,Math.floor(Math.min(v,v1)-thick));y<=bottom;y++){
    for(let x=Math.max(0,Math.floor(Math.min(u,u1)-thick));x<=end;x++){
     const f=clamp(((x-u)*dx+(y-v)*dy)/d)
-    const weight=fade(thick*.025,thick,Math.sqrt((x-u-f*dx)**2+(y-v-f*dy)**2))
+    const distance=Math.sqrt((x-u-f*dx)**2+(y-v-f*dy)**2)
+    // Pad the entire outside of each cheek with its local tone so grazing
+    // views sample skin rather than the square texture background.
+    const weight=dx*(y-v)-dy*(x-u)<0?0:fade(thick*.12,thick,distance)
     if(weight>=1)continue
     for(let t=0;t<3;t++){
      const idx=(y*N+x)*4+t
@@ -81,6 +86,15 @@ export function makeSurface(input:HTMLCanvasElement,p:Point[]):Surface{
     }
    }
   }
+ }
+ // Unwrap foreshortened cheeks into free atlas space. In projection the
+ // ear-side vertices may be less than one texel apart despite centimetres
+ // of actual depth. Keep the eyes, nose, mouth and chin in their original UVs.
+ for(let i=0;i<pts.length;i++){
+  const {x,y,z}=pts[i]
+  const padding=Math.min(.048,Math.max(0,Math.min(uv[i*2],1-uv[i*2])-.009))
+  const t=(1-fade(0,38,z))*fade(47,66,Math.abs(x))*(1-fade(40,64,Math.abs(y)))
+  uv[i*2]+=Math.sign(x)*padding*t
  }
  ctx.putImageData(img,0,0)
  return {face:texture(c),points:pts,uv,rim,skin,detail:Math.round(Math.min(ww,hh))}
@@ -121,7 +135,8 @@ function smooth(pts:T.Vector3[],uv:number[],tri:number[]){
 }
 function skull(s:Surface,style:Hair,hair:string){
  const {points,skin,rim,rear}=s
- const pigment=new T.Color(hair).convertLinearToSRGB().toArray().map(v=>v*255)
+ const crown=style==='photo'?s.crown:undefined
+ const pigment=crown?.rgb??new T.Color(hair).convertLinearToSRGB().toArray().map(v=>v*255)
  // Meridians from the fitted face to the occiput. Half-rings in millimetres.
  const A=[[0,98,45],[29,93,43],[50,81,40],[66,67,32],[75,53,21],[79,36,10],[80,19,0],[81,3,-11],[80,-16,-17],[78,-32,-18],[75,-49,-19],[71,-63,-18],[66,-78,-15],[59,-88,-9],[50,-97,0],[40,-104,10],[30,-109,17],[17,-112,21],[0,-113,23]]
  const B=[[0,113,-17],[29,108,-18],[49,99,-19],[65,83,-21],[76,65,-24],[81,45,-26],[83,24,-29],[82,6,-34],[79,-11,-36],[76,-26,-37],[72,-40,-39],[68,-51,-40],[62,-62,-39],[54,-70,-37],[46,-79,-32],[36,-85,-30],[25,-90,-26],[13,-92,-24],[0,-93,-23]]
@@ -137,9 +152,25 @@ function skull(s:Surface,style:Hair,hair:string){
   const r=points[j],one=at(A[h]),two=at(B[h])
   one.x*=breadth;two.x*=lerp(breadth,rearWidth,.5)
   one.y*=rise;two.y*=rise;two.z*=depth
+  if(crown){
+   // Blend the measured sagittal rise into the fitted temples. Keep
+   // the forehead join fixed and avoid bulging at the rear pole.
+   const lift=(points[10].y+crown.rise-113*rise)*(1-fade(0,6,h))
+   one.y+=lift*.73;two.y+=lift
+   const spread=fade(0,3,h)*(1-fade(3,6,h))
+   one.x+=sgn*spread*5;two.x+=sgn*spread*5
+   one.z+=9*(1-fade(1,5,h))
+  }
+  // A turned head can leave the cheek farther back than the first
+  // scalp ring. Keep the meridian receding behind the real silhouette.
+  if(h>=5&&h<=13){
+   one.z=Math.min(one.z,r.z-6)
+   two.z=Math.min(two.z,one.z-6)
+  }
   if(h>4&&h<12)one.x=sgn*Math.max(Math.abs(one.x),Math.abs(r.x)+1)
   const theta=Math.PI*i/18
   const third=V(67*Math.sin(theta)*rearWidth,(11+79*Math.cos(theta))*rise,(-78+9*Math.cos(theta))*depth)
+  if(crown)third.y+=(points[10].y+crown.rise-113*rise)*.42*(1-fade(0,6,h))
   const fourth=V(39*Math.sin(theta)*rearWidth,(8+45*Math.cos(theta))*rise,(-107+2*Math.cos(theta))*depth)
   return new T.CatmullRomCurve3([r,one,two,third,fourth,V(0,8*rise,-119*depth)],false,'catmullrom',.48)
  })
@@ -147,7 +178,12 @@ function skull(s:Surface,style:Hair,hair:string){
   if(style==='bare')return 0
   const k=Math.min(u,36-u)
   const threshold=k<4? .037+Math.sin(k*1.9)*.009 : k<7?lerp(.04,.105,(k-4)/3):lerp(.105,.49,clamp((k-7)/4))
-  const edge=threshold+(style==='short'?0:.035)
+  const edge=crown?lerp(.075,.47,fade(3,10,k)):threshold+(style==='short'?0:.035)
+  if(crown){
+   // The back image supplies the transition to the neck when visible.
+   const feather=lerp(.023,.126,fade(3,8,k))
+   return fade(edge-feather,edge+feather,v)*fade(-69,-11,y)
+  }
   return fade(edge-.025,edge+.014,v)*fade(-82,-67,y)
  }
  const C=144,R=50,pos:number[]=[],uv:number[]=[],id:number[]=[]
@@ -162,7 +198,7 @@ function skull(s:Surface,style:Hair,hair:string){
  }
  for(let j=0;j<=R;j++)for(let i=0;i<=C;i++){
   const u=i*36/C,v=j/R,q=grid(u,v)
-  const thickness=hairAt(u,v,q.y)*(style==='short'?6:.95)
+  const thickness=hairAt(u,v,q.y)*(crown?3:style==='short'?6:.95)
   // Keep relief continuous where meridians converge at the back.
   const tuft=Math.sin(q.x*.34+q.y*.073)*Math.sin(q.z*.16-q.y*.08)
   q.addScaledVector(q.clone().normalize(),thickness*(1+.042*tuft))
@@ -186,21 +222,21 @@ function skull(s:Surface,style:Hair,hair:string){
  // In a rear camera the subject's +X points left on screen. Project the
  // masked field onto the actual skull, not a rectangle in the UV atlas.
  // Premultiply confidence so a rejected sample cannot darken a nearby pixel.
- const tint=rear?new Float32Array((C+1)*(R+1)*4):undefined
+ const tint=rear?new Float32Array(rear.field.length):undefined
  if(rear&&tint){
-  const {size,field}=rear
-  for(let i=0;i<pos.length/3;i++){
-   const x=clamp(.5-pos[3*i]/(172*rearWidth))*(size-1)
-   const y=clamp(.5-(pos[3*i+1]/rise-10)/202)*(size-1)
-   const k=4*(Math.round(x)+size*Math.round(y))
-   const weight=field[k+3]/255*fade(30,87,-pos[3*i+2]/depth)
-   for(let ch=0;ch<3;ch++)tint[4*i+ch]=field[k+ch]*weight
-   tint[4*i+3]=weight
+  const {field}=rear
+  for(let i=0;i<field.length;i+=4){
+   const weight=field[i+3]/255
+   for(let ch=0;ch<3;ch++)tint[i+ch]=field[i+ch]*weight
+   tint[i+3]=weight
   }
  }
  for(let i=0;i<w;i++){
   const u=i*36/(w-1),k=Math.floor(u)%36,a=i*C/(w-1)
   const x=Math.floor(a),x1=Math.ceil(a),fx=a-x
+  const signed=u>18?u-36:u,templeFalloff=1-fade(4.6,6.95,Math.abs(signed))
+  const col=clamp(Math.floor((signed+7)*columns/14),0,columns-1)
+  const horizon=lerp(.29,.19,fade(1,6,Math.abs(signed)))
   for(let j=0;j<h;j++){
    const v=j/(h-1),row=v*R
    const lo=Math.floor(row)*(C+1),hi=Math.ceil(row)*(C+1)
@@ -212,15 +248,31 @@ function skull(s:Surface,style:Hair,hair:string){
    const back=wave[clamp(Math.floor(512+lateral*4+4*Math.sin(f*.065+lateral*.03)),0,w-2)]
    const tuft=lerp(temple,back,fade(.42,.72,v))
    const hairMix=hairAt(u,v+.013*rand+.005*tuft,f)
+   const along=v/horizon
+   const texel=4*(col+columns*clamp(Math.round(along*(rows-1)),0,rows-1))
+   const observed=crown?templeFalloff*fade(0,.045,v)*(1-fade(.80,1.02,along))*crown.strip[texel+3]/255:0
+   // Use the texture sample's position, not the nearest scalp vertex.
+   // At the back pole many UVs share one vertex. Vertex tint smears a
+   // complete swirl of hair into a few wide, radial triangles there.
+   let weight=0,rx=0,ry=0,start=0
+   if(rear&&tint&&v>.22){
+    const z=lerp(lerp(pos[3*p00+2],pos[3*p10+2],fx),lerp(pos[3*p01+2],pos[3*p11+2],fx),fy)
+    weight=fade(30,87,-z/depth)*(crown ? .82 : .15+.62*hairMix)
+    const tx=clamp(.5-lateral/(172*rearWidth))*(rear.size-1)
+    const ty=clamp(.5-(f/rise-10)/202)*(rear.size-1)
+    const ix=Math.min(rear.size-2,Math.floor(tx)),iy=Math.min(rear.size-2,Math.floor(ty))
+    start=4*(ix+iy*rear.size);rx=tx-ix;ry=ty-iy
+   }
    for(let t=0;t<3;t++){
     const edge=lerp(rim[k][t],rim[(k+1)%36][t],u%1)
     const shade=lerp(edge,skin[t]*.945,.72*fade(0,.23,v)+.28*fade(.23,.68,v))
     let tone=lerp(shade+rand*9,pigment[t]*(.88+tuft*.35+rand*.50)+rand*14,hairMix)
-    if(tint){
-     const k=4*p00,l=4*p10,m=4*p01,n=4*p11
-     const top=lerp(tint[k+t]-tone*tint[k+3],tint[l+t]-tone*tint[l+3],fx)
-     const bottom=lerp(tint[m+t]-tone*tint[m+3],tint[n+t]-tone*tint[n+3],fx)
-     tone+=lerp(top,bottom,fy)*(.15+.62*hairMix)
+    if(observed&&crown)tone=lerp(tone,crown.strip[texel+t],observed)
+    if(weight&&tint&&rear){
+     const k=start,l=k+4,m=k+4*rear.size,n=m+4
+     const top=lerp(tint[k+t]-tone*tint[k+3],tint[l+t]-tone*tint[l+3],rx)
+     const bottom=lerp(tint[m+t]-tone*tint[m+3],tint[n+t]-tone*tint[n+3],rx)
+     tone+=lerp(top,bottom,ry)*weight
     }
     pixels.data[(j*w+i)*4+t]=tone
    }
@@ -238,7 +290,7 @@ function ear(side:number,skin:number[],width:number){
  for(const [k,[r,z,v]] of rows.entries())for(let i=0;i<N;i++){
   const t=2*Math.PI*i/N,sy=Math.cos(t),sx=Math.sin(t)
   const a=r*(sx*(12+sy*2)+sy*3),y=r*31*sy
-  pos.push(side*(width+5+a*.79+z*.6),y-24,-3-a*.65+z*.79-y*.16)
+  pos.push(side*(width+5+a*.55+z*.78),y-24,-7-a*.94+z*.6-y*.16)
   col.push(pigment.r*v,pigment.g*v*.91,pigment.b*v*.91)
   if(k>0){const b=k*N+i,e=k*N+(i+1)%N;id.push(b-N,b,e,e,e-N,b-N)}
  }
@@ -262,6 +314,7 @@ export function createHead(s:Surface,hair:Hair,hue:string){
   bn.setXYZ(i,normal.x,normal.y,normal.z)
  }
  bn.setXYZ(144,bn.getX(0),bn.getY(0),bn.getZ(0))
+ if(s.neck)mm.userData.neckFit=s.neck
  mm.add(face,back)
  for(const side of [-1,1])mm.add(ear(side,s.skin,Math.abs(s.points[side<0?234:454].x)))
  return root

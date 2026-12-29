@@ -1,3 +1,4 @@
+import {previewNeck} from './gameAdapter'
 import {Box3,Color,Group,DirectionalLight,HemisphereLight,OrthographicCamera,Scene,Vector2,Vector3,
  type WebGLRenderer} from 'three'
 
@@ -5,9 +6,10 @@ import {Box3,Color,Group,DirectionalLight,HemisphereLight,OrthographicCamera,Sce
 // renderer settings. No sensor access, extra animation loop or persisted image.
 export function renderHeadViews(renderer:WebGLRenderer,head:Group){
  const scene=new Scene(),model=head.clone(true),size=renderer.getSize(new Vector2())
+ const release=previewNeck(model)
  const bounds=new Box3().setFromObject(model,true),extent=bounds.getSize(new Vector3())
  const half=.565*Math.max(extent.x,extent.y,extent.z)
- if(!(half>0&&Number.isFinite(half)))return []
+ if(!(half>0&&Number.isFinite(half))){release?.();return []}
  model.position.sub(bounds.getCenter(new Vector3()))
  const pivot=new Group()
  pivot.add(model)
@@ -27,6 +29,7 @@ export function renderHeadViews(renderer:WebGLRenderer,head:Group){
   })
  }finally{
   renderer.setSize(size.x,size.y,false)
+  release?.()
   scene.clear()
  }
 }
