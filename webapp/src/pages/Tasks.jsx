@@ -26,6 +26,7 @@ import { FiVideo, FiLink } from 'react-icons/fi';
 import { FaDiscord, FaYoutube, FaFacebook, FaInstagram } from 'react-icons/fa';
 import { AiOutlineCheck } from 'react-icons/ai';
 import AdModal from '../components/AdModal.tsx';
+import PaidRewardedAdCard from '../components/PaidRewardedAdCard.jsx';
 import PostsModal from '../components/PostsModal.jsx';
 import InfoPopup from '../components/InfoPopup.jsx';
 import useTelegramBackButton from '../hooks/useTelegramBackButton.js';
@@ -54,6 +55,7 @@ export default function Tasks() {
 
   const [tasks, setTasks] = useState(null);
   const [adCount, setAdCount] = useState(0);
+  const [paidAdMode, setPaidAdMode] = useState(false);
   const [showAd, setShowAd] = useState(false);
   const [showQuestAd, setShowQuestAd] = useState(false);
   const [questTime, setQuestTime] = useState(0);
@@ -85,7 +87,7 @@ export default function Tasks() {
       }
     }
     const ad = await getAdStatus(telegramId);
-    if (!ad.error) setAdCount(ad.count);
+    if (!ad.error) { setAdCount(ad.count); setPaidAdMode(ad.paidMode === true); }
     const quest = await getQuestStatus(telegramId);
     if (!quest.error) setQuestTime(quest.remaining || 0);
     try {
@@ -329,7 +331,7 @@ export default function Tasks() {
               </div>
             </li>
           ))}
-          <li className="lobby-tile w-full">
+          {paidAdMode ? <PaidRewardedAdCard /> : <li className="lobby-tile w-full">
             <div className="grid grid-cols-[20px_1fr_auto_auto] items-center gap-2 w-full">
               {ICONS.watch_ad}
               <span className="text-sm">Watch Ad ({adCount}/5)</span>
@@ -345,7 +347,7 @@ export default function Tasks() {
                 </button>
               )}
             </div>
-          </li>
+          </li>}
           <li className="lobby-tile w-full">
             <div className="grid grid-cols-[20px_1fr_auto_auto] items-center gap-2 w-full">
               {ICONS.watch_ad}
@@ -447,7 +449,7 @@ export default function Tasks() {
         <p className="text-center text-subtext">Partner tasks coming soon.</p>
       )}
       <AdModal
-        open={showAd}
+        open={showAd&&!paidAdMode}
         onComplete={handleAdComplete}
         onClose={() => setShowAd(false)}
       />
@@ -479,3 +481,4 @@ export default function Tasks() {
   );
 
 }
+
