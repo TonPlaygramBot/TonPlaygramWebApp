@@ -198,7 +198,10 @@ test('December yard fences and hedge strips preserve openings and never double a
   const near=spatialIndex(YARD_INFILL_ROWS,r=>bounds([r.slice(0,2),r.slice(2,4)]));
   const panels=[...cells(added,streets).values()].flat();
   assert.deepEqual([panels.length,new Set(panels.map(p=>p.id)).size,
-    panels.reduce((n,p)=>n+p.len,0).toFixed(2)],[73,12,'466.66']);
+    panels.reduce((n,p)=>n+p.len,0).toFixed(2)],[106,17,'617.47']);
+  const central=panels.filter(p=>Math.hypot(p.x,p.z)<350&&p.style!=='hedge');
+  assert.deepEqual([central.length,central.reduce((n,p)=>n+p.len,0).toFixed(2)],[22,'78.91']);
+  assert.equal(central.filter(p=>p.surveyedHeight&&p.height===1&&p.style==='metal-rail').length,17);
   for(const p of panels){
     assert.ok(!conflictsWithExisting(p.a,p.b,p.depth,earlier));
     for(const y of near(p.x,p.z,p.len/2+4))
@@ -210,7 +213,10 @@ test('December yard fences and hedge strips preserve openings and never double a
         assert.ok(Math.abs((a-x)*(v-z)-(b-z)*(u-x))<.011*Math.hypot(u-x,v-z));
     }
   }
-  assert.equal(YARD_OPENINGS.length,2);
+  assert.equal(YARD_OPENINGS.length,3);
+  const clipped=YARD_OPENINGS.find(r=>r[5]===1184099780);
+  assert.ok(Math.hypot(clipped[0]+1103.45994,clipped[1]-1117.129596)<.04);
+  assert.equal(clipped[2].toFixed(2),'4.65');
   const all=[...merged.values()].flat();
   for(const [x,z,width,dx,dz,id] of YARD_OPENINGS){
     assert.ok(width>=1.4);

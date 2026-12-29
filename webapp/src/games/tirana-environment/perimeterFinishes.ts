@@ -161,12 +161,13 @@ const compileScannedWall:T.MeshStandardMaterial['onBeforeCompile']=shader=>{
 // passes per cell. All parts have indexed vertices, normals, colours and UVs.
 function moduleParts(){
   const parts:T.BufferGeometry[]=[];
-  function add(geometry:T.BufferGeometry,light:number){
+  function add(geometry:T.BufferGeometry,light:number,tint?:T.Color){
     const {position:p,normal:n,uv}=geometry.attributes;
     const rgb=new T.BufferAttribute(new Float32Array(p.count*3),3);
     for(let i=0;i<p.count;i++){
       const k=light*(1+.13*n.getY(i))*(.81+.19*T.MathUtils.smoothstep(p.getY(i),0,.32));
-      rgb.setXYZ(i,k,k,k);
+      if(tint)rgb.setXYZ(i,k*tint.r,k*tint.g,k*tint.b);
+      else rgb.setXYZ(i,k,k,k);
       uv.setY(i,.8+.16*uv.getY(i));
     }
     geometry.setAttribute('color',rgb);
@@ -180,6 +181,46 @@ function moduleParts(){
     return geometry;
   }
   return {add,finish};
+}
+
+// Two specific street faces, described in docs/tirana-yard-enclosures.md.
+// Everything fits the old wall or fence envelope. The rail and coping meet
+// at the same height in both meshes, including across a streaming seam.
+export type RailedWall='qemal-stafa'|'zhan-dark';
+export function railedWallUnit(site:RailedWall,detail:boolean){
+  const {add,finish}=moduleParts();
+  const gilt=site==='zhan-dark',sill=gilt?.255:.745;
+  const stone=new T.Color(gilt?0xdac9b1:0xd6d2cb);
+  const metal=new T.Color(gilt?0xb8894d:0x363437);
+  const block=(x:number,y:number,w:number,h:number,d:number,c:T.Color,light=1)=>
+    add(new T.BoxGeometry(w,h,d).translate(x,y,0),light,c);
+  // Pale rendered wall or short stone base. The lower course is darkened
+  // by splashback and the coping throws a narrow shadow under its lip.
+  block(0,(sill-.032)/2,1,sill-.032,.84,stone);
+  block(0,sill-.016,1,.032,1,stone,1.12);
+  if(detail){
+    block(0,.037,1,.074,.872,stone,.71);
+    block(0,sill-.042,1,.02,.868,stone,.62);
+  }
+  if(gilt){
+    // Retain the pointed heads and the same alternate uprights at distance.
+    const scale=(.995-sill)/(.96-.173);
+    for(const picket of ironPickets(detail))add(picket.scale(1,scale,1).translate(0,sill-.173*scale,0),1.18,metal);
+    for(const y of [sill+.05,.817])block(0,y,1,.018,.18,metal);
+    if(detail)block(0,.795,1,.009,.156,metal,1.25);
+  }else{
+    for(const y of [sill+.038,.911])block(0,y,1,.016,.128,metal);
+    for(let i=0;i<12;i+=detail?1:2){
+      const x=(i+.5)/12-.5;
+      block(x,(sill+.961)/2,detail?.01:.014,.961-sill,.095,metal);
+      if(detail){
+        // Fold the tips toward the street, on the same face along both
+        // runs. The elbow stays inside the coping's projected footprint.
+        add(new T.BoxGeometry(.01,.128,.022).rotateX(1.34).translate(x,.97,.06),1.22,metal);
+      }
+    }
+  }
+  return finish();
 }
 
 // A course gives its height, half depth and the light on the band above it.

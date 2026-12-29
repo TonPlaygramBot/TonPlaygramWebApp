@@ -135,7 +135,7 @@ it('requires the loaded neighbourhood kit and matches the scaled salon door exac
   expect(layer.nearestBusiness(visitor)).toBeUndefined();
 });
 
-it('registers mapped wash portals without glass or a pavement obstruction only for Career', async () => {
+it('registers mapped wash portals, lodging and repair shop doors only for Career', async () => {
   const { ADDITIONAL_COMMERCIAL_FRONTAGES } = await import('./additionalCommercialFrontages.mjs');
   const { todiVenues } = await import('./todiVenues.mjs');
   const todi = todiVenues(NEIGHBOURHOOD, NEIGHBOURHOOD.storefronts, {
@@ -143,7 +143,13 @@ it('registers mapped wash portals without glass or a pavement obstruction only f
     avoid: () => false
   }).find((v) => v.key === 'wash')!;
   const washes = [...ADDITIONAL_COMMERCIAL_FRONTAGES.filter((s) => s.kind === 'car_wash'), todi];
+  const { buildStreetModel } = await import('./streetModels.mjs');
+  const doors = reviewedRetailSites(ADDITIONAL_COMMERCIAL_FRONTAGES).filter((s) =>
+    ['hostel', 'guest_house', 'car_repair', 'motorcycle_repair'].includes(s.kind)
+  );
   expect(washes.length).toBeGreaterThan(1);
+  expect(doors.filter((site) => site.kind === 'hostel').length).toBeGreaterThan(1);
+  expect(doors.filter((site) => site.kind.endsWith('_repair'))).toHaveLength(9);
   stubArtwork();
   for (const careerDetail of [true, false]) {
     const layer = new StreetLifeLayer(undefined, { careerDetail });
@@ -159,6 +165,33 @@ it('registers mapped wash portals without glass or a pavement obstruction only f
         expect(entry, wash.id).toMatchObject({ id: wash.id, name: wash.name, kind: 'car_wash' });
         expect(layer.nearestBusiness(point(-0.2))?.id).not.toBe(wash.id);
       } else expect(entry).toBeUndefined();
+    }
+    for (const [i, front] of doors.entries()) {
+      // Measure the door from the modeled pane independently of careerWindowPlan.
+      const pane = buildStreetModel(front, 'storefront')
+        .parts.filter((p) => p.shape === 'glass')
+        .at(-1)!;
+      const nx = Math.sin(front.yaw),
+        nz = Math.cos(front.yaw);
+      const sill = pane.p[2] + pane.s[2] / 2 + 0.003;
+      const x = front.x + nz * pane.p[0] + nx * sill,
+        z = front.z - nx * pane.p[0] + nz * sill;
+      const point = { x: x + nx, z: z + nz };
+      layer.update(50 + i, point, true);
+      const door = layer.nearestBusiness(point);
+      if (!careerDetail || front.placementMatch === 'estimated-adjacent-footprint') {
+        expect(door?.id).not.toBe(front.id);
+        continue;
+      }
+      expect(door, front.id).toMatchObject({
+        id: front.id,
+        kind: front.kind.endsWith('_repair') ? 'garage' : 'lodging',
+        trade: front.kind,
+        name: front.name
+      });
+      expect(door!.x).toBeCloseTo(x, 5);
+      expect(door!.z).toBeCloseTo(z, 5);
+      expect(layer.nearestBusiness({ x: x - 0.2 * nx, z: z - 0.2 * nz })?.id).not.toBe(front.id);
     }
     layer.update(100, { x: 0, z: 0 }, true);
     expect(layer.nearestBusiness(todi)).toBeUndefined();

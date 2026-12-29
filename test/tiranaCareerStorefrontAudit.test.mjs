@@ -18,8 +18,37 @@ test('inventory keeps distinct mapped tenants and only includes plausible planne
   );
   for (const layer of ['city', 'arterial', 'market', 'kit']) assert.ok(summary.byDoorLayer[layer] > 0);
   for (const site of rooms) {
-    assert.ok((site.panes >= 2 || site.layer === 'reviewed') && site.buildingId, site.id);
+    assert.ok(site.buildingId, site.id);
+    if (site.room === 'car_wash') {
+      // Open-sided wash portals have posts instead of a glazed door.
+      assert.equal(site.trade, 'car_wash');
+      assert.equal(site.panes, 0);
+    } else assert.ok(site.panes >= 2 || site.layer === 'reviewed', site.id);
     assert.ok(site.doorXZ.every(Number.isFinite), site.id);
+  }
+});
+
+test('opens only the lodging fronts with a mapped host and a glazed door', () => {
+  const lobbies = rooms.filter((site) => site.room === 'lodging');
+  assert.equal(lobbies.filter((site) => site.trade === 'hostel').length, 9);
+  assert.equal(lobbies.filter((site) => site.trade === 'guest_house').length, 7);
+  for (const site of lobbies) {
+    assert.ok(site.osm && site.name && site.panes === 2, site.id);
+    assert.equal(site.hostAccess, null, site.id);
+  }
+  for (const id of ['commercial-frontage/node/6684921127', 'commercial-frontage/node/4548116099']) {
+    assert.equal(sites.get(id).room, null);
+  }
+});
+
+test('opens repair shops only where the map supplies a host and separate workshop glazing', () => {
+  const workshops = rooms.filter((site) => site.room === 'garage');
+  assert.equal(workshops.filter((site) => site.trade === 'car_repair').length, 8);
+  assert.equal(workshops.filter((site) => site.trade === 'motorcycle_repair').length, 1);
+  for (const site of workshops) {
+    assert.ok(site.osm && site.name && site.panes === 2, site.id);
+    assert.equal(site.hostAccess, null, site.id);
+    assert.equal(site.layer, 'city', site.id);
   }
 });
 
@@ -77,7 +106,8 @@ test('the byrektore uses its own lower landing without impersonating a mapped bu
 });
 
 test('bakery entrance follows the downstairs flight without covering the office stairs', async () => {
-  const { doorDistance, unitTwoDoor } = await import('../webapp/src/games/tirana-street-life/businessDoor.mjs');
+  const { doorDistance, unitTwoDoor } =
+    await import('../webapp/src/games/tirana-street-life/businessDoor.mjs');
   const { petroMarketRow, petroMarketSteps } =
     await import('../webapp/src/games/tirana-tabakeve/petroMarketRow.mjs');
   const { NEIGHBOURHOOD } = await import('../webapp/src/games/tirana-neighbourhood/data.mjs');

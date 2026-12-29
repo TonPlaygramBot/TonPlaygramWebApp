@@ -191,6 +191,32 @@ type Cell = {x:number;z:number;roads:Road[];object?:T.Group;used:number};
 type RailPiece=(typeof RAILINGS)[number]&{y?:number};
 type RailRow=RailPiece|T.Matrix4;
 export class InfrastructureLayer {
+  private damaged?:import('./FixtureFall').Falls;
+  private revision=0;
+  private bent=new Map<number,T.Matrix4>();
+  setFalls(down?:import('./FixtureFall').Falls){
+    if(this.damaged===down&&this.revision===(down?.size??0))return;
+    this.damaged=down;this.revision=down?.size??0;
+    if(!this.bent.size && !down?.size)return;
+    this.bent.clear();
+    // Only foot-rails can fold flat. Bridge barriers and motorway guards
+    // remain solid. Use the actual bay direction, not the vehicle heading.
+    if(down)for(const fall of down.values()){
+      if(fall.panel===undefined)continue;
+      const base=this.pedestrianBays[fall.panel];
+      if(!base)continue;
+      const e=base.elements;
+      const side=e[8]*fall.dx+e[10]*fall.dz>=0?1:-1;
+      const result=base.clone();
+      const scale=new T.Vector3(),pos=new T.Vector3(),q=new T.Quaternion();
+      base.decompose(pos,q,scale);
+      q.multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),side*1.49));
+      pos.y+=.082;
+      result.compose(pos,q,scale);
+      this.bent.set(fall.panel,result);
+    }
+    this.lastX=Infinity;
+  }
   readonly group=new T.Group();
   private surfaces:EnvironmentMaterials;
   private finishes?:ReturnType<typeof bridgeMaterials>;
@@ -553,7 +579,8 @@ export class InfrastructureLayer {
     this.streamRails(this.mappedGuards,guards);
     const detail=battery?22:47;
     const close:T.Matrix4[]=[],far:T.Matrix4[]=[];
-    for(const matrix of this.pedestrianBays){
+    for(let i=0;i<this.pedestrianBays.length;i++){
+      const matrix=this.bent.get(i)??this.pedestrianBays[i];
       const e=matrix.elements,d2=(e[12]-viewer.x)**2+(e[14]-viewer.z)**2;
       if(d2>=radius*radius)continue;
       (d2<detail*detail?close:far).push(matrix);

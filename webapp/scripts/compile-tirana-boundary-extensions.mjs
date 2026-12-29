@@ -20,6 +20,7 @@ const infill=process.argv[2]==='--infill';
 const [source,frontage,target]=process.argv.slice(infill||pitches||enclosures?3:2);
 const read=path=>JSON.parse(readFileSync(path,'utf8'));
 const input=read(source);
+if(enclosures&&input.returns)input.rows.push(...input.returns);
 if(infill){
   const close=read(frontage);
   if(input.provenance.sha256!==close.provenance.sha256||input.provenance.comparison!==close.provenance.comparison)
@@ -53,17 +54,24 @@ function clearFixtures(p){
 // A hardware detail needs a mapped gate AND a pair of actual panel ends.
 // Use the modelled gap axis, never a road or a guessed frontage normal.
 function mappedOpenings(gates,panels,source){
-  const mapped=new Set(source.flatMap(([id,,x,z,u,v])=>[id+':'+x+':'+z,id+':'+u+':'+v]));
-  const ends=panels.flatMap(([id,,x,z,u,v])=>[[id,x,z],[id,u,v]]);
+  const mapped=spatialIndex(source,r=>bounds([r.slice(2,4),r.slice(4,6)]));
+  const ends=panels.flatMap(([id,edge,x,z,u,v])=>[[id,x,z,edge],[id,u,v,edge]]);
   const index=spatialIndex(ends,([,x,z])=>[x,z,x,z]);
   const result=[];
   for(const [x,z,width] of gates){
-    const posts=index(x,z,width/2+.24).filter(([id,u,v])=>mapped.has(id+':'+u+':'+v)&&
-      Math.abs(Math.hypot(x-u,z-v)-width/2-.18)<.003);
+    // A road mask can trim a post by one 40 cm sample and 15 cm of
+    // clearance. Require the original opening cut on the same way AND
+    // edge, with the surviving post still on that exact source segment.
+    const radius=width/2+.18;
+    const cuts=mapped(x,z,radius+.003).filter(([,,a,b,c,d])=>
+      Math.abs(Math.min(Math.hypot(x-a,z-b),Math.hypot(x-c,z-d))-radius)<.003);
+    const posts=index(x,z,radius+.551).filter(([id,u,v,edge])=>
+      Math.hypot(x-u,z-v)<=radius+.551&&cuts.some(([way,i,a,b,c,d])=>
+        way===id&&i===edge&&wallSegmentDistance([u,v],[u,v],[a,b],[c,d])<.001));
     if(posts.length!==2||posts[0][0]!==posts[1][0])continue;
     const [[id,x1,z1],[,x2,z2]]=posts;
     const cx=(x1+x2)/2,cz=(z1+z2)/2,d=Math.hypot(x2-x1,z2-z1);
-    if(d<1.4||Math.hypot(cx-x,cz-z)>.03)continue;
+    if(d<Math.max(1.4,width)||Math.hypot(cx-x,cz-z)>.04)continue;
     if(panels.some(r=>wallSegmentDistance(r.slice(2,4),r.slice(4,6),[cx,cz],[cx,cz])<d/2-.001))continue;
     result.push([cx,cz,d,(x2-x1)/d,(z2-z1)/d,id]);
   }

@@ -155,7 +155,8 @@ export class ReferenceFacades {
       const corner=profile.style==='qemal-stafa-corner';
       if(corner)qemalCornerDetails(b,edges,wall);
       const detailed=corner||centralArchitecture(profile,edges,height,add)||pyramidKioskDetails(profile,edges,wall)||vila31Details(profile,edges,height,wall)||westernFacadeDetails(profile,edges,height,add,wall)||cityBusinessDetails(profile,edges,height,add,wall)||businessBuildingDetails(profile,edges,height,add,wall)||neighbourhoodBuildingDetails(profile,edges,height,add,wall)||civicBuildingDetails(profile,edges,height,b.p,b.holes??[],add,box,wall)||landmarkDetails(profile,edges,height,add,box,wall,centre);
-      const municipalFacade=hotelMunicipalEntrances(profile,edges,add,wall,height);
+      const shutterRelief=careerDetail && !!civicWeather && profile.style==='city-hall';
+      const municipalFacade=hotelMunicipalEntrances(profile,edges,add,wall,height,shutterRelief);
       if(profile.style==='stadium'&&b.holes?.length){
         const hole=b.holes[0],pitch=new T.Shape(hole.map(p=>new T.Vector2(p[0],-p[1])));
         add(0x4f7846,new T.ShapeGeometry(pitch).rotateX(-Math.PI/2).translate(0,.08,0));
@@ -299,7 +300,7 @@ export class ReferenceFacades {
           (profile.style==='city-hall'&&color===0xa44a36));
         const townHall=careerDetail && profile.style==='city-hall' && color===profile.color;
         const finish=townHall?'plaster':stone?'limestone':financeFinish?financeFinishKind(profile.style,color,profile.color,profile.trim,!!civicWeather):undefined;
-        const civicPane=civicWeather&&color===CLASSICAL_WINDOW_PANE&&hasCivicWindows(profile.style);
+        const civicPane=civicWeather&&color===CLASSICAL_WINDOW_PANE&&(shutterRelief||hasCivicWindows(profile.style));
         // Keep the former stock Finance glass for hosts without a city sky.
         const financePane=financeFinish&&profile.style==='finance'&&color===CLASSICAL_WINDOW_PANE;
         // ETC's existing commercial curtain wall is not apartment glazing.

@@ -141,7 +141,8 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.perimeterWalls=new MappedPerimeterWalls(groundWorld,options);
     this.perimeterWalls.enableStoneScan(new EnvironmentMaterials(true,true));
     this.dajti.retire();this.dajti.group.visible=false;
-    this.dimensionalSigns=new DimensionalSigns(this.tabakeve.ownsBigLondon);
+    this.dimensionalSigns=new DimensionalSigns(this.tabakeve.ownsBigLondon,
+      options.careerDetail?id=>this.streetLife.signBacklight(id):undefined);
     this.group.add(this.dimensionalSigns.group,this.regionalArchitecture.group,this.housing.group,this.eastern.group);
     this.cityCompletion=new CityCompletionLayer(options, undefined, options.soloSignals, options.mapTree, this.perimeterWalls);
     this.junctionDetails=new UrbanJunctionDetails(options.track,WORLD);

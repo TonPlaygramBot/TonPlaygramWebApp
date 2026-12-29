@@ -120,7 +120,7 @@ export type NPC = Point & {
 export type Effect = Point & {
   targetId?:string;nx?:number;ny?:number;nz?:number;
   radius?:number;objectId?:string;hitKind?:string;
-  panelScuffs?: (Point & {y:number;nx:number;ny:number;nz:number;objectId:string;size:number})[];
+  panelScuffs?: (Point & {y:number;nx:number;ny:number;nz:number;objectId:string;size:number;dent?:number})[];
   y?:number;toY?:number;
   id: number;
   at: number;

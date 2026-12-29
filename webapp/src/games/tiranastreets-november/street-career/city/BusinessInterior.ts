@@ -4,6 +4,8 @@ import { BusinessAttendant } from './BusinessAttendant';
 import { WashBay } from './CarWash';
 import { WASH_LANES } from './washFittings';
 import { BusinessRoom } from './BusinessRoom';
+import { mechanicWork } from './garage';
+import { receptionWork } from './lodging';
 import { furnish } from './businessFittings';
 
 const clamp = T.MathUtils.clamp;
@@ -45,8 +47,16 @@ export class BusinessInterior {
       this.camera.position.set(1.04, 1.56, 2.8);
       this.yaw = 0.18;
     } else {
-      this.worker = new BusinessAttendant(source, seed);
-      this.worker.group.position.set(0, 0, -2.28);
+      const work =
+        door.kind === 'garage'
+          ? mechanicWork(this.room)
+          : door.kind === 'lodging'
+            ? receptionWork(this.room)
+            : undefined;
+      const shirt =
+        door.kind === 'garage' ? (door.trade === 'motorcycle_repair' ? 0x214058 : 0x2c4147) : undefined;
+      this.worker = new BusinessAttendant(source, seed, work, shirt);
+      this.worker.group.position.set(0, 0, work ? -2.09 : -2.28);
       this.scene.add(this.worker.group);
       this.camera.position.set(0.58, 1.56, 2.8);
     }
@@ -63,6 +73,14 @@ export class BusinessInterior {
       counter.color.setHex(0xd9fbff);
       counter.position.set(0, 3.25, -2.15);
       counter.intensity = 8;
+    } else if (door.kind === 'garage') {
+      ceiling.color.setHex(0xf0f6ff);
+      counter.color.setHex(0xe0f4ff);
+      counter.position.set(0, 2.32, -1.26);
+      counter.intensity = 3.4;
+    } else if (door.kind === 'lodging') {
+      counter.position.set(0, 2.22, -1.12);
+      counter.intensity = 3.2;
     }
     this.scene.add(this.room.group, ceiling, light, counter);
     try {

@@ -1,4 +1,5 @@
 import type * as T from 'three';
+import {CLASSICAL_WINDOW_PANE} from './CivicBuildingDetails';
 import {Exterior,face,type Face} from './CentralArchitecture';
 import type {FacadeEdge} from './sourceCore.mjs';
 import type {ReferenceProfile} from './profiles.mjs';
@@ -12,7 +13,7 @@ const glass=0x28434a, green=0x2d503e, louvre=0x536945, brick=0xa44a36, gold=0xb7
 // windows, round ornaments at attic level and a separate curved brick bay.
 // Heights below are proportions of the retained 9.6 m game shell.
 export function bashkiaFront(p:ReferenceProfile,edges:FacadeEdge[],anchor:FacadeEdge,u:number,
-    height:number,add:(color:number,geometry:T.BufferGeometry)=>void){
+    height:number,add:(color:number,geometry:T.BufferGeometry)=>void,shutterRelief=false){
   const o=new Exterior(),trim=p.trim;
   const local=(e:FacadeEdge):Face=>{
     const f=face(e);
@@ -35,7 +36,49 @@ export function bashkiaFront(p:ReferenceProfile,edges:FacadeEdge[],anchor:Facade
       o.triangle(centre,f(x,y,depth+.13),at(a,r*.76,depth+.04),at(b,r*.76,depth+.04));
     }
   }
+  // Sebleouf's west elevation, 21 Sep 2018. The painted leaves have separate
+  // fields of louvres and cross rails. Tilt each slat instead of adding a
+  // solid box per blade. The opaque back stays visible from below the sill.
+  function recessedWindow(f:Face,x:number,y:number,h:number,w:number,closed:boolean){
+    const l=x-w/2,r=x+w/2,b=y-h/2,t=y+h/2;
+    const glassDepth=.101,rim=.176;
+    o.pane(f,glass,x,y,w,h,glassDepth);
+    o.pane(f,louvre,x,y,.053,h,.124);
+    o.pane(f,green,x,y+h*.16,w,.059,.133);
+    // The glass fills just the back of the opening. Four reveals point
+    // inward and meet the stone surround without a solid wall over the pane.
+    o.quad(shade,f(l,t,glassDepth),f(r,t,glassDepth),f(r,t,rim),f(l,t,rim));
+    // The ledge already supplies the fourth (bottom) reveal.
+    o.quad(trim,f(l-.11,t+.125,rim),f(r+.11,t+.125,rim),
+      f(r+.11,t+.125,.081),f(l-.11,t+.125,.081));
+    o.pane(f,trim,x,t+.0625,w+.22,.125,rim);
+    o.ledge(f,trim,x,b-.0625,w+.33,.125,.289,.081);
+    for(const side of [-1,1]){
+      const u=x+side*w/2;
+      o.pane(f,trim,u+side*.055,y,.11,h,rim);
+      const z0=side<0?rim:glassDepth,z1=side<0?glassDepth:rim;
+      o.quad(trim,f(u,b,z0),f(u,b,z1),f(u,t,z1),f(u,t,z0));
+      const outer=u+side*.11,a=side<0?.081:rim,c=side<0?rim:.081;
+      o.quad(trim,f(outer,b,a),f(outer,b,c),f(outer,t+.125,c),f(outer,t+.125,a));
+      const sw=closed?w*.49:.43,sx=x+side*(closed?w*.249:w/2+.26);
+      o.ledge(f,green,sx,y,sw,h-.008,.204,closed?rim:.081);
+      const fields=Math.max(1,Math.round(h/.72));
+      const fieldH=(h-.062)/fields;
+      const rows=Math.max(2,Math.round(fieldH/.099));
+      const step=(fieldH-.052)/rows;
+      for(let j=0;j<fields;j++){
+        const mid=b+.031+(j+.5)*fieldH;
+        const half=sw/2-.042;
+        for(let k=0;k<rows;k++){
+          const top=mid+(k+1-rows/2)*step,low=top-.82*step;
+          o.quad(louvre,f(sx-half,low,.233),f(sx+half,low,.233),
+            f(sx+half,top,.204),f(sx-half,top,.204));
+        }
+      }
+    }
+  }
   function window(f:Face,x:number,y:number,h:number,w:number,closed:boolean,detailed:boolean){
+    if(shutterRelief&&detailed)return recessedWindow(f,x,y,h,w,closed);
     o.pane(f,trim,x,y,w+.22,h+.25,.127);
     o.pane(f,glass,x,y,w,h,.146);
     o.pane(f,louvre,x,y,.053,h,.172);
@@ -62,7 +105,9 @@ export function bashkiaFront(p:ReferenceProfile,edges:FacadeEdge[],anchor:Facade
     o.ledge(f,trim,0,9.132,w+.049,.087,.173);
     if(e!==front && Math.hypot(e.x-ax,e.z-az)<5.76 && w<2){
       o.pane(f,brick,0,5.02,w+.031,6.79,.033);
-      for(let i=0;i<52;i++){
+      // Career's fired brick already includes a filtered running bond at
+      // 8 cm. Avoid a second, incompatible 13 cm mortar grid over its faces.
+      if(!shutterRelief)for(let i=0;i<52;i++){
         const y=1.7+i*.13;
         o.pane(f,shade,0,y,w+.029,.014,.045);
         // Offset the visible head joints on alternating brick courses.
@@ -78,7 +123,10 @@ export function bashkiaFront(p:ReferenceProfile,edges:FacadeEdge[],anchor:Facade
       const x=w*((i+.5)/n-.5);
       const end=e===front&&(i===0||i===n-1);
       o.pane(f,glass,x,.54,.852,.395,.083);
-      for(const h of [-.216,0,.216])o.pane(f,shade,x+h,.54,.044,.394,.105);
+      if(shutterRelief&&e===front){
+        for(let k=-3;k<=3;k++)o.pane(f,BASHKIA_DECORATIVE_IRON,x+k*.117,.54,.022,.394,.103);
+        for(const dy of [-.077,.077])o.pane(f,BASHKIA_DECORATIVE_IRON,x,.54+dy,.852,.024,.114);
+      }else for(const h of [-.216,0,.216])o.pane(f,shade,x+h,.54,.044,.394,.105);
       // Cream reveals surround an ochre recessed wall panel in each bay.
       o.pane(f,trim,x,4.59,pitch-.28,5.88,.067);
       o.pane(f,p.color,x,4.59,pitch-.82,5.65,.081);
@@ -91,7 +139,7 @@ export function bashkiaFront(p:ReferenceProfile,edges:FacadeEdge[],anchor:Facade
       const joint=x-pitch/2;
       o.pane(f,brick,joint,4.67,.431,6.021,.102);
       if(e===front){
-        for(let y=1.71;y<7.65;y+=.13)o.pane(f,shade,joint,y,.43,.015,.115);
+        if(!shutterRelief)for(let y=1.71;y<7.65;y+=.13)o.pane(f,shade,joint,y,.43,.015,.115);
         medallion(f,joint,8.39,.399,.101);
       }
     }
@@ -136,5 +184,14 @@ export function bashkiaFront(p:ReferenceProfile,edges:FacadeEdge[],anchor:Facade
   o.pane(f,green,0,6.31,.057,1.011,.449);
   o.ledge(f,trim,0,5.758,2.39,.18,.662);
   o.ledge(f,shade,0,5.634,2.15,.075,.586);
-  o.finish(add);
+  o.finish((color,g)=>{
+    if(shutterRelief&&color===glass){
+      // Every glass primitive in this builder is an Exterior.pane quad.
+      // Share the city's existing weather, sky and per-window frame shadow.
+      const uv=g.getAttribute('uv').array;
+      const corners=[0,0,1,0,1,1,1,1,0,1,0,0];
+      for(let i=0;i<uv.length;i+=corners.length)uv.set(corners,i);
+      add(CLASSICAL_WINDOW_PANE,g);
+    }else add(color,g);
+  });
 }

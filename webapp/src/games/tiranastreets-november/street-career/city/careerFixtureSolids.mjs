@@ -1,3 +1,4 @@
+import {signMount,POST_OFFSET,POST_RADIUS} from '../../../tirana-city-completion/signMount.mjs';
 import {shardBins} from '../../../tirana-city-completion/shardBins.mjs';
 import { CITY_COMPLETION } from '../../../tirana-city-completion/data.mjs';
 import { todiWasteRestorations } from '../../../tirana-city-completion/todiWasteRestorations.mjs';
@@ -23,6 +24,19 @@ export function* careerFixtureSolids(world) {
     if ((!large && bin.kind!=='litter_bin') || !pointInUrbanBounds(bin,large?1.2:.5)) continue;
     const y=bin.y??groundHeight(bin.x,bin.z)+.065;
     yield large ? {...box('bin:'+bin.id,bin,y,1.56,.99,1.285),wheeled:true,yaw:bin.yaw} : box('bin:'+bin.id,bin,y,.615,.642,1.09);
+  }
+  // The direction boards stand on two legs. Keep the gap open to rays
+  // and retire both posts atomically when either base gives way.
+  for(const raw of bins){
+    if(!['speed','stop','give_way','parking','direction'].includes(raw.kind))continue;
+    const site=signMount(raw);
+    if(!pointInUrbanBounds(site,.5))continue;
+    const wide=site.kind==='direction',mountId='post:'+site.kind+':'+site.id;
+    for(const offset of wide?[-POST_OFFSET,POST_OFFSET]:[0]){
+      const x=site.x+Math.cos(site.yaw)*offset,z=site.z-Math.sin(site.yaw)*offset;
+      const width=wide?2*POST_RADIUS:.13;
+      yield {...box(mountId+':'+offset,{x,z},groundHeight(x,z),width,width,2.2),mountId,breakaway:'sign',material:'metal'};
+    }
   }
   const places=NEIGHBOURHOOD.places;
   for (const site of mappedKiosks(places))

@@ -121,9 +121,11 @@ test('corner posts fill only exact two-way joins and fit inside the approved end
     assert.equal(ends.get(shared).length,3);
     assert.equal(seen.has(shared),false);
     assert.deepEqual([pitchCorners,pitchAcross],[3,1]);
-    assert.deepEqual(yardCorners,new Set([key(457.3507,2515.4758),key(-2392.0086,-3490.895)]));
-    assert.equal(shallow.size,98);
-    assert.equal(ways.size,35);
+    assert.deepEqual(yardCorners,new Set([key(457.3507,2515.4758),key(-2392.0086,-3490.895),
+      key(-247.9357,-986.696),key(-85.1169,-181.5407),key(-59.9045,-279.48),key(81.6059,-2593.2217)]));
+    assert.equal(shallow.size,107);
+    assert.equal(ways.size,36);
+    assert.ok(shallow.has(key(-144.5198,-78.3359)),'one continuous railing across the cell boundary at way 1292681654');
     assert.ok(shallow.has(key(152.2357,1568.0424)), 'preserve the 19° stone return at way 249187589');
     assert.ok(shallow.has(key(3318.2879,1887.4529)), 'preserve the 24° concrete return at way 980528372');
     assert.deepEqual([seen.size-shallow.size-added-filled-pitchCorners-yardCorners.size,crossCell-filledAcross-pitchAcross,added,filled,filledAcross],[142,11,22,12,2]);
@@ -133,4 +135,48 @@ test('corner posts fill only exact two-way joins and fit inside the approved end
   }finally{layer.dispose();layer.dispose();}
   assert.equal(disposals,1);
   assert.equal(layer.corners.size,0);
+});
+
+test('reviewed plaster and stone plinths carry open ironwork inside the existing panel envelope at both distances',()=>{
+  const layer=fixture(),resources=new Set();
+  const vector=new T.Vector3(),m=new T.Matrix4();
+  try{
+    for(const [id,site,count,sill] of [[1233009531,'qemal-stafa',17,.745],[1181516497,'zhan-dark',11,.255]]){
+      const [key,panels]=[...layer.cells].find(([,ps])=>ps.some(p=>p.id===id));
+      const cell=layer.load(key,panels),origin=cell.root.position;
+      const runs=panels.filter(p=>p.id===id);
+      for(const detail of ['near','far']){
+        const mesh=cell.root.getObjectByName('Tirana:railed-wall:'+site+':'+detail);
+        assert.equal(mesh.count,count);
+        const g=mesh.geometry,pos=g.attributes.position;
+        resources.add(g);
+        g.addEventListener('dispose',()=>assert.ok(resources.delete(g)));
+        assert.ok(g.index.count/3<=(detail==='near'?360:132));
+        const unit=new T.Mesh(g,mesh.material);
+        for(const face of [1,-1]){
+          const hits=y=>new T.Raycaster(new T.Vector3(0,y,face),new T.Vector3(0,0,-face)).intersectObject(unit,false);
+          assert.ok(hits(sill-.06).length>0);
+          assert.equal(hits((sill+.995)/2).length,0);
+        }
+        let i=0;
+        for(const p of runs){
+          const dx=(p.b[0]-p.a[0])/p.len,dz=(p.b[1]-p.a[1])/p.len;
+          const fence=site==='zhan-dark';
+          for(let j=0;j<Math.ceil(p.len/1.85);j++){
+            mesh.getMatrixAt(i++,m);
+            for(let v=0;v<pos.count;v++){
+              vector.fromBufferAttribute(pos,v).applyMatrix4(m).add(origin);
+              const x=vector.x-p.a[0],z=vector.z-p.a[1],u=x*dx+z*dz;
+              assert.ok(u>=-1e-5&&u<=p.len+1e-5,'do not bridge an entrance');
+              assert.ok(Math.abs(z*dx-x*dz)<=(p.depth+(fence?0:.055))/2+1e-5);
+              assert.ok(vector.y>=-.03001&&vector.y<=(fence?p.height*.991-.025:p.height+.0225)+1e-5);
+            }
+          }
+        }
+      }
+      assert.ok(!cell.root.children.some(m=>m.name==='wire-mesh:near'),'replace the old mesh');
+    }
+    assert.equal(resources.size,4);
+  }finally{layer.dispose();}
+  assert.equal(resources.size,0);
 });

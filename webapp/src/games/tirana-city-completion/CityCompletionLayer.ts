@@ -1,3 +1,4 @@
+import {FallingPosts,type Falls} from '../tirana-environment/FixtureFall';
 import {shardBins} from './shardBins.mjs';
 import {WORLD} from '../tiranastreets/shared/world.mjs';
 import {parkingSurface,parkingSurfaces,syncParkingScan,type ParkingOptions} from './ParkingSurface';
@@ -72,6 +73,12 @@ export class CityCompletionLayer {
  private readonly paving?:PavingSource;
  binMoves?:ReadonlyMap<string,Point & {y:number}>;
  binRevision=0;
+ down?:Falls;
+ private falls=new FallingPosts();
+ private fallen(p:Placement){
+   if(!this.down?.size||!p.kind)return;
+   return this.down.get(p.kind==='traffic_signals'?'signal:'+p.id:'post:'+p.kind+':'+p.id);
+ }
  private renderedRevision=0;
  private hedgeRevision=-1;
  constructor(options:TreeLayerOptions & ParkingOptions & {standalone?:boolean;careerDetail?:boolean;paving?:PavingSource}={},data=CITY_COMPLETION,private readonly controls?:SoloSignalPresentation, readTree?:(tree:CanopyTree)=>CanopyTree,
@@ -167,7 +174,9 @@ export class CityCompletionLayer {
  update(seconds:number,viewer?:Point,battery=false,treeCamera?:T.Camera){
   if(this.dead||!viewer)return;
   this.trees.update(seconds,viewer,battery,false,treeCamera);
-  const refresh=seconds<this.last||seconds-this.last>=.25;
+  const refresh=this.falls.refresh(this.down)||seconds<this.last||seconds-this.last>=.25;
+  if(refresh)this.falls.clear();
+  else this.falls.tick(seconds);
   const revision=this.hedges?.hedgeRevision??0;
   const moved=!!this.binMoves?.size, binsDirty=this.binRevision!==this.renderedRevision;
   this.renderedRevision=this.binRevision;
@@ -208,7 +217,11 @@ export class CityCompletionLayer {
     // Shrub roots meet the terrain underneath the decorative grass.
     const y=(mounted.get(p)??p.y??groundHeight(p.x,p.z))-toe*scale;
     const m=this.matrix(p.x,y,p.z,p.yaw||0,scale,scale,scale);
-    for(const mesh of b.meshes)mesh.setMatrixAt(n,m);
+    const fallen=this.fallen(p);
+    for(const mesh of b.meshes){
+      if(fallen)this.falls.bind(mesh,n,m,p,y,fallen,seconds);
+      else mesh.setMatrixAt(n,m);
+    }
     n++;
    }
    for(const mesh of b.meshes){mesh.count=n;mesh.visible=n>0;mesh.castShadow=!battery&&name!=='shrub';mesh.instanceMatrix.needsUpdate=true;}
@@ -220,13 +233,16 @@ export class CityCompletionLayer {
   // query could displace lenses with unrelated bins and street lamps.
   for(const [p,y] of mounted){
    if(p.kind===undefined)continue;
+   const fallen=this.fallen(p);
    const glyph=this.glyphs.get(this.key(p));
    if(glyph!==undefined){const n=this.signs.count++,large=p.kind==='direction';
     const {depth,height,width,heightSpan}=large?SIGN_MOUNT.direction:SIGN_MOUNT.small;
-    const m=this.matrix(p.x+Math.sin(p.yaw)*depth,y+height,p.z+Math.cos(p.yaw)*depth,p.yaw,width,heightSpan,1);this.signs.setMatrixAt(n,m);
+    const m=this.matrix(p.x+Math.sin(p.yaw)*depth,y+height,p.z+Math.cos(p.yaw)*depth,p.yaw,width,heightSpan,1);
+    if(fallen)this.falls.bind(this.signs,n,m,p,y,fallen,seconds);
+    else this.signs.setMatrixAt(n,m);
     uv.setXYZW(n,glyph.u,glyph.v,glyph.w,glyph.h);
    }
-   if(p.kind==='traffic_signals'){
+   if(p.kind==='traffic_signals'&&!fallen){
     this.activeLenses.push({id:p.id,index:this.lenses.count,lit:-2,cross:Math.abs(Math.sin(p.yaw))>.707});
     const {height,step,depth}=SIGNAL_MOUNT;
     for(let k=0;k<3;k++){

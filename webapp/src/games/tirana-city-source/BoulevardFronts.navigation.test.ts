@@ -198,3 +198,51 @@ it('separates the two roof words and the mapped lobby canopy, keeping a clear vi
     expect(JSON.stringify([hotel,canopy])).toBe(before);
   }finally{layer.dispose();}
 });
+
+it('seats the west windows behind the shutters and reuses the civic sky in Career only',()=>{
+  const id='175108137',ids=new Set([id]);
+  const source=WORLD.buildings.find(b=>b.id===id)!;
+  const front=facadeEdges(source.p).sort((a,b)=>b.length-a.length)[0];
+  const weather={value:new T.Vector2()};
+  const standard=new ReferenceFacades(WORLD,ids,{civicWeather:weather});
+  const career=new ReferenceFacades(WORLD,ids,{careerDetail:true,civicWeather:weather});
+  const parts=(layer:ReferenceFacades)=>layer.group.children[0].children as T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>[];
+  try {
+    const meshes=parts(career),stock=parts(standard);
+    expect(meshes.length).toBe(stock.length);
+    const count=(layer:typeof meshes)=>layer.reduce((sum,m)=>sum+m.geometry.attributes.position.count/3,0);
+    expect(count(meshes)).toBeLessThan(count(stock));
+    expect(meshes.some(m=>m.material.name==='Career:brick'&&m.material.bumpMap)).toBe(true);
+    const name='Tirana:civic:recessed-glass';
+    expect(stock.some(m=>m.material.name===name)).toBe(false);
+    const pane=meshes.find(m=>m.material.name===name)!;
+    const uv=pane.geometry.attributes.uv.array;
+    expect(uv.length).toBeGreaterThan(28*12);
+    for(let i=0;i<uv.length;i+=12)
+      expect([...uv.slice(i,i+12)]).toEqual([0,0,1,0,1,1,1,1,0,1,0,0]);
+    const louvre=meshes.find(m=>m.material.color.getHex()===0x536945)!;
+    const blades=louvre.geometry.attributes.normal;
+    let angled=0;
+    for(let i=0;i<blades.count;i+=3)if(blades.getY(i)>.2&&blades.getY(i)<.8)angled++;
+    expect(angled).toBeGreaterThan(1000);
+    const normal=new T.Vector3(front.nx,0,front.nz);
+    const right=new T.Vector3(front.nz,0,-front.nx);
+    const eye=new T.Vector3(front.x,2.96,front.z).addScaledVector(right,-.35*front.length);
+    const probe=(u:number,y:number,step=0)=>{
+      const origin=eye.clone().addScaledVector(right,u).addScaledVector(normal,.5);
+      origin.y=y;
+      const dir=normal.clone().negate().addScaledVector(right,step).normalize();
+      return new T.Raycaster(origin,dir).intersectObject(career.group,true)[0];
+    };
+    const glass=probe(.24,2.96);
+    expect(glass.object).toBe(pane);
+    expect(glass.distance).toBeCloseTo(.399,3);
+    // From the left, sight lines graze the right inner jamb.
+    const jamb=probe(.24,2.96,.95);
+    expect(jamb.face!.normal.dot(right)).toBeCloseTo(-1);
+    expect((probe(.117,.54).object as typeof pane).material.color.getHex()).toBe(BASHKIA_DECORATIVE_IRON);
+    const dispose=vi.spyOn(pane.material,'dispose');
+    career.dispose();career.dispose();
+    expect(dispose).toHaveBeenCalledOnce();
+  } finally {standard.dispose();career.dispose();}
+},30000);

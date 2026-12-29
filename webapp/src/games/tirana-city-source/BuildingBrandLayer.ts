@@ -19,7 +19,7 @@ export class BuildingBrandLayer extends StreetLifeLayer {
  constructor(options:StreetDetailOptions={}){
   const blocked=options.track?ribbonExclusion(options.track):undefined;
   const storefronts=businessFrontageSites(BUSINESS_SIGNS.filter(automaticBusinessPanel),WORLD,occupied,signReferenceFor,blocked);
-  super({storefronts,stops:[],fuel:[],advertising:[]} as any,{},true);
+  super({storefronts,stops:[],fuel:[],advertising:[]} as any,{careerDetail:options.careerDetail},true);
   this.group.name='Tirana:mapped-business-identities';
   this.atms=new AtmLayer(this.group,blocked);
  }

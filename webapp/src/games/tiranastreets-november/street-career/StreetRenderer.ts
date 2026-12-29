@@ -24,6 +24,7 @@ import {equipmentZoom} from '../shared/equipment.mjs';
 import {streetOpticalBlend,streetOpticalView} from './streetOpticalView.mjs';
 import {traceShot} from './shotCore.mjs';
 import {WEAPON_BY_ID} from '../shared/weapons.mjs';
+import {WheelPavement} from './WheelPavement';
 import {DrivingCameraMotion} from './DrivingCameraMotion';
 import {FollowCamera, type DrivingView} from './FollowCamera';
 import {PocketVisuals} from '../PocketVisuals';
@@ -199,6 +200,7 @@ export class StreetRenderer extends CityRenderer {
   vehicleView:DrivingView='chase';
   private previousDrivingView?: DrivingView;
   private driveMotion = new DrivingCameraMotion();
+  private suspension = new WheelPavement(this);
   private followCamera = new FollowCamera();
   royaleReplay?: import('../battle-royale/royaleReplay.mjs').RoyaleReplayFrame;
   private cameraInsidePlayer = false;
@@ -455,13 +457,13 @@ export class StreetRenderer extends CityRenderer {
       if(this.vehicleView==='cockpit'){
         this.followCamera.reset();
         const eye = driverEye(car);
-        this.camera.position.set(eye.x, eye.y, eye.z);
+        this.camera.position.set(eye.x, eye.y+(calmDriving?0:this.suspension.lift*.48), eye.z);
       }else{
         const cars=sim.cars();
         const speed=calmDriving?0:Math.min(1,Math.abs(car.speed)/36);
         this.followCamera.update(this.camera,{
           key:`car:${car.id}:${this.vehicleView}`,
-          anchor:{x:car.x,y:groundHeight(car.x,car.z)+(car.model==='tirana-bus'?2.4:1.25),z:car.z},
+          anchor:{x:car.x,y:groundHeight(car.x,car.z)+(calmDriving?0:this.suspension.lift*.38)+(car.model==='tirana-bus'?2.4:1.25),z:car.z},
           yaw:this.yaw-(drive?.trail??0),lookYaw:this.yaw+(drive?.lead??0),
           pitch:this.pitch-.16+(drive?.pitch??0),lookPitch:this.pitch,
           focusDistance:this.manualLookActive?undefined:36,
@@ -557,8 +559,10 @@ export class StreetRenderer extends CityRenderer {
       actor.group.position.set(car.x, groundHeight(car.x,car.z)+0.03, car.z);
       actor.group.rotation.set(0, car.heading + Math.PI, 0);
       alignVehicle(actor.group,car.heading+Math.PI);
-      const shock=Math.max(0,(car.crashUntil||0)-state.elapsed);
-      actor.group.rotation.z+=Math.sin(shock*40)*shock*.18;
+      if(state.mode!=='solo'){
+        const shock=Math.max(0,(car.crashUntil||0)-state.elapsed);
+        actor.group.rotation.z+=Math.sin(shock*40)*shock*.18;
+      }
     }
   }
   protected override beforeDraw(_state: State | null, _id: string, dt: number) {
@@ -590,6 +594,10 @@ export class StreetRenderer extends CityRenderer {
       if(this.effectState!==sim.state){this.combatEffects.reset();this.impactMarks.reset();this.clearWrecks();this.effectState=sim.state;this.cutCount=0;}
       this.combatEffects.setBloodEnabled(this.settings.bloodEffects);
       this.combatEffects.consume(sim.state.effects,groundHeight,false);this.showWrecks(sim);
+      // Project metal scuffs onto the posed panels, including during rebound.
+      const driver=sim.state.mode==='solo'&&sim.player.carId;
+      const exterior=driver&&this.vehicleView!=='cockpit'?this.vehicleVisual(driver):undefined;
+      if(exterior)this.suspension.apply(exterior,sim.player.heading);
       this.impactMarks.update(sim.state.effects,sim.state.elapsed,id=>this.vehicleVisual(id),this.vehicleView==='cockpit'?sim.player.carId||undefined:undefined,this.camera.position,this.quality==='battery');
       if(this.cutCount!==sim.world.fractures.length){
         this.cutCount=sim.world.fractures.length;
@@ -645,6 +653,9 @@ export class StreetRenderer extends CityRenderer {
     // asphalt exposure. Drop it immediately on foot or in another mode.
     const roadCar=autoActive && autoVisible && autoContext && state?.mode==='solo' && p?.carId &&
       !this.reduceMotion?.matches && this.settings.shake!==0 && this.quality!=='battery' ? state.cars.find(c=>c.id===p.carId) : undefined;
+    const driven=roadCar||(state?.mode==='solo'&&p?.carId&&!lobby?state.cars.find(c=>c.id===p.carId):undefined);
+    if(driven)this.suspension.sample(driven,dt,!!this.reduceMotion?.matches||this.settings.shake===0,state?.elapsed);
+    else this.suspension.reset();
     if(roadCar)this.urbanRoads.exposure.sample(roadCar.speed,roadCar.heading,this.renderer.getPixelRatio(),true);
     else this.urbanRoads.exposure.reset();
     const autoObserve=this.qualitySetting==='auto'&&this.quality==='balanced'&&state?.mode==='solo'&&autoActive&&autoVisible&&autoContext&&this.targetFps>=60&&Number(autoNav.deviceMemory)>=8&&autoNav.hardwareConcurrency>=6&&!autoNav.connection?.saveData&&!this.humans.neutralAutoHasPair&&this.scene.userData.resolutionScale>=.99;
@@ -737,6 +748,10 @@ export class StreetRenderer extends CityRenderer {
     if (squareSim) this.details.ground.setCareerFootfall(squareSim.state.mode==='solo', squareSim.state.elapsed,
       squareSim.body.grounded && !squareSim.player.carId && !squareSim.flight.current ? squareSim.player : undefined,
       squareSim.body.y, !!this.reduceMotion?.matches);
+    const down=squareSim?.state.mode==='solo'?squareSim.world.impacts?.down:undefined;
+    this.details.cityCompletion.down=down;
+    this.details.attractions.parks.setFalls(down);
+    this.landscape.infrastructure.setFalls(down);
     this.details.cityCompletion.binMoves=squareSim?.bins?.moves;
     this.details.cityCompletion.binRevision=squareSim?.bins?.revision??0;
     this.details.update(
@@ -760,6 +775,7 @@ export class StreetRenderer extends CityRenderer {
     try {
       super.render(state ? { ...state, traffic:traffic!, npcs: forces,jet } : null, id, dt, lobby);
     } finally {
+      this.suspension.restore();
       this.gpuTimer?.end();
     }
     // Wall time between completed active render calls includes stalls that the
