@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {guestVisit} from './venueGuestPolicy.mjs';
 import {NeutralVenueVisit} from './NeutralVenueGuest';
 import {squareCastAnchors,squareCastSelection,type CivicCastGroup,type CivicCastWorld} from './squareCivicCastPolicy.mjs';
 
@@ -12,14 +13,14 @@ export class SquareCivicCast {
  private selectionAt=-Infinity;
  private previousBudget=0;
  constructor(private readonly plan:CivicCastGroup[]){this.group.name='Fictional peaceful civic cast';this.group.visible=false;}
- update(permitted:boolean,budget:number,viewer:{x:number;z:number},world:CivicCastWorld,ground:(x:number,z:number)=>number,clear:(a:Anchor)=>boolean,time:number,calmMotion:boolean){
+ update(permitted:boolean,budget:number,viewer:{x:number;z:number},world:CivicCastWorld,ground:(x:number,z:number)=>number,clear:(a:Anchor)=>boolean,time:number,calmMotion:boolean,reserved?:ReadonlySet<string>){
   if(!permitted||budget<=0){
    this.clear();return;
   }
   // Select at a bounded rate (and immediately when the budget changes).
   if(time<this.selectionAt||time-this.selectionAt>=.35||budget!==this.previousBudget){
    this.selectionAt=time;this.previousBudget=budget;
-   const eligible=this.plan.filter(slot=>Math.hypot(slot.center.x-viewer.x,slot.center.z-viewer.z)<24&&!!squareCastAnchors(slot,world,ground,clear));
+   const eligible=this.plan.filter(slot=>!guestVisit(slot.seed).some(a=>reserved?.has(a.id))&&Math.hypot(slot.center.x-viewer.x,slot.center.z-viewer.z)<24&&!!squareCastAnchors(slot,world,ground,clear));
    const selected=squareCastSelection(eligible,viewer,budget,Array.from(this.visits.keys()));
    const ids=new Set(selected.map(slot=>slot.id));
    for(const [id,item] of this.visits)if(!ids.has(id)){item.visit.dispose();this.visits.delete(id);}
@@ -32,7 +33,7 @@ export class SquareCivicCast {
   // Recheck clearance and permission each frame, not just on selection.
   // Do not show either member of a pair until both have loaded.
   for(const {slot,visit} of this.visits.values()){
-   const near=Math.hypot(slot.center.x-viewer.x,slot.center.z-viewer.z)<24;
+   const near=!visit.ids.some(id=>reserved?.has(id)) && Math.hypot(slot.center.x-viewer.x,slot.center.z-viewer.z)<24;
    const anchors=near?squareCastAnchors(slot,world,ground,clear):null;
    visit.update(!!anchors,anchors,time,calmMotion);
    if(visit.group.visible)count+=visit.count;

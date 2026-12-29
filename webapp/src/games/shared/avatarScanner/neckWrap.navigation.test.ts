@@ -1,0 +1,163 @@
+// @vitest-environment node
+import {expect,test} from 'vitest'
+import {Vector3} from 'three'
+import type {RegisteredView} from './headVolume'
+import type {NeckFit} from './outline'
+import {neckSetbackFactor,wrapNeck} from './neckWrap'
+
+type RGB = [number,number,number]
+const skin:RGB=[170,120,94]
+const fit:NeckFit={width:1,contour:[1,1,1],rgb:[skin,skin,skin],rear:false}
+const pixel=(wrap:number[],row:number,col:number)=>{
+ const k=(row*48+col)*3
+ return wrap.slice(k,k+3)
+}
+
+// Synthetic orthographic frames. The eye line may be cropped and scaled
+// differently in every photo. Paint receives millimetres in the image plane.
+function view(yaw:number,paint:(x:number,down:number)=>RGB|undefined,
+ {depth=55,x=150,y=94,sx=1,sy=1,jaw=0,setback=0,roll=0}={}):RegisteredView{
+ const angle=yaw*Math.PI/180,s=Math.sin(angle),c=Math.cos(angle)
+ const tilt=roll*Math.PI/180,a=Math.cos(tilt),b=Math.sin(tilt)
+ const w=410,h=458
+ const cx=(py:number)=>x+((17+setback)*s+b*(py-y)/sy)*sx/a
+ const radius=sx*Math.hypot(55*c,depth*s)/a
+ const inside=(px:number,py:number)=>Math.abs(px-cx(py))<=radius&&py>=0&&py<h
+ const lo=new Float32Array(h).fill(w),hi=new Float32Array(h)
+ // Face pixels can be identical to skin. A colour test alone cannot
+ // distinguish them from the neck in the top rows.
+ for(let j=0;j<y+jaw*sy;j++){lo[j]=0;hi[j]=w}
+ return {
+  u:new Vector3(c*a,-b,-s*a),v:new Vector3(c*b,a,-s*b),w:new Vector3(s,0,c),
+  x,y,sx,sy,face:yaw===180?undefined:[lo,hi],
+  frame:{w,h,inside,
+   span:(px,py)=>inside(px,py)?{l:cx(py)-radius,r:cx(py)+radius,width:2*radius}:undefined,
+   sample:(px,py)=>inside(px,py)?paint((px-cx(py))*a/sx,(py-y)/sy):undefined
+  }
+ }
+}
+
+test('four registered views map to +Z, +X, -Z, -X with upper rows nearest the eyes',()=>{
+ const colours:RGB[]=[[206,147,114],[154,108,82],[139,102,74],[188,131,107]]
+ const views=[0,90,180,-90].map((yaw,i)=>view(yaw,()=>colours[i],{
+  x:130+20*i,y:80+14*i,sx:1+.15*i,sy:1.5-.1*i
+ }))
+ const result=wrapNeck(fit,views,skin)!
+ expect(result.views).toBe(4)
+ expect(result.wrap).toHaveLength(12*48*3)
+ expect(result.wrap.every(v=>Number.isInteger(v)&&v>=0&&v<=255)).toBe(true)
+ for(let i=0;i<4;i++)pixel(result.wrap,5,i*12).forEach((v,ch)=>{
+  expect(Math.abs(v-colours[i][ch])).toBeLessThanOrEqual(2)
+ })
+ const rear=view(180,(x,down)=>down<95?[200,140,108]:x>0?[151,100,80]:[179,122,95],
+  {x:208,y:135,sx:1.55,sy:1.8})
+ const {wrap}=wrapNeck(fit,[rear],skin)!
+ expect(pixel(wrap,1,24)[0]).toBeGreaterThan(195)
+ // In a rear photo, image right is the scanner's negative X.
+ expect(pixel(wrap,10,27)[0]).toBeLessThan(155)
+ expect(pixel(wrap,10,21)[0]).toBeGreaterThan(175)
+ expect(pixel(wrap,10,0)).toEqual(skin)
+})
+
+test('a detail just left of the front seam blends across sector 47 to 0 only once',()=>{
+ const front=view(0,x=>Math.abs(x+7)<3?[211,150,113]:skin)
+ const {wrap}=wrapNeck(fit,[front],skin)!
+ const red=(col:number)=>pixel(wrap,6,col)[0]
+ expect(red(47)).toBeGreaterThan(red(0))
+ expect(red(46)).toBe(red(0))
+ expect(red(0)).toBeGreaterThan(red(1))
+ expect(red(1)).toBe(skin[0])
+})
+
+test('both oblique silhouettes strengthen the depth fit, clipped or clothed edges do not',()=>{
+ const right=view(61,()=>skin,{depth:66,sx:1.6,sy:1.1})
+ const left=view(-53,()=>skin,{depth:66,sx:1.2,sy:1.45})
+ const single=wrapNeck(fit,[right],skin)!
+ const pair=wrapNeck(fit,[left,right],skin)!
+ expect(single.depth).toBeCloseTo(1.07,5)
+ expect(pair.depth).toBeCloseTo(1.132,5)
+ const covered=view(-53,()=>[45,65,170],{depth:69})
+ const clipped=view(61,()=>skin,{depth:66})
+ clipped.frame.span=()=>undefined
+ const contributors:number[]=[]
+ const uncertain=wrapNeck(fit,[covered,clipped],skin,i=>contributors.push(i))!
+ expect(contributors).toEqual([1])
+ expect(uncertain.views).toBe(1)
+ expect(uncertain.depth).toBeCloseTo(1,6)
+})
+
+test('rolled side photos separate mid-neck position from depth without moving the sockets',()=>{
+ const left=view(34,()=>skin,{setback:7,depth:60,sx:1.6,sy:1.1,roll:17})
+ const right=view(-42,()=>skin,{setback:7,depth:60,sx:1.2,sy:1.45,roll:-19,x:220})
+ const pair=wrapNeck(fit,[left,right],skin)!
+ expect(pair.setback).toBeCloseTo(7,5)
+ expect(pair.depth).toBeCloseTo(1+.66*5/55,5)
+ expect([-153,-110,-95,-82,-46].map(neckSetbackFactor)).toEqual([0,1,1,1,0])
+ expect(wrapNeck(fit,[left],skin)!.setback).toBe(0)
+ expect(wrapNeck(fit,[left,left],skin)!.setback).toBe(0)
+ const unmatched=wrapNeck(fit,[left,view(-39,()=>skin)],skin)!
+ expect(unmatched.setback).toBeCloseTo(0,5)
+ expect(unmatched.depth).toBeCloseTo(1+.66*2.5/55,5)
+})
+
+test('the two exposed edges register distinct side details when the beard hides the far edges',()=>{
+ const left=view(35,x=>x>40?[211,150,113]:skin,{setback:16,sx:1.45})
+ const right=view(-35,x=>x< -40?[130,96,73]:skin,{setback:16,sy:1.3})
+ left.face![0].fill(0);left.face![1].fill(left.x)
+ right.face![0].fill(right.x);right.face![1].fill(right.frame.w)
+ const {wrap,setback,depth}=wrapNeck(fit,[left,right],skin)!
+ expect(setback).toBeGreaterThan(3)
+ expect(setback).toBeLessThanOrEqual(6.4)
+ expect(depth).toBeLessThan(1.06)
+ expect(pixel(wrap,5,12)[0]).toBeGreaterThan(190)
+ expect(pixel(wrap,5,36)[0]).toBeLessThan(150)
+ expect(pixel(wrap,5,0)).toEqual(skin)
+ expect(pixel(wrap,5,24)).toEqual(skin)
+})
+
+test('occluded jaw and shirt use the original top and bottom bands, never the opposite side',()=>{
+ const legacy:NeckFit={...fit,rgb:[[161,116,92],skin,[176,123,98]]}
+ const front=view(0,(_,down)=>down<78?[211,150,113]:down>126?[57,66,135]:[195,132,100],
+  {jaw:78,sy:1.5})
+ const {wrap,views}=wrapNeck(legacy,[front,view(180,()=>undefined)],skin)!
+ expect(views).toBe(1)
+ expect(pixel(wrap,0,0)).toEqual(legacy.rgb[0])
+ expect(pixel(wrap,5,0)[0]).toBeGreaterThan(190)
+ expect(pixel(wrap,11,0)).toEqual(legacy.rgb[2])
+ expect(pixel(wrap,0,24)).toEqual(legacy.rgb[0])
+ expect(pixel(wrap,11,24)).toEqual(legacy.rgb[2])
+ expect(legacy.wrap).toBeUndefined()
+})
+
+test('missing views, a jaw mask, hair, clothing or one isolated skin patch preserve the legacy fit',()=>{
+ const blocked=[view(0,()=>skin,{jaw:170}),view(180,()=>[31,20,14]),
+  view(-90,()=>[62,112,180]),view(90,()=>undefined)]
+ expect(wrapNeck(fit,[],skin)).toBeUndefined()
+ expect(wrapNeck(fit,blocked,skin)).toBeUndefined()
+ const patch=view(0,(x,down)=>Math.abs(x)<3&&Math.abs(down-104)<3?skin:undefined)
+ expect(wrapNeck(fit,[patch],skin)).toBeUndefined()
+})
+
+test('taper comes from skin on both sides at distinct heights, not a single crop or a sparse saved contour',async()=>{
+ const {neckDepthAt}=await import('./neckWrap')
+ function taper(yaw:number){
+  const v=view(yaw,()=>skin)
+  const {x,sx,y,sy,u}=v
+  v.frame.span=(_,py)=>{
+   const down=(py-y)/sy
+   const cx=x-17*sx*u.z,r=sx*Math.hypot(55*u.x,(55+(down-102)*.21)*u.z)
+   return {l:cx-r,r:cx+r,width:2*r}
+  }
+  return v
+ }
+ const a=taper(51),b=taper(-47)
+ const both=wrapNeck(fit,[a,b],skin)!
+ expect(both.depthContour).toHaveLength(3)
+ const at=(height:number)=>neckDepthAt(both.depthContour,both.depth,height)
+ expect(at(-118)-at(-86)).toBeGreaterThan(.05)
+ expect(at(-97)).toBeGreaterThan(at(-90))
+ expect(at(-108)).toBeGreaterThan(at(-97))
+ expect(wrapNeck(fit,[a,a],skin)?.depthContour).toBeUndefined()
+ expect(neckDepthAt(new Array(3),1,-119)).toBe(1)
+ expect(neckDepthAt([.98,4,1],1,-92)).toBe(1)
+})

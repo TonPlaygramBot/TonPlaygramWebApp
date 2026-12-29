@@ -2,6 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { toWorld } from '../../revolucion/cityWalk.mjs';
 import { CareerDistricts } from './CareerDistricts';
+import type { GuestContext } from './CareerMarchGuests';
 import { CareerMarch } from './careerMarch.mjs';
 import { cityEvents } from './events.mjs';
 import type { StreetSimulation, StreetIntent } from '../StreetSimulation.mjs';
@@ -15,9 +16,11 @@ const flush=()=>new Promise(r=>setTimeout(r,0));
 
 function fixture(ready=Promise.resolve(true)) {
   vi.spyOn(Date,'now').mockReturnValue(now);
-  const renderer={yaw:0,pitch:0,quality:'battery',marchPose:undefined};
+  const renderer={yaw:0,pitch:0,quality:'battery',marchPose:undefined,careerCharacterId:'turi'};
+  let guests:GuestContext;
   const update=vi.fn(), dispose=vi.fn(), enable=vi.fn(), stop=vi.fn();
   class View {
+    constructor(_scene:unknown,_camera:unknown,context:GuestContext){guests=context;}
     ready=ready;
     update=update;
     dispose=dispose;
@@ -31,9 +34,23 @@ function fixture(ready=Promise.resolve(true)) {
   }
   const load=vi.fn(async()=>({CareerMarch,CareerMarchView:View,MarchAudio:Audio}));
   const city=new CareerDistricts(renderer as unknown as Args[0],load as unknown as Args[1]);
-  return {city,load,renderer,update,dispose,enable,stop};
+  return {city,load,renderer,update,dispose,enable,stop,get guests(){return guests;}};
 }
 afterEach(()=>{vi.restoreAllMocks();});
+
+it('keeps the selected player out of the streamed protest through a district refresh',async()=>{
+  const scene=fixture();
+  scene.renderer.careerCharacterId='venue-guest-14';
+  scene.city.sync([event],at(0));
+  await flush();
+  const roster=()=>Array.from(scene.guests.roster.values()).flat(2).map(guest=>guest.id);
+  expect(roster()).toHaveLength(19);
+  expect(roster()).toContain('venue-guest-13');
+  expect(roster()).not.toContain('venue-guest-14');
+  scene.city.sync([{...event,serial:event.serial+7}],at(1));
+  expect(roster()).not.toContain('venue-guest-14');
+  scene.city.dispose();
+});
 
 it('streams once near the far end of a march, reuses the cast and releases it outside the exit band',async()=>{
   const {city,load,update,dispose,stop}=fixture();

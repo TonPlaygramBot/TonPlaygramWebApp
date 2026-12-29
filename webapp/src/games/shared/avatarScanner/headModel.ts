@@ -35,11 +35,19 @@ export async function activePersonalHead(){
   return {head,scope,outfit:saved.outfit,body:saved.body}
  }catch{return null}
 }
-export function disposeHead(root:Group,keep?:Texture){
+// On a preview switch detach Three's renderer-specific dispose listeners,
+// but keep the image data available to the next preview and GLB exporter.
+export function releasePreviewResources(root:Group,keep?:Texture){
  const mats=new Set<Material>(),textures=new Set<Texture>()
  root.traverse(n=>{if(!(n instanceof Mesh))return;n.geometry.dispose()
   for(const m of Array.isArray(n.material)?n.material:[n.material])mats.add(m)
  })
  for(const m of mats){for(const value of Object.values(m))if(value instanceof Texture&&value!==keep)textures.add(value);m.dispose()}
- for(const t of textures){if(typeof ImageBitmap!=='undefined'&&t.image instanceof ImageBitmap)t.image.close();t.dispose()}
+ for(const t of textures)t.dispose()
+ return textures
+}
+export function disposeHead(root:Group,keep?:Texture){
+ for(const t of releasePreviewResources(root,keep)){
+  if(typeof ImageBitmap!=='undefined'&&t.image instanceof ImageBitmap)t.image.close()
+ }
 }

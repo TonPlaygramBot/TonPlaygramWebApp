@@ -53,6 +53,24 @@ describe('Tirana 27 lobby', () => {
     expect(link('Play / Continue Career').closest('article').textContent).toContain('Walk into a protest');
   });
 
+  it('separates the 20 Career roles from Turi and never sends the pick to Royale', async () => {
+    await showMenu();
+    const pick=container.querySelector('.tsl-character select');
+    expect(pick.options).toHaveLength(22);
+    expect(container.querySelector('.tsl-portrait')).toBeNull();
+    expect(new Set([...pick.options].map(option=>option.textContent)).size).toBe(22);
+    act(()=>{
+      pick.value='venue-guest-4';
+      pick.dispatchEvent(new Event('change',{bubbles:true}));
+    });
+    expect(pick.selectedOptions[0].textContent).toBe('Arvina Lleshi');
+    expect(parseFloat(container.querySelector('.tsl-portrait').style.backgroundPosition)).toBeCloseTo(100*4/6);
+    click(button('Choose Battle Royale Mode'));
+    expect(link('VS AI').search).toBe('?mode=royale-local-3d');
+    click(link('Play / Continue Career'));
+    expect(container.querySelector('output').textContent).toBe('/games/tiranastreets?mode=ai&activity=street-career&character=venue-guest-4');
+  });
+
   it('enters Career without a cinematic route', async () => {
     await showMenu();
     expect(container.querySelector('video, a[href*="storyPreview"]')).toBeNull();
@@ -77,7 +95,7 @@ describe('Tirana 27 lobby', () => {
   it('opens with the mode menu and offers Turi customization without blocking navigation', async () => {
     await showMenu();
     expect(button('Start as Turi')).toBeUndefined();
-    click(button('Change player'));
+    click(button('Turi outfits'));
     click(button('Start as Turi'));
     expect(link('Play / Continue Career')).toBeDefined();
   });

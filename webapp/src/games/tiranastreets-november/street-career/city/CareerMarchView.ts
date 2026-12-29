@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { CareerMarchGuests, type GuestContext } from './CareerMarchGuests';
 import { CareerCastRoot } from './CareerCastRoot';
 import { disposeWeaponResources } from '../../weaponModelResources';
 import type { begin } from '../../revolucion/campaign.mjs';
@@ -109,10 +110,12 @@ export class CareerMarchView {
   private police?: Awaited<ReturnType<typeof loadPolice>>;
   private cast?: ReturnType<typeof createDynamicCast>;
   private readonly rigs: T.Group[] = [];
+  private readonly guests?:CareerMarchGuests;
   private standaloneMarker?: T.Object3D;
   readonly ready: Promise<boolean>;
 
-  constructor(scene: T.Scene, private readonly camera: T.PerspectiveCamera) {
+  constructor(scene: T.Scene, private readonly camera: T.PerspectiveCamera, guests?:GuestContext) {
+    if(guests)this.guests=new CareerMarchGuests(this.root,guests);
     this.root.name = 'Career · Revolucion';
     this.root.visible = false;
     this.rally.name = 'Career · rally point';
@@ -180,6 +183,7 @@ export class CareerMarchView {
     if (!march || !session || !frame) {
       this.root.visible = false;
       this.cast?.reset();
+      this.guests?.clear();
       if(this.squareDisplay){this.squareDisplay.bearer.group.visible=false;this.squareDisplay.haze.group.visible=false;}
       for (const pose of this.reporters) pose.last = -1;
       return;
@@ -273,7 +277,8 @@ export class CareerMarchView {
       solveHumanoidLimb(pose.frame,bones,'right',cam.localToWorld(this.grip.set(.085,-.082,.051)));
     }
     if (cast) {
-      cast.draw(march, eye, dt, 0, calm, look, neighbours, false, walkers);
+      this.guests?.update({index,crowd:session.crowd,x:0,y:0,z:0,yaw:0},neighbours,eye.position,elapsed,calm);
+      cast.draw(march, eye, dt, 0, calm, look, neighbours, false, walkers, this.guests?.replaced);
       if (this.standaloneMarker) this.standaloneMarker.visible = false;
       let count = 0;
       for (const rig of this.rigs) {
@@ -283,6 +288,10 @@ export class CareerMarchView {
       }
       for (const agent of cast.shadows) {
         this.shadows.setMatrixAt(count++, this.matrix.makeScale(.48,1,.61).setPosition(agent.x, .03, agent.z));
+      }
+      if(this.guests)for(const guest of this.guests.shadows){
+        if(count<this.shadows.instanceMatrix.count)
+          this.shadows.setMatrixAt(count++, this.matrix.makeScale(.48,1,.61).setPosition(guest.x,.03,guest.z));
       }
       this.shadows.count = count;
       this.shadows.instanceMatrix.needsUpdate = true;
@@ -335,6 +344,7 @@ export class CareerMarchView {
     this.pressSign.material.map?.dispose();
     this.pressSign.material.dispose();
     this.reporters.length = 0;
+    this.guests?.clear();
     this.cast?.dispose();
     this.squareDisplay?.haze.dispose();this.squareDisplay=undefined;
     this.crowd?.dispose();

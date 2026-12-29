@@ -1,4 +1,4 @@
-import {lighterPose} from '../../revolucion/festivalIgnition.mjs';
+import {marchHands} from './marchHands.mjs';
 import { startContest } from '../../revolucion/districtContest.mjs';
 import { startLight } from '../../revolucion/mistLight.mjs';
 import { DistrictFlow } from './districtFlow.mjs';
@@ -10,7 +10,6 @@ import { mediaBay } from '../../revolucion/newsroom.mjs';
 import { vanPose, custodyBayFor } from '../../revolucion/parkedVan.mjs';
 import { hasRails, slideRails } from '../../revolucion/railCollision.mjs';
 import { commandArcade, cancelArcade, kits } from '../../revolucion/arcade.mjs';
-import { arcadeGrip, inkGesture, novaFrame } from '../../revolucion/arcadeGrip.mjs';
 import { createResponse, strideScale } from '../../revolucion/playerResponse.mjs';
 import { leaveCustody } from '../../revolucion/custody.mjs';
 import { resetLiveContact } from '../../revolucion/contact.mjs';
@@ -370,16 +369,6 @@ export class CareerMarch {
         left:{right:-.095,height:1.06+lift,forward:.29},open:true};
     }
     if (!this.joined || v.guard || this.fall || this.state.session.field.player.rescue) return;
-    const kind = v.action?.kind ?? v.selected;
-    const right = arcadeGrip(v);
-    let left;
-    if (kind==='ink') left = inkGesture(v).anchor;
-    if (kind==='nova') {
-      const barrel = novaFrame(v);
-      left = {right:right.right+.32*barrel.right, height:right.height+.32*barrel.height,
-        forward:right.forward+.32*barrel.forward};
-    }
-    left=lighterPose(v.action,right,left) ?? left;
-    return {right,left,open:!!v.action?.spent && kind!=='nova' && kind!=='pad'};
+    return marchHands(v);
   }
 }

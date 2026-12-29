@@ -88,7 +88,7 @@ const actionIcons: Record<string, typeof ArrowUp> = {
   jump: ArrowUp, rest: ArrowDown, rise: ArrowUp, crouch: ArrowDown, vault: ArrowUp, interact: Hand,
   aim: Crosshair, guard: Shield, reload: RotateCw, kick: Zap, holster: Hand
 };
-export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='normal', storyPreview=false, careerAppearance=false }: { onExit: () => void; initialOperation?:string; initialDifficulty?:string; storyPreview?:boolean; careerAppearance?:boolean }) {
+export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='normal', storyPreview=false, careerAppearance=false, characterId }: { onExit: () => void; initialOperation?:string; initialDifficulty?:string; storyPreview?:boolean; careerAppearance?:boolean; characterId?:string }) {
   const root = useRef<HTMLDivElement>(null),
     runtime = useRef<StreetCareerRuntime>(),
     modal = useRef<HTMLDialogElement>(null);
@@ -169,7 +169,8 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
           },
           storyPreview,
           false,
-          careerAppearance
+          careerAppearance,
+          characterId
         );
         runtime.current = g;
         void g
@@ -225,7 +226,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
       g?.dispose();
       runtime.current = undefined;
     };
-  }, [session,initialOperation,initialDifficulty,storyPreview,careerAppearance]);
+  }, [session,initialOperation,initialDifficulty,storyPreview,careerAppearance,characterId]);
   useEffect(() => {
     const d = modal.current;
     if (panel && d && !d.open) d.showModal();

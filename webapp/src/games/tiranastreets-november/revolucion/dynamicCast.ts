@@ -627,7 +627,8 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
 
   function draw(march: March, camera: THREE.PerspectiveCamera, dt: number, floor: number, calm: boolean, target?: THREE.Vector3,
                 neighbours: readonly District[] = [], travelling = false,
-                walkers:readonly {x:number;y:number;z:number;yaw:number;speed:number;age:number;pose:Agent;arrived?:boolean}[] = []) {
+                walkers:readonly {x:number;y:number;z:number;yaw:number;speed:number;age:number;pose:Agent;arrived?:boolean}[] = [],
+                replacements?:ReadonlySet<CrowdAgent>) {
     const s = march.session;
     const near = travelling ? neighbours[0] : undefined;
     const live: Agent[] | undefined = travelling ? near?.crowd.agents : s?.crowd.agents;
@@ -672,7 +673,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
     for (const a of live ?? []) {
       const pose = poses[a.id];
       pose.selected = false;
-      if (a.hidden || a.visible===false) continue;
+      if (a.hidden || a.visible===false || replacements?.has(a)) continue;
       const onCot=a.rescue==='loading' && cot?.carrying && field?.ambulance.patient===a.id;
       pose.x = onCot ? cot.x : near ? near.x + cos*a.x + sin*a.z : a.x;
       pose.z = onCot ? cot.z : near ? near.z - sin*a.x + cos*a.z : a.z;
@@ -1017,7 +1018,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       const c = Math.cos(street.yaw), sn = Math.sin(street.yaw);
       for (const a of street.crowd.agents as Agent[]) {
         if (!remaining) break;
-        if (a.hidden || a.visible===false) continue;
+        if (a.hidden || a.visible===false || replacements?.has(a)) continue;
         const x = street.x + c*a.x + sn*a.z, z = street.z - sn*a.x + c*a.z;
         bounds.center.set(x,street.y+1.13,z);
         if (target && !frustum.intersectsSphere(bounds)) continue;

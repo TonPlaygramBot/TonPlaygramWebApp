@@ -46,3 +46,15 @@
 .tpg-studio input[type=color]{height:44px;width:100%;background:#0d1a2b}
 .tpg-studio-consent input{width:18px;height:18px;flex-shrink:0;accent-color:#c6ef57}
 .tpg-studio [role=status]{font-size:13px;color:#d1e7fa;overflow-wrap:anywhere}
+.tpg-head-map{width:100%;height:min(44vh,410px);border-radius:14px;overflow:hidden;background:#182838}
+.tpg-head-map canvas{display:block;width:100%;height:100%;touch-action:none}
+.tpg-map-tools{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+.tpg-map-tools button{padding:6px 0;font-size:13px}
+.tpg-map-tools button[aria-pressed=true]{background:#d8fb50;color:#102030}
+.tpg-map-angles button{min-width:0;line-height:1.2;font-size:12px}
+.tpg-map-angles button span{font-variant-numeric:tabular-nums;opacity:.85}
+.tpg-map-angles [data-retake]{position:relative}
+.tpg-map-angles [data-retake]::after{content:'!';position:absolute;right:-2px;top:-5px;line-height:16px;width:16px;background:#ffd68a;color:#122236;border-radius:50%}
+.tpg-map-check{padding:8px 10px;background:#0d1a2b;border-radius:10px;color:#bbe5ec;font-size:12px}
+.tpg-map-check strong{color:white}
+.tpg-map-retake{margin-top:4px;color:#ffd68a}

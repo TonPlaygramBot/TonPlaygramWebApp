@@ -1,0 +1,131 @@
+import {useEffect,useMemo,useRef,useState} from 'react'
+import {ACESFilmicToneMapping, DoubleSide, MeshBasicMaterial, MeshStandardMaterial, WebGLRenderer, type Group} from 'three'
+import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js'
+import {releasePreviewResources} from './headModel'
+import {headScene} from './headViews'
+import {directions,readDirections,type Direction} from './inspectionCamera'
+import type {CaptureReview} from './captureReview'
+
+const modes=['Photo','Shape','Mesh'] as const
+type Mode=typeof modes[number]
+
+// Mount instead of PlayerPreview until try-on. The model's geometry and maps
+// still belong to the studio. Only the collar and inspection materials are ours.
+export default function HeadInspector({head,capture}:{head:Group,capture?:CaptureReview}){
+ const mount=useRef<HTMLDivElement>(null)
+ const [mode,setMode]=useState<Mode>('Photo')
+ const [failed,setFailed]=useState(false)
+ const photos=useMemo(()=>readDirections(head),[head])
+ const [angle,setAngle]=useState<Direction|null>('Front')
+ const check=angle&&capture?.[angle]
+ const api=useRef<{view:(v:Direction)=>void;show:(m:Mode)=>void}|null>(null)
+ useEffect(()=>{
+  const node=mount.current
+  if(!node)return
+  setFailed(false)
+  const stage=headScene(head)
+  if(!stage){setFailed(true);return}
+  const {camera,scene}=stage
+  let half=stage.half
+  setAngle('Front')
+  let renderer:WebGLRenderer
+  try{renderer=new WebGLRenderer({antialias:true})}
+  catch{stage.dispose();setFailed(true);return}
+  const canvas=renderer.domElement
+  canvas.setAttribute('aria-label','Rotatable 3D head')
+  renderer.toneMapping=ACESFilmicToneMapping
+  renderer.toneMappingExposure=1.2
+  renderer.setPixelRatio(Math.min(1.5,window.devicePixelRatio||1))
+  node.appendChild(canvas)
+  const controls=new OrbitControls(camera,canvas)
+  controls.enablePan=false
+  controls.minZoom=.75
+  controls.maxZoom=3
+  const shape=new MeshStandardMaterial({color:0xd5c6ae,roughness:.86,side:DoubleSide})
+  const solid=new MeshStandardMaterial({color:0x296475,roughness:.92,side:DoubleSide,
+   polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1})
+  const mesh=new MeshBasicMaterial({color:0x91f6dc,wireframe:true,transparent:true,opacity:.38})
+  let active:Mode='Photo'
+  const draw=()=>{
+   // Write the visible surface depth first so rear triangles do not show
+   // through the face. This second pass is only used for mesh inspection.
+   scene.overrideMaterial=active==='Mesh'?solid:active==='Shape'?shape:null
+   renderer.render(scene,camera)
+   if(active==='Mesh'){
+    scene.overrideMaterial=mesh
+    renderer.autoClear=false
+    try{renderer.render(scene,camera)}finally{renderer.autoClear=true}
+   }
+  }
+  // No tick or damping loop. Input, resizing or changing the view redraws once.
+  const resize=()=>{
+   const w=node.clientWidth,h=node.clientHeight
+   if(!w||!h)return
+   camera.right=half*Math.max(1,w/h);camera.left=-camera.right
+   camera.top=half*Math.max(1,h/w);camera.bottom=-camera.top
+   camera.updateProjectionMatrix()
+   renderer.setSize(w,h,false)
+   draw()
+  }
+  const observer=typeof ResizeObserver==='undefined'?null:new ResizeObserver(resize)
+  if(observer)observer.observe(node)
+  else window.addEventListener('resize',resize)
+  resize()
+  const orbit=()=>setAngle(null)
+  controls.addEventListener('start',orbit)
+  controls.addEventListener('change',draw)
+  canvas.addEventListener('webglcontextrestored',resize)
+  api.current={
+   view:v=>{
+    controls.removeEventListener('change',draw)
+    controls.reset()
+    controls.addEventListener('change',draw)
+    half=stage.frame(v)
+    setAngle(v)
+    resize()
+   },
+   show:m=>{
+    active=m
+    draw()
+   }
+  }
+  return()=>{
+   api.current=null
+   observer?.disconnect()
+   window.removeEventListener('resize',resize)
+   controls.removeEventListener('start',orbit)
+   controls.removeEventListener('change',draw)
+   canvas.removeEventListener('webglcontextrestored',resize)
+   controls.dispose()
+   stage.dispose()
+   releasePreviewResources(head)
+   shape.dispose();solid.dispose();mesh.dispose()
+   renderer.dispose();renderer.forceContextLoss()
+   canvas.remove()
+  }
+ },[head])
+ useEffect(()=>{api.current?.show(mode)},[head,mode])
+ return <>
+  <div className="tpg-map-tools" role="group" aria-label="Head map display">
+   {modes.map(m=><button key={m} disabled={failed} aria-pressed={mode===m} onClick={()=>setMode(m)}>{m}</button>)}
+   <button disabled={failed} onClick={()=>api.current?.view('Front')}>Reset</button>
+  </div>
+  <div ref={mount} className="tpg-head-map" hidden={failed}/>
+  {!failed&&<div className="tpg-map-tools tpg-map-angles" role="group" aria-label="Head angle">
+   {directions.map(view=>{
+    const shot=view==='Left'||view==='Right'?photos[view]:undefined
+    const retake=capture?.[view].retake
+    return <button key={view} aria-label={view} aria-pressed={angle===view} onClick={()=>api.current?.view(view)}
+     data-retake={retake?true:undefined} aria-description={retake?'Retake suggested':undefined}>
+     {view}{shot&&<span> {shot.degrees}°</span>}
+    </button>
+   })}
+  </div>}
+  {!failed&&check&&<div className="tpg-map-check" aria-live="polite">
+   <strong>{angle} · {check.source}</strong>
+   <div>{check.detail}</div>
+   {check.retake&&<div className="tpg-map-retake">Retake suggested. {check.retake}</div>}
+  </div>}
+  <small>{failed?'Head viewer unavailable. You can still try the body preview.':'Drag to rotate · Pinch to zoom. Hidden areas are estimated.'}</small>
+ </>
+}

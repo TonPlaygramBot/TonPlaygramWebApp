@@ -1,13 +1,19 @@
+import {scanEars} from './earFit'
 import {Matrix3,Vector3,MathUtils} from 'three'
 import {makeSurface,oval,type Point,type Surface} from './portrait'
 import topology from './topology'
-import {scanOutline} from './outline'
+import {mapHead} from './headVolume'
+import {scanOutline,type Outline} from './outline'
 import {neutralPose} from './neutralPose'
 import {blendViews,fitRear} from './blendViews'
+import {profileRotation,type PhotoRotations} from './inspectionCamera'
 export type Photo={image:HTMLCanvasElement,points:Point[],index:number}
-export type ScanSummary={angles:number[],pixels:number[],blend:{left:number,right:number},depthChange:number,rear?:boolean}
+export type ScanSummary={
+ angles:number[],pixels:number[],blend:{left:number,right:number},depthChange:number,rear?:boolean,rotations?:PhotoRotations
+ indices?:number[],neckViews?:Record<'front'|'left'|'right'|'rear',boolean>
+}
 export type MultiSurface=Surface & {scan?:ScanSummary}
-const {clamp,radToDeg}=MathUtils
+const {clamp,radToDeg,smoothstep,lerp}=MathUtils
 const template=topology.base.map(([x,y,z])=>new Vector3(x*10,(y-2.66)*10,(z+2.43)*10))
 const neighbors=Array.from({length:468},()=>new Set<number>())
 for(let t=0;t<topology.faces.length;t+=3){
@@ -88,6 +94,7 @@ export function measure(input:Photo){
  return {...input,observations,yaw,camera,pixels:Math.round(size)}
 }
 export type Measured=ReturnType<typeof measure>
+export type Calibrated=Measured & {direction:'front'|'left'|'right'}
 export function classify(pictures:Photo[]){
  if(pictures.length!==3)throw Error('Use one front portrait, or a front portrait with both side views.')
  const sorted=pictures.map(measure).sort((a,b)=>a.yaw-b.yaw)
@@ -114,67 +121,143 @@ function normals(shape:Vector3[]){
 }
 // Estimate depth by triangulating the corresponding visible vertices in the
 // two registered side views. The frontal UVs and silhouette are kept stable.
-export function refineDepth(shape:Vector3[],sides:Measured[]){
- const start=shape.map(p=>p.clone())
- const normal=normals(start)
- const cams=sides.map(v=>fitCamera(start,v.observations))
+export function refineDepth(shape:Vector3[],sides:Measured[],registration?:Map<Measured,Pose>){
+ const normal=normals(shape)
+ let cams=sides.map(v=>fitCamera(shape,v.observations))
  for(let j=0;j<2;j++){
   if(cams[j].error>11||Math.abs(cams[j].yaw)<14||cams[j].yaw*sides[j].yaw<=0)
    throw Error('View '+(sides[j].index+1)+' does not align with the front. Keep the same expression and turn about 35°.')
  }
- let delta=shape.map((p,i)=>{
-  // Regularized least squares in object space. Ignore the far silhouette.
-  let top=0,bottom=.125
-  for(let j=0;j<2;j++){
-   const cam=cams[j],incidence=normal[i].dot(cam.w)
-   const vis=clamp((incidence-.02)/.58,0,1)
-   const measured=sides[j].observations[i]
-   const res=sub(measured,project(cam,p)).divideScalar(cam.s)
-   const weight=vis*Math.min(1,5/Math.max(res.length(),.001))
-   const a=cam.u.z,b=cam.v.z
-   top+=weight*(a*res.x+b*res.y)
-   bottom+=weight*(a*a+b*b)
-  }
-  const amount=rim.has(i)?.42:1
-  return clamp(top/bottom,-10,10)*amount
- })
- // Regularize displacements on the graph, retaining measured eye, nose and lip detail.
- const raw=delta.slice()
- for(let iteration=0;iteration<5;iteration++)delta=delta.map((d,i)=>{
-  let average=0
-  for(const n of neighbors[i])average+=delta[n]
-  const a=anchors.has(i)?.44:.66
-  return raw[i]*(1-a)+a*average/Math.max(1,neighbors[i].size)
- })
+ // The first pose can absorb part of a broad cheek or jaw displacement.
+ // Refit once after triangulation. Both passes solve from the same front
+ // shape so their priors and depth bounds never accumulate.
+ let delta=shape.map(()=>0)
+ for(let pass=0;pass<2;pass++){
+  const next=depthOffsets(shape,sides,cams,normal,pass)
+  const trial=shape.map((p,i)=>p.clone().setZ(p.z+next[i]))
+  let fitted:Pose[]
+  try{fitted=sides.map(v=>fitCamera(trial,v.observations))}
+  catch{break} // Keep the last valid shape when the pose becomes unstable.
+  if(fitted.some((v,j)=>v.error>cams[j].error||v.yaw*cams[j].yaw<=0||Math.abs(v.yaw)<14))break
+  delta=next
+  cams=fitted
+  // Register the outline, ears and neck with the coarse fit. Local relief
+  // at the face rim must not move those independently observed silhouettes.
+  if(!pass&&registration)sides.forEach((v,j)=>registration.set(v,fitted[j]))
+ }
  for(let i=0;i<shape.length;i++)shape[i].z+=delta[i]
  return Math.sqrt(delta.reduce((a,b)=>a+b*b,0)/delta.length)
+}
+
+function depthOffsets(start:Vector3[],sides:Measured[],cams:Pose[],normal:Vector3[],pass:number){
+ const evidence=start.map((p,i)=>{
+  let top=0,bottom=0,profile=0,firstDepth=0,chin=0
+  for(let j=0;j<2;j++){
+   const cam=cams[j],incidence=normal[i].dot(cam.w)
+   if(incidence<=.02){chin=0;continue}
+   const res=sub(sides[j].observations[i],project(cam,p)).divideScalar(cam.s)
+   const a=cam.u.z,b=cam.v.z
+   // A change in depth can only move this point parallel to (a,b).
+   // Disagreement across that axis indicates landmark drift or expression.
+   const across=Math.abs(b*res.x-a*res.y)/Math.hypot(a,b)
+   const support=clamp((incidence-.02)/.58,0,1)*(1-smoothstep(across,2,8))
+    *(1-smoothstep(res.length(),9,18))
+   // Under the mouth both views can see the chin. Require agreement
+   // on depth and a small error perpendicular to the projected depth.
+   const along=a*res.x+b*res.y,power=a*a+b*b,depth=along/power
+   if(!j){
+    firstDepth=depth
+    chin=support*smoothstep(-p.y,78,98)
+   }else chin*=support*(1-smoothstep(Math.abs(depth-firstDepth),2,6))
+   const weight=support*Math.min(1,5/Math.max(res.length(),.001))
+   top+=weight*along
+   bottom+=weight*power
+   // Let only the near camera strengthen an individual temple, cheek or
+   // jaw measurement. Leave the eyes and central features at prior strength.
+   profile=Math.max(profile,support*smoothstep(Math.sign(p.x)*cam.w.x,.22,.5)*smoothstep(Math.abs(p.x),36,61))
+  }
+  profile=Math.max(profile,chin)
+  const prior=lerp(.125,.032,profile)
+  const amount=rim.has(i)?lerp(.42,.95,profile):1
+  const bound=pass?lerp(10,14,profile):10
+  const raw=clamp(top/(bottom+prior),-bound,bound)*amount
+  const smooth=lerp(anchors.has(i)?.44:.66,.34,profile)
+  return {raw,smooth}
+ })
+ // A spurious rim detection can line up with the depth axis. Only
+ // trust large displacements if at least one adjacent vertex agrees.
+ const supported=evidence.map(({raw},i)=>{
+  let match=0
+  for(const j of neighbors[i])match=Math.max(match,evidence[j].raw*Math.sign(raw))
+  return raw*(1-smoothstep(Math.abs(raw)-2*match,2,5))
+ })
+ // Regularize displacements on the graph, retaining measured eye, nose and lip detail.
+ let delta=supported
+ for(let iteration=0;iteration<5;iteration++)delta=evidence.map(({smooth},i)=>{
+  let average=0
+  for(const n of neighbors[i])average+=delta[n]
+  return lerp(supported[i],average/Math.max(1,neighbors[i].size),smooth)
+ })
+ return delta
 }
 export function reconstruct(pictures:Photo[],progress:(value:string)=>void=()=>{},rear?:HTMLCanvasElement):MultiSurface{
  const triple=pictures.length===1?undefined:classify(pictures)
  const front=triple?.front??measure(pictures[0])
  if(Math.abs(front.yaw)>12)throw Error('Look straight at the camera for the front view.')
  const aligned=neutralPose(front.points,front.image.width,front.image.height,front.camera)
- const s:MultiSurface=makeSurface(front.image,front.points,aligned)
+ const s:MultiSurface=makeSurface(front.image,front.points,aligned,!!triple)
  try{
+  const registration=new Map<Measured,Pose>()
   if(triple){
    const {left,right}=triple
-   const depthChange=refineDepth(s.points,[left,right])
-   progress('Blending details from all three face views…')
-   const blend=blendViews(s,front.points,[left,right])
-   if(!(blend.left>.001&&blend.right>.001))throw Error('One side is too hard to see. Turn about 35° and keep both eyes visible.')
-   s.scan={angles:[left,front,right].map(i=>Math.round(i.yaw)),pixels:[left.pixels,front.pixels,right.pixels],blend,depthChange}
+   const depthChange=refineDepth(s.points,[left,right],registration)
+   s.scan={angles:[left,front,right].map(i=>Math.round(i.yaw)),pixels:[left.pixels,front.pixels,right.pixels],blend:{left:0,right:0},depthChange}
   }else{
    progress('Estimating profiles from the front portrait…')
    // No invented camera observations or triangulation from duplicate views.
    s.scan={angles:[Math.round(front.yaw)],pixels:[front.pixels],blend:{left:0,right:0},depthChange:0}
   }
+  // Keep the input panel numbers alongside the sorted poses. These transient
+  // diagnostics never enter the saved neck fit or head metadata.
+  s.scan.indices=triple?[triple.left.index,front.index,triple.right.index]:[front.index]
+  s.scan.neckViews={front:false,left:false,right:false,rear:false}
   if(rear){
    progress('Fitting the back of the head…')
    s.rear=fitRear(rear)
    s.scan.rear=true
   }
   progress('Checking the hairline and neck…')
-  Object.assign(s,scanOutline(front,s.skin,rear,triple))
+  s.ears=scanEars(front,s.skin,triple)
+  const frames=new Map<HTMLCanvasElement,Outline>()
+  Object.assign(s,scanOutline(front,s.skin,rear,triple,frames,s.rear?.registration))
+  if(triple){
+   const {left,right}=triple
+   progress('Blending details from all three face views…')
+   const blend=blendViews(s,front.points,[left,right],frames)
+   if(!(blend.left>.001&&blend.right>.001))throw Error('One side is too hard to see. Turn about 35° and keep both eyes visible.')
+   s.scan.blend=blend
+  }
+  const fitOutline=s.crown||s.rear||s.neck
+  if(fitOutline||triple){
+   if(fitOutline)progress('Mapping the shape and texture of your head…')
+   const views=triple?[front,triple.left,triple.right]:[front]
+   const calibrated:Calibrated[]=[]
+   let reference=front.camera
+   for(const view of views){
+    // Refit to the assembled face. Even without a usable hair silhouette,
+    // both photographed directions are still available for inspection.
+    let camera:Pose|undefined
+    try{camera=registration.get(view)??fitCamera(s.points,view.observations)}catch{ /* keep the validated input pose */ }
+    if(camera)calibrated.push({...view,camera,direction:view===front?'front':view===triple?.left?'left':'right'})
+    if(view===front&&camera&&camera.error<=11)reference=camera
+    if(triple&&view!==front){
+     const pose=camera&&camera.yaw*view.yaw>0&&camera.error<=11?camera:view.camera
+     const rotations:PhotoRotations=s.scan.rotations??={}
+     rotations[view===triple.left?'Left':'Right']=profileRotation(pose,reference,view.camera,front.camera)
+    }
+   }
+   if(fitOutline)s.shell=mapHead(s,calibrated,frames,rear)
+  }
   return s
  }catch(error){s.face.dispose();throw error}
 }

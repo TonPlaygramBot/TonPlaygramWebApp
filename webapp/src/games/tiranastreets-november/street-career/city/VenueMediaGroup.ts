@@ -1,15 +1,14 @@
 import * as T from 'three';
+import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {clone} from 'three/examples/jsm/utils/SkeletonUtils.js';
 import {humanoidBones,normalizePlayableHuman,solveHumanoidLimb} from '../humanoidRig.mjs';
 import {humanoidPalmPoint,solveHumanoidGrip} from '../humanoidHands.mjs';
 
-type Point={x:number;y:number;z:number};
-const roles=[
-  {name:'Ergi Qoku',height:1.90,citizen:0,dx:-1.22,dz:.24,yaw:.67},
-  {name:'Norest Reka',height:1.75,citizen:1,dx:1.22,dz:.23,yaw:-.67},
-  {name:'Turi Media',height:1.78,citizen:3,dx:-.34,dz:1.48,yaw:2.86}
-] as const;
+import {styleBeard} from './MarchWardrobe';
+import {venueMediaRoles} from './marchRoles.mjs';
+export {venueMediaRoles};
 
+type Point={x:number;y:number;z:number};
 // Original blue-and-white supporter patch. No club artwork or photo texture.
 function patch(media:boolean) {
   const canvas=document.createElement('canvas');
@@ -50,11 +49,15 @@ function streetJacket(original:T.BufferGeometry,padded:boolean) {
   for(let i=0;i<pos.count;i++){
     const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i);
     const hem=y<1.045 ? 1.045+(y-1.045)*.16 : y;
-    const body=(1-T.MathUtils.smoothstep(Math.abs(x),.16,.245))*
-      (1-T.MathUtils.smoothstep(hem,1.23,1.5));
+    // Broaden the chest and waist, adding most of the depth in front.
+    // Taper into the shoulders and keep the cuffs and neckline at bind size.
+    const smooth=T.MathUtils.smoothstep;
+    const body=padded ? (1-smooth(Math.abs(x),.165,.39))*(1-smooth(hem,1.40,1.595)) : 0;
+    const abdomen=Math.exp(-((hem-1.16)**2)/.028);
     const rib=padded ? Math.cos(68*hem) : 0;
-    const pad=padded ? body*(.12-.028*rib) : 0;
-    pos.setXYZ(i,x*(1+pad),hem,z*(1+pad*1.35));
+    const width=body*(.21+.145*abdomen-.019*rib);
+    const depth=body*(.15+.12*abdomen+.23*abdomen*smooth(z,-.04,.13)-.022*rib);
+    pos.setXYZ(i,x*(1+width),hem,z*(1+depth));
     const shade=(hem<1 || Math.abs(x)>.375 && y<1.13) ? .42 : .91-.08*rib;
     tint.setXYZ(i,shade,shade,shade);
   }
@@ -67,18 +70,21 @@ function streetJacket(original:T.BufferGeometry,padded:boolean) {
 
 // Borrow only regular, already licensed city rigs. The appearance and
 // props live on private bones. Never change a shared NPC texture or Turi.
-export function fitCompanion(source:T.Object3D,index:number) {
-  const role=roles[index], model=clone(source);
+export function fitCompanion(source:T.Object3D,index:number,handheld=true) {
+  const role=venueMediaRoles[index], model=clone(source);
   const root=normalizePlayableHuman(model,role.height);
   root.name=role.name;
   const bones=humanoidBones(model), head=bones.get('head')!;
   const owned=new Set<T.Material>(), props=new Set<T.BufferGeometry>();
   const norest=index===1, media=index===2;
+  const scalp=new T.Box3();
   if(norest) root.children[0].scale.multiply(new T.Vector3(1.18,1,1.26));
   root.updateMatrixWorld(true);
   model.traverse(node=>{
     if(!(node instanceof T.Mesh)||Array.isArray(node.material))return;
-    if(node instanceof T.SkinnedMesh && node.name.includes('Wolf3D_Head')){
+    if(norest && node instanceof T.SkinnedMesh && node.name.includes('Beard')){
+      styleBeard(node,owned,props);
+    }else if(node instanceof T.SkinnedMesh && node.name.includes('Wolf3D_Head')){
       // Tint the actual skin at the jaw and temples, with no separate
       // shell intersecting the ears, eyes or mouth as the head turns.
       const g=node.geometry.clone(),count=g.attributes.position.count;
@@ -87,6 +93,7 @@ export function fitCompanion(source:T.Object3D,index:number) {
       for(let i=0;i<count;i++){
         node.getVertexPosition(i,pos).applyMatrix4(node.matrixWorld);
         const h=role.height-pos.y,w=Math.abs(pos.x);
+        if(norest&&h<.075)scalp.expandByPoint(pos);
         const hairline=.038+.09*(1-smooth(pos.z,-.045,.06));
         const hair=1-smooth(h,hairline,hairline+.035);
         const jaw=norest?smooth(h+.48*w,.19,.211)*smooth(pos.z,-.072,.02):0;
@@ -95,8 +102,19 @@ export function fitCompanion(source:T.Object3D,index:number) {
       }
       g.setAttribute('color',tint);node.geometry=g;props.add(g);
       node.material=node.material.clone();node.material.vertexColors=true;owned.add(node.material);
+      if(norest)styleBeard(node,owned,props);
     }else if(node.name.includes('Outfit_Top')||node.name.includes('Outfit_Bottom')){
       node.material=node.material.clone();
+      if(norest&&node.name.includes('Outfit_Bottom')){
+        // Carry the added waist volume into the seat without scaling the boots.
+        const g=node.geometry.clone(),p=g.attributes.position;
+        for(let i=0;i<p.count;i++){
+          const hips=T.MathUtils.smoothstep(p.getY(i),.55,1.04);
+          p.setXYZ(i,p.getX(i)*(1+.19*hips),p.getY(i),p.getZ(i)*(1+.18*hips));
+        }
+        g.computeVertexNormals();g.computeBoundingBox();g.computeBoundingSphere();
+        node.geometry=g;props.add(g);
+      }
       if(node.name.includes('Outfit_Top')){
         const jacket=streetJacket(node.geometry,norest);
         if(jacket){
@@ -118,14 +136,51 @@ export function fitCompanion(source:T.Object3D,index:number) {
   const v=(x:number,y:number,z:number)=>new T.Vector3(x,y,z);
   const dark=new T.MeshStandardMaterial({color:0x142134,roughness:.77});
   owned.add(dark);
-  const point=head.getWorldPosition(new T.Vector3());
   if(norest){
-    const dome=new T.SphereGeometry(.119,24,10,0,Math.PI*2,0,Math.PI*.515);
-    dome.scale(1,.86,1.25);
-    prop(head,'Baseball cap',dome,dark,v(point.x,role.height-.065,point.z+.032));
-    const peak=new T.SphereGeometry(.118,20,7);
-    peak.scale(1,.053,.86);
-    prop(head,'Peak',peak,dark,v(point.x,role.height-.066,point.z+.158));
+    // Fit both pieces to the same measured scalp and head bone, in both
+    // the venue and the marching rig. The raised visor clears the eyes.
+    const center=scalp.getCenter(new T.Vector3()),size=scalp.getSize(new T.Vector3());
+    const rx=Math.max(.101,size.x*.55),rz=Math.max(.131,size.z*.55);
+    const base=v(center.x,role.height-.071,center.z);
+    const crown=new T.SphereGeometry(1,48,12,0,Math.PI*2,0,Math.PI/2);
+    const pos=crown.attributes.position;
+    const colors=new T.BufferAttribute(new Float32Array(pos.count*3),3);
+    const navy=new T.Color(0x102440),blue=new T.Color(0x185399),stitch=new T.Color(0x4777ad);
+    for(let i=0;i<pos.count;i++){
+      const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i);
+      const seam=(i%49)%8===0;
+      const radius=1+.105*y+(seam?.009:0);
+      pos.setXYZ(i,rx*x*radius,.091*y,rz*z*radius);
+      const color=seam?stitch:z>Math.abs(x)*.56?blue:navy;
+      colors.setXYZ(i,color.r,color.g,color.b);
+    }
+    crown.setAttribute('color',colors);crown.computeVertexNormals();
+    // The embroidered T follows the front panel, with a button on top.
+    const button=new T.SphereGeometry(.009,10,6).translate(0,.091,0);
+    const bar=new T.BoxGeometry(.044,.008,.004).translate(0,.058,0);
+    const stem=new T.BoxGeometry(.009,.035,.004).translate(0,.037,0);
+    for(const piece of [button,bar,stem]){
+      const vertices=piece.attributes.position;
+      const tint=new T.BufferAttribute(new Float32Array(vertices.count*3),3);
+      for(let i=0;i<vertices.count;i++){
+        const x=vertices.getX(i),y=vertices.getY(i)/.091,r=1+.105*y;
+        if(piece!==button)vertices.setZ(i,vertices.getZ(i)+.002+rz*Math.sqrt((1-y*y)*r*r-(x/rx)**2));
+        const c=piece===button?navy:new T.Color(0xf6f8ff);
+        tint.setXYZ(i,c.r,c.g,c.b);
+      }
+      piece.setAttribute('color',tint);piece.computeVertexNormals();
+    }
+    const panels=mergeGeometries([crown,button,bar,stem]);
+    prop(head,'Baseball cap',panels,new T.MeshStandardMaterial({vertexColors:true,roughness:.84,side:T.DoubleSide}),base);
+    const peak=new T.BoxGeometry(.202,.006,.117,24,1,6);
+    const edge=peak.attributes.position;
+    for(let i=0;i<edge.count;i++){
+      const x=edge.getX(i)/.101,t=edge.getZ(i)/.117+.5;
+      edge.setXYZ(i,.101*x*(1-.06*t*t),edge.getY(i)+.007-.017*x*x-.011*t,
+        rz-.035+.117*t-.035*x*x-.009*t*x**6);
+    }
+    peak.computeVertexNormals();
+    prop(head,'Peak',peak,dark,base);
   }
   const map=index?patch(media):undefined;
   if(map){
@@ -133,13 +188,17 @@ export function fitCompanion(source:T.Object3D,index:number) {
     if(!media)g.rotateY(Math.PI);
     prop(bones.get('spine2')??bones.get('spine1')!,'Jacket badge',g,
       new T.MeshStandardMaterial({map,alphaTest:.45,roughness:.8}),
-      v(0,role.height*.747,media ? .146:-.224));
+      v(0,role.height*.747,media ? .146:-.223));
   }
-  solveHumanoidLimb(root,bones,'left',v(.29,role.height*.5,.09));
-  solveHumanoidLimb(root,bones,'right',index?v(-.31,1.19,.38):v(-.28,.94,.13));
-  if(index){
+  // A playable character keeps the original bind pose for the player's
+  // animation rig. Only a companion should carry a permanently fitted phone.
+  if(handheld){
+    solveHumanoidLimb(root,bones,'left',v(.29,role.height*.5,.09));
+    solveHumanoidLimb(root,bones,'right',index?v(-.31,norest?1.12:1.19,.38):v(-.28,.94,.13));
+  }
+  if(index && handheld){
     const hand=bones.get('righthand')!;
-    solveHumanoidGrip(root,bones,'right',v(-.31,1.17,.4),v(0,.32,1),v(1,0,0),1);
+    solveHumanoidGrip(root,bones,'right',v(-.31,norest?1.10:1.17,.4),v(0,.32,1),v(1,0,0),1);
     const grip=humanoidPalmPoint(bones,'right');
     const length=norest ? .59:.13,axis=v(.12,.79,.61).normalize();
     const shaft=new T.CylinderGeometry(.009,.014,length+.09,10);
@@ -151,7 +210,7 @@ export function fitCompanion(source:T.Object3D,index:number) {
       phone.clone().add(v(0,0,-.009)));
   }
   const rest=head.quaternion.clone();
-  return {root,update(time:number,calm:boolean){
+  return {root,owned,props,update(time:number,calm:boolean){
     head.quaternion.copy(rest);
     if(!calm)head.rotateY(.072*Math.sin(time*.72+index*2.1));
   },dispose(){
@@ -171,7 +230,7 @@ export class VenueMediaGroup {
     if(!anchor||this.failed)return;
     const visiting=time%70>=44 && time%70<62;
     for(let i=0;i<(visiting?3:2);i++){
-      const role=roles[i],x=anchor.x+role.dx,z=anchor.z+role.dz;
+      const role=venueMediaRoles[i],x=anchor.x+role.dx,z=anchor.z+role.dz;
       const y=floor(x,z);
       if(y===null||!Number.isFinite(y)||Math.abs(y-anchor.y)>.32){
         if(i<2)return;

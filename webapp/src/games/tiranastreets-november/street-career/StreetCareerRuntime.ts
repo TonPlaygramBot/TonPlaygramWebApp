@@ -259,7 +259,8 @@ export class StreetCareerRuntime {
     private openPanel: (panel: 'journal' | 'arsenal' | 'economy') => void = () => {},
     private storyPreview = false,
     private royalePreview = false,
-    careerAppearance = false
+    careerAppearance = false,
+    characterId?:string
   ) {
     this.state=createState([{id:'local',name:'You'}],FREE_ROAM.id,royalePreview?'royale-local-3d':'solo');
     this.radio = new VehicleRadio(royalePreview?undefined:storage);
@@ -275,6 +276,7 @@ export class StreetCareerRuntime {
     this.audio.enabled = this.settings.volume > 0;
     const careerDetail = careerAppearance && !storyPreview && !royalePreview;
     this.renderer = new StreetRenderer(root, {careerDetail});
+    if (careerDetail && characterId) this.renderer.selectCareerCharacter(characterId);
     if (careerDetail) {
       const trip = this.s65Trip = new S65Trip();
       this.renderer.driverInterior.mountS65Display = cabin => mountS65Display(cabin, () => ({

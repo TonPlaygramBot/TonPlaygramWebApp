@@ -1,15 +1,26 @@
 import {useEffect,useId,useState} from 'react';
+import {careerCharacter,careerCharacters} from '../../games/tiranastreets-november/street-career/careerCast';
 import {PlayerPicker} from '../../games/tiranastreets-november/PlayerPicker';
-import {Link} from 'react-router-dom';
+import {Link,useLocation} from 'react-router-dom';
 import '../../games/tirana-street-detail/lobby.css';
 import {canWarmCareer} from '../../games/blackwater-november/careerWarmupPolicy.mjs';
 import {loadStreetCareer} from '../../games/blackwater-november/streetCareerEntry';
 import {ROYALE_VS_AI_URL,royaleVsAiEnabled} from '../../games/tiranastreets-november/battle-royale/royaleBetaEntry.mjs';
 const royaleVsAi = royaleVsAiEnabled(import.meta.env);
+
+// One local 7 × 3 strip rendered from the fitted Career GLBs. Index by ID
+// so regrouping the visiting pairs never swaps their pictures in the lobby.
+const portraits = ['turi', ...Array.from({length:16}, (_,i)=>`venue-guest-${i+1}`),
+  'media-ergi','media-norest','media-turi','media-ali'];
+
 export default function TiranaStreetsLobby(){
   const [playerReady,setPlayerReady]=useState(true);
   const [showRoyaleModes,setShowRoyaleModes]=useState(false);
   const royaleModesId=useId();
+  const previous=useLocation().state?.careerCharacter;
+  const [character,setCharacter]=useState(()=>careerCharacter(previous)?.id??'');
+  const portrait=portraits.indexOf(character);
+  const careerPath='/games/tiranastreets?mode=ai&activity=street-career';
   useEffect(()=>{
     if(!playerReady||!canWarmCareer(navigator.connection,document.visibilityState))return;
     let cancelled=false;
@@ -24,18 +35,27 @@ export default function TiranaStreetsLobby(){
       if(idle)window.cancelIdleCallback(ticket);else window.clearTimeout(ticket);
     };
   },[playerReady]);
-  if(!playerReady)return <PlayerPicker onStart={()=>setPlayerReady(true)} onBack={()=>setPlayerReady(true)}/>;
+  if(!playerReady)return <PlayerPicker onStart={()=>{setCharacter('turi');setPlayerReady(true);}} onBack={()=>setPlayerReady(true)}/>;
   return <main className="tsl-root">
     <section className="tsl-careers">
       <Link className="tsl-back" to="/games">← Games</Link>
       <p className="tsl-eyebrow">ONE CITY. YOUR STORY.</p>
       <h1>Tirana 27</h1>
-      <button className="tsl-back" onClick={()=>{setShowRoyaleModes(false);setPlayerReady(false);}}>Change player</button>
+      <button className="tsl-back" onClick={()=>{setShowRoyaleModes(false);setPlayerReady(false);}}>Turi outfits</button>
       <div className="tsl-modes">
         <article className="tsl-card tsl-featured">
           <h2>Career</h2>
           <p>Explore Tirana, take on jobs and play at local clubs. Walk into a protest to join it or leave at any time.</p>
-          <Link className="tsl-launch" to="/games/tiranastreets?mode=ai&activity=street-career">Play / Continue Career</Link>
+          <label className={portrait>=0?"tsl-character tsl-with-portrait":"tsl-character"}>
+            {portrait>=0 && <span className="tsl-portrait" aria-hidden="true"
+              style={{backgroundPosition:`${(portrait%7)*100/6}% ${Math.floor(portrait/7)*50}%`}}/>}
+            <span>Career character</span>
+            <select value={character} onChange={event=>setCharacter(event.target.value)}>
+              <option value="">My avatar / Turi</option>
+              {careerCharacters.map(({id,label})=><option key={id} value={id}>{label}</option>)}
+            </select>
+          </label>
+          <Link className="tsl-launch" to={character?careerPath+'&character='+encodeURIComponent(character):careerPath}>Play / Continue Career</Link>
           <small>Campaign progress saves on this device.</small>
         </article>
         <article className="tsl-card tsl-battle">

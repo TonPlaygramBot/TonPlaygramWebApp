@@ -17,7 +17,12 @@ class Canvas {
  constructor(public color=(x:number,y:number)=>skin){}
  getContext(){return this}
  save(){} restore(){} fillRect(){} beginPath(){} lineTo(){} moveTo(){} closePath(){} clip(){}
- drawImage(source:Canvas){this.color=source.color}
+ // Apply the same crop and scale as the browser. Skin samples come from
+ // the fitted face texture, whose pixels are not in source coordinates.
+ drawImage(source:Canvas,dx=0,dy=0,dw=source.width,dh=source.height){
+  const read=source.color
+  this.color=(x,y)=>read((x-dx)*source.width/dw,(y-dy)*source.height/dh)
+ }
  createImageData(w:number,h:number){return {data:new Uint8ClampedArray(w*h*4)}}
  getImageData(x:number,y:number,w:number,h:number){
   if(this.pixels)return {data:this.pixels.slice()}
@@ -45,6 +50,8 @@ test('one frontal measurement yields a closed, textured rear without synthetic c
  const input=photo()
  const surface=reconstruct([input])
  expect(surface.scan?.angles).toEqual([0])
+ expect(surface.scan?.indices).toEqual([0])
+ expect(surface.scan?.neckViews).toEqual({left:false,right:false,front:false,rear:false})
  expect(surface.scan?.pixels).toHaveLength(1)
  expect(surface.rear).toBeUndefined()
  expect(surface.scan?.depthChange).toBe(0)
@@ -86,6 +93,7 @@ test('keeps three-view refinement, projecting only the masked rear onto the corr
  const source=rear()
  const surface=reconstruct([photo(35,0),photo(-35,1),photo(0,2)],undefined,source)
  expect(surface.scan?.angles).toEqual([-35,0,35])
+ expect(surface.scan?.indices).toEqual([1,2,0])
  expect(surface.scan?.blend.left).toBeGreaterThan(.001)
  expect(surface.scan?.blend.right).toBeGreaterThan(.001)
  expect(surface.scan?.rear).toBe(true)
@@ -176,3 +184,106 @@ test('prefers a visible nape, ignores silhouettes clipped at the crown and falls
  expect(scanOutline(portraitWithOutline(-55),skin.slice(0,3)).crown).toBeUndefined()
  expect(scanOutline(photo(),skin.slice(0,3))).toEqual({crown:undefined,neck:undefined})
 })
+
+test('fits the photographed upper skull, keeps the seam welded and ignores the wall',async()=>{
+ const {scalpGrid}=await import('./portrait')
+ const surface=reconstruct([portraitWithOutline()])
+ const {C,R,pos}=scalpGrid(surface,'photo')
+ const shell=surface.shell!
+ expect(shell.views).toBe(1)
+ expect(shell.error[1]).toBeLessThan(shell.error[0])
+ expect(shell.pos.slice(0,3*(C+1))).toEqual(pos.slice(0,3*(C+1)))
+ expect(shell.pos.slice(-3*(C+1))).toEqual(pos.slice(-3*(C+1)))
+ let max=0
+ for(let i=0;i<pos.length;i+=3){
+  const d=Math.hypot(...[0,1,2].map(k=>pos[i+k]-shell.pos[i+k]))
+  max=Math.max(max,d)
+ }
+ expect(max).toBeGreaterThan(.5)
+ expect(max).toBeLessThanOrEqual(16.00001)
+ for(let row=0;row<=R;row++){
+  const k=3*(C+1)*row
+  expect(shell.pos.slice(k,k+3)).toEqual(shell.pos.slice(k+3*C,k+3*C+3))
+ }
+ expect(shell.paint.some((v,i)=>i%4===3&&v>100)).toBe(true)
+ expect(shell.paint.some((v,i)=>i%4===1&&v===255)).toBe(false)
+ const head=createHead(surface,'photo','#172832')
+ try{
+  const scalp=head.getObjectByName('Scalp') as Mesh
+  expect(scalp.geometry.getAttribute('position').array).toEqual(new Float32Array(shell.pos))
+  expect(scalp.userData).toEqual({})
+ }finally{disposeHead(head)}
+},30000)
+
+test('skips contour fitting if the crown is clipped and rejects inconsistent planes',async()=>{
+ const {fitShell}=await import('./headVolume')
+ const {scalpGrid}=await import('./portrait')
+ const clipped=reconstruct([portraitWithOutline(-55)])
+ try{
+  expect(clipped.shell).toBeUndefined()
+  const grid=scalpGrid(clipped,'short')
+  const planes=clipped.points.slice(0,20).map(p=>({axis:p.clone().normalize(),limit:500}))
+  expect(fitShell(grid,planes)).toBeUndefined()
+ }finally{clipped.face.dispose()}
+},30000)
+
+test('samples the nape below the eyes without mapping the transparent wall or losing the front neck',async()=>{
+ const {scalpGrid}=await import('./portrait')
+ const front=portraitWithOutline()
+ const back=new Canvas((x,y)=>{
+  if(Math.abs(x-192)<74&&y>229)return [162,109,78,255]
+  return ((x-192)/103)**2+((y-144)/129)**2<1?[6,9,12,255]:[0,255,0,0]
+ }) as unknown as HTMLCanvasElement
+ const s=reconstruct([front],undefined,back)
+ try{
+  expect(s.neck?.rear).toBe(true)
+  expect(s.neck?.views).toBe(2)
+  expect(s.scan?.neckViews).toEqual({left:false,right:false,front:true,rear:true})
+  expect(s.neck).not.toHaveProperty('neckViews')
+  expect(s.neck?.wrap).toHaveLength(48*12*3)
+  const {paint,pos}=s.shell!
+  const {C,R}=scalpGrid(s,'photo')
+  // The median rear meridian runs down the back of the head below eye level.
+  // A forehead-only projection would leave all these texels empty.
+  let sampled=0
+  for(let r=0;r<R;r++){
+   const i=3*(r*(C+1)+C/2)
+   if(pos[i+1]>-12||pos[i+1]<-54||pos[i+2]>-80)continue
+   const k=4*(Math.round(r/R*511)*1024+512)
+   if(paint[k+3]>90&&paint[k]===6&&paint[k+2]===12)sampled++
+  }
+  expect(sampled).toBeGreaterThan(1)
+  expect(paint.some((v,i)=>i%4===1&&v===255)).toBe(false)
+ }finally{s.face.dispose()}
+},30000)
+
+test('each jaw strip follows its own oblique image up to the ear without projecting the wall',()=>{
+ const flank=(angle:number,index:number,color:number[])=>{
+  const view=photo(angle,index)
+  const portrait=portraitWithOutline().image as unknown as Canvas
+  const sign=angle<0?1:-1
+  view.image=new Canvas((x,y)=>{
+   const rgb=portrait.color(x,y)
+   if(rgb[1]===255)return rgb
+   return sign*(x-192)>30&&y>165&&y<278?color:rgb
+  }) as unknown as HTMLCanvasElement
+  return view
+ }
+ const left=[75,31,25,255],right=[25,31,75,255]
+ const input=reconstruct([flank(-35,1,left),portraitWithOutline(),flank(40,2,right)])
+ try{
+  const {paint}=input.shell!
+  const pixel=(meridian:number,v:number)=>{
+   const at=4*(Math.round(meridian/36*1023)+Math.round(v*511)*1024)
+   return Array.from(paint.slice(at,at+4))
+  }
+  for(const [k,color] of [[10,left],[26,right]] as const){
+   const near=pixel(k,.016)
+   expect(near.slice(0,3)).toEqual(color.slice(0,3))
+   expect(near[3]).toBeGreaterThan(150)
+   expect(pixel(k,.17)[3]).toBe(0)
+  }
+  expect(pixel(18,.015)[3]).toBe(0)
+  expect(paint.some((v,i)=>i%4===1&&v===255)).toBe(false)
+ }finally{input.face.dispose()}
+},30000)
