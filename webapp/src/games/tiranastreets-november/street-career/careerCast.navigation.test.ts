@@ -12,14 +12,17 @@ import {careerGuestRoster} from './city/careerGuestRoster';
 import {openCityEvents} from './city/events.mjs';
 import {FirstPersonBody,type MarchPose} from './FirstPersonBody';
 import {createBody,MOTOR} from './playerCore.mjs';
-import {humanoidBones} from './humanoidRig.mjs';
+import {humanoidBones,normalizePlayableHuman} from './humanoidRig.mjs';
 import {humanoidPalmPoint} from './humanoidHands.mjs';
 import {marchHands} from './city/marchHands.mjs';
 import {CAREER_TURI} from '../../../config/playerCharacter.js';
 import motion from './data/careerMotion.json';
 import soles from './data/careerSoles.json';
 import type {Actor} from '../cityBaseRenderer';
-import type {Player} from '../shared/engine.mjs';
+import type {Car,Player} from '../shared/engine.mjs';
+import {LANA_CRAFT_DRAFT,lanaCraftMotion} from '../lanaWatercraftLayout.mjs';
+import {LANA_JET_SKI_DOCKS,LANA_SKI_Y} from './lanaJetSki.mjs';
+import {carPoint,steeringWheelContacts,vehicleAnchors} from './vehicleCore.mjs';
 
 afterEach(()=>vi.unstubAllGlobals());
 
@@ -31,9 +34,20 @@ it('pins the offline sole corrections to each fitted body and the original Turi 
     expect(curve.sha256).toBe(role.sha256);
     expect(curve.height).toBe(role.height);
     for(const {name,frames} of motion.clips){
-      const corrections=curve.offsets[name as keyof typeof curve.offsets];
-      expect(corrections).toHaveLength(frames.length*(name==='Run'?4:name==='Walk'?2:1));
-      expect(corrections.every(v=>Number.isInteger(v)&&Math.abs(v)<=1500)).toBe(true);
+      const {values,rates}=curve.offsets[name as keyof typeof curve.offsets];
+      expect(values).toHaveLength(rates.length);
+      expect(values.every(v=>Number.isInteger(v)&&Math.abs(v)<=1500)).toBe(true);
+      const baseRate=name==='Run'?4:name==='Walk'?2:1;
+      expect(rates.every(rate=>Number.isInteger(Math.log2(rate))&&rate>=baseRate)).toBe(true);
+      // Subdivisions must preserve every original support time and loop
+      // back to zero on the same frame as the Turi rotations.
+      let frame=0,originalKeys=0;
+      for(const rate of rates){
+        if(Number.isInteger(frame*baseRate))originalKeys++;
+        frame+=1/rate;
+      }
+      expect(originalKeys).toBe(frames.length*baseRate);
+      expect(frame).toBe(frames.length);
     }
   }
 });
@@ -64,22 +78,33 @@ it('keeps personal bodies separate from lobby roles and preserves existing autho
   expect(careerMotionRole(undefined,'rpm-current')?.id).toBe('rpm-current');
 });
 
-it('moves the twenty skinned characters and the clipless personal body through the local controller',async()=>{
+function careerLoader(){
+  vi.stubGlobal('self',globalThis);
   vi.stubGlobal('createImageBitmap',async()=>({width:1,height:1,close(){}}));
   vi.stubGlobal('ProgressEvent',class{});
-  const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-  loader.register(()=>({name:'EXT_texture_webp',loadTexture:async()=>new T.Texture()}));
   const ctx=new Proxy({},{get:()=>()=>{}});
   vi.stubGlobal('document',{createElement:()=>({getContext:()=>ctx})});
-  vi.stubGlobal('self',globalThis);
+  const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  loader.register(()=>({name:'EXT_texture_webp',loadTexture:async()=>new T.Texture()}));
+  return (url:string)=>{
+    const data=readFileSync(new URL('../../../../public'+url,import.meta.url));
+    return loader.parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength),'');
+  };
+}
+
+function careerActor(group:T.Group,clips:T.AnimationClip[]){
+  const mixer=new T.AnimationMixer(group);
+  const actions=Object.fromEntries(clips.map(clip=>[clip.name,mixer.clipAction(clip)]));
+  return {model:'local-player',group,mixer,clips:actions,idle:actions.Idle,walk:actions.Walk,run:actions.Run,wheels:[]} satisfies Actor;
+}
+
+it('moves the twenty skinned characters and the clipless personal body through the local controller',async()=>{
+  const load=careerLoader();
   for(const character of [careerMotionRole(undefined,'rpm-current')!,...careerCharacters.slice(1)]){
-    const data=readFileSync(new URL('../../../../public'+character.url,import.meta.url));
-    const source=await loader.parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength),'');
+    const source=await load(character.url);
     const {root,clips}=fitCareerCharacter(source.scene,character);
     const group=clone(root) as T.Group;
-    const mixer=new T.AnimationMixer(group);
-    const actions=Object.fromEntries(clips.map(clip=>[clip.name,mixer.clipAction(clip)]));
-    const actor={model:'local-player',group,mixer,clips:actions,idle:actions.Idle,walk:actions.Walk,run:actions.Run} as Actor;
+    const actor=careerActor(group,clips);
     const player={x:2,z:-3,speed:0,health:100,lastDamage:-100,weapon:'',nextShot:0} as Player;
     const b=createBody(),rig=new FirstPersonBody(new T.Scene()),bones=humanoidBones(group);
     const head=bones.get('head')!;
@@ -176,6 +201,96 @@ it('moves the twenty skinned characters and the clipless personal body through t
       expect(group.position.z).toBe(player.z);
       expect(b.eye).toBe(MOTOR.eye);
       for(const bone of bones.values())expect(bone.matrixWorld.elements.every(Number.isFinite)).toBe(true);
-    } finally {rig.dispose();mixer.stopAllAction();}
+    } finally {rig.dispose();actor.mixer.stopAllAction();}
+  }
+},60000);
+
+// A socket alone could be aligned while the sleeve or wrist misses the grip.
+// Sample the actual weighted hand geometry after each controller update.
+function handSurface(root:T.Group,wrist:T.Bone){
+  const samples:{mesh:T.SkinnedMesh;indices:number[]}[]=[];
+  root.traverse(mesh=>{
+    if(!(mesh instanceof T.SkinnedMesh))return;
+    const joint=mesh.skeleton.bones.indexOf(wrist);
+    if(joint<0)return;
+    const {skinIndex,skinWeight}=mesh.geometry.attributes;
+    const indices:number[]=[];
+    for(let i=0;i<skinIndex.count;i++)
+      if(skinIndex.getX(i)===joint&&skinWeight.getX(i)>.5)indices.push(i);
+    if(indices.length)samples.push({mesh,indices});
+  });
+  const vertex=new T.Vector3();
+  return (target:T.Vector3)=>{
+    let nearest=Infinity;
+    for(const {mesh,indices} of samples)for(const i of indices)
+      nearest=Math.min(nearest,mesh.getVertexPosition(i,vertex).applyMatrix4(mesh.matrixWorld).distanceTo(target));
+    return nearest;
+  };
+}
+
+it('seats the Career cast on the moving Lana hull and follows both sides of the steering wheel',async()=>{
+  const load=careerLoader();
+  const hull=(await load('/assets/tirana-streets/environment/lana-watercraft.glb')).scene;
+  hull.rotation.y=-Math.PI/2;
+  hull.updateMatrixWorld(true);
+  const grip=(sign:number)=>new T.Box3().setFromObject(hull.getObjectByName('Personal_watercraft_handgrip'+sign)!,true)
+    .getCenter(new T.Vector3());
+  const grips={left:grip(1),right:grip(-1)};
+  const restY=LANA_SKI_Y-new T.Box3().setFromObject(hull).min.y-LANA_CRAFT_DRAFT;
+  for(const character of [...careerCharacters,careerMotionRole(undefined,'rpm-current')!]){
+    const source=await load(character.url);
+    const {root:group,clips}=character.id==='turi'
+      ? {root:normalizePlayableHuman(source.scene),clips:source.animations}
+      : fitCareerCharacter(source.scene,character);
+    const actor=careerActor(group,clips);
+    const player={x:12,z:-9,speed:0,health:100,lastDamage:-100,weapon:'',nextShot:0} as Player;
+    const body=createBody(),rig=new FirstPersonBody(new T.Scene()),bones=humanoidBones(group);
+    const at=(name:string)=>bones.get(name)!.getWorldPosition(new T.Vector3());
+    const surface={left:handSurface(group,bones.get('lefthand')!),right:handSurface(group,bones.get('righthand')!)};
+    const contact=(side:'left'|'right',target:T.Vector3)=>{
+      expect(humanoidPalmPoint(bones,side).distanceTo(target),character.label).toBeLessThan(.002);
+      expect(surface[side](target),character.label).toBeLessThan(.033);
+    };
+    try{
+      // The normal unarmed idle clip is active when a player boards.
+      rig.update(actor,player,body,0,.1,undefined,false);
+      await rig.prepare('egg');
+      body.grounded=false;
+      body.interaction='watercraft';
+      for(const [index,speed,roll] of [[0,0,0],[1,12,.24],[2,9,-.24]]){
+        // A stale pocket selection cannot appear over the handlebars.
+        player.weapon=index===2?'egg':'';
+        const time=3.7+index,heading=body.yaw=1.25-index;
+        const craft={dock:LANA_JET_SKI_DOCKS[index],x:player.x,z:player.z,heading,roll,speed};
+        const {bob,pitch,roll:bank}=lanaCraftMotion(time,index,craft);
+        const matrix=new T.Matrix4().makeRotationFromEuler(new T.Euler(pitch,heading+Math.PI,bank,'YXZ'))
+          .setPosition(craft.x,restY+bob,craft.z);
+        const before=structuredClone({player,body,craft});
+        rig.update(actor,player,body,time,1/60,undefined,false,craft);
+        group.updateMatrixWorld(true);
+        expect({player,body,craft}).toEqual(before);
+        expect(rig.weapon.visible).toBe(false);
+        const inverse=matrix.clone().invert();
+        for(const side of ['left','right'] as const){
+          contact(side,grips[side].clone().applyMatrix4(matrix));
+          const ankle=at(side+'foot').applyMatrix4(inverse);
+          expect(at(side+'toebase').applyMatrix4(inverse).z-ankle.z,character.label).toBeGreaterThan(.08);
+          expect(Math.abs(ankle.x),character.label).toBeGreaterThan(.32);
+        }
+      }
+      player.weapon='';
+      body.interaction='driving';
+      for(const steering of [-1,0,.65,1]){
+        const car={x:player.x,z:player.z,model:'city-car',heading:steering+1.4,steering} as Car;
+        const before=structuredClone({player,body,car});
+        rig.update(actor,player,body,7+steering,1/60,car,steering>0);
+        group.updateMatrixWorld(true);
+        expect({player,body,car}).toEqual(before);
+        const {seat}=vehicleAnchors(car);
+        expect(at('hips').distanceTo(new T.Vector3().copy(carPoint(car,{...seat,z:seat.z-.035})))).toBeLessThan(.001);
+        const rim=steeringWheelContacts(car);
+        for(const side of ['left','right'] as const)contact(side,new T.Vector3().copy(rim[side]));
+      }
+    } finally {rig.dispose();actor.mixer.stopAllAction();}
   }
 },60000);

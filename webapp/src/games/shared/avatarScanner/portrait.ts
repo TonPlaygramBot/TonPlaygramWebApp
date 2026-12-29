@@ -232,7 +232,7 @@ export function templeEdge(image:HTMLCanvasElement,uv:number[],width:number){
  for(let i=0;i<width;i++){
   const u=i*oval.length/(width-1),k=Math.floor(u)
   const h=Math.min(u,oval.length-u)
-  if(h<=1||h>=14)continue
+  if(h<=1)continue
   const a=oval[k]*2,b=oval[k+1]*2
   const x=clamp(lerp(uv[a],uv[b],u-k)*n-.5,0,n-1)
   const y=clamp((1-lerp(uv[a+1],uv[b+1],u-k))*n-.5,0,n-1)
@@ -333,7 +333,7 @@ function skull(s:Surface,style:Hair,hair:string){
     const turn=Math.atan2(lateral,z+17+setback*neckSetbackFactor(f))/(2*Math.PI)
     sampleNeck(wrap,atlas,turn,(-46-f)/107,collar)
    }
-   const edgeWeight=seam&&v<.032?fade(1,2,Math.abs(signed))*(1-fade(12,14,Math.abs(signed)))*(1-fade(.004,.032,v)):0
+   const edgeWeight=seam&&v<.032?fade(1,2,Math.abs(signed))*(1-fade(.004,.032,v)):0
    if(rear&&tint&&v>.22){
     weight=fade(30,87,-z/depth)*(crown ? .82 : .15+.62*hairMix)*(1-.6*earBand)
     const reg=rear.registration

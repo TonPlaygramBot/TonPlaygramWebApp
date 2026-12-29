@@ -215,9 +215,9 @@ export function fitNape(grid:SkullGrid,views:View[]){
  return pos
 }
 
-// A silhouette constrains the width but not the angle where the forehead
-// meets the side of the skull. Continue the measured face tangent through
-// the first few millimetres of each temple, then return to the fitted hull.
+// A silhouette constrains the width but not the angle where the portrait
+// meets the skull. Continue its tangent around the temples and jaw, then
+// return to the independently fitted hull.
 export function fitTemples({pos,C,R}:SkullGrid,points:Vector3[]){
  const normals=points.map(()=>new Vector3())
  const d=new Vector3(),n=new Vector3(),anchor=new Vector3()
@@ -230,7 +230,8 @@ export function fitTemples({pos,C,R}:SkullGrid,points:Vector3[]){
  const candidate=pos.slice(),stride=3*(C+1),end=Math.floor(.4*R)
  for(let col=1;col<C;col++){
   const u=col*oval.length/C,k=Math.floor(u),h=Math.min(u,oval.length-u)
-  const weight=smoothstep(h,.5,2)*(1-smoothstep(h,8,10))
+  const jaw=smoothstep(h,8,10)
+  const weight=smoothstep(h,.5,2)
   if(!weight)continue
   n.copy(normals[oval[k]]).lerp(normals[oval[(k+1)%oval.length]],u-k).normalize()
   anchor.fromArray(pos,3*col)
@@ -242,7 +243,14 @@ export function fitTemples({pos,C,R}:SkullGrid,points:Vector3[]){
   for(let row=1;row<end;row++){
    const i=3*col+row*stride,t=row/end
    const target=t*t*((3-2*t)*height+(t-1)*slope)
-   const shift=weight*6*Math.tanh((target-offset(row))/6)
+   d.fromArray(pos,i).sub(anchor)
+   const projected=d.dot(n)
+   const brow=6*Math.tanh((target-projected)/6)
+   // A long continuation would inflate the chin and extend into the neck.
+   // Use the local tangent just inside the jaw. Measure distance from the
+   // rim in mm because scalp grid cells widen towards the chin.
+   const lower=-3.5*Math.tanh(projected/3.5)*(1-smoothstep(d.length(),3,20))
+   const shift=weight*lerp(brow,lower,jaw)
    d.fromArray(pos,i).addScaledVector(n,shift).toArray(candidate,i)
   }
  }
@@ -347,7 +355,9 @@ function projectHair(grid:Grid,pos:number[],views:View[],ears:Surface['ears']){
     const sample=y<side.chin?templeSample(view.frame,x,y):undefined
     if(sample){
      paint[off]=sample[0];paint[off+1]=sample[1];paint[off+2]=sample[2]
-     paint[off+3]=232*weight*fade
+     // Feather the last millimetres of the side photo into the neck.
+     // Its lower crop can cut diagonally across a bearded jaw.
+     paint[off+3]=232*weight*fade*smoothstep(p.y,-105,-99)*smoothstep((side.chin-y)/view.sy,0,4)
     }
    }
    if(!blend||paint[off+3]>=228)continue

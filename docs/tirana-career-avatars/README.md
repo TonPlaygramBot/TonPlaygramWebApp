@@ -1,6 +1,42 @@
 # Tirana 27 · Career and Avatar Studio
 
-## Side views
+## Registered ears and jaw detail
+
+The two baselines below match the renders from `3bba4ac1` byte for byte.
+Both runs reconstructed the same four local views of Turi with the same
+landmark coordinates. These are 416 × 416 inspection renders in Chromium
+using software WebGL. The original character asset is unchanged.
+
+| Profile | Previous fit | Calibrated fit |
+| --- | --- | --- |
+| 1 | ![Previous side 1](profile-1-after.png) | ![Current side 1](profile-1-calibrated.png) |
+| 2 | ![Previous side 2](profile-2-after.png) | ![Current side 2](profile-2-calibrated.png) |
+
+The ear fit follows the rays of the front camera into the corresponding
+oblique view. It requires a reliable camera pair and consistent silhouette
+samples. A missing view, low baseline or unreliable ear falls back to the
+previous fit. The projection check uses 37 rows per ear in each view.
+
+| Mean absolute contour error, model mm | Front | Oblique |
+| --- | --- | --- |
+| Left | 0.91 → 0.25 | 0.81 → 0.39 |
+| Right | 0.94 → 0.20 | 3.71 → 0.70 |
+
+The lower jaw now follows the tangent of the fitted face. Only a narrow
+band of the shell moves, with a limit of 3.5 mm at the jaw and zero change
+at 20 mm from the edge. To measure the crease before shading, compare
+the area-weighted portrait normal with the cross product of the rim tangent
+and the direction to the next scalp ring. For landmarks 14–17 along each
+side of the oval, including the intervening subdivisions, the mean angle
+fell from 44.06° to 5.06°. The side texture now extends under the cheek
+where the image mask supports it. The lips and central chin stay frontal.
+The GLB round trip retained 16,756 vertices and 32,968 triangles.
+
+These are consistency measurements on one synthetic subject. Hair,
+shadows and occlusions can still hide the edge of the ear. An unobserved
+surface, including the underside of a beard, remains an estimate.
+
+## Earlier side-view baseline
 
 These are 416 × 416 WebGL inspection renders from the same four images of a character bundled with the project. Both fits used the same face landmarks. The views below show the reconstructed mesh in profile. The measurements use the calibrated photo angles, approximately −32° and +37°.
 
@@ -51,6 +87,32 @@ cd webapp
 ./node_modules/.bin/vite-node scripts/sample-career-soles.mjs --check
 ```
 
-The offline check uses the 20 playable guests and the personal body that needs borrowed clips. It checks the lowest skinned shoe vertex on a flat plane for each cycle, then samples halfway between corrections. Across 3,738 baked samples the largest vertical error changed from 135.596 mm to 0.050 mm. The largest error at the 3,738 independent midpoints was 12.397 mm. These checks exclude uneven terrain, clip transitions and other pose layers.
+## Career motion and vehicle contacts
+
+The offline check uses the 20 playable guests and the personal body that
+borrows Turi's clips. It measures the lowest skinned shoe vertex against a
+flat plane during Idle, Walk and Run. The previous uniform curves missed
+the ground by up to 12.397 mm halfway between samples. Subdividing the
+intervals where support changes retained all 3,738 original keys and
+added 1,504 vertical corrections. The new maximum at the midpoints is
+0.350 mm. Sampling seven times per interval gave a maximum of 0.421 mm
+over 36,694 probes. The largest error at the 5,242 keys is 0.050 mm.
+The JSON costs 3,354 extra bytes with Node's default gzip compression.
+These checks exclude uneven terrain, clip transitions and other pose layers.
+
+The driving test includes Turi as well. It samples both hands on a city
+car at four steering positions and on the actual Lana watercraft grips
+at three speeds and bank angles. The palm markers must stay within 2 mm
+of the targets, with a weighted hand vertex within 33 mm of each centre.
+These are separate checks. Neither measures individual finger contact.
+
+Three riverbank positions at 11.45 m from the channel centreline failed
+the existing collision check. The new dry points at 15 m allow a clear
+approach from the street and preserve the moorings. To check boarding,
+braking, dismount, blocked exits and reload, run this from the repository root.
+
+```sh
+node --test test/tiranaLanaJetSki.test.mjs test/tiranaLanaWatercraft.test.mjs
+```
 
 After changing a body or source cycle, run the same script without `--check` to regenerate `careerSoles.json`, then run the check again. The browser reads the baked offsets when it creates animation clips.

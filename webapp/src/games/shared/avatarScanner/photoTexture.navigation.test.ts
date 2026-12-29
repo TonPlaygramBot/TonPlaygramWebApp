@@ -175,5 +175,19 @@ test('side projection rejects holes in a cropped photo without altering the oppo
  expect(measured).toBeGreaterThan(100)
  expect(wrongSide).toBe(0)
  expect(wallPixels).toBe(0)
+ // The lower jaw turns in past the cheek mask. Its visible perimeter
+ // should pick up beard detail, but only when supported below the rim.
+ const redAt=(k:number)=>{
+  const p=front[oval[k]]
+  return output[4*(Math.floor(size*p.y)*size+Math.floor(size*p.x))]
+ }
+ const jaw=redAt(14)
+ expect(jaw).toBeLessThan(skin[0]-15)
+ expect(redAt(18)).toBe(skin[0])
+ expect(redAt(22)).toBe(skin[0])
+ const edge=size/2*oblique[oval[14]].y
+ const cropped={...frame,sample:(x:number,y:number)=>y>edge+.1?undefined:frame.sample(x,y)}
+ blendViews(surface,front,[{yaw:-35,points:oblique,image:side}],new Map([[side,cropped]]))
+ expect(redAt(14)).toBeGreaterThan(jaw+10)
  face.dispose()
 })

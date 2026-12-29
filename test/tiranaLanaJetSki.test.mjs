@@ -37,6 +37,21 @@ test('three dry boarding points are attached to the original Lana GLBs, away fro
     assert.ok(Math.abs(p.offset-2)<.001);
     assert.ok(WORLD.roads.every(r=>r.walk||gap(d,r)>r.w/2+2));
     assert.ok(WORLD.roads.some(r=>r.walk&&gap(d,r)<8));
+    // Walk in from the street side. A standable point surrounded by
+    // obstacles would still leave a player trapped on dismount.
+    const {offset}=reach.project(d.x,d.z);
+    for(let step=0;step<=1;step+=.1){
+      const p=reach.at(d.along,offset+step);
+      assert.ok(sim.world.clearance({...p,y:sim.world.surface(p.x,p.z,0)+.08},1.78,.36),d.id);
+    }
+    assert.ok(sim.lanaSki.board(d.id));
+    const blocker={id:'stopped',x:d.x,z:d.z};
+    sim.state.cars.push(blocker);
+    assert.equal(sim.lanaSki.exit(),false);
+    sim.state.cars.pop();
+    assert.ok(sim.lanaSki.exit());
+    assert.equal(sim.player.x,d.x);
+    assert.equal(sim.player.z,d.z);
   }
 });
 
