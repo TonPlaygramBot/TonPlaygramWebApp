@@ -1,0 +1,105 @@
+.tsc .tl-visit[open] {
+  touch-action: none;
+  user-select: none;
+  overscroll-behavior: none;
+  overflow: hidden;
+  background: linear-gradient(#071316e5, transparent 22%, transparent 71%, #051315e3);
+  font:
+    500 14px/1.4 system-ui,
+    sans-serif;
+}
+.tsc .tl-visit header div {
+  min-width: 0;
+}
+.tsc .tl-visit strong,
+.tsc .tl-visit small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tsc .tl-visit strong {
+  font-size: 17px;
+}
+.tsc .tl-visit small {
+  opacity: 0.81;
+  font-size: 12px;
+  margin-top: 4px;
+}
+.tsc .tl-visit button {
+  flex-shrink: 0;
+  min-height: 46px;
+  padding: 8px 16px;
+  border-radius: 26px;
+  font: inherit;
+  color: #fff;
+  background: #142123e8;
+}
+.tsc .tl-visit button:focus-visible {
+  outline: 2px solid #f3d199;
+}
+.tl-visit-controls {
+  display: flex;
+  align-items: flex-end;
+  gap: 20px;
+  width: 100%;
+  justify-content: space-between;
+  padding: 0 8px 24px;
+}
+.tl-visit-controls > div:last-child {
+  text-align: right;
+  text-shadow: 0 1px 4px #000;
+  max-width: 23ch;
+}
+.tsc .tl-visit .tl-visit-controls button {
+  margin-left: auto;
+  background: #ffe1ac;
+  color: #2d2017;
+  font-weight: 650;
+}
+.tl-visit-controls p {
+  margin: 0 0 8px;
+}
+.tl-visit-controls p:has(+ button) {
+  background: #142123e8;
+  padding: 10px;
+  border-radius: 14px;
+}
+.tl-visit-pad,
+.tl-visit-pad span {
+  display: grid;
+  place-items: center;
+  border: 1px solid #fff6;
+  background: #12212366;
+  border-radius: 50%;
+}
+.tl-visit-pad {
+  flex: 0 0 110px;
+  height: 110px;
+}
+.tl-visit-pad span {
+  width: 46px;
+  height: 46px;
+  background: #ffffff42;
+}
+.tsc .tl-visit .tl-visit-controls .tl-visit-route {
+  margin-bottom: 8px;
+  background: #16433f;
+  color: #fff;
+  text-align: left;
+  font-size: 13px;
+}
+.tl-visit-route svg {
+  flex: none;
+}
+@media (max-height: 480px) {
+  .tl-visit-controls {
+    padding-bottom: 0;
+  }
+  .tl-visit-controls > div:last-child {
+    max-width: min(50vw, 330px);
+    max-height: 58vh;
+    overflow: auto;
+    touch-action: pan-y;
+  }
+}

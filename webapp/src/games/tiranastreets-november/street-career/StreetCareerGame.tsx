@@ -1,3 +1,4 @@
+import type {BusinessDoor} from '../../tirana-street-life/businessDoor.mjs';
 import {useCallback} from 'react';
 import TiranaLive from './city/TiranaLive';
 import {CityAppBoundary, retryableApp} from './city/CityAppBoundary';
@@ -79,6 +80,7 @@ const storage = () => {
     return undefined;
   }
 };
+const BusinessVisit = retryableApp(()=>import('./city/BusinessVisit'));
 const ClubVisit = retryableApp(()=>import('./city/ClubVisit'));
 const Connections = retryableApp(()=>import('./city/CareerConnections'));
 type Panel = 'journal' | 'arsenal' | 'map' | 'economy' | null;
@@ -140,11 +142,13 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
   const [journalPage, setJournalPage] = useState<'home' | 'live' | 'jobs' | 'operations' | 'settings'>('home');
   const [connections,setConnections] = useState<'off'|'open'|'dock'>('off');
   type Visit = {place:CityVenue; index:number; fromStreet?:boolean};
+  const [business,setBusiness] = useState<BusinessDoor|null>(null);
   const [club,setClub] = useState<Visit|null>(null);
   const requestRead=useRef(false);
   const peers=useCallback((posts:CareerPeer[])=>runtime.current?.renderer.peers.receive(posts),[]);
   useEffect(() => {
     setConnections('off');
+    setBusiness(null);
     setClub(null);
     setError('');
     setView(null);
@@ -321,6 +325,24 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
     (marketTask?.point && marketTask.phase!=='pickup' && view?.destination?.id===marketTask.followStopId);
   const entrance = !participating && !gearDisabled && !club && !mission && !p?.arrest && !trackingJob
     ? nearbyVenue(p) : null;
+  // Re-check the live player on tap. A prompt can outlast a turn, a closing
+  // shutter or a new mission by one HUD refresh.
+  const findBusiness = () => {
+    const g=runtime.current, person=g?.state.players.local;
+    if(!careerAppearance || !g || !person || g.paused || person.carId || person.aircraftId ||
+       person.arrest || person.health<=0 || person.failed || person.finished)return;
+    const door=g.renderer.details.nearbyBusiness(person);
+    return door && g.canVisit && !nearbyVenue(person) ? door : undefined;
+  };
+  const shopDoor= !entrance && !business && !club && !mission && !trackingJob && !gearDisabled &&
+    !participating && !march?.joined && !driving && !flying && !riding && !view?.economy.robbery ? findBusiness() : undefined;
+  const enterShop=()=>{
+    const actual=findBusiness();
+    if(!actual || actual.id!==shopDoor?.id)return;
+    runtime.current!.pause();
+    setBusiness(actual);
+  };
+  const leaveShop=()=>{setBusiness(null);resume();};
   const enterFromStreet = () => {
     const g = runtime.current;
     if (!g?.canVisit || g.paused || !entrance || nearbyVenue(g.state.players.local) !== entrance) return;
@@ -340,7 +362,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
   };
   return (
     <main
-      className={`tsc ${club&&!failure?'is-club ':''}${driving?'is-driving':flying?'is-flying':'is-on-foot'}${driving&&view?.settings.drivingView==='cockpit'?' is-driver-view':''}${view?.settings.leftHanded?' is-left-handed':''}${mission?' has-mission':''}`}
+      className={`tsc ${(club||business)&&!failure?'is-club ':''}${driving?'is-driving':flying?'is-flying':'is-on-foot'}${driving&&view?.settings.drivingView==='cockpit'?' is-driver-view':''}${view?.settings.leftHanded?' is-left-handed':''}${mission?' has-mission':''}`}
       style={
         {
           '--action-size': `${view?.settings.buttonSize || 54}px`,
@@ -354,6 +376,11 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
           <Connections key={session} open={connections==='open'} player={{x:p.x,z:p.z,yaw:p.heading}} onOpen={connect}
             pending={connections==='open'?<button className="tsc-loading" onClick={()=>{setConnections('off');resume();}}>Loading connections · Back</button>:null}
             onPeers={peers} onClose={()=>{setConnections('dock');resume();}}/>
+        </CityAppBoundary>}
+      {business && runtime.current && !failure &&
+        <CityAppBoundary name="Dyqani" onBack={leaveShop}>
+          <BusinessVisit door={business} game={runtime.current} onClose={leaveShop}
+            pending={<button className="tsc-loading" onClick={leaveShop}>Duke hapur ambientin · Kthehu</button>}/>
         </CityAppBoundary>}
       {club && runtime.current && !failure &&
         <CityAppBoundary name="Game hall" onBack={()=>{setClub(null);resume();}}>
@@ -476,7 +503,13 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
             </section>}
             {march && runtime.current && (participating || !trackingJob) &&
               <MarchBanner key={march.serial} game={runtime.current} march={march}
-                hall={entrance && runtime.current.canVisit ? {name:entrance.name, enter:enterFromStreet} : undefined}/>}
+                hall={entrance && runtime.current.canVisit ? {name:entrance.name, enter:enterFromStreet} :
+                  shopDoor ? {name:shopDoor.name||'Dyqan',enter:enterShop,shop:true} : undefined}/>}
+            {shopDoor && !march && (
+              <button type="button" className="tsc-club-entry" {...menuClickAction(enterShop)}>
+                <LayoutGrid size={18} aria-hidden="true"/><span>Hyr · {shopDoor.name||'Dyqan'}</span>
+              </button>
+            )}
             {entrance && !march && runtime.current?.canVisit && (
               <button type="button" className="tsc-club-entry" {...menuClickAction(enterFromStreet)}>
                 <LayoutGrid size={18} aria-hidden="true"/><span>Enter {entrance.name}</span>
@@ -589,7 +622,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
           </footer>
         </>
       )}
-      {panel && !failure && !club && connections!=='open' && (
+      {panel && !failure && !club && !business && connections!=='open' && (
         <dialog
           ref={modal}
           className={`tsc-dialog${panel === 'journal' && !recovery && !storyPreview ? ' tsc-phone-dialog' : ''}`}
