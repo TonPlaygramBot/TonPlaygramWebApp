@@ -2,13 +2,31 @@
 
 Open **Profile → Create 3D Avatar**. Use your own photos with even lighting and a neutral expression. Review the result before enabling it in local Career.
 
+## Hairline and neck fitting
+
+Include the full crown, ears, jaw and upper collar against a plain, contrasting background. Keep the neck uncovered and leave a margin above the hair. In a collage leave this margin in **each** panel. For the nape include the back of the neck in the rear panel. A cropped file, shadows on the wall, hoods, long hair covering the neck or similar foreground and background colours can prevent a reliable outline.
+
+- The scanner removes the measured pose from the frontal landmarks in object space while retaining the original portrait projection. It allocates more texture space to the cheeks near the ears.
+- **From photo** fits the height above the forehead, samples colour, and drapes a masked strip from the hairline to the crown over the head. With side views it samples the visible temple on each side. The rear view still contributes the back texture. The fit models a close hairstyle. It cannot reconstruct loose lengths, individual strands, or hidden surfaces.
+- **Neck** prefers the back view and falls back to visible skin beside and below the jaw. Twenty-one cross sections are checked against cheek colour and the silhouette. Only bounded width and colour summaries survive in the local model. Each of the three bodies adapts the neck between its original shoulder and head attachment points. Enlarged head previews show the fit on a standard collar. Inspect the chosen body in the live preview for its specific join.
+- The editor shows which areas were sampled and which needed an estimate. Tap any angle to enlarge it. Hair presets can override the fitted crown before saving. Existing saves need a fresh scan for this information, since the studio does not store source images.
+
+The following WebGL previews use the same four local renders of the bundled character as input. Each cell shows the 264 × 264 studio output converted to WebP at quality 94. The camera fits the model extents, which include the neck in the new version. Compare texture and profile continuity here. Apparent size will differ. They do not validate likeness on real people.
+
+| Version | Front | Side | Other side | Rear |
+| --- | --- | --- | --- | --- |
+| e6ba6109 | ![](avatar-studio/old-0.webp) | ![](avatar-studio/old-1.webp) | ![](avatar-studio/old-2.webp) | ![](avatar-studio/old-3.webp) |
+| db4ed033 | ![](avatar-studio/fit-0.webp) | ![](avatar-studio/fit-1.webp) | ![](avatar-studio/fit-2.webp) | ![](avatar-studio/fit-3.webp) |
+
+## Earlier studio layout and supported inputs
+
 | Front only | Four files | Four equal panels |
 | --- | --- | --- |
 | ![Front portrait](avatar-studio/front-input.webp) | ![Separate angles](avatar-studio/separate-input.webp) | ![Four panels](avatar-studio/collage-input.webp) |
 
-- A single frontal portrait fits a face mesh and estimates a skull and profile surfaces. The four angle previews are orthographic renders of that same mesh. They do not add measured depth.
+- A single frontal portrait fits a face mesh and estimates a skull and profile surfaces. The four angle previews are orthographic renders of that same fit. They do not add measured depth.
 - With three face views, turn about 30–45° left and right so both eyes stay visible. Relative camera pose, landmarks and visible cheek pixels refine depth and side textures. A strict 90° profile can fail this fit.
-- An optional fourth photo of the back of the head contributes masked width and colour samples. Centre the head against a plain contrasting wall. Hair structure, neck, ears and unseen features remain approximate.
+- An optional fourth photo of the back of the head contributes masked width and colour samples. Centre the head against a plain contrasting wall. Use this view to fit the nape as described above. Hair structure, ears and unseen features remain approximate.
 - A collage can be a row, column or 2 × 2 grid. Choose the panel showing the back. The scanner checks that a face is absent there and orders the remaining three face views. A contact sheet with unequal panels or captions needs cropping first.
 
 | Turi | Ready Player Me | City Operator |
@@ -28,13 +46,17 @@ The pictures show the real AvatarStudio and PlayerPreview components in a local 
 
 ## Checks
 
-Chromium with software rendering exercised the component at 390 × 844 and 360 × 800. Inputs included the front only, four separate views, a grid and a four-wide strip. Checks covered preview, body selection, local save, reload and deletion. These tests used a disposable local account scope. The public sign-in flow, a full Career session, physical phones, Telegram WebView, iOS and real-person likeness still need verification.
+Earlier checks in Chromium with software rendering exercised the component at 390 × 844 and 360 × 800. Inputs included the front only, four separate views, a grid and a four-wide strip. Checks covered preview, body selection, local save, reload and deletion. These tests used a disposable local account scope. The public sign-in flow, a full Career session, physical phones, Telegram WebView, iOS and real-person likeness still need verification.
+
+In the four-file run at 360 × 800, the editor reported **Crown sampled** and **Back sampled**. After scrolling the enlarged view to the top and allowing four frames to settle, the test counted zero `drawElements` calls over the next four frames on the offscreen preview canvas. Indexed draws resumed on scrolling back. This checks rendering suspension only.
+
+The hair and neck smoke tests cover the front, separate files and a four-wide strip. In the separate-files case the test counts WebGL draws while scrolled offscreen, then scrolls back to check that rendering resumes. Set `AVATAR_CAPTURE_DIR` to an existing writable directory to save previews before and after reopening.
 
 Run from the repository root with both sets of npm dependencies installed, plus Chromium for Playwright. Set CHROMIUM_PATH if using a system Chromium. The smoke test serves the component on loopback, generates the input angles in memory, and refuses external and non-GET requests.
 
 ```sh
 npm --prefix webapp run test:navigation -- src/games/shared/avatarScanner/ --maxWorkers=1 --minWorkers=1
-node --test test/tiranaCareerAppearanceGate.test.mjs test/tiranaCareerPlayerWarmup.test.mjs webapp/src/games/tiranastreets-november/turiWardrobe.test.mjs
+node --test webapp/scripts/avatar-scanner/adapter.test.mjs test/tiranaCareerAppearanceGate.test.mjs test/tiranaCareerPlayerWarmup.test.mjs webapp/src/games/tiranastreets-november/turiWardrobe.test.mjs
 node webapp/scripts/avatar-scanner/studio-smoke.mjs collage
 node webapp/scripts/avatar-scanner/studio-smoke.mjs separate
 node webapp/scripts/avatar-scanner/studio-smoke.mjs front
