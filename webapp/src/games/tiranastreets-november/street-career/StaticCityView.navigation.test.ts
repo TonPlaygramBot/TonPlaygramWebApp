@@ -180,3 +180,48 @@ it('leaves replacement geometry untouched and retires stale bounds after source 
   expect(g.index!.version).toBeGreaterThan(version);
   view.restore();
 });
+
+it('restores full off-camera casters when real shadows return and crops again without a camera move',()=>{
+  const view=new StaticCityView(), mesh=batches(), camera=new T.PerspectiveCamera(74,360/800,.1,500);
+  const g=mesh.geometry,index=g.index!,original=index.array;
+  mesh.castShadow=true;
+  view.add(mesh,'shell');
+  view.select(camera,false);
+  expect(g.drawRange.count).toBe(576);
+  const packed=index.array,version=index.version;
+  expect(packed).not.toBe(original);
+  view.restore();
+  for(let pass=0;pass<2;pass++){
+    view.select(camera,true);
+    expect(index.array).toBe(original);
+    expect(index.version).toBe(version+1);
+    expect(index.updateRanges).toEqual([{start:0,count:index.count}]);
+    expect(g.drawRange.count).toBe(Infinity);
+    view.restore();
+  }
+  view.select(camera,false);
+  expect(index.version).toBe(version+2);
+  expect(index.array).toBe(packed);
+  expect(index.updateRanges).toEqual([{start:0,count:576}]);
+  view.restore();
+  expect(index.array).toBe(original);
+});
+
+for (const role of ['glass','paint','shell'] as const){
+  it('separates small adjacent '+role+' spans and preserves the final incomplete span on a turn',()=>{
+    const view=new StaticCityView(), mesh=batches(), camera=new T.PerspectiveCamera(74,390/844,.1,500);
+    const g=mesh.geometry, page={glass:24,paint:8,shell:12}[role]*3;
+    const original=g.index!.array;
+    g.setIndex(new T.Uint16BufferAttribute([...original.slice(0,page),...original.slice(288,288+page+3)],1));
+    view.add(mesh,role);
+    view.select(camera);
+    expect(g.drawRange.count).toBe(page);
+    expect(g.index!.getX(0)).toBe(0);
+    view.restore();
+    camera.rotation.y=Math.PI;
+    view.select(camera);
+    expect(g.drawRange.count).toBe(page+3);
+    expect(g.index!.getX(0)).toBe(3);
+    view.restore();
+  });
+}

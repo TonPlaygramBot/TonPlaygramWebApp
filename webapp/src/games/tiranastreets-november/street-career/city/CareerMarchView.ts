@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { CareerCastRoot } from './CareerCastRoot';
 import { disposeWeaponResources } from '../../weaponModelResources';
 import type { begin } from '../../revolucion/campaign.mjs';
 import { districts } from '../../revolucion/districtLocations.mjs';
@@ -68,7 +69,7 @@ function shadowTemplate() {
  */
 export class CareerMarchView {
   private readonly abort = new AbortController();
-  private readonly root = new T.Group();
+  private readonly root = new CareerCastRoot();
   private readonly calm = window.matchMedia?.('(prefers-reduced-motion: reduce)');
   // A read-only local view of the Career lens for the cast's pose budget
   // and frustum test. The only camera ever rendered remains the Career one.
