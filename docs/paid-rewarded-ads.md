@@ -1,6 +1,8 @@
-# TonPlayGram sponsored ads: closed-by-default integration
+# TonPlayGram sponsored ads: archived Monetag adapter (not mounted)
 
-This is a staged Monetag Rewarded Interstitial implementation for Earn. It cannot load an ad, reserve an attempt or award TPG until explicitly configured and reviewed. No account creation, provider contract acceptance, advertising spend, wallet setup, production balance adjustment, on-chain reward, or withdrawal is performed by this change.
+Registration with Monetag did not complete, and Artur chose another provider. The browser SDK loader has been removed and the server adapter is not mounted. The implementation below is retained as reference/test code only; these configuration flags cannot enable it through the public ads router. The active paid status returns disabled. Do not deploy this adapter or fetch its SDK to satisfy the frozen asset lockfile.
+
+This was a staged Monetag Rewarded Interstitial implementation for Earn. It cannot load an ad, reserve an attempt or award TPG until explicitly configured and reviewed. No account creation, provider contract acceptance, advertising spend, wallet setup, production balance adjustment, on-chain reward, or withdrawal is performed by this change.
 
 ## Why this provider
 
