@@ -71,10 +71,12 @@ test('streamed near piers preserve every mapped endpoint, the far shell and the 
     if(!masonry.length)continue;
     const cell=layer.load(key,panels);
     const {x,z}=cell.root.position;
-    for(const style of new Set(masonry.map(p=>p.style))){
-      const near=cell.near.find(m=>m.material.map?.name==='Tirana · '+style+' relief');
+    const finish=p=>p.id===1233009531?'qemal-stafa':p.id===1181516496?'stone':p.style;
+    for(const style of new Set(masonry.map(finish))){
+      const near=cell.near.find(m=>style==='qemal-stafa'?m.name==='Tirana:railed-wall:qemal-stafa:near':
+        m.material.map?.name==='Tirana · '+style+' relief');
       let index=0;
-      for(const p of masonry.filter(p=>p.style===style)){
+      for(const p of masonry.filter(p=>finish(p)===style)){
         let start=p.a;
         do{
           assert.ok(index<near.count);
@@ -103,7 +105,7 @@ test('streamed near piers preserve every mapped endpoint, the far shell and the 
       assert.ok(cell.far.every(m=>m.visible!==detailed));
     }
   }
-  assert.deepEqual(checked,new Set(Object.keys(stoneTones)));
+  assert.deepEqual(checked,new Set([...Object.keys(stoneTones),'qemal-stafa']));
   const shared=new Set(),instances=new Set();
   layer.group.traverse(o=>{
     if(!o.isInstancedMesh)return;
@@ -158,7 +160,8 @@ test('every mapped fence bay stays on its original segment in both streamed mesh
   let runs=0,bays=0,seams=0;
   try{
     for(const [key,panels] of layer.cells){
-      const styles=new Set(panels.filter(p=>FENCE_STYLES.includes(p.style)).map(p=>p.style));
+      const finish=p=>p.id===1181516497?'Tirana:railed-wall:zhan-dark':p.style;
+      const styles=new Set(panels.filter(p=>FENCE_STYLES.includes(p.style)).map(finish));
       if(!styles.size)continue;
       const cell=layer.load(key,panels);
       const {x,z}=cell.root.position;
@@ -166,7 +169,7 @@ test('every mapped fence bay stays on its original segment in both streamed mesh
         const near=cell.near.find(m=>m.name===style+':near');
         const far=cell.far.find(m=>m.name===style+':far');
         let index=0;
-        for(const p of panels.filter(p=>p.style===style)){
+        for(const p of panels.filter(p=>finish(p)===style)){
           const count=Math.ceil(p.len/1.85);
           runs++;bays+=count;seams+=count-1;
           for(let i=0;i<count;i++,index++){

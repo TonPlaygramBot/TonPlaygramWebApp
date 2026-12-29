@@ -4,7 +4,7 @@ import type {WORLD} from '../tiranastreets/shared/world.mjs';
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
 import type {StreetDetailOptions} from '../tirana-street-detail/StreetDetailLayer';
 import {fenceUnitGeometry,fenceVisualBays,isFenceStyle,type FenceStyle} from './fenceVisualArt';
-import {boundaryTint,fenceCloseUp,hedgeFinish,hedgeUnit,stoneTones,wallFinish,wallUnit,updateWallScan,type StoneStyle} from './perimeterFinishes';
+import {boundaryTint,fenceCloseUp,hedgeFinish,hedgeUnit,railedWallUnit,stoneTones,wallFinish,wallUnit,updateWallScan,type RailedWall,type StoneStyle} from './perimeterFinishes';
 import type {EnvironmentMaterials} from './EnvironmentMaterials';
 import {yardGateGeometry} from './yardGateArt';
 import {mappedGateLeaves,mappedHedgeCells,mappedPerimeterCells,type GateLeaf,type HedgePanel} from './mappedPerimeterPlan.mjs';
@@ -26,6 +26,15 @@ type Cell={root:T.Group; near:T.InstancedMesh[]; far:T.InstancedMesh[];gx:number
 
 type Corner={x:number;z:number;panel:WallPanel};
 const returnWidth=(p:WallPanel)=>isFenceStyle(p.style)?Math.min(.20,p.depth):p.depth+.055;
+
+// Only the street-facing portions visible in the February 2026 references.
+// Do not change the shared physical alignment or guess a finish around a bend.
+function reviewedRail(p:WallPanel):RailedWall|undefined{
+  if(p.surveyedHeight)return;
+  if(p.id===1233009531&&p.style==='masonry'&&(p.edgeIndex===1||p.edgeIndex===2))return 'qemal-stafa';
+  if(p.id===1181516497&&p.style==='wire-mesh'&&p.edgeIndex===0)return 'zhan-dark';
+}
+
 function cornerIndex(cells:Map<string,WallPanel[]>){
   const ends=new Map<string,{cell:string;panel:WallPanel;end:0|1}[]>();
   for(const [cell,panels] of cells)for(const panel of panels){
@@ -207,6 +216,39 @@ export class MappedPerimeterWalls {
     cell.near.push(near);cell.far.push(far);
   }
 
+  private railOnWall(cell:Cell,site:RailedWall,panels:WallPanel[]){
+    const origin=cell.root.position,node=this.probe;
+    const count=panels.reduce((n,p)=>n+Math.ceil(p.len/1.85),0);
+    for(const detail of [true,false]){
+      const key=site+':'+detail;
+      let geometry=this.fenceGeometry.get(key);
+      if(!geometry){
+        geometry=railedWallUnit(site,detail);
+        this.fenceGeometry.set(key,geometry);
+      }
+      const batch=new T.InstancedMesh(geometry,this.fenceMaterials['metal-rail'],count);
+      batch.name='Tirana:railed-wall:'+site+(detail?':near':':far');
+      batch.receiveShadow=true;
+      let index=0;
+      for(const p of panels){
+        const dx=p.b[0]-p.a[0],dz=p.b[1]-p.a[1],bays=Math.ceil(p.len/1.85);
+        const fence=isFenceStyle(p.style);
+        node.rotation.set(0,Math.atan2(-dz,dx),0);
+        node.scale.set(p.len/bays,fence?p.height*.991:p.height+.0525,returnWidth(p));
+        for(let j=0;j<bays;j++){
+          const t=(j+.5)/bays,x=p.a[0]+dx*t,z=p.a[1]+dz*t;
+          const base=fence?groundHeight(x,z)-.025:groundHeight(p.x,p.z)-.03;
+          node.position.set(x-origin.x,base,z-origin.z);
+          node.updateMatrix();
+          batch.setMatrixAt(index++,node.matrix);
+        }
+      }
+      batch.computeBoundingSphere();
+      cell.root.add(batch);
+      (detail?cell.near:cell.far).push(batch);
+    }
+  }
+
   private greenery(cell:Cell,panels:HedgePanel[]){
     const finish=this.hedgeFinish??={
       near:hedgeUnit(true),far:hedgeUnit(false),
@@ -247,8 +289,15 @@ export class MappedPerimeterWalls {
     const root=new T.Group();root.name=key;root.position.set(x0,0,z0);
     const cell:Cell={root,near:[],far:[],gx,gz};
     const node=this.probe;
+    if(panels.some(reviewedRail)){
+      for(const site of ['qemal-stafa','zhan-dark'] as const){
+        const rows=panels.filter(p=>reviewedRail(p)===site);
+        if(rows.length)this.railOnWall(cell,site,rows);
+      }
+      panels=panels.filter(p=>!reviewedRail(p));
+    }
     for(const style of Object.keys(stoneTones) as StoneStyle[]){
-      const walls=panels.filter(p=>p.style===style);
+      const walls=panels.filter(p=>(p.id===1181516496&&p.edgeIndex===3&&p.style==='masonry'?'stone':p.style)===style);
       if(walls.length)this.masonry(cell,style,walls);
     }
     const buckets=new Map<FenceStyle,{bay:ReturnType<typeof fenceVisualBays>[number];id:number;weight:number}[]>();

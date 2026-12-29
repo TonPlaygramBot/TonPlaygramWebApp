@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {paintYard} from '../webapp/src/games/tirana-environment/YardArt.ts';
 import {DISTANT_IRON} from '../webapp/src/games/tirana-environment/yardGatePlan.mjs';
 import {RESIDENTIAL_YARD_ROWS as rows} from '../webapp/src/games/tirana-environment/residentialYardData.mjs';
+import {YARD_INFILL_ROWS} from '../webapp/src/games/tirana-environment/yardInfillData.mjs';
 
 // Separating axes for the folded leaves and their upright jambs.
 function joins([x,y,z,w,h,d,yaw],[u,v,t,W,H,D,turn]){
@@ -56,4 +57,28 @@ test('distant iron spans meet both plinths and the near top rail height across t
   }
   assert.ok(count>2800);
   assert.equal(local.size,0);
+});
+
+test('side and rear walls retain the full grille between both piers at distance',()=>{
+  for(const [batch,expected] of [[rows,5004],[YARD_INFILL_ROWS,22943]]){
+    let count=0;
+    for(const row of batch){
+      const [ax,az,bx,bz,height,style,gate]=row;
+      if(gate||![0,2].includes(style))continue;
+      const parts=[];
+      paintYard(row,false,(...p)=>parts.push(p));
+      const profile=style===0?DISTANT_IRON.bars:DISTANT_IRON.lattice;
+      const rail=parts.find(p=>p[5]===profile);
+      const base=parts.find(p=>p[5]===.194);
+      const piers=parts.filter(p=>p[5]===.243);
+      assert.equal(parts.length,5);
+      assert.equal(piers.length,2);
+      assert.ok(piers.every(p=>joins(rail,p)));
+      assert.ok(Math.abs(rail[3]-Math.hypot(bx-ax,bz-az)+.268)<1e-7);
+      assert.ok(Math.abs(rail[1]-rail[4]/2-base[4])<1e-7);
+      assert.ok(Math.abs(rail[1]+rail[4]/2-(height-.141+.0265))<1e-7);
+      count++;
+    }
+    assert.equal(count,expected);
+  }
 });

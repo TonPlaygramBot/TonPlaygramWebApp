@@ -132,9 +132,9 @@ export function paintYard(row:readonly number[], near:boolean, box:Box):void {
     put(x,base/2,0,width,base,.194,stucco);
     if (wall) put(x,(base+top)/2,0,width,top-base,.254,tile);
     else if (slats && !near) put(x,(top+base)/2,0,width,top-base,.054,enamel);
-    else if (simple) {
-      // Use the same single proxy as the old top rail but extend it
-      // down to the plinth so the distant material can retain the grille.
+    else if (!near) {
+      // Keep the same open bars or diamonds along the sides and rear as
+      // on the frontage. The distant material includes intermediate posts.
       const tangent=top+.0265;
       put(x,(base+tangent)/2,0,width,tangent-base,lattice ? DISTANT_IRON.lattice : DISTANT_IRON.bars,iron);
     } else put(x,top,0,width,near ? .053 : .078,.071,iron);
@@ -146,7 +146,6 @@ export function paintYard(row:readonly number[], near:boolean, box:Box):void {
     if (!near) {
       if (!gateSide && !wall && !slats) {
         put(x,base,0,width,.065,.227,cap);
-        for (const u of [-.2,.2]) put(x+width*u,(base+top)/2,0,.099,top-base,.12,iron);
       }
       return;
     }

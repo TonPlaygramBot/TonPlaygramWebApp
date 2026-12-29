@@ -97,8 +97,9 @@ test('each new source panel has visible cell geometry in both maps',async()=>{
    assert.ok(cell?.visible);
    for(const p of supplement){
     const fence=p.style==='wire-mesh'||p.style==='metal-rail'||p.style==='wood-rail';
+    const review=p.id===1233009531?'qemal-stafa':p.id===1181516497?'zhan-dark':undefined;
     assert.ok(cell.children.some(mesh=>mesh.visible&&mesh.isInstancedMesh&&mesh.count>0&&
-      (fence?mesh.name.startsWith(p.style):mesh.name==='')));
+      (review?mesh.name.startsWith('Tirana:railed-wall:'+review+':'):fence?mesh.name.startsWith(p.style):mesh.name==='')));
     seen.add(edgeKey(p.id,p.a,p.b));
    }
   }

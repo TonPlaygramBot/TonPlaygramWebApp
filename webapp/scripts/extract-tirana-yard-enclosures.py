@@ -14,6 +14,9 @@ spec.loader.exec_module(B)
 geo = B.W
 DECEMBER = '93533235b8a08b2dd9cdb975e0164b4be210d3d215c2c0dd8c665b714169dfdf'
 BARRIERS = {'wall', 'fence', 'hedge'}
+# Longer returns and central metalwork checked against the December ways.
+# Keep the broader street search limited to these mapped alignments.
+RETURNS = {1174129014, 1292681654, 1359386507, 1558799739, 1572032203, 1572032208}
 
 
 def extract(source):
@@ -27,7 +30,7 @@ def extract(source):
     archive['elements'] = [e for e in archive['elements'] if e['type'] != 'way'
                            or e['tags'].get('barrier') not in BARRIERS]
     west, south, east, north = archive['selection']['bbox']
-    nodes, ways, gates = {}, [], []
+    nodes, ways, gates, context = {}, [], [], []
     keys = ('barrier', 'entrance', 'highway', 'building', 'amenity', 'military', 'government',
             'landuse', 'office', 'diplomatic', 'embassy', 'security', 'aeroway', 'power', 'man_made')
     records = osmium.FileProcessor(str(source), osmium.osm.NODE | osmium.osm.WAY).with_locations()
@@ -59,8 +62,9 @@ def extract(source):
         if physical:
             if tags.get('fixme') or tags.get('sport') or tags.get('leisure') or tags.get('landuse') == 'construction':
                 continue
-        elif (tags.get('building') not in geo.HOME and not B.sensitive(tags)
-              and tags.get('landuse') != 'education' and tags.get('barrier') not in geo.OPENINGS):
+        extra = (not physical and tags.get('building') not in geo.HOME and not B.sensitive(tags)
+                 and tags.get('landuse') != 'education' and tags.get('barrier') not in geo.OPENINGS)
+        if extra and tags.get('highway') not in ('residential', 'living_street') and tags.get('landuse') != 'residential':
             continue
         if not all(n.location.valid() for n in obj.nodes):
             continue
@@ -70,10 +74,18 @@ def extract(source):
             refs.append(-n.ref)
             if -n.ref not in nodes:
                 nodes[-n.ref] = dict(type='node', id=-n.ref, lat=n.lat, lon=n.lon, tags={})
-        ways.append(dict(type='way', id=obj.id if physical else -obj.id, nodes=refs, tags=tags))
+        (context if extra else ways).append(dict(type='way', id=obj.id if physical else -obj.id, nodes=refs, tags=tags))
     archive['elements'].extend(nodes.values())
     archive['elements'].extend(ways)
     batch = B.prepare(archive, B.PIN, yard_enclosures=True)
+    # The previous 55 m pass keeps priority, including its entrance cuts.
+    # The extra streets supply context only. Neither snapshot provides
+    # evidence for a fence along a road or parcel without a barrier way.
+    archive['elements'].extend(context)
+    outer = B.prepare(archive, B.PIN, yard_enclosures=True, return_context=120)
+    original = set(map(tuple, batch['rows']))
+    batch['returns'] = [r for r in outer['rows'] if r[0] in RETURNS and tuple(r) not in original]
+    batch['plainFences'] = sorted(set(batch['plainFences']) | (RETURNS & set(outer['plainFences'])))
     batch['provenance']['comparison'] = DECEMBER
     batch['gates'] = gates
     return batch

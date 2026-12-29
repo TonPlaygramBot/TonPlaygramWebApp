@@ -28,3 +28,30 @@ node webapp/scripts/compile-tirana-boundary-extensions.mjs --yards /tmp/yard-spa
 python -B test/tirana_ordinary_boundary_source_test.py
 node --test --test-isolation=none test/tiranaResidentialFrontage.test.mjs test/tiranaMappedOrdinaryBoundaries.test.mjs
 ```
+
+## Longer returns and central railings
+
+The same reproduction commands now add another 33 spans, 150.81 m in 10 cells, while retaining the 73 earlier spans. The six selected ways use the December extract above. The second search also considers December residential land use and mapped residential or living streets up to 120 m away. Every span still requires an explicit barrier way. These include public railings in the centre and do not establish ownership of a plot.
+
+| OSM way | Added spans | Length | Evidence |
+| --- | ---: | ---: | --- |
+| 1558799739 | 10 | 70.18 m | Wall continuing around an existing corner. The masonry finish is estimated. |
+| 1174129014 | 1 | 1.72 m | Metal fence near Rruga Skender Kosturi |
+| 1292681654 | 10 | 15.32 m | Curved metal railing with a tagged height of 1 m |
+| 1572032203 | 4 | 17.16 m | Metal railing with a tagged height of 1 m |
+| 1572032208 | 3 | 13.75 m | Metal railing with a tagged height of 1 m |
+| 1359386507 | 5 | 32.68 m | Fence with an estimated wire finish |
+
+Twenty-two of the new spans have midpoints within 350 m of the map origin. The 2,020 surviving wall and fence spans feed the shared scenery and existing collision plan. The 54 hedges remain scenery. A third pair of open gate leaves now fits on way 1184099780. Its mapped gate lies within 4 cm of the centre of the 4.65 m gap between clipped ends. Both posts must remain on their original mapped source edges, within one 40 cm sample and 15 cm of clearance beyond the source cut. The width is the available passage in the model. The decorative leaves fold outside it.
+
+## Visual checks and limits
+
+The Esri World Imagery review covered the road edges and surrounding roof groups at [Qemal Stafa](https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/18/97963/145508), [Zhan d’Ark](https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/18/97970/145505), [central Tirana](https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/18/97967/145502) and [the northern return](https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/18/97945/145504). The individual capture dates are unknown. Narrow railings, gates and areas under trees are hard to resolve at this scale. The coordinates come from OSM.
+
+Street photographs by IrdiIs on Panoramax, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), inform two local finishes. The [17 February 2026 approach to Qemal Stafa](https://panoramax.xyz/#pic=074ecd43-9f4c-4950-b5cc-5ddf5371db84) and [closer view](https://panoramax.xyz/#pic=8e577ac0-b3a9-4930-b051-fd5095d0de74) show pale plaster, dark ironwork with bent tips and a gate. The five rendered spans of way 1233009531 use a plaster base with dark rails. On [Zhan d’Ark on 28 February](https://panoramax.xyz/#pic=41137000-4e18-4f13-bbc3-573f947d2324), a low base carries gold-coloured ironwork beside a stone wall. Three spans of way 1181516497 use that railing profile and the adjacent span of way 1181516496 uses the existing stone finish. Heights, details and proportions are estimates inside the existing bounds. Google Street View returned HTTP 429. No imagery was included or traced.
+
+Separately, 5,004 base yard edges and 22,943 infill edges without a gate keep their upright bars or crossed grilles in the distant view. These are the original procedural yards. They retain their positions, entrances and end piers. The distant material draws the open metalwork between the plinth and top rail, using five box instances per unsplit section instead of seven.
+
+```sh
+node --test --test-isolation=none test/tiranaBoundaryReturns.test.mjs test/tiranaBoundaryFinishes.test.mjs test/tiranaOrdinaryBoundaryRendering.test.cjs test/tiranaPerimeterAccess.test.mjs test/tiranaFencePaving.test.mjs test/tiranaDrivewayDistance.test.mjs test/tiranaResidentialYardArt.test.mjs
+```
