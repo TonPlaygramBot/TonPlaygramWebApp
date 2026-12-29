@@ -41,6 +41,17 @@ test('opens only the lodging fronts with a mapped host and a glazed door', () =>
   }
 });
 
+test('opens repair shops only where the map supplies a host and separate workshop glazing', () => {
+  const workshops = rooms.filter((site) => site.room === 'garage');
+  assert.equal(workshops.filter((site) => site.trade === 'car_repair').length, 8);
+  assert.equal(workshops.filter((site) => site.trade === 'motorcycle_repair').length, 1);
+  for (const site of workshops) {
+    assert.ok(site.osm && site.name && site.panes === 2, site.id);
+    assert.equal(site.hostAccess, null, site.id);
+    assert.equal(site.layer, 'city', site.id);
+  }
+});
+
 test('retains schedules, host overlaps and unknowns separately from the proposed interior', () => {
   const bakery = sites.get('commercial-frontage/node/6369831134');
   assert.equal(bakery.room, 'bakery');

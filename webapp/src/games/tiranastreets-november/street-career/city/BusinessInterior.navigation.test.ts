@@ -419,3 +419,99 @@ it.each(['guest_house', 'hostel'])(
     expect(release).toHaveBeenCalledTimes(1);
   }
 );
+
+it('distinguishes the two repair rooms from a tyre shop and keeps their aisles clear', () => {
+  const garage = layout('car_repair');
+  const bike = layout('motorcycle_repair');
+  expect(garage['shop-ring']).toBeGreaterThan(bike['shop-ring']);
+  expect(garage).not.toEqual(layout('tyres'));
+  expect(tradeWelcome(mapped('car_repair'))[0]).toBe('Autoservis');
+  expect(tradeWelcome(mapped('motorcycle_repair'))[0]).toBe('Servis motorësh');
+  for (const trade of ['car_repair', 'motorcycle_repair']) {
+    const room = new BusinessRoom(32, vi.fn());
+    furnish(room, mapped(trade), 0.6);
+    expect(room.clear(-2, 1.3)).toBe(false);
+    expect(room.clear(2, -0.1)).toBe(false);
+    room.dispose();
+  }
+});
+
+it.each(['car_repair', 'motorcycle_repair'])(
+  'holds the %s ratchet through a sweep, pauses and looks up without losing contact',
+  async (trade) => {
+    const actor = readFileSync(
+      new FileURL(
+        '../../../../../public/assets/tirana-streets/population/citizen-' +
+          Number(trade === 'car_repair') +
+          '.glb',
+        import.meta.url
+      )
+    );
+    const loader = new GLTFLoader().register(() => ({
+      name: 'stub-image',
+      loadTexture: async () => new T.Texture()
+    }));
+    const model = (await loader.parseAsync(Uint8Array.from(actor).buffer, '')).scene;
+    let ready = false;
+    const near = vi.fn();
+    const visit = new BusinessInterior(mapped(trade), 0.55, () => (ready ? model : undefined), near);
+    const jacket = (root: T.Object3D) => {
+      let coat: T.SkinnedMesh<T.BufferGeometry, T.MeshStandardMaterial> | undefined;
+      root.traverse((item) => {
+        if (item instanceof T.SkinnedMesh && item.material.name.includes('Outfit_Top')) coat = item;
+      });
+      return coat!;
+    };
+    const source = jacket(model);
+    const initial = source.material.color.clone();
+    const tool = visit.scene.getObjectByName('Bench ratchet') as T.Mesh;
+    const release = vi.spyOn(tool.geometry, 'dispose');
+    visit.draw(renderer, 1 / 24, false);
+    expect(tool.visible).toBe(false);
+    ready = true;
+    visit.walk(0, 1);
+    for (let i = 0; i < 12; i++) visit.draw(renderer, 1 / 24, false);
+    expect(tool.visible).toBe(true);
+    const shirt = jacket(visit.scene);
+    expect(shirt.material).not.toBe(source.material);
+    expect(source.material.color.equals(initial)).toBe(true);
+    expect(shirt.material.color.equals(initial)).toBe(false);
+    expect(source.geometry.index!.count).toBe(10257);
+    expect(shirt.geometry.index!.count).toBe(8511);
+    const releaseCoat = vi.spyOn(shirt.geometry, 'dispose');
+    const releaseShirt = vi.spyOn(shirt.material, 'dispose');
+    const bones = humanoidBones(visit.scene);
+    const head = bones.get('head')!.quaternion.clone();
+    const pivot = tool.position.clone();
+    const left = humanoidPalmPoint(bones, 'left');
+    let min = Infinity,
+      max = -Infinity,
+      contactError = 0,
+      glance = 0;
+    for (let i = 0; i < 120; i++) {
+      visit.draw(renderer, 1 / 24, false);
+      const point = tool.localToWorld(new T.Vector3(-0.221, 0.035, 0));
+      min = Math.min(min, point.z);
+      max = Math.max(max, point.z);
+      contactError = Math.max(contactError, humanoidPalmPoint(bones, 'right').distanceTo(point));
+      glance = Math.max(glance, bones.get('head')!.quaternion.angleTo(head));
+      expect(tool.position.equals(pivot)).toBe(true);
+      expect(humanoidPalmPoint(bones, 'left').distanceTo(left)).toBeLessThan(0.001);
+    }
+    expect(contactError).toBeLessThan(0.002);
+    expect(left.distanceTo(new T.Vector3(0.14, 1.05, -1.757))).toBeLessThan(0.002);
+    expect(max - min).toBeGreaterThan(0.14);
+    expect(glance).toBeGreaterThan(0.4);
+    expect(near).toHaveBeenCalledWith(true);
+    visit.stop();
+    visit.draw(renderer, 1 / 24, true);
+    render.mockClear();
+    for (let i = 0; i < 10; i++) visit.draw(renderer, 1 / 24, true);
+    expect(render).not.toHaveBeenCalled();
+    visit.dispose();
+    visit.dispose();
+    expect(releaseShirt).toHaveBeenCalledTimes(1);
+    expect(releaseCoat).toHaveBeenCalledTimes(1);
+    expect(release).toHaveBeenCalledTimes(1);
+  }
+);

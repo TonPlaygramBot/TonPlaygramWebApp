@@ -37,3 +37,16 @@ node --test test/tiranaCareerStorefrontAudit.test.mjs
 npm --prefix webapp run test:navigation -- CareerSurfaces StreetImpactVisuals MappedParkLife StreetOptics ParkEquipment.material --maxWorkers=1 --minWorkers=1
 npm --prefix webapp run test:navigation -- BusinessDoorRuntime BusinessInterior businessSignLighting retailNight PetroShopFittings --maxWorkers=1 --minWorkers=1
 ```
+
+## Provat shtesë në Career
+
+- [Bashkia në Sheshin Skënderbej](../tirana-civic-frontages.md) ka xhama të futur në kornizë, grila të pjerrëta dhe kangjella te dritaret e poshtme. Fotografia referuese është e 21 shtatorit 2018.
+- [Serviset e makinave dhe motorëve](workshops.md) përfshijnë nëntë hyrje nga harta e lojës.
+- Në provën e kontaktit me parakolpët të zhvendosur anash me 1,08 m, shenjat e të dy mjeteve ishin brenda 6 mm nga kontakti i llogaritur. Karroceria reagon sipas anës së goditjes. Rrotat mbeten te sipërfaqja edhe gjatë rikthimit. Provo me dridhjet të çaktivizuara dhe pas pauzës.
+
+Për të përsëritur provat e kontaktit dhe të fasadës nga rrënja e projektit përdor
+
+```sh
+node --test webapp/src/games/tiranastreets-november/street-career/{CrashSimulation.contact,StreetImpacts}.test.mjs
+npm --prefix webapp run test:navigation -- StreetImpactVisuals BoulevardFronts --maxWorkers=1 --minWorkers=1
+```

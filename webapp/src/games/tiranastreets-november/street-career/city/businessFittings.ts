@@ -1,5 +1,6 @@
 import type { BusinessDoor, BusinessKind } from '../../../tirana-street-life/businessDoor.mjs';
 import type { BusinessRoom } from './BusinessRoom';
+import { furnishGarage } from './garage';
 import { furnishLobby } from './lodging';
 import { furnishWash } from './washFittings';
 import { tradeDisplay } from './tradeDisplays';
@@ -27,6 +28,7 @@ export const trades: Record<BusinessKind, [string, string]> = {
   workshop: ['Pajisje', 'Shiko pajisjet në raftet përgjatë murit.'],
   cycle: ['Biçikleta', 'Biçikletën në ekspozim e gjen pranë murit.'],
   car_wash: ['Lavazh', 'Mirë se erdhe! Prit pas vijës së verdhë derisa të mbarojmë shpëlarjen.'],
+  garage: ['Autoservis', 'Po punoj te disku i frenave. Çfarë problemi ka makina?'],
   automotive: ['Automjete', 'Shiko gomat në ekspozim.'],
   sports: ['Sport', 'Topat i gjen në raftet e sallës.'],
   home: ['Shtëpi', 'Shiko këndin me ndenjëse pranë hyrjes.'],
@@ -38,6 +40,8 @@ export const trades: Record<BusinessKind, [string, string]> = {
 
 // A trade identifies a service, never the layout of an individual branch.
 export function tradeWelcome(door: BusinessDoor): [string, string] {
+  if (door.trade === 'motorcycle_repair')
+    return ['Servis motorësh', 'Mirë se erdhe! Çfarë problemi ka motori?'];
   const welcome = localWelcome(door);
   if (welcome) return welcome;
   return tradeDisplay(door.trade)?.welcome ?? trades[door.kind];
@@ -87,7 +91,8 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
   box(0x8a7e70, 0, -0.046, 0, 5.4, 0.08, 6.6);
   for (let i = -4; i <= 4; i++)
     for (let j = -5; j <= 5; j++) {
-      const c = bakery && j >= 3 ? 0xba8063 : kind === 'bar' ? 0x8c7967 : 0xd7c9b2;
+      const c =
+        bakery && j >= 3 ? 0xba8063 : kind === 'bar' ? 0x8c7967 : kind === 'garage' ? 0x949d9f : 0xd7c9b2;
       part('stone', c - Math.floor(r.random() * 10) * 0x010101, i * 0.6, -0.01, j * 0.6, 0.596, 0.02, 0.596);
     }
   box(0xede3d5, 0, 3.17, 0, 5.44, 0.14, 6.66);
@@ -122,6 +127,10 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
     for (const y of [0.17, 1.02, 2.54]) box(ink, 1.35 * side, y, 3.23, 2.7, 0.07, 0.1);
     part('metal', brass, side * 0.45, 1.11, 3.18, 0.032, 0.48, 0.04);
     r.footprint(side * 2.635, 0, 0.19, 6.5);
+  }
+  if (kind === 'garage') {
+    furnishGarage(r, door);
+    return r.build();
   }
   if (kind === 'lodging') {
     furnishLobby(r, door, plant);

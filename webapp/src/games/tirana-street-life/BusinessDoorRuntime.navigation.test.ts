@@ -135,7 +135,7 @@ it('requires the loaded neighbourhood kit and matches the scaled salon door exac
   expect(layer.nearestBusiness(visitor)).toBeUndefined();
 });
 
-it('registers mapped wash portals and lodging doors only for Career', async () => {
+it('registers mapped wash portals, lodging and repair shop doors only for Career', async () => {
   const { ADDITIONAL_COMMERCIAL_FRONTAGES } = await import('./additionalCommercialFrontages.mjs');
   const { todiVenues } = await import('./todiVenues.mjs');
   const todi = todiVenues(NEIGHBOURHOOD, NEIGHBOURHOOD.storefronts, {
@@ -144,11 +144,12 @@ it('registers mapped wash portals and lodging doors only for Career', async () =
   }).find((v) => v.key === 'wash')!;
   const washes = [...ADDITIONAL_COMMERCIAL_FRONTAGES.filter((s) => s.kind === 'car_wash'), todi];
   const { buildStreetModel } = await import('./streetModels.mjs');
-  const lodgings = reviewedRetailSites(ADDITIONAL_COMMERCIAL_FRONTAGES).filter(
-    (s) => s.kind === 'hostel' || s.kind === 'guest_house'
+  const doors = reviewedRetailSites(ADDITIONAL_COMMERCIAL_FRONTAGES).filter((s) =>
+    ['hostel', 'guest_house', 'car_repair', 'motorcycle_repair'].includes(s.kind)
   );
   expect(washes.length).toBeGreaterThan(1);
-  expect(lodgings.length).toBeGreaterThan(1);
+  expect(doors.filter((site) => site.kind === 'hostel').length).toBeGreaterThan(1);
+  expect(doors.filter((site) => site.kind.endsWith('_repair'))).toHaveLength(9);
   stubArtwork();
   for (const careerDetail of [true, false]) {
     const layer = new StreetLifeLayer(undefined, { careerDetail });
@@ -165,7 +166,7 @@ it('registers mapped wash portals and lodging doors only for Career', async () =
         expect(layer.nearestBusiness(point(-0.2))?.id).not.toBe(wash.id);
       } else expect(entry).toBeUndefined();
     }
-    for (const [i, front] of lodgings.entries()) {
+    for (const [i, front] of doors.entries()) {
       // Measure the door from the modeled pane independently of careerWindowPlan.
       const pane = buildStreetModel(front, 'storefront')
         .parts.filter((p) => p.shape === 'glass')
@@ -184,7 +185,7 @@ it('registers mapped wash portals and lodging doors only for Career', async () =
       }
       expect(door, front.id).toMatchObject({
         id: front.id,
-        kind: 'lodging',
+        kind: front.kind.endsWith('_repair') ? 'garage' : 'lodging',
         trade: front.kind,
         name: front.name
       });

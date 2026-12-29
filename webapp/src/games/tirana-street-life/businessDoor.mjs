@@ -25,6 +25,7 @@ const uses = new Map(
     workshop: 'hardware doityourself paint electrical appliance lighting',
     cycle: 'bicycle',
     automotive: 'car_parts tyres car',
+    garage: 'car_repair motorcycle_repair',
     car_wash: 'car_wash',
     sports: 'sports fitness_centre sports_centre',
     home: 'furniture interior_decoration houseware bed retail gift art photo',
@@ -51,8 +52,11 @@ export function businessKind(site) {
 // Only Career dresses these existing glass doors. Use the neutral reception
 // window tile, subject to the same host and placement checks as entry.
 export function careerWindowPlan(site, parts) {
-  const lobby = businessKind(site) === 'lodging';
-  return windowPlan(site, parts, lobby ? { tile: 11, flip: false } : undefined);
+  const kind = businessKind(site);
+  if (kind === 'lodging') return windowPlan(site, parts, { tile: 11, flip: false });
+  // The recessed wheel display is shared with mapped automotive shops.
+  if (kind === 'garage') return windowPlan(site, parts, { tile: 11, flip: false, fitting: 5 });
+  return windowPlan(site, parts);
 }
 
 // Transfer to a separate walkable room only on the pavement side of the

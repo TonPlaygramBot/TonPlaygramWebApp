@@ -3,6 +3,26 @@ import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { humanoidBones, normalizePlayableHuman, solveHumanoidLimb } from '../humanoidRig.mjs';
 import { curlHumanoidFingers } from '../humanoidHands.mjs';
 
+// The two original citizen jackets share the same topology. These detached
+// components are the lapel flower, bow and knot. If an asset is repacked,
+// retain the complete jacket instead of cutting unfamiliar triangles.
+function workJacket(source: T.BufferGeometry) {
+  const index = source.index?.array;
+  if (!(index instanceof Uint16Array) || index.length !== 10257) return;
+  let signature = 2166136261;
+  for (const vertex of index) signature = Math.imul(signature ^ vertex, 16777619);
+  if ((signature >>> 0) !== 0xd6ce10bc) return;
+  const surface = source.clone();
+  const kept = new Uint16Array(index.length - 582 * 3);
+  let offset = 0;
+  for (const [start, end] of [[144, 2865], [3219, 3283], [3367, 3419]]) {
+    kept.set(index.subarray(start * 3, end * 3), offset);
+    offset += (end - start) * 3;
+  }
+  surface.setIndex(new T.BufferAttribute(kept, 1));
+  return surface;
+}
+
 function prepareAttendant(model: T.Object3D, working: boolean) {
   const root = normalizePlayableHuman(model, 1.74);
   const bones = humanoidBones(model);
@@ -53,6 +73,8 @@ export class BusinessAttendant {
   private wasClose = false;
   private wasReduced?: boolean;
   private dead = false;
+  private uniform?: T.MeshStandardMaterial;
+  private jacket?: T.BufferGeometry;
 
   constructor(
     private readonly source: (index: number) => T.Object3D | undefined,
@@ -63,7 +85,8 @@ export class BusinessAttendant {
       elapsed: number,
       x: number,
       z: number
-    ) => void
+    ) => void,
+    private readonly workShirt?: number
   ) {
     this.group.name = 'Business attendant';
     this.group.visible = false;
@@ -80,7 +103,22 @@ export class BusinessAttendant {
         if (!asset) return false;
         const model = clone(asset);
         model.traverse((o) => {
-          if (o instanceof T.SkinnedMesh) this.skins.add(o.skeleton);
+          if (!(o instanceof T.SkinnedMesh)) return;
+          this.skins.add(o.skeleton);
+          // These two stock citizens have one jacket material. Never recolour
+          // its shared original or the actor's face and hands.
+          if (
+            this.workShirt !== undefined &&
+            !this.uniform &&
+            o.material instanceof T.MeshStandardMaterial &&
+            o.material.name.includes('Outfit_Top')
+          ) {
+            this.uniform = o.material.clone();
+            this.uniform.color.setHex(this.workShirt);
+            o.material = this.uniform;
+            this.jacket = workJacket(o.geometry);
+            if (this.jacket) o.geometry = this.jacket;
+          }
         });
         this.rig = prepareAttendant(model, !!this.work);
         this.group.add(this.rig.root);
@@ -138,5 +176,9 @@ export class BusinessAttendant {
     this.rig = undefined;
     for (const skin of this.skins) skin.dispose();
     this.skins.clear();
+    this.uniform?.dispose();
+    this.uniform = undefined;
+    this.jacket?.dispose();
+    this.jacket = undefined;
   }
 }

@@ -20,6 +20,7 @@ export type BusinessKind =
   | 'workshop'
   | 'cycle'
   | 'automotive'
+  | 'garage'
   | 'car_wash'
   | 'sports'
   | 'home'
