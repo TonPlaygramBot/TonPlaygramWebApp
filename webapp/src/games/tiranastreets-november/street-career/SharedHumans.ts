@@ -10,7 +10,7 @@ import {clone} from 'three/examples/jsm/utils/SkeletonUtils.js';
 import {LivingVisuals} from '../livingVisuals';
 import type {NPC, Point} from '../shared/engine.mjs';
 import {ROYALE_CROUCH_DEPTH,stepRoyaleGroundMotion,stepRoyaleWeightTransfer} from '../battle-royale/royaleGroundMotion.mjs';
-import {ROYALE_CATALOGUE,ROYALE_HUMANS} from '../battle-royale/royaleHumanRoster.mjs';
+import {ROYALE_CATALOGUE,ROYALE_HUMANS,royaleAppearance} from '../battle-royale/royaleHumanRoster.mjs';
 import {nearbyHumans, actorRole, stableActorHash, type HumanAsset} from './humanRoster.mjs';
 
 import {chooseSharedHuman, type SharedAsset} from './sharedCastCore.mjs';
@@ -346,7 +346,8 @@ export class SharedHumans {
     // An ordinary local pedestrian must borrow a different face, including
     // during the first frame of a district handoff or a failed asset load.
     const poolForCity=reserved?.size?this.cast.filter(a=>!reserved.has(a.id)):this.cast;
-    for(const n of selected){
+    for(const actor of selected){
+      const n=royaleAppearance(actor);
       const role=actorRole(n.kind);
       const royale=n.kind==='royale-opponent';
       let asset=royale?(ROYALE_CATALOGUE.find(a=>a.id===n.avatarId)??ROYALE_HUMANS[stableActorHash(n.id)%ROYALE_HUMANS.length]):n.kind==='civilian'||n.kind==='dealer'||n.kind==='gang'

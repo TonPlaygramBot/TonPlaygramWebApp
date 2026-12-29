@@ -60,11 +60,8 @@ export function royaleOpponentPose(n,time,previous,dt,snap,speed,low,phase,calm=
  const swing=Math.cos(phase)*stride;
  const pitch=lerp(-.46,clamp(n.aimPitch??0,-.7,.7),aim)+.35*guard+.19*stride
   +.042*swing+motion.pitch+kick*(sidearm?.12:.066);
- const reach=n.avatarId==='royale-operator'?.092:n.avatarId==='royale-polish'?.186:.142;
- const pose=poseForGrip(royaleOpponentAnchors(n.weapon),sidearm,pitch,{aim,guard,reload,kick,stride,phase,reloadPhase,reach});
- if(n.avatarId==='royale-operator'&&sidearm)pose.authored={time,aim,reloadPhase,
-   weight:reloadPhase!==undefined?.45:speed>.7?.24:1};
- return pose;
+ const reach=n.avatarId==='royale-polish'?.186:.142;
+ return poseForGrip(royaleOpponentAnchors(n.weapon),sidearm,pitch,{aim,guard,reload,kick,stride,phase,reloadPhase,reach});
 }
 
 // Local +Z along the barrel, to match the normalized Battle Royale avatars.

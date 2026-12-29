@@ -1,6 +1,5 @@
 import {Group,Mesh,Texture,Material} from 'three'
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js'
-import {avatarScope,readAvatar} from './storage'
 const SIZE=8*1024*1024
 export async function exportHead(head:Group):Promise<Blob>{
  const {GLTFExporter}=await import('three/examples/jsm/exporters/GLTFExporter.js')
@@ -25,15 +24,6 @@ export async function parseHead(blob:Blob){
  const root=gltf.scene.getObjectByName('TPG_Head')
  if(!root){disposeHead(gltf.scene);throw Error('Missing scanned head.')}
  const head=new Group(); head.name='TPG_Head'; root.removeFromParent(); head.add(root); return head
-}
-export async function activePersonalHead(){
- const scope=avatarScope();if(!scope)return null
- try{
-  const saved=await readAvatar(scope);if(saved?.enabled!==true)return null
-  const head=await parseHead(saved.blob)
-  if(scope!==avatarScope()){disposeHead(head);return null}
-  return {head,scope,outfit:saved.outfit,body:saved.body}
- }catch{return null}
 }
 // On a preview switch detach Three's renderer-specific dispose listeners,
 // but keep the image data available to the next preview and GLB exporter.

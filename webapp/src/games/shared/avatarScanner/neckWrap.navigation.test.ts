@@ -1,14 +1,45 @@
 // @vitest-environment node
 import {expect,test} from 'vitest'
-import {Vector3} from 'three'
+import {BufferGeometry,Float32BufferAttribute,Group,Mesh,MeshBasicMaterial,Vector3} from 'three'
+import {previewNeck} from './gameAdapter'
 import type {RegisteredView} from './headVolume'
 import type {NeckFit} from './outline'
 import {anatomicalSection} from './anatomicalSection'
-import {decodeNeckAtlas,neckSetbackFactor,neckPoint,neckProjection,neckDepthAt,neckWidthAt,sampleNeck,wrapNeck} from './neckWrap'
+import {decodeNeckAtlas,neckSetbackFactor,neckPoint,neckProjection,neckSurfaceNormal,neckDepthAt,neckWidthAt,sampleNeck,wrapNeck} from './neckWrap'
 
 type RGB = [number,number,number]
 const skin:RGB=[170,120,94]
 const fit:NeckFit={width:1,contour:[1,1,1],rgb:[skin,skin,skin],rear:false}
+
+test.each([.84,1,1.16])('scalp illumination continues onto the actual collar below both ears at width %s',width=>{
+ const lower=Math.round(100*(2-width))/100
+ const scan={...fit,contour:[width,1,lower],depth:1,depthContour:[lower,1,width],setback:8,
+  wrap:new Array(12*48*3).fill(140),atlas:btoa('\0'.repeat(320*96*3))}
+ const project=neckProjection(scan),normal=neckSurfaceNormal(scan)
+ const head=new Group(),root=new Group(),ear=new Mesh(new BufferGeometry(),new MeshBasicMaterial())
+ root.name='HeadGeometry';root.userData.neckFit=scan
+ ear.name='Ear_L';ear.geometry.setAttribute('color',new Float32BufferAttribute([.45,.32,.21],3))
+ root.add(ear);head.add(root)
+ const release=previewNeck(head)
+ try{
+  const g=(head.getObjectByName('NeckJoin') as Mesh).geometry
+  const p=new Vector3(),n=new Vector3(),out=new Vector3()
+  let worst=0,sum=0,count=0
+  for(let i=0;i<g.attributes.position.count;i++){
+   p.fromBufferAttribute(g.attributes.position,i).multiplyScalar(1000)
+   if(p.z>0||p.y< -76||p.y> -58)continue
+   normal(out,project(p.x,p.y,p.z),p.y)
+   n.fromBufferAttribute(g.attributes.normal,i)
+   const degrees=n.angleTo(out)*180/Math.PI
+   worst=Math.max(worst,degrees);sum+=degrees;count++
+  }
+  expect(count).toBeGreaterThan(48)
+  expect(worst).toBeLessThan(4)
+  expect(sum/count).toBeLessThan(2)
+ }finally{
+  release?.();ear.geometry.dispose();ear.material.dispose()
+ }
+})
 
 test('the skin at each ear meets its photo texel on a tapered, off-centre neck',()=>{
  const p=new Vector3()

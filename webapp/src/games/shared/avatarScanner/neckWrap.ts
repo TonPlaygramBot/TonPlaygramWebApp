@@ -135,6 +135,21 @@ export function neckProjection(fit:NeckFit){
  }
 }
 
+// The worn collar tapers and tilts at the mastoid. A radial, horizontal
+// normal leaves a line under each ear even if the photo texels match.
+// Take centered differences at the collar's angular and vertical spacing.
+export function neckSurfaceNormal(fit:NeckFit){
+ const a=new Vector3(),b=new Vector3(),delta=2*Math.PI/cols
+ const at=(p:Vector3,angle:number,y:number)=>neckPoint(p,Math.sin(angle),Math.cos(angle),y,
+  neckWidthAt(fit.contour,y),neckDepthAt(fit.depthContour,fit.depth??1,y),fit.setback??0)
+ return (out:Vector3,turn:number,height:number)=>{
+  const angle=turn*Math.PI*2,y=clamp(height,-145,-60)
+  const step=lerp(8,14,smoothstep(y,-88,-75))
+  out.subVectors(at(a,angle+delta,y),at(b,angle-delta,y))
+  return out.cross(at(a,angle,y+step).sub(at(b,angle,y-step))).normalize()
+ }
+}
+
 // A horizontal image row cuts a rolled neck obliquely. Eliminate height
 // from the two projection equations to get its actual X and Z supports.
 function profile(v:RegisteredView,fit:NeckFit,skin:number[]){

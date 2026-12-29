@@ -46,7 +46,7 @@ async function source(path) {
 }
 
 test('crowd uses a bounded pose atlas, camera culling and borrowed rigs across retries', async () => {
-  const citizen = await source('living/operator.glb');
+  const citizen = await source('living/city-civilian.glb');
   const officer = await source('albanian-forces/glb/fnsh_officer.glb');
   const officers = ['fnsh','fnsh','shqiponjat','operacionalja'].map(unit => officer(unit));
   const people = Array.from({length:8}, (_,i) => citizen('civilian', i+5));
@@ -179,7 +179,7 @@ function attachRig(actor, kind) {
 }
 
 test('a group performer keeps the release in hand, including after a pooled pose change', async () => {
-  const make = await source('living/operator.glb');
+  const make = await source('living/city-civilian.glb');
   const actor = make('civilian',3), { group } = actor;
   const street = new T.Group();
   street.position.set(465,1.4,-308);
@@ -257,7 +257,7 @@ test('panel reaction follows the contact clock with no added lift or reduced-mot
 });
 
 test('distant group participants read the same beat from the shared eight-key pose atlas',async()=>{
-  const citizen = await source('living/operator.glb');
+  const citizen = await source('living/city-civilian.glb');
   const officer = await source('albanian-forces/glb/fnsh_officer.glb');
   const officers = ['fnsh','shqiponjat','operacionalja'].map(unit => officer(unit));
   const people = Array.from({length:8}, (_,i) => citizen('civilian',i));
@@ -344,7 +344,7 @@ test('warning, cover and withdrawal have distinct weight shifts on the original 
 
 test('both real skins share one contest beat, followed by detention or a clean release', async()=>{
   const make=await source('albanian-forces/glb/fnsh_officer.glb');
-  const citizen=await source('living/operator.glb');
+  const citizen=await source('living/city-civilian.glb');
   const left=make('fnsh'), right=citizen('civilian',3);
   const police=attachRig(left,'police'), marcher=attachRig(right,'marcher');
   const {a,p,c,agents}=livePair(), hand=streetPose(), response=streetPose();
@@ -392,7 +392,7 @@ test('both real skins share one contest beat, followed by detention or a clean r
 });
 
 test('Free Protest samples the same officer gestures at distance with bounded normalized weights',async()=>{
-  const citizen=await source('living/operator.glb');
+  const citizen=await source('living/city-civilian.glb');
   const make=await source('albanian-forces/glb/fnsh_officer.glb');
   const officers=['fnsh','shqiponjat','operacionalja'].map(unit=>make(unit));
   const people=Array.from({length:8},(_,i)=>citizen('civilian',i));
@@ -469,7 +469,7 @@ test('Free Protest samples the same officer gestures at distance with bounded no
 });
 
 test('changing between the atlas and a borrowed rig preserves a marcher’s support leg',async()=>{
-  const civilian=await source('living/operator.glb');
+  const civilian=await source('living/city-civilian.glb');
   const police=await source('albanian-forces/glb/fnsh_officer.glb');
   const people=Array.from({length:8},(_,i)=>civilian('civilian',i));
   const officers=['fnsh','shqiponjat','operacionalja'].map(unit=>police(unit));
@@ -519,7 +519,7 @@ test('changing between the atlas and a borrowed rig preserves a marcher’s supp
 });
 
 test('a travelling camera sees two independent casts without rebaking or changing either simulation', async () => {
-  const civilian = await source('living/operator.glb');
+  const civilian = await source('living/city-civilian.glb');
   const police = await source('albanian-forces/glb/fnsh_officer.glb');
   const people = Array.from({length:8},(_,i)=>civilian('civilian',i+5));
   const officers = ['fnsh','shqiponjat','operacionalja'].map(unit=>police(unit));
@@ -569,7 +569,7 @@ test('a travelling camera sees two independent casts without rebaking or changin
 test('officer and marcher glance around a passing neighbour, then release their borrowed pose',async()=>{
   for (const [file,kind,seed,rigType,foot] of [
     ['albanian-forces/glb/fnsh_officer.glb','fnsh',undefined,'police','footL'],
-    ['living/operator.glb','civilian',3,'marcher','FootL']
+    ['living/city-civilian.glb','civilian',3,'marcher','FootL']
   ]) {
     const rig=(await source(file))(kind,seed);
     const read=attachRig(rig,rigType);
@@ -593,7 +593,7 @@ test('officer and marcher glance around a passing neighbour, then release their 
 
 test('the street stumble keeps real feet planted and continues through the first recovery frame',async()=>{
   const make=await source('albanian-forces/glb/fnsh_officer.glb');
-  const citizen=await source('living/operator.glb');
+  const citizen=await source('living/city-civilian.glb');
   const officers=['fnsh','shqiponjat','operacionalja'].map(unit=>make(unit));
   const people=Array.from({length:8},(_,i)=>citizen('civilian',i));
   const scene=new T.Group();
@@ -641,7 +641,7 @@ test('the street stumble keeps real feet planted and continues through the first
 
 test('the two NPC rigs separate continuously when the completed detention clears the contact IDs',async()=>{
   const make=await source('albanian-forces/glb/fnsh_officer.glb');
-  const citizen=await source('living/operator.glb');
+  const citizen=await source('living/city-civilian.glb');
   const left=make('fnsh'), right=citizen('civilian',3);
   const police=attachRig(left,'police'), marcher=attachRig(right,'marcher');
   const {a,p,c,agents}=livePair(), hand=streetPose(), response=streetPose();

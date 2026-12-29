@@ -1,5 +1,47 @@
 # Tirana 27 · Career and Avatar Studio
 
+## Profile fit and replacement of City Operator
+
+| Local Chromium WebGL inspection | Previous | Revised |
+| --- | --- | --- |
+| Civilian, isolated street model | ![Previous civilian](civilian-legacy.webp) | ![Current civilian](civilian-current.webp) |
+| First side, Studio scan | ![First profile before](profile-1-human.webp) | ![First profile after](profile-1-collar.webp) |
+| Second side, Studio scan | ![Second profile before](profile-2-human.webp) | ![Second profile after](profile-2-collar.webp) |
+
+The four-view fixture below is a rendered Turi model. On its two side views,
+the RMS error of the rear outline against the source render went from 3.91
+to 3.12 pixels and from 3.76 to 3.13 pixels at a common 250-pixel head
+height (48 rows from 20% to 67%, aligned horizontally). These measurements
+describe this fixture only. One portrait cannot determine the hidden side.
+New scans blend the jaw with the neck below the ears and around the nape.
+
+Studio ranks the three local rigs by visible neck-to-head width and, when
+available, shoulder slope. Measurements stay in memory. The user can choose
+another body, including when the pose or crop prevents a confident match.
+Enabled local scans saved with the old operator body use Classic on read.
+The original head file stays on the device. Old public player selections
+resolve to Turi and archived Royale opponents to Field.
+
+| Studio try-on, one-view fixture | Career, existing four-view save |
+| --- | --- |
+| ![Classic try-on](classic-studio.png) | ![Local Career in shoulder view](classic-career.webp) |
+
+The 390 × 844 Career check used the real lobby, route and renderer in a local
+Chromium SwiftShader build with no account backend. Seed a private enabled
+four-view record with the old body ID `operator`, select **My avatar / Turi**,
+then choose **Play / Continue Career** and switch from eyes to shoulder.
+Check that only one personal head is mounted, the original face and beard
+are hidden and the collar shares the player's skeleton. The optional
+inventory endpoint was unavailable locally.
+
+Run `node webapp/scripts/avatar-scanner/studio-smoke.mjs separate` and repeat
+with `front` for one image. Set `CHROMIUM_PATH` for system Chromium.
+Rebuild the street civilian from the two bundled CC0 sources with
+`node webapp/scripts/build-tirana-civilian.mjs`. Its GLB drops from 1,058,784
+to 515,944 bytes. In the isolated street draw, calls drop from 10 to 1 and
+triangles rise from 6,634 to 9,734. The protest renderer retains separate
+clothing panels. These are model measurements, not a city FPS benchmark.
+
 ## Side profiles, neck and low stance
 
 | Chromium WebGL check | Main 9da651b2 | Human guide |

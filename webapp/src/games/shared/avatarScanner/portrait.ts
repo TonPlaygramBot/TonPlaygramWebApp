@@ -4,7 +4,7 @@ import * as T from 'three'
 import {columns,rows,oval,type CrownFit,type NeckFit} from './outline'
 import topology from './topology'
 import {faceMesh,joinRim,rimSegments} from './faceMesh'
-import {decodeNeckAtlas,neckProjection,neckSetbackFactor,sampleNeck} from './neckWrap'
+import {decodeNeckAtlas,neckProjection,neckSetbackFactor,neckSurfaceNormal,sampleNeck} from './neckWrap'
 import type {Shell} from './headVolume'
 export type Point={x:number,y:number,z:number}
 export type Hair='photo'|'crop'|'short'|'bare'
@@ -304,6 +304,7 @@ function skull(s:Surface,style:Hair,hair:string){
  const wrap=style==='photo'?s.neck?.wrap:undefined
  const atlas=wrap?decodeNeckAtlas(s.neck?.atlas):undefined
  const projectNeck=wrap&&s.neck?neckProjection(s.neck):undefined
+ const collarNormal=atlas&&s.neck?neckSurfaceNormal(s.neck):undefined
  const collar=[0,0,0]
  const setback=wrap?s.neck?.setback??0:0
  // Continue the nape around each side, without brightening the beard or
@@ -314,7 +315,8 @@ function skull(s:Surface,style:Hair,hair:string){
   const x=pos[3*i],y=pos[3*i+1],z=pos[3*i+2]
   const mix=Math.max(fade(24,72,-y)*fade(8,49,-z),sideJoin(x,y,z))
   if(!mix)continue
-  other.set(x,0,z+17+setback*neckSetbackFactor(y)).normalize()
+  if(collarNormal&&projectNeck)collarNormal(other,projectNeck(x,y,z),y)
+  else other.set(x,0,z+17+setback*neckSetbackFactor(y)).normalize()
   along.fromBufferAttribute(normal,i).lerp(other,mix).normalize()
   normal.setXYZ(i,along.x,along.y,along.z)
  }

@@ -1,7 +1,7 @@
 import * as T from 'three';
 
-// Neutral seated posture for the existing, verified Quaternius generic rider
-// (operator.glb SHA256 de314438d264c9a9bd8f4862124161a7d2ec90d02e89f4eeb9947372999bc74c).
+// Neutral seated posture for the Quaternius 62-bone modular skeleton.
+// The civilian skin keeps the same joints and bind matrices.
 // Baked from the exact normalized rig with both authored scooter models. No
 // simulation, movement, input, gameplay, or other character pose is changed.
 type JointPose=readonly [string,string,number,number,number,number,number,number,number];

@@ -54,6 +54,7 @@ import {skenderbejStoneMask,type EuropaUnderlayMask} from '../tirana-environment
 import {groundCoverGeometry} from '../tirana-environment/groundCoverGeometry';
 import {createWebGLRenderer} from './createWebGLRenderer';
 import {CollectionVehicleVisuals} from './CollectionVehicleVisuals';
+import {CITY_CIVILIAN_URL,prepareCityCivilian} from './cityCivilian';
 import {canPoseScooterRider,presentScooterRider,restoreScooterRider} from './scooterRiderPose';
 import {UrbanRoadCells} from '../tirana-neighbourhood/UrbanRoadCells';
 import {REVIEWED_TREE_PAVER_FITS} from './treePaverFits.generated';
@@ -859,13 +860,11 @@ export class CityRenderer {
       const loadModel = async (name: string) => {
           const roadModel = CIVILIAN_VEHICLE_MODELS[name];
           const file = roadModel ? 'vehicle-collection/' + roadModel :
-            name === "character"
-              ? "living/operator"
-              : ["city-car", "motorbike", "military-suv"].includes(name)
-                ? "living/" + name
-                : name;
+            ["city-car", "motorbike", "military-suv"].includes(name)
+              ? "living/" + name
+              : name;
           const isHuman=name==='character'||name==='local-player';
-          const url = name==='local-player'?chosen!:ASSETS + file + '.glb';
+          const url = name==='local-player'?chosen!:name==='character'?CITY_CIVILIAN_URL:ASSETS + file + '.glb';
           let source = vehicleSources.get(url);
           if (!source) {
             source = name === 'local-player'
@@ -906,7 +905,10 @@ export class CityRenderer {
                     });
                   }
                 })()
-              : loader.loadAsync(url);
+              : loader.loadAsync(url).then(gltf=>{
+                  if(name==='character'&&!this.disposed)prepareCityCivilian(gltf.scene);
+                  return gltf;
+                });
             vehicleSources.set(url, source);
           }
           const original = await source;

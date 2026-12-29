@@ -8,7 +8,7 @@ from pathlib import Path
 import copy, hashlib, json, struct
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / 'webapp/public/assets/tirana-streets/living/operator.glb'
+SOURCE = ROOT / 'assets-source/tirana-agent/operator.glb'
 OUT = ROOT / 'webapp/public/assets/tirana-streets/civic'
 OUT.mkdir(parents=True, exist_ok=True)
 raw = SOURCE.read_bytes()

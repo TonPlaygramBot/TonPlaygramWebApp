@@ -6,8 +6,8 @@ import {fitMarchCompanion} from './city/careerGuestRoster';
 import {careerMotionClips} from './careerMotionClips';
 
 /** Pick the rig for local movement independently of the public march ID.
- * Only the clipless personal body needs borrowed cycles. Turi and Operator
- * keep their own authored animation clips and the usual head mounting path. */
+ * Turi keeps his authored clips. The clipless personal template uses
+ * the same fitted cycles and controller as the selected Career cast. */
 export function careerMotionRole(selected?:CareerCharacter, personalBody?:string) {
   if(selected)return selected.id==='turi' ? undefined : selected;
   const body=avatarBody(personalBody);

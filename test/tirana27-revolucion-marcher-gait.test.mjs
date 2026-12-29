@@ -89,8 +89,8 @@ test('the gaze leads a turn across the yaw seam, gives way to a passing glance a
   assert.equal(cue.lean,.35);
 });
 
-test('actual operator.glb walk and run keep the same foot planted while blending and after rig reuse',async()=>{
-  const bytes=await readFile(new URL('../webapp/public/assets/tirana-streets/living/operator.glb',import.meta.url));
+test('actual city-civilian.glb walk and run keep the same foot planted while blending and after rig reuse',async()=>{
+  const bytes=await readFile(new URL('../webapp/public/assets/tirana-streets/living/city-civilian.glb',import.meta.url));
   const loader=new GLTFLoader();
   loader.register(()=>({name:'HEADLESS_TEXTURES',loadTexture:async()=>new T.Texture()}));
   const gltf=await loader.parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length),'');

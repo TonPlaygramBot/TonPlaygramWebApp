@@ -1,7 +1,7 @@
 // @vitest-environment node
 import {expect,test} from 'vitest'
 import {Vector3} from 'three'
-import {fitNape,type RegisteredView} from './headVolume'
+import {fitNape,fitShell,type RegisteredView} from './headVolume'
 import {scalpGrid,type Surface} from './portrait'
 import {neckPoint} from './neckWrap'
 import topology from './topology'
@@ -47,6 +47,26 @@ function scaffold(){
  }
  return {C,R,pos}
 }
+
+test('a grazing view expands the observed outline without pulling out a hidden ridge behind the ear',()=>{
+ const grid=scaffold()
+ // The front outline already matches this cylinder. One oblique image
+ // indicates 16 mm more hair in the direction of its visible edge.
+ const planes=Array.from({length:11},(_,i)=>{
+  const a=.1*(i-5)
+  return {axis:new Vector3(Math.sin(a),0,Math.cos(a)),limit:70-39*Math.cos(a)}
+ })
+ const axis=new Vector3(.6,0,-.8)
+ const fit=fitShell(grid,[...planes,{axis,limit:70+39*.8+16}])!
+ const displacement=(column:number)=>{
+  const k=3*(6*(grid.C+1)+column)
+  return new Vector3().fromArray(fit.pos,k).distanceTo(new Vector3().fromArray(grid.pos,k))
+ }
+ expect(displacement(7)).toBeGreaterThan(12) // on the observed outline
+ expect(displacement(17)).toBeLessThan(2)   // 23 mm inside it
+ expect(displacement(18)).toBeLessThan(1)   // 28 mm inside it
+ expect(displacement(0)).toBe(displacement(grid.C))
+})
 function side(yaw:number,depth:number,scale=1):RegisteredView{
  const s=Math.sin(yaw*Math.PI/180),c=Math.cos(yaw*Math.PI/180)
  const cx=265+39*s*scale

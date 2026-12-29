@@ -5,6 +5,7 @@ import {Bone,Group,Matrix4,Quaternion,Vector3} from '../webapp/node_modules/thre
 import {ROYALE_GAIT_CLIPS as clips} from '../webapp/src/games/tiranastreets-november/street-career/royaleGaitData.mjs';
 import {advanceRoyaleAuthoredGait as advance,sampleRoyaleAuthoredFoot as sample} from '../webapp/src/games/tiranastreets-november/street-career/royaleAuthoredGait.mjs';
 import {humanoidBones,solveHumanoidLimb} from '../webapp/src/games/tiranastreets-november/street-career/humanoidRig.mjs';
+import {royaleAppearance} from '../webapp/src/games/tiranastreets-november/battle-royale/royaleHumanRoster.mjs';
 import {HumanoidAnimation} from '../webapp/src/games/tiranastreets-november/street-career/humanoidAnimation.mjs';
 
 test('the four imported clips contain authored, finite rootless stance cycles',()=>{
@@ -65,12 +66,13 @@ test('Turi real rig solves all four authored foot tracks without moving world ro
   }
  }
 });
-test('the loaded City Operator animation path selects imported motion only in Royale',()=>{
- const {root,model,bones}=rig('living/operator.glb');
+test('the saved Operator appearance follows Field motion without the retired shoe controls',()=>{
+ const {root,model,bones}=rig('battle-royale/field.glb');
  const a=new HumanoidAnimation(root,model);
- const npc={avatarId:'royale-operator',health:100,motion:'run',anim:'run',speed:4.9};
+ const npc=royaleAppearance({kind:'royale-opponent',avatarId:'royale-operator',health:100,motion:'run',anim:'run',speed:4.9});
+ assert.equal(npc.avatarId,'royale-field');
  for(let i=1;i<=30;i++)a.update(npc,i/60,1/60,4.9,0);
- assert.equal(a.royaleGait.kind,'sprint');
+ assert.equal(a.royaleGait,undefined);
  const good=bones.get('leftleg').quaternion.clone();
  a.update(npc,.52,.016,4.9,undefined);
  assert.equal(a.royaleGait,undefined);

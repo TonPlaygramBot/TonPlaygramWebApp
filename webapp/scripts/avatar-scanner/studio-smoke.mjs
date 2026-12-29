@@ -35,6 +35,7 @@ try{
  page.on('pageerror',error=>failures.push(error.message))
  await page.route('**/*',route=>{
   const req=route.request()
+  if(req.url().endsWith('/living/operator.glb'))failures.push('Retired avatar asset requested')
   if(req.url().startsWith(origin+'/') && req.method()==='GET')return route.continue()
   failures.push('Unexpected request: '+req.method())
   return route.abort()
@@ -145,16 +146,33 @@ try{
  }
  await capture('preview')
  const body=page.getByLabel('Character body')
- for(const id of ['rpm-current','operator']){
+ // The input portraits were rendered from Turi. A hard-coded default
+ // alone must not pass this check. A manual choice must survive reopening.
+ assert.equal(await body.locator('option[value=operator]').count(),0)
+ const match=page.locator('.tpg-studio-match')
+ assert.match(await match.innerText(),/Suggested from neck.*Turi/)
+ assert.equal(await body.inputValue(),'turi')
+ await body.selectOption('classic')
+ await ready()
+ await button('Use suggestion').click()
+ await ready()
+ assert.equal(await body.inputValue(),'turi')
+ for(const id of ['rpm-current','classic']){
   console.log('Selecting',id)
   await body.selectOption(id)
   await ready()
+  if(process.env.AVATAR_CAPTURE_DIR)await page.locator('.tpg-studio-preview').screenshot({
+   path:process.env.AVATAR_CAPTURE_DIR+'/'+mode+'-body-'+id+'.png'
+  })
  }
  await page.locator('input[type=checkbox]').last().check()
+ const returnKey='tirana27:career:return-character:account:studio-fixture'
+ await page.evaluate(key=>sessionStorage.setItem(key,'media-ali'),returnKey)
  const save=page.getByText('Save on this device',{exact:true})
  for(let i=0;i<2;i++){
   await save.click()
   await page.getByText(/Saved on this device/).waitFor()
+  assert.equal(await page.evaluate(key=>sessionStorage.getItem(key),returnKey),null)
   await page.reload()
   await ready()
   await capture('reload'+i+'-')
@@ -167,7 +185,8 @@ try{
    await button('Try on body').click()
    await ready()
   }
-  assert.equal(await body.inputValue(),'operator')
+  assert.equal(await body.inputValue(),'classic')
+  assert.equal(await match.count(),0)
   assert.ok(await page.locator('input[type=checkbox]').last().isChecked())
  }
  await page.getByText('Remove saved avatar',{exact:true}).click()

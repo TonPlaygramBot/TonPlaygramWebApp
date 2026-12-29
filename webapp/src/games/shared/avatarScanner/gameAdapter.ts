@@ -54,12 +54,14 @@ const profiles: Record<string, HeadProfile> = {
       [1584, -9, 53, 57, 4, .8, .1], [1635, 6, 51, 55, 0, .1, .9], [1684, 15, 44, 51, 0, 0, 1]
     ]
   },
-  operator: {
-    bones: 62, joint: 7, pivot: [-.00034, 1.58726, .04308], eyeHeight: 1.69668,
-    parts: [['Skin', 886, 1344], ['Eyebrows', 48, 72], ['Hair', 3920, 5880], ['Eye', 48, 72]],
+  classic: {
+    bones: 66, joint: 5, pivot: [.00342, 1.48885, -.03815], eyeHeight: 1.59785,
+    parts: [['Turi multi-view head', 45062, 211146], ['Turi fine beard strands', 12588, 25176]],
+    // The broad jacket meets the neck on a diagonal, higher at the nape.
     collar: [
-      [1498, 45, 59, 60, 8, 0, 0], [1530, 45, 61, 63, 6, .62, .06],
-      [1570, 46, 54, 56, 5, .55, .4], [1613, 48, 51, 53, 3, .15, .85], [1658, 50, 44, 50, 0, 0, 1]
+      [1450, -35, 62, 56, 20, 0, 0], [1472, -35, 64, 55, 23, .25, .56],
+      [1497, -35, 80, 68, 34, .04, .79], [1512, -33, 68, 63, 23, .03, .94],
+      [1530, -30, 55, 56, 9, 0, 1], [1560, -25, 45, 49, 0, 0, 1]
     ]
   }
 }
@@ -76,12 +78,12 @@ function headFit(skin: SkinnedMesh, avatar: Group, profile: HeadProfile) {
       bone.parent !== bones[profile.joint - 1]) return null
   const chest = bones[profile.joint - 2]
   if (!chest?.isBone || bone.parent?.parent !== chest ||
-      jointName(chest) !== (profile === profiles.operator ? 'chest' : 'spine2')) return null
+      jointName(chest) !== 'spine2') return null
   for (const i of [profile.joint - 2, profile.joint - 1]) {
     const inverse = boneInverses[i]
     if (!inverse || !inverse.elements.every(Number.isFinite) || !inverse.determinant()) return null
   }
-  if (profile === profiles.turi && !bone.children.some(c => jointName(c) === 'headfront')) return null
+  if (profile.bones === 66 && !bone.children.some(c => jointName(c) === 'headfront')) return null
 
   // The original head is authored in metres, facing forward. Convert into joint
   // coordinates through the bind matrices, never through the current animation.
@@ -151,7 +153,7 @@ function collarFor(avatar: Group, center: Vector3, scale: number,
   ]) : rows
   // Preserve the shoulder socket and the rims of the shirts. Turi’s
   // high collar has an extra rim. The exposed neck is in scan space.
-  const low = rows[rows === profiles.turi.collar ? 2 : 1]
+  const low = rows[rows === profiles.turi.collar || rows === profiles.classic.collar ? 2 : 1]
   const high = rows[rows.length-1]
   // Portrait retains landmark indices through subdivision. Place the
   // contact shadow below the photographed chin and each mandibular angle.
@@ -188,7 +190,10 @@ function collarFor(avatar: Group, center: Vector3, scale: number,
         neckPoint(point,s,c,localHeight,w,d,setback)
         const start = (low[0]-low[4]*c-center.y*1000)/scale
         const end = (high[0]-high[4]*c-center.y*1000)/scale
-        const mix = binding ? MathUtils.smoothstep(localHeight,start,Math.min(-74,start+48)) *
+        // A raised jacket can end above -74 mm at the nape. Keep the
+        // blend ordered even at the largest permitted scan scale.
+        const rise = MathUtils.clamp(-74-start, 14, 48)
+        const mix = binding ? MathUtils.smoothstep(localHeight,start,start+rise) *
           MathUtils.smoothstep(end-localHeight,0,end+70) : 1
         x = MathUtils.lerp(x,point.x*.001,mix)
         localZ = MathUtils.lerp(localZ,point.z*.001,mix)
@@ -314,8 +319,7 @@ export function attachAvatarHead(
   if (!skin?.skeleton || parts.length !== profile.parts.length ||
       parts.some(part => !part.visible || part.children.length ||
         part.skeleton?.bones[profile.joint] !== skin.skeleton.bones[profile.joint])) return null
-  // Two eyes legitimately share a material. Reject duplicated/missing parts
-  // without hiding the hands on the Operator (which share its face material).
+  // Two eyes legitimately share a material. Reject duplicated or missing parts.
   for (const [name] of profile.parts) {
     if (parts.filter(p => !Array.isArray(p.material) && p.material.name === name).length !==
         profile.parts.filter(([key]) => key === name).length) return null

@@ -8,8 +8,7 @@ export function marcherFaces(
   source: T.Group | undefined,
   skeleton: T.Skeleton,
   parts: T.BufferGeometry[],
-  slots: string[],
-  longer: T.BufferGeometry
+  slots: string[]
 ) {
   if (!source) return;
   const head = skeleton.bones.findIndex(b => b.name === 'Head');
@@ -17,21 +16,26 @@ export function marcherFaces(
   const face = source.getObjectByName('Superhero_Female');
   const eyes = source.getObjectByName('Eyes');
   const brows = source.getObjectByName('Eyebrows');
+  const hair = source.getObjectByName('Hair_Buns');
   if (head < 0 || neck < 0 || !(face instanceof T.SkinnedMesh) ||
-    !(eyes instanceof T.SkinnedMesh) || !(brows instanceof T.SkinnedMesh)) return;
+    !(eyes instanceof T.SkinnedMesh) || !(brows instanceof T.SkinnedMesh) || !(hair instanceof T.SkinnedMesh)) return;
 
   source.updateMatrixWorld(true);
   const positions:number[] = [], indices:number[] = [], uv:number[] = [];
   const joints:number[] = [], weights:number[] = [];
   const { smoothstep, lerp } = T.MathUtils;
   const point = new T.Vector3();
-  for (const mesh of [face, eyes, brows]) {
+  // The hair uses a second skeleton in the donor. Project it with the
+  // same transform as its own scalp, retaining a single hood exclusion range.
+  let hairStart=0;
+  for (const mesh of [face, eyes, brows, hair]) {
+    if (mesh===hair) hairStart=positions.length/3;
     const g = mesh.geometry;
     const triangles = g.getIndex();
     if (!triangles) return;
     const neckJoint = mesh.skeleton.bones.findIndex(b => b.name === 'neck_01');
     const headJoint = mesh.skeleton.bones.findIndex(b => b.name === 'Head');
-    if (neckJoint < 0 || headJoint < 0) return;
+    if (mesh===face && (neckJoint < 0 || headJoint < 0)) return;
     const remap = new Int32Array(g.attributes.position.count).fill(-1);
     for (let i = 0; i < remap.length; i++) {
       const bone = g.attributes.skinIndex.getX(i);
@@ -39,14 +43,14 @@ export function marcherFaces(
       // Restore metres after the normalized quantized skin transform.
       mesh.getVertexPosition(i, point).applyMatrix4(mesh.matrixWorld);
       const {x,y,z} = point;
-      if (y < 1.484 || Math.abs(x) > .091) continue;
+      if (mesh!==hair && (y < 1.484 || Math.abs(x) > .091)) continue;
       const collar = 1 - smoothstep(y, 1.53, 1.59);
       const chin = (1 - smoothstep(y, 1.542, 1.59)) * smoothstep(z, .01, .05);
       const height = 1.696 + (y - 1.656) * 1.1 - .026 * collar + .018 * chin;
       const depth = .067 + z * 1.15 - Math.max(0,z - .076) * .48;
       remap[i] = positions.length / 3;
       positions.push(x * lerp(1.18, .94, collar), height, lerp(depth, .087 + z, collar) - .009 * chin);
-      const weight = smoothstep(height + Math.max(0,z) * .44, 1.502, 1.628);
+      const weight = mesh===hair ? 1 : smoothstep(height + Math.max(0,z) * .44, 1.502, 1.628);
       joints.push(head, neck, 0, 0);
       weights.push(weight, 1-weight, 0, 0);
 
@@ -55,7 +59,7 @@ export function marcherFaces(
       if (mesh === eyes) {
         const iris = Math.hypot(Math.abs(x) - .035, y - 1.656);
         uv.push(6.5 / 8, .33 + .61 * smoothstep(iris, .0045, .008));
-      } else if (mesh === brows) {
+      } else if (mesh === brows || mesh === hair) {
         uv.push(3.5 / 8, .49);
       } else {
         const lip = z > .074 && Math.abs(x) < .029 ? 1-smoothstep(Math.abs(y-1.581),.003,.012) : 0;
@@ -76,33 +80,18 @@ export function marcherFaces(
   skin.setIndex(indices);
   skin.computeVertexNormals();
 
-  const body = parts.filter((part,i) => slots[i] !== 'Eye' && slots[i] !== 'Eyebrows' &&
-    !(slots[i] === 'Skin' && part.attributes.position.getY(0) > 1.49));
-  const hair = body.indexOf(parts[slots.indexOf('Hair')]);
-  if (hair < 0) return;
-  const broad = skin.clone();
-  const p = broad.attributes.position, shade = broad.attributes.uv;
-  for (let i=0; i<p.count; i++) {
-    const jaw = smoothstep(p.getY(i),1.515,1.57) * (1-smoothstep(p.getY(i),1.6,1.676));
-    p.setX(i,p.getX(i) * (1 + .09 * jaw));
-    shade.setY(i,shade.getY(i) - .18 * jaw);
-  }
-  broad.computeVertexNormals();
-
-  function combine(head:T.BufferGeometry, hairStyle:T.BufferGeometry) {
-    const pieces = [...body,head];
-    pieces[hair] = hairStyle;
-    const result = mergeGeometries(pieces);
-    if (!result) return;
-    result.userData.hair = {
-      start:body.slice(0,hair).reduce((sum,g)=>sum+g.attributes.position.count,0),
-      count:body[hair].attributes.position.count
-    };
-    return result;
-  }
-  const short = combine(broad,body[hair]);
-  const long = combine(skin,longer);
-  broad.dispose();
+  // The universal head starts at the collar and may be indexed neck
+  // first. Use the whole bind-space extent so only the hand skin survives.
+  const body = parts.filter((part,i) => {
+    if (slots[i] === 'Eye' || slots[i] === 'Eyebrows' || slots[i] === 'Hair') return false;
+    if (slots[i] !== 'Skin') return true;
+    if (!part.boundingBox) part.computeBoundingBox();
+    return part.boundingBox!.max.y < 1.55;
+  });
+  const result = mergeGeometries([...body,skin]);
   skin.dispose();
-  return {short,long};
+  if (!result) return;
+  const count=positions.length/3-hairStart;
+  result.userData.hair={start:result.attributes.position.count-count,count};
+  return result;
 }

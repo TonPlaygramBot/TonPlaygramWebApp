@@ -9,7 +9,18 @@ export const ROYALE_HUMANS=Object.freeze([
 
 // Legacy appearances can still be requested explicitly by saved rounds.
 export const ROYALE_RESERVES=Object.freeze([
- {id:'royale-adrian',label:'Adrian',sourceId:'athlete-male',url:'/assets/table-tennis/athlete-male.glb',roles:['civilian'],licence:'Quaternius CC0'},
- {id:'royale-operator',label:'City Operator',sourceId:'quaternius-operator',url:'/assets/tirana-streets/living/operator.glb',roles:['civilian'],licence:'Quaternius CC0'}
+ {id:'royale-adrian',label:'Adrian',sourceId:'athlete-male',url:'/assets/table-tennis/athlete-male.glb',roles:['civilian'],licence:'Quaternius CC0'}
 ]);
 export const ROYALE_CATALOGUE=Object.freeze([...ROYALE_HUMANS,...ROYALE_RESERVES]);
+
+// Resolve archived outfits for presentation only. The same ID must reach
+// the model, wardrobe, gait and hand solver. Leave live actors and saves alone.
+export function royaleAppearance(actor) {
+  if(actor.kind!=='royale-opponent')return actor;
+  switch(actor.avatarId){
+    case 'operator':
+    case 'quaternius-operator':
+    case 'royale-operator':return {...actor,avatarId:'royale-field'};
+    default:return actor;
+  }
+}

@@ -5,6 +5,7 @@ import {fitRear} from './blendViews'
 import {disposeHead} from './headModel'
 import {reconstruct, type Photo} from './multiView'
 import {createHead} from './portrait'
+import {scanOutline} from './outline'
 import topology from './topology'
 
 // Synthetic orthographic views of the shipped canonical landmarks. No user
@@ -45,6 +46,51 @@ const rear=(cx=192)=>new Canvas((x,y)=>
  ((x-cx)/125)**2+((y-181)/151)**2<1
   ? x<cx?[160,37,21,255]:[21,37,160,255]
   : [0,255,0,255]) as unknown as HTMLCanvasElement
+
+// Orthographic, millimetre-scale silhouettes. Keep the landmarks identical
+// across the three bodies, so the face alone can never decide the match.
+function upperBody(head:number,neck:number,inner:number,outer:number,scale=1,covered=false){
+ const front=photo()
+ const wall=[12,35,51,255]
+ const image=new Canvas((x,y)=>{
+  const dx=Math.abs(x/scale-248),drop=y/scale-140
+  if(drop < -110)return wall
+  if(drop<90)return dx<head*.5&&!(drop>8&&dx<3)?skin:wall
+  const width=drop<inner?neck:drop<outer?head*1.49:head*1.75
+  if(dx>=width/2)return wall
+  return covered&&dx>.25*neck?[25,90,180,255]:skin
+ })
+ image.height=image.width=500*scale
+ const mark=(i:number,x:number,y:number)=>{front.points[i]={x:(248+x)/500,y:(140+y)/500,z:0}}
+ mark(234,-82,15);mark(454,82,15);mark(33,-45,0);mark(263,45,0);mark(152,0,112)
+ return {...front,image:image as unknown as HTMLCanvasElement,camera:{yaw:0,pitch:0,roll:0}}
+}
+
+test('photo suggestions use the real shoulder flare and unclamped neck across framing scales',()=>{
+ for(const scale of [.7,1,2]){
+  const samples=[
+   ['turi',200,152,146,164],
+   ['rpm-current',192,103,182,189],
+   ['classic',179,145,125,134]
+  ] as const
+  for(const [id,head,neck,inner,outer] of samples){
+   const {bodyMatch}=scanOutline(upperBody(head,neck,inner,outer,scale),skin)
+   expect(bodyMatch).toEqual({id,shoulders:true})
+  }
+ }
+})
+
+test('shoulders break a near tie, while ambiguous, covered and tilted necks keep manual choice',()=>{
+ const match=(input:ReturnType<typeof upperBody>)=>scanOutline(input,skin).bodyMatch
+ expect(match(upperBody(200,130,190,197))?.id).toBe('rpm-current')
+ expect(match(upperBody(200,130,146,164))?.id).toBe('turi')
+ expect(match(upperBody(200,130,300,310))).toBeUndefined()
+ expect(match(upperBody(200,152,300,310))).toEqual({id:'turi',shoulders:false})
+ expect(match(upperBody(200,152,146,164,1,true))).toBeUndefined()
+ const tilted=upperBody(192,103,182,189)
+ tilted.camera.roll=15
+ expect(match(tilted)).toBeUndefined()
+})
 
 test('one frontal measurement yields a closed, textured rear without synthetic camera observations',()=>{
  const input=photo()
@@ -148,7 +194,6 @@ function portraitWithOutline(top=20,neckWidth=160){
 }
 
 test('fits crown height, hair colour and neck width without copying the wall, clothes or source image',async()=>{
- const {scanOutline}=await import('./outline')
  const high=scanOutline(portraitWithOutline(10,175),skin.slice(0,3))
  const low=scanOutline(portraitWithOutline(36,132),skin.slice(0,3))
  expect(high.crown!.rise).toBeGreaterThan(low.crown!.rise)
@@ -161,7 +206,6 @@ test('fits crown height, hair colour and neck width without copying the wall, cl
 })
 
 test('a tight crop across the chin cannot count as a visible neck',async()=>{
- const {scanOutline}=await import('./outline')
  const input=portraitWithOutline()
  const image=input.image as unknown as Canvas
  const original=image.color
@@ -173,7 +217,6 @@ test('a tight crop across the chin cannot count as a visible neck',async()=>{
 })
 
 test('prefers a visible nape, ignores silhouettes clipped at the crown and falls back on a uniform wall',async()=>{
- const {scanOutline}=await import('./outline')
  const back=new Canvas((x,y)=>{
   if(Math.abs(x-192)<75&&y>229)return [161,104,79,255]
   return ((x-192)/103)**2+((y-144)/129)**2<1?[40,21,11,255]:[0,255,0,255]

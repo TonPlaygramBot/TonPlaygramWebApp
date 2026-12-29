@@ -30,7 +30,7 @@ for (const [asset,profile] of [
   ['players/turi.glb','turi'], ['players/turi-b-hija-c99d2b79.glb','turi'],
   ['albanian-forces/glb/fnsh_officer.glb','police'],
   ['albanian-forces/glb/shqiponja_officer.glb','police'],
-  ['living/operator.glb','marcher']
+  ['living/city-civilian.glb','marcher']
 ]) test(asset+' can blend a contact into a moving rig and return to the same gait', async () => {
   const bytes = await readFile(new URL('../webapp/public/assets/tirana-streets/'+asset,import.meta.url));
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
