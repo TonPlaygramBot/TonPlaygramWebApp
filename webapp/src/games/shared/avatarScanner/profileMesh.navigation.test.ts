@@ -2,11 +2,76 @@
 import {expect,test} from 'vitest'
 import {BufferGeometry,Float32BufferAttribute,Vector3} from 'three'
 import {faceMesh,joinRim} from './faceMesh'
-import {measure,refineDepth} from './multiView'
+import {guideMeasurements,guidePortrait,measure,refineDepth} from './multiView'
+import {neutralPose} from './neutralPose'
 import {scalpGrid,type Surface} from './portrait'
 import topology from './topology'
 
 const template=()=>topology.base.map(([x,y,z])=>new Vector3(x*10,(y-2.66)*10,(z+2.43)*10))
+function minimumArea(points:Vector3[]){
+ const ref=template()
+ let worst=Infinity
+ for(let i=0;i<topology.faces.length;i+=3){
+  const [a,b,c]=topology.faces.slice(i,i+3)
+  const normal=(p:Vector3[])=>p[b].clone().sub(p[a]).cross(p[c].clone().sub(p[a]))
+  const base=normal(ref)
+  worst=Math.min(worst,normal(points).dot(base)/base.lengthSq())
+ }
+ return worst
+}
+
+test('the human prior leaves coherent, asymmetric features unchanged',()=>{
+ const measured=template()
+ for(const p of measured){
+  p.z+=5*Math.exp(-((p.x+52)**2+(p.y+25)**2)/650)
+  p.x*=.96
+  p.y*=1.04
+ }
+ const copy=measured.map(p=>p.clone())
+ guidePortrait(measured)
+ expect(measured).toEqual(copy)
+})
+
+test('a bad cheek anchor cannot tilt the entire face or fold the temple and nose',()=>{
+ const clean=template(),points=template()
+ // The front stage uses the cheek pair to normalise depth, so one
+ // mistracked anchor produces a linear error even at unaffected points.
+ points.forEach((p,i)=>{
+  if(i!==234&&i!==454)p.z+=20*(clean[454].x-p.x)/(clean[454].x-clean[234].x)
+ })
+ for(const i of [1,168,323,93,127,105])points[i].add(new Vector3(3,-2,i%2?21:-20))
+ expect(minimumArea(points)).toBeLessThan(0)
+ guidePortrait(points)
+ expect(minimumArea(points)).toBeGreaterThan(.079)
+ const rms=Math.sqrt(points.reduce((a,p,i)=>a+p.distanceToSquared(clean[i]),0)/points.length)
+ expect(rms).toBeLessThan(1.5)
+ for(const i of [1,168,323,93,127,105,234])expect(points[i].distanceTo(clean[i])).toBeLessThan(4)
+})
+
+test('collapsed or overscaled detector depth recovers human relief and preserves the portrait',()=>{
+ for(const scale of [.33,2.2]){
+  const points=template(),clean=template()
+  points.forEach(p=>{p.z*=scale})
+  guidePortrait(points)
+  expect(points.every((p,i)=>p.x===clean[i].x&&p.y===clean[i].y)).toBe(true)
+  expect(points[4].z).toBeCloseTo(clean[4].z,5)
+  expect(minimumArea(points)).toBeGreaterThan(.99)
+ }
+})
+
+test('an inverted narrow triangle is repaired locally even below the spike threshold',()=>{
+ const points=template(),clean=template()
+ // The eye corner has sub-2.5 mm edges. Swapping one pair trips the
+ // signed-area check even though the displacement looks plausible.
+ const corner=points[130]
+ points[130]=points[33]
+ points[33]=corner
+ expect(minimumArea(points)).toBeLessThan(0)
+ guidePortrait(points)
+ expect(minimumArea(points)).toBeGreaterThan(.079)
+ expect(points[61]).toEqual(clean[61])
+})
+
 function photo(points:Vector3[],yaw:number,roll:number,index:number){
  const image={width:790,height:760} as HTMLCanvasElement
  const cameraSpace=points.map(p=>p.clone().applyAxisAngle(new Vector3(0,1,0),yaw*Math.PI/180)
@@ -16,6 +81,23 @@ function photo(points:Vector3[],yaw:number,roll:number,index:number){
   x:.46+x*scale/image.width,y:.42-y*scale/image.height,z:-z*scale/image.width
  }))})
 }
+test('temple corrections follow a rolled photo and do not shift unrelated texture samples',()=>{
+ const front=photo(template(),7,-4,0)
+ const {width,height}=front.image
+ const points=front.points.map(p=>({...p}))
+ points[234].z+=.14
+ points[234].x+=.013
+ const measured=measure({...front,points})
+ const aligned=neutralPose(points,width,height,measured.camera)
+ const repaired=guideMeasurements(measured,aligned)
+ expect(points[234].z).toBeCloseTo(front.points[234].z+.14)
+ expect(repaired[291]).toEqual(points[291])
+ const p=repaired[234],target=front.points[234]
+ expect(Math.hypot((p.x-target.x)*width,(p.y-target.y)*height,(p.z-target.z)*width)).toBeLessThan(1)
+ const projected=neutralPose(repaired,width,height,measured.camera)
+ expect(projected[234].distanceTo(aligned[234])).toBeLessThan(.0001)
+})
+
 test('unequal, rolled views recover independent cheek and jaw depth without moving frontal landmarks',()=>{
  const target=template(),source=template()
  for(const p of target){
@@ -50,6 +132,17 @@ test('bilateral relief recovers a projecting chin and cheeks in rolled views wit
  expect(source.every((p,i)=>p.x===original[i].x&&p.y===original[i].y&&Math.abs(p.z-original[i].z)<=14)).toBe(true)
  const measured=Math.sqrt(source.reduce((s,p,i)=>s+p.distanceToSquared(original[i]),0)/source.length)
  expect(change).toBeCloseTo(measured,8)
+})
+
+test('adjacent side errors cannot fold the lip or suppress a real cheek change',()=>{
+ const target=template(),source=template(),original=template()
+ for(const p of target)p.z-=7*Math.exp(-((p.x+65)**2/480+(p.y+30)**2/800))
+ // Two adjacent landmarks fool a check that only rejects isolated spikes.
+ for(const i of [291,375])target[i].z-=9
+ refineDepth(source,[photo(target,-33,0,1),photo(target,46,0,2)])
+ expect(minimumArea(source)).toBeGreaterThan(.079)
+ expect(source.every((p,i)=>p.x===original[i].x&&p.y===original[i].y)).toBe(true)
+ expect(source[93].distanceTo(target[93])).toBeLessThan(3)
 })
 
 test('a solitary jaw error along the depth axis cannot produce a spike',()=>{

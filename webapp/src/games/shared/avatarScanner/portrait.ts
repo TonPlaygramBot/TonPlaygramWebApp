@@ -1,9 +1,10 @@
 import {ear,type EarFits} from './earFit'
+import {anatomicalSection} from './anatomicalSection'
 import * as T from 'three'
 import {columns,rows,oval,type CrownFit,type NeckFit} from './outline'
 import topology from './topology'
 import {faceMesh,joinRim,rimSegments} from './faceMesh'
-import {decodeNeckAtlas,neckSetbackFactor,sampleNeck} from './neckWrap'
+import {decodeNeckAtlas,neckProjection,neckSetbackFactor,sampleNeck} from './neckWrap'
 import type {Shell} from './headVolume'
 export type Point={x:number,y:number,z:number}
 export type Hair='photo'|'crop'|'short'|'bare'
@@ -149,6 +150,41 @@ function surfaceMesh(g:T.BufferGeometry,map:T.Texture,name:string){
  const m=new T.Mesh(g,new T.MeshStandardMaterial({map,roughness:.87,side:T.DoubleSide}))
  m.name=name;return m
 }
+// Posterior depths in 5 mm sections of Turi multi-view head (c99d2b79),
+// relative to the eye line and mesh centre used in gameAdapter. Transfer
+// only the curvature, never the face. y = -70, -55, ... +35 mm.
+const occiput=[89,92,95,102,109,116,122,123]
+function guideNape(pos:number[],C:number,R:number,depth:number){
+ // Measure the sized ellipsoid along its sagittal meridian from the chin
+ // through the rear pole to the crown. Fit to the 76 mm neck socket.
+ const line:number[]=[]
+ for(let j=0;j<=R;j++)line.push(3*(j*(C+1)+C/2))
+ for(let j=R-1;j>=0;j--)line.push(3*j*(C+1))
+ const gain=(119*depth-76)/(occiput[occiput.length-1]-occiput[0])
+ const scales:number[]=[]
+ let k=0
+ for(let y=-96;y<=36;y++){
+  while(k+1<line.length-1&&pos[line[k+1]+1]<y)k++
+  const a=line[k],b=line[k+1]
+  const t=clamp((y-pos[a+1])/Math.max(.001,pos[b+1]-pos[a+1]))
+  const reach=-lerp(pos[a+2],pos[b+2],t)
+  const guide=anatomicalSection(occiput,(y+70)/15)
+  // Tuck the underside into the neck even on a tall or deep head.
+  const target=76+(guide-occiput[0])*gain-.06*Math.min(0,y+70)**2
+  const weight=fade(-96,-83,y)*(1-fade(18,36,y))
+  scales.push(lerp(1,clamp(target/Math.max(1,reach),.66,1),weight))
+ }
+ // Deform each section coherently, avoiding a flat cut behind the ears.
+ // Lock the facial rim and blend out before the measured crown.
+ for(let i=3*(C+1);i<pos.length;i+=3){
+  const y=pos[i+1],z=pos[i+2]
+  if(y<=-96||y>=36||z>=-38)continue
+  const row=Math.floor(y)+96
+  const scale=lerp(scales[row],scales[row+1],y-Math.floor(y))
+  pos[i+2]*=lerp(1,scale,fade(38,82,-z))
+ }
+}
+
 export function scalpGrid(s:Surface,style:Hair){
  const {points,rear}=s
  const crown=style==='photo'?s.crown:undefined
@@ -221,6 +257,7 @@ export function scalpGrid(s:Surface,style:Hair){
   pos.push(q.x,q.y,q.z);uv.push(i/C,1-v)
   if(i<C&&j<R){const a=j*(C+1)+i,b=a+C+1;id.push(a,a+1,b,a+1,b+1,b)}
  }
+ guideNape(pos,C,R,depth)
  return {pos,uv,id,C,R,hairAt,rise,depth,rearWidth}
 }
 // Read the final, blended portrait along the same linear UV edge the GPU
@@ -266,6 +303,7 @@ function skull(s:Surface,style:Hair,hair:string){
  // along the facial rim or the underside of the chin.
  const wrap=style==='photo'?s.neck?.wrap:undefined
  const atlas=wrap?decodeNeckAtlas(s.neck?.atlas):undefined
+ const projectNeck=wrap&&s.neck?neckProjection(s.neck):undefined
  const collar=[0,0,0]
  const setback=wrap?s.neck?.setback??0:0
  // Continue the nape around each side, without brightening the beard or
@@ -329,8 +367,8 @@ function skull(s:Surface,style:Hair,hair:string){
    // Continue the measured cylindrical neck texture up to the
    // hairline. Both meshes sample the same periodic angle at the join.
    const join=wrap?Math.max(fade(17,70,-f)*fade(7,44,-z),sideJoin(lateral,f,z))*fade(.03,.22,v):0
-   if(wrap&&join){
-    const turn=Math.atan2(lateral,z+17+setback*neckSetbackFactor(f))/(2*Math.PI)
+   if(wrap&&join&&projectNeck){
+    const turn=projectNeck(lateral,f,z)
     sampleNeck(wrap,atlas,turn,(-46-f)/107,collar)
    }
    const edgeWeight=seam&&v<.032?fade(1,2,Math.abs(signed))*(1-fade(.004,.032,v)):0

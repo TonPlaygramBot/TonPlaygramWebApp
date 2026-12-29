@@ -3,11 +3,30 @@ import {expect,test} from 'vitest'
 import {Vector3} from 'three'
 import type {RegisteredView} from './headVolume'
 import type {NeckFit} from './outline'
-import {neckSetbackFactor,wrapNeck} from './neckWrap'
+import {anatomicalSection} from './anatomicalSection'
+import {decodeNeckAtlas,neckSetbackFactor,neckPoint,neckProjection,neckDepthAt,neckWidthAt,sampleNeck,wrapNeck} from './neckWrap'
 
 type RGB = [number,number,number]
 const skin:RGB=[170,120,94]
 const fit:NeckFit={width:1,contour:[1,1,1],rgb:[skin,skin,skin],rear:false}
+
+test('the skin at each ear meets its photo texel on a tapered, off-centre neck',()=>{
+ const p=new Vector3()
+ for(const w of [.84,1,1.16]){
+  const scan={...fit,contour:[w,1,2-w],depthContour:[2-w,1,w],setback:8}
+  const project=neckProjection(scan)
+  let worst=0
+  for(let y=-46;y>=-126;y-=2.5){
+   for(let i=-64;i<=64;i++){
+    const a=Math.PI*i/64
+    neckPoint(p,Math.sin(a),Math.cos(a),y,neckWidthAt(scan.contour,y),neckDepthAt(scan.depthContour,1,y),8)
+    const delta=project(p.x,p.y,p.z)-i/128
+    worst=Math.max(worst,Math.abs(delta-Math.round(delta))*320)
+   }
+  }
+  expect(worst).toBeLessThan(.5)
+ }
+})
 const pixel=(wrap:number[],row:number,col:number)=>{
  const k=(row*48+col)*3
  return wrap.slice(k,k+3)
@@ -160,4 +179,29 @@ test('taper comes from skin on both sides at distinct heights, not a single crop
  expect(wrapNeck(fit,[a,a],skin)?.depthContour).toBeUndefined()
  expect(neckDepthAt(new Array(3),1,-119)).toBe(1)
  expect(neckDepthAt([.98,4,1],1,-92)).toBe(1)
+})
+
+test('anatomical guide stays within neighbouring sections through extrema and flat runs',()=>{
+ const values=[55,51,51,50,51,67,68]
+ expect(anatomicalSection(values,-1)).toBe(55)
+ expect(anatomicalSection(values,7)).toBe(68)
+ for(let i=1;i<values.length;i++)for(let step=0;step<=20;step++){
+  const v=anatomicalSection(values,i-1+step/20)
+  expect(v).toBeGreaterThanOrEqual(Math.min(values[i-1],values[i]))
+  expect(v).toBeLessThanOrEqual(Math.max(values[i-1],values[i]))
+ }
+})
+
+test('profile texture follows the lower neck back towards the shoulder',()=>{
+ // A spot 10 mm behind the upper centreline falls on the side meridian
+ // at the base. Projecting a straight cylinder misses this spot.
+ const side=view(90,(x,down)=>x>7&&x<14&&down>123&&down<133?[208,145,115]:skin,{sx:1.5,sy:1.5})
+ const {wrap,atlas}=wrapNeck(fit,[side],skin)!
+ const at=(down:number)=>{
+  const rgb:number[]=[]
+  sampleNeck(wrap,decodeNeckAtlas(atlas),.25,(down-46)/107,rgb)
+  return Math.round(rgb[0])
+ }
+ expect(at(128)).toBeGreaterThan(204)
+ expect(at(112)).toBe(skin[0])
 })

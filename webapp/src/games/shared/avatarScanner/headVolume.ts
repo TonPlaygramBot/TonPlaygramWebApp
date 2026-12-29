@@ -1,4 +1,5 @@
 import {earSetback} from './earFit'
+import {anatomicalSection} from './anatomicalSection'
 import { MathUtils, Vector3 } from 'three'
 import { oval, type Outline } from './outline'
 import {wrapNeck} from './neckWrap'
@@ -193,20 +194,24 @@ export function fitNape(grid:SkullGrid,views:View[]){
  if(paired.filter(v=>v!==undefined).length<3)return pos
  // Spread coherent measurements over neighbouring bands. Never pull the
  // skull out to a single noisy point on the silhouette or an isolated ear.
- const shifts=paired.map((d,i)=>{
+ const valid=paired.map((d,i)=>{
   if(d===undefined)return 0
   const l=paired[i-1],r=paired[i+1]
   if(l===undefined&&r===undefined)return 0
   return clamp(.5*d+.25*((l??d)+(r??d)),-8,8)
  })
+ // Soften discontinuities at missing or clipped rows. A 15 mm gap between
+ // two otherwise good samples must not become a dent behind the ear.
+ const shifts=valid.map((d,i)=>(
+  (valid[i-2]??valid[0])+4*(valid[i-1]??d)+6*d+
+  4*(valid[i+1]??d)+(valid[i+2]??valid[valid.length-1])
+ )/16)
  const candidate=pos.slice()
  for(let j=1;j<=R;j++)for(let k=0;k<=C;k++){
   const i=3*(j*(C+1)+k),y=pos[i+1],z=pos[i+2]
-  const influence=smoothstep(-z,15,60)*smoothstep(y,-83,-57)*(1-smoothstep(y,0,32))
+  const influence=smoothstep(-z,15,60)*smoothstep(y,-70,-35)*(1-smoothstep(y,0,32))
   if(!influence)continue
-  const h=clamp((y-heights[0])/15,0,heights.length-1)
-  const lo=Math.min(Math.floor(h),heights.length-2)
-  candidate[i+2]-=influence*lerp(shifts[lo],shifts[lo+1],smoothstep(h-lo,0,1))
+  candidate[i+2]-=influence*anatomicalSection(shifts,(y-heights[0])/15)
  }
  for(let attempt=0;attempt<4;attempt++){
   if(preservesWinding(pos,candidate,C,R))return candidate

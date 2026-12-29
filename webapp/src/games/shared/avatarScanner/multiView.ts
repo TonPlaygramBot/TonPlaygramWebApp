@@ -119,6 +119,105 @@ function normals(shape:Vector3[]){
  }
  return output.map(n=>n.normalize())
 }
+function median(values:number[]){
+ values.sort((a,b)=>a-b)
+ const mid=values.length>>1
+ return (values[mid]+values[(values.length-1)>>1])/2
+}
+
+// Work in neutral head space (mm). Use the canonical human face as a guide
+// for *differences* between landmarks, not as a target for every face. The
+// median displacement of the one-ring preserves the natural nose, brow and
+// jaw ridges even when a point on one of those ridges has to be rebuilt.
+export function guidePortrait(points:Vector3[]){
+ // makeSurface takes the depth origin and slope from 234 and 454. A
+ // mistracked ear-side landmark then skews the *entire* nose-to-jaw plane.
+ // Check each side against the lateral band, wider than a single ring so
+ // that two adjacent missing rim points cannot dominate the estimate.
+ // Compare the central depth to both lateral bands first, so common
+ // drift cannot masquerade as a flat or exaggerated detector Z scale.
+ const bands=[-1,1].map(sign=>template.flatMap((p,i)=>sign*p.x>55&&p.z<26?[i]:[]))
+ const central=template.flatMap((p,i)=>p.z>60&&Math.abs(p.x)<32?[i]:[])
+ const relief=(shape:Vector3[])=>{
+  const depth=(ids:number[])=>median(ids.map(i=>shape[i].z))
+  return depth(central)-(depth(bands[0])+depth(bands[1]))*.5
+ }
+ const restore=smoothstep(Math.abs(relief(points)/relief(template)-1),.20,.52)
+ if(restore)points.forEach((p,i)=>{p.z=lerp(p.z,template[i].z,restore)})
+ const drift=bands.map(ids=>{
+  const d=median(ids.map(i=>points[i].z-template[i].z))
+  return d*smoothstep(Math.abs(d),4,9)
+ })
+ if(drift[0]||drift[1]){
+  const span=template[454].x-template[234].x
+  points.forEach((p,i)=>{
+   if(i!==234&&i!==454)p.z-=lerp(drift[0],drift[1],(template[i].x-template[234].x)/span)
+  })
+ }
+ correctSpikes(points,1)
+ repairFolds(points,template)
+}
+
+function correctSpikes(points:Vector3[],tolerance:number){
+ const offsets=points.map((p,i)=>sub(p,template[i]))
+ for(let i=0;i<points.length;i++){
+  const ring=Array.from(neighbors[i])
+  // A contour only has a half-ring. Include its neighbours' neighbours
+  // for the displacement vote, but retain the local sampling distance.
+  const support=rim.has(i)?Array.from(new Set(ring.flatMap(j=>[j,...neighbors[j]]))).filter(j=>j!==i):ring
+  const typical=(axis:'x'|'y'|'z')=>median(support.map(j=>offsets[j][axis]))
+  const local=new Vector3(typical('x'),typical('y'),typical('z'))
+  const spacing=median(ring.map(j=>template[i].distanceTo(template[j])))
+  const limit=tolerance*Math.max(2.5,.38*spacing)
+  const weight=smoothstep(offsets[i].distanceTo(local),limit,limit*2)
+  if(weight)points[i].lerp(local.add(template[i]),weight)
+ }
+}
+
+// Fix gross outliers before makeSurface expands the temple UVs or uses
+// the cheek anchors to set depth. Map the same correction back into the
+// original photo, inverting neutralPose. Never resample valid landmarks.
+export function guideMeasurements(front:Measured,aligned:Vector3[]){
+ const {camera,image}=front
+ const mm=aligned.map(p=>p.clone().divideScalar(camera.s))
+ correctSpikes(mm,1.6)
+ return mm.map((p,i)=>{
+  const shift=p.multiplyScalar(camera.s).sub(aligned[i]),q=front.points[i]
+  if(shift.lengthSq()<1e-8)return q
+  aligned[i].add(shift)
+  return {x:q.x+shift.dot(camera.u)/image.width,y:q.y-shift.dot(camera.v)/image.height,z:q.z-shift.dot(camera.w)/image.width}
+ })
+}
+
+// Subdivision cannot fix an inverted parent. Compare signed area in each
+// triangle's own tangent plane, including the nearly edge-on profile. Relax
+// only offending triangles towards a common local offset. For a side-view
+// proposal the reference is the accepted front, so XY never changes.
+function repairFolds(points:Vector3[],reference:Vector3[]){
+ const {faces}=topology
+ const n=new Vector3(),edge=new Vector3(),base=new Vector3(),shift=new Vector3()
+ for(let pass=0;pass<=8+points.length;pass++){
+  let changed=false
+  for(let t=0;t<faces.length;t+=3){
+   const a=faces[t],b=faces[t+1],c=faces[t+2]
+   base.subVectors(template[b],template[a]).cross(edge.subVectors(template[c],template[a]))
+   n.subVectors(points[b],points[a]).cross(edge.subVectors(points[c],points[a]))
+   if(n.dot(base)>=.08*base.lengthSq())continue
+   if(pass>=8&&points[a].equals(reference[a])&&points[b].equals(reference[b])&&points[c].equals(reference[c]))continue
+   shift.set(0,0,0)
+   // After eight passes reset the remaining invalid triangles to the
+   // validated reference. Each such reset restores at least one vertex.
+   if(pass<8){
+    for(const i of [a,b,c])shift.add(edge.subVectors(points[i],reference[i]))
+    shift.divideScalar(3)
+   }
+   for(const i of [a,b,c])points[i].copy(reference[i]).add(shift)
+   changed=true
+  }
+  if(!changed)return
+ }
+}
+
 // Estimate depth by triangulating the corresponding visible vertices in the
 // two registered side views. The frontal UVs and silhouette are kept stable.
 export function refineDepth(shape:Vector3[],sides:Measured[],registration?:Map<Measured,Pose>){
@@ -135,6 +234,8 @@ export function refineDepth(shape:Vector3[],sides:Measured[],registration?:Map<M
  for(let pass=0;pass<2;pass++){
   const next=depthOffsets(shape,sides,cams,normal,pass)
   const trial=shape.map((p,i)=>p.clone().setZ(p.z+next[i]))
+  repairFolds(trial,shape)
+  for(let i=0;i<trial.length;i++)next[i]=trial[i].z-shape[i].z
   let fitted:Pose[]
   try{fitted=sides.map(v=>fitCamera(trial,v.observations))}
   catch{break} // Keep the last valid shape when the pose becomes unstable.
@@ -205,8 +306,10 @@ export function reconstruct(pictures:Photo[],progress:(value:string)=>void=()=>{
  const front=triple?.front??measure(pictures[0])
  if(Math.abs(front.yaw)>12)throw Error('Look straight at the camera for the front view.')
  const aligned=neutralPose(front.points,front.image.width,front.image.height,front.camera)
- const s:MultiSurface=makeSurface(front.image,front.points,aligned,!!triple)
+ const corrected=guideMeasurements(front,aligned)
+ const s:MultiSurface=makeSurface(front.image,corrected,aligned,!!triple)
  try{
+  guidePortrait(s.points)
   const registration=new Map<Measured,Pose>()
   if(triple){
    const {left,right}=triple
@@ -232,7 +335,7 @@ export function reconstruct(pictures:Photo[],progress:(value:string)=>void=()=>{
   if(triple){
    const {left,right}=triple
    progress('Blending details from all three face views…')
-   const blend=blendViews(s,front.points,[left,right],frames)
+   const blend=blendViews(s,corrected,[left,right],frames)
    if(!(blend.left>.001&&blend.right>.001))throw Error('One side is too hard to see. Turn about 35° and keep both eyes visible.')
    s.scan.blend=blend
   }

@@ -205,6 +205,86 @@ it('moves the twenty skinned characters and the clipless personal body through t
   }
 },60000);
 
+// Measure the actual soles separately in bind space before the body turns.
+// Ankle height alone misses both tipped shoes and a distorted leg solve.
+function careerSoleHeights(group:T.Group){
+  group.updateMatrixWorld(true);
+  const vertex=new T.Vector3();
+  const samples:{mesh:T.SkinnedMesh;left:number[];right:number[]}[]=[];
+  group.traverse(mesh=>{
+    if(!(mesh instanceof T.SkinnedMesh))return;
+    const left:number[]=[],right:number[]=[];
+    for(let i=0;i<mesh.geometry.attributes.position.count;i++){
+      mesh.getVertexPosition(i,vertex).applyMatrix4(mesh.matrixWorld);
+      if(vertex.y<.10)(vertex.x>0?left:right).push(i);
+    }
+    if(left.length||right.length)samples.push({mesh,left,right});
+  });
+  return (side:'left'|'right')=>{
+    let y=Infinity;
+    for(const sample of samples)for(const i of sample[side]){
+      sample.mesh.getVertexPosition(i,vertex).applyMatrix4(sample.mesh.matrixWorld);
+      y=Math.min(y,vertex.y);
+    }
+    return y;
+  };
+}
+
+it('grounds both fitted shoes through low stance, alternating steps and standing back up',async()=>{
+  const load=careerLoader();
+  for(const role of [careerMotionRole(undefined,'rpm-current')!,...careerCharacters.slice(1)]){
+    const {root,clips}=fitCareerCharacter((await load(role.url)).scene,role);
+    const group=clone(root) as T.Group,scale=group.children[0].scale.clone();
+    const sole=careerSoleHeights(group);
+    const actor=careerActor(group,clips),rig=new FirstPersonBody(new T.Scene());
+    const player={x:12,z:-9,speed:0,health:100,lastDamage:-100,weapon:'',nextShot:0} as Player;
+    const body=createBody();
+    body.y=3.25;
+    body.yaw=.81;
+    let time=0;
+    const advance=(frames:number,eyes=false)=>{
+      for(let i=0;i<frames;i++){
+        time+=1/60;
+        rig.update(actor,player,body,time,1/60,undefined,eyes);
+      }
+      group.updateMatrixWorld(true);
+      expect(group.children[0].scale,role.label).toEqual(scale);
+    };
+    const contact=(left:number,right:number)=>{
+      expect(Math.abs(sole('left')-body.y-left),role.label).toBeLessThan(.006);
+      expect(Math.abs(sole('right')-body.y-right),role.label).toBeLessThan(.006);
+    };
+    try{
+      advance(18);
+      body.crouched=true;
+      body.eye=MOTOR.crouchEye;
+      // During weight transfer the advancing shoe lifts. The other one
+      // must already support the character, including the wider media rig.
+      advance(6);
+      expect(Math.abs(Math.min(sole('left'),sole('right'))-body.y),role.label).toBeLessThan(.006);
+      advance(10);
+      contact(0,0);
+      player.speed=MOTOR.crouch;
+      body.travelZ=-MOTOR.crouch;
+      body.gait=0;
+      advance(18);
+      contact(.045,0);
+      body.gait=Math.PI;
+      advance(1);
+      contact(0,.045);
+      body.yaw=-.76;
+      advance(1,true);
+      contact(0,.045);
+      body.crouched=false;
+      body.eye=MOTOR.eye;
+      body.travelZ=player.speed=0;
+      advance(24);
+      expect(group.position.y,role.label).toBe(body.y);
+      expect(Math.abs(Math.min(sole('left'),sole('right'))-body.y),role.label).toBeLessThan(.006);
+    }finally{rig.dispose();actor.mixer.stopAllAction();}
+  }
+},60000);
+
 // A socket alone could be aligned while the sleeve or wrist misses the grip.
 // Sample the actual weighted hand geometry after each controller update.
 function handSurface(root:T.Group,wrist:T.Bone){

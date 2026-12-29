@@ -53,6 +53,33 @@ const wrap = Array.from({ length: 12*48 }, (_,i) => [
   40+12*Math.floor(i/48), 128+80*Math.sin(i*Math.PI/24), 128+80*Math.cos(i*Math.PI/24)
 ]).flat()
 
+// Intersect the posterior meridian of the generated mesh in eye space.
+function napeAt(p:T.BufferAttribute | T.InterleavedBufferAttribute, y:number) {
+  let i = 24
+  while (i+48 < p.count && p.getY(i+48) < y) i += 48
+  const t = (y - p.getY(i)) / (p.getY(i+48) - p.getY(i))
+  return T.MathUtils.lerp(p.getZ(i), p.getZ(i+48), t)
+}
+
+test('scanned profiles keep a stable nape and widen into the shoulders without folding', () => {
+  const {head,mm} = scannedHead()
+  for (const width of [.84, 1, 1.16]) for (const setback of [0,8]) {
+    mm.userData.neckFit = {...bands,width,depth:width,contour:[width,width,width],wrap,setback}
+    const release = previewNeck(head)!
+    const g = (head.getObjectByName('NeckJoin') as T.Mesh).geometry
+    const p = g.getAttribute('position'), n = g.getAttribute('normal')
+    expect(Math.abs(napeAt(p,-.070) + .076)).toBeLessThan(.002)
+    expect(napeAt(p,-.145)).toBeLessThan(napeAt(p,-.110))
+    expect(p.getX(12) - p.getX(6*48+12)).toBeGreaterThan(.011)
+    for (let i=0; i<p.count; i++) {
+      const a = i*Math.PI/24
+      const outward = n.getX(i)*Math.sin(a) + n.getZ(i)*Math.cos(a)
+      expect(outward).toBeGreaterThan(.45)
+    }
+    release()
+  }
+})
+
 test('preview closes the scan seam, samples from the eye line and releases its temporary neck', () => {
   const { head, mm } = scannedHead()
   expect(previewNeck(new T.Group())).toBeUndefined()
@@ -198,6 +225,7 @@ for (const body of AVATAR_BODIES) test(body.label + ' replaces only its own face
   expect(g.getAttribute('color').count).toBe(p.count)
   expect(p.array.slice(0,48*3)).toEqual(basePosition.array.slice(0,48*3))
   expect(p.array.slice(-48*3)).toEqual(basePosition.array.slice(-48*3))
+  expect(Math.abs(napeAt(p,-.070) + .076)).toBeLessThan(.004)
   verifyNeckAnchors(actor, fitted.group, hidden.map(([part]) => part))
   fitted.detach()
   expect(fitted.group.getObjectByName('NeckJoin')).toBeUndefined()
