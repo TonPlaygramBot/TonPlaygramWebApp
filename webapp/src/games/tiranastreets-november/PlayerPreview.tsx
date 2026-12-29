@@ -9,6 +9,7 @@ import {normalizePlayableHuman} from './street-career/humanoidRig.mjs';
 import {createTuriPosture} from './street-career/turiPosture.mjs';
 import {prepareTuriWardrobe,type TuriOutfit} from './turiWardrobe.mjs';
 import {disposeWeaponResources} from './weaponModelResources';
+import {releasePreviewResources} from '../shared/avatarScanner/headModel';
 import {AVATAR_BODIES} from '../shared/avatarScanner/bodies';
 import {attachAvatarHead,type AvatarMount} from '../shared/avatarScanner/gameAdapter';
 export type PreviewState = {url:string;ready:boolean;message:string;assetFailed?:boolean};
@@ -101,6 +102,7 @@ export function PlayerPreview({url,label,outfit='original',onState,personalHead,
     return ()=>{
       closed=true;wardrobe.current=undefined;clearTimeout(timer);abort.abort();cancelAnimationFrame(frame);observer?.disconnect();visibility?.disconnect();controls?.dispose();
       mixer?.stopAllAction();if(model)mixer?.uncacheRoot(model);personalMount?.detach();releaseMaterials?.();disposeWeaponResources([scene]);loader.dispose();
+      if(personalHead)releasePreviewResources(personalHead);
       renderer?.domElement.removeEventListener('webglcontextlost',lost);renderer?.dispose();renderer?.forceContextLoss();renderer?.domElement.remove();
     };
   },[url,label,onState,personalHead,onHeadReady]);

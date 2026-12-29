@@ -7,7 +7,7 @@ import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { HumanModelLoader } from '../../tiranastreets-november/HumanModelLoader'
 import 'fake-indexeddb/auto'
 import { AVATAR_BODIES, avatarBody } from './bodies'
-import { attachAvatarHead } from './gameAdapter'
+import { attachAvatarHead, previewNeck } from './gameAdapter'
 import { avatarScope, readAvatar, removeAvatarHead, saveAvatarHead } from './storage'
 import { normalizePlayableHuman } from '../../tiranastreets-november/street-career/humanoidRig.mjs'
 
@@ -33,13 +33,7 @@ test('old or invalid IDs resolve to Turi, valid IDs survive local storage', asyn
   await removeAvatarHead(scope)
 })
 
-for (const body of AVATAR_BODIES) test(body.label + ' replaces only its own face parts and follows the joint', async () => {
-  const file = readFileSync(new URL('../../../../public' + body.url, import.meta.url))
-  expect(file.length).toBe(body.size)
-  expect(createHash('sha256').update(file).digest('hex')).toBe(body.sha256)
-  const { scene, animations } = await new HumanModelLoader().parseAsync(Uint8Array.from(file).buffer, '')
-  const template = normalizePlayableHuman(scene)
-  const actor = clone(template)
+function scannedHead() {
   const head = new T.Group()
   const mm = new T.Group()
   mm.name = 'HeadGeometry'
@@ -50,6 +44,68 @@ for (const body of AVATAR_BODIES) test(body.label + ' replaces only its own face
   mm.add(ear, new T.Mesh(new T.BoxGeometry(180, 220, 202)))
   head.add(mm)
   head.rotation.y = .25
+  return { head, mm }
+}
+
+const bands = { width: 1.13, contour: [1.09,1.12,1.15], rgb: [[164,102,88],[168,107,92],[170,115,90]], rear: true }
+// Distinct chroma for each direction, brighter towards the collar.
+const wrap = Array.from({ length: 12*48 }, (_,i) => [
+  40+12*Math.floor(i/48), 128+80*Math.sin(i*Math.PI/24), 128+80*Math.cos(i*Math.PI/24)
+]).flat()
+
+test('preview closes the scan seam, samples from the eye line and releases its temporary neck', () => {
+  const { head, mm } = scannedHead()
+  expect(previewNeck(new T.Group())).toBeUndefined()
+  const release = previewNeck(head)!
+  const fallback = head.getObjectByName('NeckJoin') as T.Mesh
+  expect(fallback.geometry.getAttribute('color')).toBeUndefined()
+  expect(previewNeck(head)).toBeUndefined()
+  release()
+  expect(head.getObjectByName('NeckJoin')).toBeUndefined()
+  mm.userData.neckFit = { ...bands, wrap, depth: 1.1 }
+  const clear = previewNeck(head)!
+  const neck = head.getObjectByName('NeckJoin') as T.Mesh
+  const p = neck.geometry.getAttribute('position'), c = neck.geometry.getAttribute('color')
+  expect(p.count).toBe(13*48)
+  expect(c.count).toBe(p.count)
+  expect(neck.geometry.index!.count).toBe(12*48*6)
+  expect([...neck.geometry.index!.array.slice(-6)]).toEqual([575,528,623,528,576,623])
+  const mid = 6*48, top = 12*48
+  expect(c.getY(mid+12)).toBeGreaterThan(c.getY(mid+36))
+  expect(c.getZ(mid)).toBeGreaterThan(c.getZ(mid+24))
+  expect(c.getX(0)).toBeGreaterThan(c.getX(mid))
+  expect(c.getX(mid)).toBeGreaterThan(c.getX(top))
+  const red = new T.Color(40/255,0,0).convertSRGBToLinear().r
+  expect(c.getX(top)).toBeCloseTo(red*.63,6)
+  expect(c.getX(top+24)).toBeCloseTo(red*.95,6)
+  expect(p.getZ(mid)).toBeCloseTo((53*1.10-17)*.001,6)
+  expect(p.getZ(9*48+24)).toBeLessThan(-.075)
+  const dispose = vi.spyOn(neck.geometry,'dispose')
+  clear()
+  expect(dispose).toHaveBeenCalledOnce()
+  expect(head.getObjectByName('NeckJoin')).toBeUndefined()
+})
+
+test('corrupt or partial wrap ignores profile depth and falls back to legacy bands', () => {
+  const { head, mm } = scannedHead()
+  for (const data of [wrap.slice(1), new Array(wrap.length), [NaN,...wrap.slice(1)], [256,...wrap.slice(1)]]) {
+    mm.userData.neckFit = { ...bands, depth: .84, wrap: data }
+    const release = previewNeck(head)!
+    const g = (head.getObjectByName('NeckJoin') as T.Mesh).geometry
+    expect(g.getAttribute('color').count).toBe(5*48)
+    expect(g.getAttribute('position').getZ(2*48)).toBeCloseTo((53*Math.sqrt(1.12)-17)*.001,6)
+    release()
+  }
+})
+
+for (const body of AVATAR_BODIES) test(body.label + ' replaces only its own face parts and follows the joint', async () => {
+  const file = readFileSync(new URL('../../../../public' + body.url, import.meta.url))
+  expect(file.length).toBe(body.size)
+  expect(createHash('sha256').update(file).digest('hex')).toBe(body.sha256)
+  const { scene, animations } = await new HumanModelLoader().parseAsync(Uint8Array.from(file).buffer, '')
+  const template = normalizePlayableHuman(scene)
+  const actor = clone(template)
+  const { head, mm } = scannedHead()
   const options = { replaceTuriHead: true, body: body.id }
   expect(attachAvatarHead(template.clone(), head, options)).toBeNull()
   expect(attachAvatarHead(actor, head, { ...options, body: body.id === 'turi' ? 'operator' : 'turi' })).toBeNull()
@@ -81,7 +137,7 @@ for (const body of AVATAR_BODIES) test(body.label + ' replaces only its own face
   expect(mount.group.visible).toBe(false)
   mount.detach()
   for (const [mesh, visible] of original) expect(mesh.visible).toBe(visible)
-  mm.userData.neckFit = { width: 1.13, contour: [1.09,1.12,1.15], rgb: [[164,102,88],[168,107,92],[170,115,90]], rear: true }
+  mm.userData.neckFit = bands
   const next = attachAvatarHead(actor, head, options)!
   const neck = next.group.getObjectByName('NeckJoin') as T.Mesh
   const v = neck.geometry.getAttribute('position')
@@ -91,6 +147,16 @@ for (const body of AVATAR_BODIES) test(body.label + ' replaces only its own face
   expect(v.getX(108)).toBeGreaterThan(basePosition.getX(108))
   next.detach()
   expect(next.group.getObjectByName('NeckJoin')).toBeUndefined()
+  mm.userData.neckFit = { ...bands, wrap, depth: .92 }
+  const fitted = attachAvatarHead(actor, head, options)!
+  const g = (fitted.group.getObjectByName('NeckJoin') as T.Mesh).geometry
+  const p = g.getAttribute('position')
+  expect(p.count).toBe((body.id === 'turi' ? 16 : 13)*48)
+  expect(g.getAttribute('color').count).toBe(p.count)
+  expect(p.array.slice(0,48*3)).toEqual(basePosition.array.slice(0,48*3))
+  expect(p.array.slice(-48*3)).toEqual(basePosition.array.slice(-48*3))
+  fitted.detach()
+  expect(fitted.group.getObjectByName('NeckJoin')).toBeUndefined()
   mm.userData.neckFit = {width: NaN, rgb: [[300,0,0]], rear: true}
   const invalid = attachAvatarHead(actor, head, options)!
   const safe = invalid.group.getObjectByName('NeckJoin') as T.Mesh

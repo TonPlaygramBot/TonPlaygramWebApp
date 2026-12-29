@@ -1,11 +1,14 @@
+import {ear,type EarFits} from './earFit'
 import * as T from 'three'
 import {columns,rows,oval,type CrownFit,type NeckFit} from './outline'
 import topology from './topology'
+import type {Shell} from './headVolume'
 export type Point={x:number,y:number,z:number}
 export type Hair='photo'|'crop'|'short'|'bare'
 // Low-resolution head-space color and confidence, never a source photo.
-export type RearFit={size:number,field:Uint8ClampedArray,breadth:number}
-export type Surface={crown?:CrownFit,neck?:NeckFit,rear?:RearFit,face:T.CanvasTexture, points:T.Vector3[], uv:number[], rim:number[][], skin:number[], detail:number}
+export type RearRegistration={cx:number,top:number,width:number,height:number,aspect:number}
+export type RearFit={size:number,field:Uint8ClampedArray,breadth:number,registration?:RearRegistration}
+export type Surface={ears?:EarFits,shell?:Shell,crown?:CrownFit,neck?:NeckFit,rear?:RearFit,face:T.CanvasTexture, points:T.Vector3[], uv:number[], rim:number[][], skin:number[], detail:number}
 export {oval}
 const clamp=(v:number,a=0,b=1)=>Math.max(a,Math.min(b,v))
 const lerp=(a:number,b:number,t:number)=>a+(b-a)*t
@@ -133,10 +136,9 @@ function smooth(pts:T.Vector3[],uv:number[],tri:number[]){
  }
  return geo(pts.flatMap(p=>p.toArray()),uv,out)
 }
-function skull(s:Surface,style:Hair,hair:string){
- const {points,skin,rim,rear}=s
+export function scalpGrid(s:Surface,style:Hair){
+ const {points,rear}=s
  const crown=style==='photo'?s.crown:undefined
- const pigment=crown?.rgb??new T.Color(hair).convertLinearToSRGB().toArray().map(v=>v*255)
  // Meridians from the fitted face to the occiput. Half-rings in millimetres.
  const A=[[0,98,45],[29,93,43],[50,81,40],[66,67,32],[75,53,21],[79,36,10],[80,19,0],[81,3,-11],[80,-16,-17],[78,-32,-18],[75,-49,-19],[71,-63,-18],[66,-78,-15],[59,-88,-9],[50,-97,0],[40,-104,10],[30,-109,17],[17,-112,21],[0,-113,23]]
  const B=[[0,113,-17],[29,108,-18],[49,99,-19],[65,83,-21],[76,65,-24],[81,45,-26],[83,24,-29],[82,6,-34],[79,-11,-36],[76,-26,-37],[72,-40,-39],[68,-51,-40],[62,-62,-39],[54,-70,-37],[46,-79,-32],[36,-85,-30],[25,-90,-26],[13,-92,-24],[0,-93,-23]]
@@ -205,6 +207,15 @@ function skull(s:Surface,style:Hair,hair:string){
   pos.push(q.x,q.y,q.z);uv.push(i/C,1-v)
   if(i<C&&j<R){const a=j*(C+1)+i,b=a+C+1;id.push(a,a+1,b,a+1,b+1,b)}
  }
+ return {pos,uv,id,C,R,hairAt,rise,depth,rearWidth}
+}
+function skull(s:Surface,style:Hair,hair:string){
+ const {skin,rim,rear}=s
+ const crown=style==='photo'?s.crown:undefined
+ const shell=style==='photo'?s.shell:undefined
+ const pigment=crown?.rgb??new T.Color(hair).convertLinearToSRGB().toArray().map(v=>v*255)
+ const {pos:template,uv,id,C,R,hairAt,rise,depth,rearWidth}=scalpGrid(s,style)
+ const pos=shell?.pos??template
  const geometry=geo(pos,uv,id)
  // Weld shading across duplicate UV seam vertices and the pole.
  const normal=geometry.getAttribute('normal')
@@ -215,6 +226,18 @@ function skull(s:Surface,style:Hair,hair:string){
   normal.setXYZ(a,along.x,along.y,along.z);normal.setXYZ(b,along.x,along.y,along.z)
  }
  for(let i=0;i<=C;i++)normal.setXYZ(R*(C+1)+i,0,0,-1)
+ // The scalp curves under the skull, while the separate neck socket
+ // faces out. Match their normals only along the covered nape, never
+ // along the facial rim or the underside of the chin.
+ const wrap=shell?s.neck?.wrap:undefined
+ if(wrap)for(let i=C+1;i<R*(C+1);i++){
+  const x=pos[3*i],y=pos[3*i+1],z=pos[3*i+2]
+  const mix=fade(24,72,-y)*fade(8,49,-z)
+  if(!mix)continue
+  other.set(x,0,z+17).normalize()
+  along.fromBufferAttribute(normal,i).lerp(other,mix).normalize()
+  normal.setXYZ(i,along.x,along.y,along.z)
+ }
  const w=1024,h=512,c=sheet(w,h),ctx=c.getContext('2d')!,pixels=ctx.createImageData(w,h)
  let seed=73213
  const next=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
@@ -234,7 +257,7 @@ function skull(s:Surface,style:Hair,hair:string){
  for(let i=0;i<w;i++){
   const u=i*36/(w-1),k=Math.floor(u)%36,a=i*C/(w-1)
   const x=Math.floor(a),x1=Math.ceil(a),fx=a-x
-  const signed=u>18?u-36:u,templeFalloff=1-fade(4.6,6.95,Math.abs(signed))
+  const signed=u>18?u-36:u,templeFalloff=1-(shell&&shell.views>1?fade(3.3,5.2,Math.abs(signed)):fade(4.6,6.95,Math.abs(signed)))
   const col=clamp(Math.floor((signed+7)*columns/14),0,columns-1)
   const horizon=lerp(.29,.19,fade(1,6,Math.abs(signed)))
   for(let j=0;j<h;j++){
@@ -247,7 +270,11 @@ function skull(s:Surface,style:Hair,hair:string){
    const temple=wave[(i+Math.floor(5*Math.sin(v*6+u*Math.PI/18))+w-1)%(w-1)]
    const back=wave[clamp(Math.floor(512+lateral*4+4*Math.sin(f*.065+lateral*.03)),0,w-2)]
    const tuft=lerp(temple,back,fade(.42,.72,v))
-   const hairMix=hairAt(u,v+.013*rand+.005*tuft,f)
+   // A ray from the forehead reaches the image contour much too
+   // early at the temples. Prefer the registered oblique views there,
+   // and feather only the unobserved part behind the separate ear.
+   const earBand=shell&&rear?fade(52,72,Math.abs(lateral))*(1-fade(-25,22,f)):0
+   const hairMix=hairAt(u,v+.013*rand+.005*tuft,f)*(1-.88*earBand)
    const along=v/horizon
    const texel=4*(col+columns*clamp(Math.round(along*(rows-1)),0,rows-1))
    const observed=crown?templeFalloff*fade(0,.045,v)*(1-fade(.80,1.02,along))*crown.strip[texel+3]/255:0
@@ -255,11 +282,21 @@ function skull(s:Surface,style:Hair,hair:string){
    // At the back pole many UVs share one vertex. Vertex tint smears a
    // complete swirl of hair into a few wide, radial triangles there.
    let weight=0,rx=0,ry=0,start=0
+   const z=lerp(lerp(pos[3*p00+2],pos[3*p10+2],fx),lerp(pos[3*p01+2],pos[3*p11+2],fx),fy)
+   // Continue the measured cylindrical neck texture up to the
+   // hairline. Both meshes sample the same periodic angle at the join.
+   const join=wrap?fade(17,70,-f)*fade(7,44,-z)*fade(.03,.22,v):0
+   const theta=join?(Math.atan2(lateral,z+17)*24/Math.PI+48)%48:0
+   const band=clamp((-46-f)/107)*11
+   const neckRow=Math.min(10,Math.floor(band)),column=Math.floor(theta)
+   const left=3*(neckRow*48+column),right=3*(neckRow*48+(column+1)%48)
    if(rear&&tint&&v>.22){
-    const z=lerp(lerp(pos[3*p00+2],pos[3*p10+2],fx),lerp(pos[3*p01+2],pos[3*p11+2],fx),fy)
-    weight=fade(30,87,-z/depth)*(crown ? .82 : .15+.62*hairMix)
-    const tx=clamp(.5-lateral/(172*rearWidth))*(rear.size-1)
-    const ty=clamp(.5-(f/rise-10)/202)*(rear.size-1)
+    weight=fade(30,87,-z/depth)*(crown ? .82 : .15+.62*hairMix)*(1-.6*earBand)
+    const reg=rear.registration
+    const breadth=(reg?164:172)*rearWidth
+    const tx=clamp(.5-lateral/breadth)*(rear.size-1)
+    const top=crown?s.points[10].y+crown.rise:113*rise
+    const ty=clamp(reg?(top-f)*reg.aspect/breadth:.5-(f/rise-10)/202)*(rear.size-1)
     const ix=Math.min(rear.size-2,Math.floor(tx)),iy=Math.min(rear.size-2,Math.floor(ty))
     start=4*(ix+iy*rear.size);rx=tx-ix;ry=ty-iy
    }
@@ -274,6 +311,15 @@ function skull(s:Surface,style:Hair,hair:string){
      const bottom=lerp(tint[m+t]-tone*tint[m+3],tint[n+t]-tone*tint[n+3],rx)
      tone+=lerp(top,bottom,ry)*weight
     }
+    if(shell){
+     const at=4*(i+w*j)
+     tone=lerp(tone,shell.paint[at+t],shell.paint[at+3]/255)
+    }
+    if(wrap&&join){
+     const top=lerp(wrap[left+t],wrap[right+t],theta-column)
+     const bottom=lerp(wrap[left+t+144],wrap[right+t+144],theta-column)
+     tone=lerp(tone,lerp(top,bottom,band-neckRow)*.97+rand*7,join)
+    }
     pixels.data[(j*w+i)*4+t]=tone
    }
    pixels.data[(j*w+i)*4+3]=255
@@ -281,22 +327,6 @@ function skull(s:Surface,style:Hair,hair:string){
  }
  ctx.putImageData(pixels,0,0)
  return surfaceMesh(geometry,texture(c),'Scalp')
-}
-function ear(side:number,skin:number[],width:number){
- const pos:number[]=[],id:number[]=[],col:number[]=[],N=52
- const pigment=new T.Color(...skin.map(v=>v/255) as [number,number,number]).convertSRGBToLinear()
- // Sculpt the lobule, helix and concha as a continuous surface.
- const rows=[[.01,-4,.62],[.21,-3,.64],[.36,.4,.83],[.52,2,.96],[.67,-.3,.73],[.76,-1,.68],[.86,2,1.03],[.94,3,1.06],[1,0,.9],[.88,-4,.77],[.03,-7,.72]]
- for(const [k,[r,z,v]] of rows.entries())for(let i=0;i<N;i++){
-  const t=2*Math.PI*i/N,sy=Math.cos(t),sx=Math.sin(t)
-  const a=r*(sx*(12+sy*2)+sy*3),y=r*31*sy
-  pos.push(side*(width+5+a*.55+z*.78),y-24,-7-a*.94+z*.6-y*.16)
-  col.push(pigment.r*v,pigment.g*v*.91,pigment.b*v*.91)
-  if(k>0){const b=k*N+i,e=k*N+(i+1)%N;id.push(b-N,b,e,e,e-N,b-N)}
- }
- const g=geo(pos,[],side>0?id:id.reverse());g.setAttribute('color',new T.Float32BufferAttribute(col,3))
- const m=new T.Mesh(g,new T.MeshStandardMaterial({vertexColors:true,roughness:.8,side:T.DoubleSide}))
- m.name=side>0?'Ear_L':'Ear_R';return m
 }
 export function createHead(s:Surface,hair:Hair,hue:string){
  const root=new T.Group();root.name='TPG_Head'
@@ -316,6 +346,6 @@ export function createHead(s:Surface,hair:Hair,hue:string){
  bn.setXYZ(144,bn.getX(0),bn.getY(0),bn.getZ(0))
  if(s.neck)mm.userData.neckFit=s.neck
  mm.add(face,back)
- for(const side of [-1,1])mm.add(ear(side,s.skin,Math.abs(s.points[side<0?234:454].x)))
+ for(const side of [-1,1])mm.add(ear(side,s.skin,Math.abs(s.points[side<0?234:454].x),s.ears))
  return root
 }

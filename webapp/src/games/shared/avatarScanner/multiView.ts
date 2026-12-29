@@ -1,11 +1,14 @@
+import {scanEars} from './earFit'
 import {Matrix3,Vector3,MathUtils} from 'three'
 import {makeSurface,oval,type Point,type Surface} from './portrait'
 import topology from './topology'
-import {scanOutline} from './outline'
+import {mapHead} from './headVolume'
+import {scanOutline,type Outline} from './outline'
 import {neutralPose} from './neutralPose'
 import {blendViews,fitRear} from './blendViews'
+import {photoRotation,type PhotoRotations} from './inspectionCamera'
 export type Photo={image:HTMLCanvasElement,points:Point[],index:number}
-export type ScanSummary={angles:number[],pixels:number[],blend:{left:number,right:number},depthChange:number,rear?:boolean}
+export type ScanSummary={angles:number[],pixels:number[],blend:{left:number,right:number},depthChange:number,rear?:boolean,rotations?:PhotoRotations}
 export type MultiSurface=Surface & {scan?:ScanSummary}
 const {clamp,radToDeg}=MathUtils
 const template=topology.base.map(([x,y,z])=>new Vector3(x*10,(y-2.66)*10,(z+2.43)*10))
@@ -174,7 +177,28 @@ export function reconstruct(pictures:Photo[],progress:(value:string)=>void=()=>{
    s.scan.rear=true
   }
   progress('Checking the hairline and neck…')
-  Object.assign(s,scanOutline(front,s.skin,rear,triple))
+  s.ears=scanEars(front,s.skin,triple)
+  const frames=new Map<HTMLCanvasElement,Outline>()
+  Object.assign(s,scanOutline(front,s.skin,rear,triple,frames,s.rear?.registration))
+  const fitOutline=s.crown||s.rear||s.neck
+  if(fitOutline||triple){
+   if(fitOutline)progress('Mapping the shape and texture of your head…')
+   const views=triple?[front,triple.left,triple.right]:[front]
+   const calibrated:Measured[]=[]
+   for(const view of views){
+    // Refit to the assembled face. Even without a usable hair silhouette,
+    // both photographed directions are still available for inspection.
+    let camera:Pose|undefined
+    try{camera=fitCamera(s.points,view.observations)}catch{ /* keep the validated input pose */ }
+    if(camera)calibrated.push({...view,camera})
+    if(triple&&view!==front){
+     const pose=camera&&camera.yaw*view.yaw>0&&camera.error<=11?camera:view.camera
+     const rotations:PhotoRotations=s.scan.rotations??={}
+     rotations[view===triple.left?'Left':'Right']=photoRotation(pose)
+    }
+   }
+   if(fitOutline)s.shell=mapHead(s,calibrated,frames,rear)
+  }
   return s
  }catch(error){s.face.dispose();throw error}
 }

@@ -114,28 +114,56 @@ function collarFor(avatar: Group, center: Vector3, scale: number, rows: HeadProf
   const widths = observed && Array.isArray(fit.contour) && fit.contour.length === 3 &&
     fit.contour.every(v => Number.isFinite(v) && v >= .84 && v <= 1.16) ? fit.contour : null
   const pos: number[] = [], indices: number[] = [], colors: number[] = [], sides = 48
-  for (const [j, [y, z, rx, rz, slope]] of rows.entries()) {
-    const f = j / (rows.length-1)
+  // A scan has one sample per side, clockwise from +Z towards +X. Let
+  // the indexed seam interpolate the last sector back to the first.
+  const wrap = observed && Array.isArray(fit.wrap) && fit.wrap.length === 12*sides*3 &&
+    fit.wrap.findIndex(v => !Number.isFinite(v) || v < 0 || v > 255) === -1 ? fit.wrap : null
+  const depth = wrap && typeof fit?.depth === 'number' && fit.depth >= .84 && fit.depth <= 1.16
+    ? fit.depth : null
+  // Keep every authored ring, especially the narrow shoulder overlap on Turi.
+  const rings = wrap ? rows.flatMap((row,j) => j === rows.length-1 ? [row] : [row,
+    ...[1/3,2/3].map(t => row.map((v,k) => MathUtils.lerp(v, rows[j+1][k], t)))
+  ]) : rows
+  const col = new Color(), below = new Color()
+  for (const [j, [y, z, rx, rz, slope]] of rings.entries()) {
+    const f = j / (rings.length-1)
     // Fix both ends inside the authored shoulder and jaw sockets.
     const lower = f < .5 ? 2 : 1
     const fraction = f < .5 ? f*2 : f*2-1
     const width = widths ? MathUtils.lerp(widths[lower],widths[lower-1],fraction) : observed ? fit.width : 1
     const radius = 1 + (width-1)*Math.sin(Math.PI*f)
+    const depthScale = depth === null ? Math.sqrt(radius) : 1 + (depth-1)*Math.sin(Math.PI*f)
     const tone = bands && bands[lower].clone().lerp(bands[lower-1],fraction)
     for (let i = 0; i < sides; i++) {
       const t = i * Math.PI * 2 / sides
+      const c = Math.cos(t)
+      const localHeight = (y - slope*c - center.y*1000)/scale
+      let nape = 0
       if (tone) {
-        const visible = .5 + .5*Math.cos(t)*(fit?.rear ? -1 : 1)
-        // Soft occlusion up under the jaw and at the collar seam.
-        const localHeight = (y - slope*Math.cos(t) - center.y*1000)/scale
-        const depth = MathUtils.smoothstep(localHeight, -142, -79)
-        const occlusion = (1 - .85*depth) * (1 - .13*(1-f)**4)
-        const col = skin.clone().lerp(tone,.36+.52*visible).multiplyScalar(occlusion)
+        let shade = .85
+        if (wrap) {
+          // Sample in head space, 46–153 mm below the eye line, so scan
+          // landmarks stay at the same height on different rigs.
+          const v = MathUtils.clamp((-46-localHeight)/107, 0, 1)*11
+          const row = Math.min(10, Math.floor(v))
+          const offset = (row*sides+i)*3
+          col.fromArray(wrap,offset).multiplyScalar(1/255).convertSRGBToLinear()
+          below.fromArray(wrap,offset+sides*3).multiplyScalar(1/255).convertSRGBToLinear()
+          col.lerp(below,v-row)
+          shade = .05 + .32*MathUtils.smoothstep(c,-.2,.86)
+          // Round the rear transition into the skull, leaving both sockets fixed.
+          if (j && j < rings.length-1) nape = 10*MathUtils.smoothstep(-c,.1,1) *
+            MathUtils.smoothstep(localHeight,-117,-70)*(1-MathUtils.smoothstep(localHeight,-70,-46))
+        } else {
+          const visible = .5 + .5*c*(fit?.rear ? -1 : 1)
+          col.copy(skin).lerp(tone,.36+.52*visible)
+        }
+        col.multiplyScalar((1 - shade*MathUtils.smoothstep(localHeight,-142,-79)) * (1 - .13*(1-f)**4))
         colors.push(col.r,col.g,col.b)
       }
       pos.push((rx * radius * .001 * Math.sin(t) - center.x) / scale,
-        ((y - slope * Math.cos(t)) * .001 - center.y) / scale,
-        ((z + rz * Math.sqrt(radius) * Math.cos(t)) * .001 - center.z) / scale)
+        localHeight * .001,
+        ((z + rz * depthScale * c - nape) * .001 - center.z) / scale)
       const a = j * sides + i, b = j * sides + (i + 1) % sides
       if (j) indices.push(a - sides, b - sides, a, b - sides, b, a)
     }
@@ -158,7 +186,6 @@ function collarFor(avatar: Group, center: Vector3, scale: number, rows: HeadProf
 // Show the scanned neck during inspection without baking a second neck
 // into the head GLB. Each rig builds its own joint when worn.
 export function previewNeck(model: Group) {
-  if (!model.getObjectByName('HeadGeometry')?.userData.neckFit) return
   return collarFor(model,new Vector3(),1,[
     [-153,-19,63,58,2],[-133,-18,56,54,2],[-110,-17,52,53,2],
     [-88,-16,50,53,1],[-46,-14,45,49,0]

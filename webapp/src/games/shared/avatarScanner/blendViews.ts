@@ -213,7 +213,9 @@ export function fitRear(image:HTMLCanvasElement):RearFit{
   border.push(at(w*i/19,h*.018),at(w*.018,h*i/28),at(w*.982,h*i/28))
  }
  const [red,green,blue,alpha]=[0,1,2,3].map(c=>median(border.map(p=>data[p+c])))
- const distance=(p:number)=>alpha<48?data[p]:Math.hypot(data[p]-red,data[p+1]-green,data[p+2]-blue)
+ // A cutout's transparent RGB channels are undefined. In particular, dark
+ // or black hair must not be classified as background by its red channel.
+ const distance=(p:number)=>alpha<48?data[p+3]:Math.hypot(data[p]-red,data[p+1]-green,data[p+2]-blue)
  const noise=median(border.map(distance))
  if(noise>50)throw Error(retry)
  const threshold=Math.max(26,noise*2.1+12)
@@ -223,25 +225,38 @@ export function fitRear(image:HTMLCanvasElement):RearFit{
  // Find the horizontal span containing the optical center. Small gaps
  // within hair are OK for locating the contour, never for texture sampling.
  const spans:number[]=[],centers:number[]=[]
- const reach=(y:number,step:number)=>{
-  let edge=Math.floor(w/2)
+ const reach=(y:number,step:number,axis:number)=>{
+  let edge=Math.round(axis)
   for(let x=edge;x>=0&&x<w;x+=step){
    if(mask[y*w+x])edge=x
    if(Math.abs(x-edge)>.028*w)break
   }
   return edge
  }
- for(let y=0;y<h;y++){
-  const l=reach(y,-1),r=reach(y,1)
-  spans.push(r-l);centers.push((r+l)/2)
+ function trace(axis:number){
+  for(let y=0;y<h;y++){
+   const l=reach(y,-1,axis),r=reach(y,1,axis)
+   spans[y]=r-l;centers[y]=(r+l)/2
+  }
  }
- const crown=spans.findIndex((v,y)=>v>.15*w&&spans[y+3]>.15*w&&spans[y+6]>.15*w)
- if(crown<h*.01||crown>h*.39)throw Error(retry)
- const band=(a:number,b:number)=>spans.slice(crown+Math.round(a*h),crown+Math.round(b*h))
- const width=median(band(.18,.42))
- if(width<Math.max(100,.32*w,.32*h)||width>.965*w)throw Error(retry)
- const cx=median(centers.slice(crown+Math.round(.18*h),crown+Math.round(.42*h)))
- if(Math.abs(cx-w/2)>.15*w||cx-.5*width<2||cx+.5*width>w-3)throw Error(retry)
+ const measure=(crown:number,a:number,b:number)=>{
+  if(crown<h*.01||crown>h*.39)throw Error(retry)
+  const start=crown+Math.round(a),end=crown+Math.round(b)
+  const width=median(spans.slice(start,end))
+  if(width<Math.max(100,.32*w,.32*h)||width>.965*w)throw Error(retry)
+  const cx=median(centers.slice(start,end))
+  if(Math.abs(cx-w/2)>.15*w||cx-.5*width<2||cx+.5*width>w-3)throw Error(retry)
+  return {width,cx}
+ }
+ trace(w/2)
+ const first=spans.findIndex((v,y)=>v>.15*w&&spans[y+3]>.15*w&&spans[y+6]>.15*w)
+ const seed=measure(first,.18*h,.42*h)
+ // A mildly offset subject's crown can lie entirely to one side of the
+ // optical center. Retrace from the head center and measure a head-relative
+ // band so extra padding in a collage won't move the hairline down the skull.
+ trace(seed.cx)
+ const crown=spans.findIndex((v,y)=>v>.08*seed.width&&spans[y+3]>.14*seed.width&&spans[y+6]>.14*seed.width)
+ const {width,cx}=measure(crown,.38*seed.width,.69*seed.width)
  // The contour should broaden from a rounded crown before tapering at the neck.
  const neck=spans.findIndex((v,y)=>y>crown+.68*width&&v<.72*width&&spans[y+3]<.72*width)
  const height=neck<0?width*1.16:Math.min(width*1.32,neck-crown+width*.09)
@@ -266,5 +281,8 @@ export function fitRear(image:HTMLCanvasElement):RearFit{
   samples++
  }
  if(samples<size*size*.48)throw Error(retry)
- return {size,field,breadth:clamp(width/height/.84,.91,1.09)}
+ // All rear consumers must use the same transform as the masked field.
+ // Aspect is measured in pixels, not in normalized (possibly non-square) UVs.
+ const registration={cx:cx/w,top:crown/h,width:width/w,height:height/h,aspect:width/height}
+ return {size,field,breadth:clamp(registration.aspect/.84,.91,1.09),registration}
 }

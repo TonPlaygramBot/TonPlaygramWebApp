@@ -1,11 +1,13 @@
 import {MathUtils} from 'three'
 
+import type {RearRegistration} from './portrait'
 import type {Photo} from './multiView'
 
 export const oval=[10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109]
 
 type RGB = [number,number,number]
-export type NeckFit = {width:number, contour:number[], rgb:RGB[], rear:boolean}
+export type NeckFit = {width:number, contour:number[], rgb:RGB[], rear:boolean,
+ wrap?:number[], depth?:number, views?:number}
 export type CrownFit = {rise:number, rgb:RGB, strip:Uint8ClampedArray}
 export const columns=512, rows=112
 const {clamp,lerp}=MathUtils
@@ -26,16 +28,20 @@ function outline(image:HTMLCanvasElement){
  const data=ctx.getImageData(0,0,w,h).data
  canvas.width=canvas.height=1
  const rgb=(i:number):RGB=>[data[i],data[i+1],data[i+2]]
- const edge:RGB[]=[]
+ const edge:RGB[]=[],alpha:number[]=[]
  for(let i=1;i<25;i++){
-  for(const [x,y] of [[i/25,.012],[.012,i/32],[.988,i/32]])edge.push(rgb(4*(Math.floor(y*h)*w+Math.floor(x*w))))
+  for(const [x,y] of [[i/25,.012],[.012,i/32],[.988,i/32]]){
+   const off=4*(Math.floor(y*h)*w+Math.floor(x*w))
+   edge.push(rgb(off));alpha.push(data[off+3])
+  }
  }
- const bg=medianRGB(edge),noise=median(edge.map(p=>distance(bg,p)))
+ const transparent=median(alpha)<48
+ const bg=medianRGB(edge),noise=transparent?0:median(edge.map(p=>distance(bg,p)))
  if(noise>31)return
  const cutoff=Math.max(24,2.6*noise+9)**2
  const mask=new Uint8Array(w*h)
  for(let i=0,j=0;i<mask.length;i++,j+=4){
-  if(data[j+3]>225&&(data[j]-bg[0])**2+(data[j+1]-bg[1])**2+(data[j+2]-bg[2])**2>cutoff)mask[i]=1
+  if(data[j+3]>225&&(transparent||(data[j]-bg[0])**2+(data[j+1]-bg[1])**2+(data[j+2]-bg[2])**2>cutoff))mask[i]=1
  }
  const inside=(x:number,y:number)=>x>=1&&x<w-1&&y>=1&&y<h-1&&mask[Math.floor(y)*w+Math.floor(x)]===1
  const sample=(x:number,y:number)=>{
@@ -54,7 +60,7 @@ function outline(image:HTMLCanvasElement){
  }
  return {w,h,inside,span,sample}
 }
-type Outline=NonNullable<ReturnType<typeof outline>>
+export type Outline=NonNullable<ReturnType<typeof outline>>
 
 // Store a masked strip along the measured hairline. A ray continues the
 // landmark meridian until it exits the foreground, stopping before the wall.
@@ -141,9 +147,11 @@ function neck(frame:Outline,cx:number,jaw:number,breadth:number,skin:number[],re
  return {width,contour,
   rgb:bands.map(a=>medianRGB(a.length>=10?a:all)),rear}
 }
-function nape(image:HTMLCanvasElement,skin:number[]){
- const frame=outline(image)
- if(!frame)return
+function nape(frame:Outline,skin:number[],reg?:RearRegistration){
+ if(reg){
+  const width=frame.w*reg.width
+  return neck(frame,frame.w*reg.cx,frame.h*reg.top+1.34*width,width,skin,true)
+ }
  const {w,h,span}=frame,cx=Math.floor(w/2)
  let top=0
  while(top<h*.4&&(span(cx,top)?.width??0)<.24*w)top++
@@ -156,16 +164,30 @@ function nape(image:HTMLCanvasElement,skin:number[]){
  const width=median(widths)
  return neck(frame,cx,top+1.34*width,width,skin,true)
 }
-export function scanOutline(front:Photo,skin:number[],back?:HTMLCanvasElement,sides?:{left:Photo,right:Photo}){
- const frame=outline(front.image),p=front.points
+export function scanOutline(front:Photo,skin:number[],back?:HTMLCanvasElement,sides?:{left:Photo,right:Photo},
+ frames?:Map<HTMLCanvasElement,Outline>,registration?:RearRegistration){
+ const read=(image:HTMLCanvasElement)=>{
+  const frame=outline(image)
+  if(frame)frames?.set(image,frame)
+  return frame
+ }
+ const frame=read(front.image),p=front.points
  const jaw=frame&&neck(frame,frame.w*(p[234].x+p[454].x)/2,p[152].y*frame.h,
   (p[454].x-p[234].x)*frame.w,skin,false)
  const fit=frame&&crown(front,frame)
- if(fit&&sides){
+ if(sides){
   for(const sign of [-1,1]){
-   const view=sign===1?sides.left:sides.right,oblique=outline(view.image)
-   if(oblique)crown(view,oblique,{sign,fit})
+   const view=sign===1?sides.left:sides.right,oblique=read(view.image)
+   if(fit&&oblique)crown(view,oblique,{sign,fit})
   }
  }
- return {crown:fit,neck:(back&&nape(back,skin))||jaw}
+ const rear=back&&read(back)
+ const backFit=rear&&nape(rear,skin,registration)
+ if(backFit&&jaw){
+  // The neck is observed from both sides. A beard can only widen the
+  // frontal span, so give the unobstructed nape a little more weight.
+  backFit.width=lerp(backFit.width,jaw.width,.35)
+  backFit.contour=backFit.contour.map((n,i)=>lerp(n,jaw.contour[i],.35))
+ }
+ return {crown:fit,neck:backFit||jaw}
 }

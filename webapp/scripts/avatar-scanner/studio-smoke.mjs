@@ -53,8 +53,54 @@ try{
  await page.evaluate(method=>window.fillPhotos(method),mode)
  await page.locator('.tpg-studio-primary').first().click()
  console.log('Processing local fixture')
+ const map=page.getByLabel('Rotatable 3D head')
+ await map.waitFor()
+ assert.equal(await page.locator('.player-preview canvas').count(),0)
+ assert.equal(await page.getByLabel('Character body').count(),0)
+ assert.ok(await page.locator('.tpg-studio').evaluate(el=>el.scrollWidth<=el.clientWidth))
+ const takeMap=async name=>{
+  if(process.env.AVATAR_CAPTURE_DIR)await page.locator('.tpg-studio-result').screenshot({
+   path:process.env.AVATAR_CAPTURE_DIR+'/'+mode+'-map-'+name+'.png',timeout:45000
+  })
+ }
+ const button=name=>page.getByRole('button',{name,exact:true})
+ await takeMap('photo')
+ const bounds=await map.boundingBox()
+ const x=bounds.x+bounds.width/2,y=bounds.y+bounds.height/2
+ await page.mouse.move(x,y)
+ await page.mouse.down()
+ await page.mouse.move(x+bounds.width*.15,y+bounds.height*.04,{steps:6})
+ await page.mouse.up()
+ for(const name of ['Shape','Mesh','Photo']){
+  await button(name).click()
+  assert.equal(await button(name).getAttribute('aria-pressed'),'true')
+  await takeMap(name+'-turned')
+ }
+ const sideLabels=new Map()
+ const angleButton=name=>page.getByRole('group',{name:'Head angle'}).getByRole('button',{name,exact:true})
+ for(const direction of ['Left','Right','Back','Front']){
+  const preset=angleButton(direction)
+  await preset.click()
+  assert.equal(await preset.getAttribute('aria-pressed'),'true')
+  if(direction==='Left'||direction==='Right'){
+   const label=await preset.innerText()
+   if(mode==='front')assert.doesNotMatch(label,/°/)
+   else assert.match(label,/\d+°/)
+   sideLabels.set(direction,label)
+   console.log('Angle',label)
+  }
+  if(direction!=='Front')await takeMap(direction)
+ }
+ await button('Reset').click()
+ await button('Try on body').click()
+ await map.waitFor({state:'detached'})
+ console.log('3D map inspected before try-on')
  const ready=async()=>{
-  await page.waitForFunction(()=>document.querySelector('[role=status]')?.textContent.includes('Preview ready'))
+  await page.waitForFunction(()=>{
+   const message=document.querySelector('[role=status]')?.textContent??''
+   if(/interrupted|timed out|took too long|does not fit|WebGL is unavailable|Error:/.test(message))throw Error(message)
+   return message.includes('Preview ready')
+  })
   assert.equal(await page.locator('.tpg-studio-angles img').count(),4)
   assert.ok(await page.locator('.tpg-studio').evaluate(el=>el.scrollWidth<=el.clientWidth))
  }
@@ -108,6 +154,15 @@ try{
   await page.reload()
   await ready()
   await capture('reload'+i+'-')
+  if(i===0){
+   await button('Inspect 3D head').click()
+   await map.waitFor()
+   for(const [direction,label] of sideLabels)assert.equal(await angleButton(direction).innerText(),label)
+   console.log('Side presets restored')
+   assert.equal(await page.locator('.player-preview canvas').count(),0)
+   await button('Try on body').click()
+   await ready()
+  }
   assert.equal(await body.inputValue(),'operator')
   assert.ok(await page.locator('input[type=checkbox]').last().isChecked())
  }
