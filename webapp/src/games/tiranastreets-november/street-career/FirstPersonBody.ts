@@ -29,7 +29,7 @@ import {
 import { direction3 } from './spatialCore.mjs';
 import { carPoint, vehicleAnchors, steeringWheelContacts, steeringWheelAngle, STEERING_WHEEL_AXIS } from './vehicleCore.mjs';
 import {driverUp,driverDirection} from '../shared/driverView.mjs';
-import {poseTuriHeldHand,blendTuriFreeHand,solveHumanoidGrip,humanoidPalmPoint,poseHumanoidFist,calibrateHumanoidFist,turiFistWeight,mapTuriHandAnatomy,correctTuriWalkFingers} from './humanoidHands.mjs';
+import {alignCareerPalm,calibrateCareerPalms,poseTuriHeldHand,blendTuriFreeHand,solveHumanoidGrip,humanoidPalmPoint,poseHumanoidFist,calibrateHumanoidFist,turiFistWeight,mapTuriHandAnatomy,correctTuriWalkFingers} from './humanoidHands.mjs';
 import {canonicalHumanoidBone, humanoidBones, solveHumanoidLimb, HumanoidLegPose} from './humanoidRig.mjs';
 import {groundMotion,groundCadence,stridePhase,turiGroundCadence,type GroundMotion} from './groundMotion.mjs';
 import {TuriMotionFade} from './turiMotionFade';
@@ -179,6 +179,7 @@ export class FirstPersonBody {
     const useTuriRig=canonical || (actor.model==='local-player' && !!actor.group.userData.careerCharacter);
     const rigBones=humanoidBones(actor.group);
     this.bones = canonical ? mapTuriHandAnatomy(rigBones) : rigBones;
+    if(useTuriRig && !canonical)calibrateCareerPalms(actor.group,this.bones);
     this.lowPose = useTuriRig ? new TuriLowPose(actor.group,this.bones) : undefined;
     this.momentum = useTuriRig ? new TuriMomentum(this.bones) : undefined;
     this.clipPose.clear();
@@ -969,7 +970,10 @@ export class FirstPersonBody {
         const posed = (gesture || relax) && this.turiLookImpact && !armed && !car && !glide &&
           blendTuriFreeHand(this.bones,side,relax ? .18 : guard ? .91 : a?.kind==='kick' ? .79 : fistAmount,
             relax ? crouchBlend : meleeWeight===null ? 1 : T.MathUtils.smoothstep(swing,0,.48));
-        if(!posed && fistAmount>0)poseHumanoidFist(root,this.bones,side,fistAmount);
+        if(!posed && fistAmount>0){
+          poseHumanoidFist(root,this.bones,side,fistAmount);
+          alignCareerPalm(this.bones,side,fistAmount);
+        }
         if(posed)guard?.finishHand(side);
       }
     }

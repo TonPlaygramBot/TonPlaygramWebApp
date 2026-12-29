@@ -22,5 +22,5 @@ export function fitCareerCharacter(source:T.Object3D,character:CareerCharacter) 
     : fitMarchCompanion(source,character.media,false).root;
   root.name=character.label;
   root.userData.careerCharacter=character.id;
-  return {root,clips:careerMotionClips(root)};
+  return {root,clips:careerMotionClips(root,character)};
 }

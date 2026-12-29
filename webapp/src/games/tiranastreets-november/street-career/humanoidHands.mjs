@@ -40,6 +40,65 @@ export function poseHumanoidHandGrip(root,get,remember,side,pitch,amount){
 }
 
 const contactScratch = new WeakMap();
+const rigidPalms = new WeakMap();
+const scaledFits = new WeakMap();
+
+// The 22-joint Career skins terminate at the wrist. Measure the hand once
+// on the private, unposed skeleton. Its contact stays in wrist space as the
+// player turns, changes camera, drives or picks up an item.
+export function calibrateCareerPalms(root,bones) {
+ const fit=root.children[0],scale=fit?.scale;
+ if(scale && (scale.x!==scale.y || scale.z!==scale.y)){
+  scaledFits.set(root,{fit,scale:scale.clone(),target:new T.Vector3(),along:new T.Vector3(),
+   normal:new T.Vector3(),inward:new T.Vector3(),undo:new T.Matrix4()});
+ }
+ if(bones.has('lefthandmiddle1') || bones.has('righthandmiddle1'))return;
+ root.updateMatrixWorld(true);
+ const vertex=new T.Vector3();
+ for(const side of ['left','right']){
+  const wrist=bones.get(side+'hand'),other=bones.get((side==='left'?'right':'left')+'hand');
+  if(!wrist?.parent||!other||rigidPalms.has(wrist))continue;
+  const origin=wrist.getWorldPosition(new T.Vector3()),center=new T.Vector3();
+  let count=0;
+  root.traverse(mesh=>{
+   if(!mesh.isSkinnedMesh)return;
+   const index=mesh.skeleton.bones.indexOf(wrist);
+   const {skinIndex,skinWeight}=mesh.geometry.attributes;
+   if(index<0||!skinIndex||!skinWeight)return;
+   for(let i=0;i<skinIndex.count;i++){
+    // Only the dominant wrist influence, excluding sleeves and cuffs.
+    if(skinIndex.getX(i)!==index || skinWeight.getX(i)<.6)continue;
+    mesh.localToWorld(mesh.getVertexPosition(i,vertex));
+    if(vertex.distanceToSquared(origin)>.3**2)continue;
+    center.add(vertex);
+    count++;
+   }
+  });
+  if(!count)continue;
+  center.multiplyScalar(1/count);
+  const length=center.distanceTo(origin);
+  if(!(length>.025 && length<.2))continue;
+  // The centroid includes fingertips. Bring the grip back into the palm,
+  // then measure its width from the inward-facing pair of resting hands.
+  const offset=wrist.worldToLocal(center.lerp(origin,.42));
+  const along=offset.clone().normalize();
+  const inward=wrist.worldToLocal(other.getWorldPosition(new T.Vector3()));
+  const across=new T.Vector3().crossVectors(along,inward).normalize();
+  if(across.lengthSq()<.5)continue;
+  const straight=wrist.worldToLocal(wrist.parent.getWorldPosition(new T.Vector3())).negate().normalize();
+  const align=new T.Quaternion().setFromUnitVectors(along,straight);
+  rigidPalms.set(wrist,{offset,across,align});
+ }
+}
+
+// Rigid hands cannot curl fingers. Carry a guard or strike through the
+// forearm instead of keeping the wrist bent at its original resting angle.
+export function alignCareerPalm(bones,side,weight){
+ const wrist=bones.get(side+'hand'),palm=rigidPalms.get(wrist);
+ if(!palm || !(weight>0))return;
+ wrist.quaternion.multiply(gripScratch(wrist).turn.identity().slerp(palm.align,weight));
+}
+
 function gripScratch(root) {
  let s=contactScratch.get(root);
  if(!s){s={origin:new T.Vector3(),along:new T.Vector3(),across:new T.Vector3(),normal:new T.Vector3(),spare:new T.Vector3(),palm:new T.Vector3(),offset:new T.Vector3(),target:new T.Vector3(),shoulder:new T.Vector3(),elbow:new T.Vector3(),toAlong:new T.Vector3(),toNormal:new T.Vector3(),toAcross:new T.Vector3(),source:new T.Matrix4(),desired:new T.Matrix4(),delta:new T.Quaternion(),world:new T.Quaternion(),parent:new T.Quaternion(),forward:new T.Vector3(),axis:new T.Vector3(),turn:new T.Quaternion(),q:new T.Quaternion()};contactScratch.set(root,s);}
@@ -49,6 +108,8 @@ function gripScratch(root) {
  * the wrist joint as the skin's contact point. No rig names or scales change. */
 export function humanoidPalmPoint(bones,side,out=new T.Vector3()) {
  const wrist=bones.get(side+'hand');if(!wrist)return out.set(0,0,0);
+ const rigid=rigidPalms.get(wrist);
+ if(rigid)return wrist.localToWorld(out.copy(rigid.offset));
  const middle=bones.get(side+'handmiddle1'),ring=bones.get(side+'handring1');
  wrist.getWorldPosition(out);
  if(!middle)return out;
@@ -61,12 +122,42 @@ export function humanoidPalmPoint(bones,side,out=new T.Vector3()) {
  * measured independently from bone rolls, then the wrist target compensates
  * for the palm offset. IK can rotate the forearm without twisting the grip. */
 export function solveHumanoidGrip(root,bones,side,target,along,normal,curl=1,visualReach) {
+ const scaled=scaledFits.get(root);
+ if(!scaled)return solveGrip(root,bones,side,target,along,normal,curl,visualReach);
+ // Norest's fitted width and depth distort world-space angles and segment
+ // lengths. Undo that stretch on both the target and the skeleton for IK.
+ // The visual scale is restored before either palm or item is displayed.
+ const {fit,scale,undo}=scaled;
+ fit.worldToLocal(scaled.target.copy(target));
+ undo.copy(fit.matrixWorld).invert();
+ fit.scale.setScalar(scale.y);
+ try{
+  fit.localToWorld(scaled.target);
+  undo.premultiply(fit.matrixWorld);
+  scaled.along.copy(along).transformDirection(undo);
+  scaled.normal.copy(normal).transformDirection(undo);
+  const reach=visualReach && {meters:visualReach.meters,inward:scaled.inward.copy(visualReach.inward).transformDirection(undo)};
+  return solveGrip(root,bones,side,scaled.target,scaled.along,scaled.normal,curl,reach);
+ }finally{
+  fit.scale.copy(scale);
+  fit.updateWorldMatrix(false,true);
+ }
+}
+
+function solveGrip(root,bones,side,target,along,normal,curl,visualReach){
  const wrist=bones.get(side+'hand'),middle=bones.get(side+'handmiddle1'),index=bones.get(side+'handindex1'),little=bones.get(side+'handpinky1');
- if(!wrist?.parent||!middle||!index||!little)return false;
+ const rigid=rigidPalms.get(wrist);
+ if(!wrist?.parent||!rigid&&(!middle||!index||!little))return false;
  const s=gripScratch(root);
  wrist.getWorldPosition(s.origin);
- middle.getWorldPosition(s.along).sub(s.origin).normalize();
- index.getWorldPosition(s.across).sub(little.getWorldPosition(s.spare));
+ if(rigid){
+  wrist.getWorldQuaternion(s.world);
+  s.along.copy(rigid.offset).normalize().applyQuaternion(s.world);
+  s.across.copy(rigid.across).applyQuaternion(s.world);
+ }else{
+  middle.getWorldPosition(s.along).sub(s.origin).normalize();
+  index.getWorldPosition(s.across).sub(little.getWorldPosition(s.spare));
+ }
  s.across.addScaledVector(s.along,-s.across.dot(s.along)).normalize();
  s.normal.crossVectors(s.across,s.along).normalize();
  s.toAlong.copy(along).normalize();s.toNormal.copy(normal).addScaledVector(s.toAlong,-normal.dot(s.toAlong)).normalize();
@@ -93,7 +184,7 @@ export function solveHumanoidGrip(root,bones,side,target,along,normal,curl=1,vis
  if(!solveHumanoidLimb(root,bones,side,s.target))return false;
  wrist.parent.getWorldQuaternion(s.parent);
  wrist.quaternion.copy(s.parent.invert().multiply(s.world));wrist.updateWorldMatrix(false,true);
- curlHumanoidFingers(root,bones,side,s.toNormal,curl);
+ if(!rigid)curlHumanoidFingers(root,bones,side,s.toNormal,curl);
  return true;
 }
 

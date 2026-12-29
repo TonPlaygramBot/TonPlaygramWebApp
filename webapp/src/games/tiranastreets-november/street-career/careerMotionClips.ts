@@ -1,11 +1,21 @@
 import * as T from 'three';
 import {humanoidBones} from './humanoidRig.mjs';
 import reference from './data/careerMotion.json';
+import soleSamples from './data/careerSoles.json';
+import type {CareerCharacter} from './careerCast';
+
+// Signed tenths of a millimetre from the lowest skinned shoe vertices at
+// and between Turi keys. Measured offline by scripts/sample-career-soles.mjs.
+type SoleCurve = {sha256:string; height:number; offsets:Record<string,number[]>};
+const curves:Record<string,SoleCurve>=soleSamples;
 
 // Bind the three in-place Turi cycles once at character load. The fitted rig
 // keeps its original bone lengths, roll, mesh, skin weights and attachment IDs.
 // Only local rotations and the vertical shoe correction go into the mixer.
-export function careerMotionClips(root:T.Group) {
+export function careerMotionClips(root:T.Group,character?:CareerCharacter) {
+  const curve=character && curves[character.id];
+  const offsets=curve && character && curve.sha256===character.sha256 && curve.height===character.height
+    ? curve.offsets : undefined;
   root.updateMatrixWorld(true);
   const bones=humanoidBones(root);
   const position=(name:string)=>bones.get(name)!.getWorldPosition(new T.Vector3());
@@ -36,8 +46,9 @@ export function careerMotionClips(root:T.Group) {
   const up=new T.Vector3(),direction=new T.Vector3(),q=new T.Quaternion();
   return reference.clips.map(({name,duration,frames})=>{
     const idle=name==='Idle';
+    const support=offsets?.[name];
     const rotations=targets.map(()=>[] as number[]);
-    const times:number[]=[],translations:number[]=[];
+    const times:number[]=[],heights:number[]=[];
     for(let frame=0;frame<=frames.length;frame++){
       const values=frames[frame%frames.length];
       times.push(frame*duration/frames.length);
@@ -65,13 +76,27 @@ export function careerMotionClips(root:T.Group) {
         lowest=Math.min(lowest,foot.ankle.localToWorld(up.copy(foot.heel)).y,
           foot.toe.localToWorld(up.copy(foot.tip)).y);
       }
-      translations.push(base.x,base.y-lowest/scale,base.z);
+      heights.push(base.y-lowest/scale);
     }
     for(const {joint,rest} of targets)joint.quaternion.copy(rest);
     root.updateMatrixWorld(true);
+    // Interpolating joint rotations between keys swings the sole in an arc.
+    // Use a denser translation track for the faster cycles without resampling
+    // any rotations or doing skinning work on the phone.
+    const curve=support?.length && support.length%frames.length===0 ? support : undefined;
+    const steps=curve?.length ?? frames.length;
+    const positionTimes:number[]=[],translations:number[]=[];
+    for(let i=0;i<=steps;i++){
+      const sample=i%steps;
+      const key=sample*frames.length/steps;
+      const first=Math.floor(key);
+      const height=T.MathUtils.lerp(heights[first],heights[first+1],key-first);
+      positionTimes.push(i*duration/steps);
+      translations.push(base.x,height+(curve?.[sample]??0)/(scale*10000),base.z);
+    }
     return new T.AnimationClip(name,duration,[
       ...targets.map(({joint},i)=>new T.QuaternionKeyframeTrack(joint.name+'.quaternion',times,rotations[i])),
-      new T.VectorKeyframeTrack(hips.name+'.position',times,translations)
+      new T.VectorKeyframeTrack(hips.name+'.position',positionTimes,translations)
     ]);
   });
 }
