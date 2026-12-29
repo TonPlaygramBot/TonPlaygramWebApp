@@ -1,6 +1,7 @@
 import {PLAYABLE_FOYERS} from '../../tirana-neighbourhood/playableFoyers.mjs';
 import { BUILDING_PROFILES } from './architecture.mjs';
 import { WORLD } from './world.mjs';
+import { streetFootprints } from './streetFootprints.mjs';
 import { roofClearance, rooftopHelicopterSites, ROOFTOP_POOLS } from './rooftops.mjs';
 import { groundHeight, buildingGround } from '../../tirana-east/terrainCore.mjs';
 import { ECONOMY_BANKS, ECONOMY_PROPERTIES } from '../street-career/cityEconomyDefinitions.mjs';
@@ -27,14 +28,14 @@ function hull(points){
  const half=(a)=>{const out=[];for(const p of a){while(out.length>1&&cross(out.at(-2),out.at(-1),p)<=0)out.pop();out.push(p);}return out;};
  return [...half(sorted).slice(0,-1),...half([...sorted].reverse()).slice(0,-1)];
 }
-function entryFor(b,c,world){
+function entryFor(b,c,buildingsNear){
  const edges=b.p.map((a,i)=>{const e=b.p[(i+1)%b.p.length],dx=e[0]-a[0],dz=e[1]-a[1],l=Math.hypot(dx,dz);return {a,e,l,x:(a[0]+e[0])/2,z:(a[1]+e[1])/2,ux:dx/l,uz:dz/l};}).filter(e=>e.l>4);
  const choices=[];
  for(const e of edges){
   let nx=-e.uz,nz=e.ux;
   if(roofClearance({x:e.x+nx,z:e.z+nz},b)>0){nx=-nx;nz=-nz;}
   const entry={x:e.x+nx*2.8,z:e.z+nz*2.8};
-  if(world.buildings.some(o=>o!==b&&roofClearance(entry,o)>0))continue;
+  if(buildingsNear(entry.x,entry.z).some(o=>o!==b&&roofClearance(entry,o)>0))continue;
   choices.push({...entry,nx,nz,ux:e.ux,uz:e.uz,doorX:e.x,doorZ:e.z,d:Math.hypot(e.x-c.x,e.z-c.z)});
  }
  return choices.sort((a,b)=>a.d-b.d)[0];
@@ -43,13 +44,20 @@ export function buildingAccessSites(world=WORLD) {
  if(cache.has(world))return cache.get(world);
  const economy=new Map([...ECONOMY_BANKS,...ECONOMY_PROPERTIES].map(s=>[s.buildingId,s]));
  const ids=new Set([SKY_TOWER_ID,...PUBLIC_INTERIORS,...ROOFTOP_POOLS.map(p=>p.buildingId),...rooftopHelicopterSites(world,2).map(s=>String(s.buildingId)),...economy.keys(),...PLAYABLE_FOYERS.keys()]);
+ const buildingsNear=streetFootprints(world.buildings);
+ // Preserve the first matching footprint and the original site order.
+ const shells=new Map();
+ for(const building of world.buildings){
+  const id=String(building.id);
+  if(ids.has(id)&&!shells.has(id))shells.set(id,building);
+ }
  const sites=[];
  for(const id of ids){
-  const building=world.buildings.find(b=>String(b.id)===id);if(!building)continue;
+  const building=shells.get(id);if(!building)continue;
   const foyer=PLAYABLE_FOYERS.get(id);
   if(foyer&&(!building.neighbourhood||building.part||building.holes?.length||building.h<3.1))continue;
   const center=centreInside(building);if(!center||center.clearance<3.2)continue;
-  const entrance=entryFor(building,center,world);if(!entrance)continue;
+  const entrance=entryFor(building,center,buildingsNear);if(!entrance)continue;
   const ground=buildingGround(building),isCafe=id===SKY_TOWER_ID,listing=economy.get(id);
   const visualHeight=building.visualHeightSource?building.h:BUILDING_PROFILES[id]?.height??building.h;
   const roofY=ground+visualHeight-(isCafe?6:0);
