@@ -4,6 +4,7 @@ import * as T from 'three';
 import {FallingPosts,fallenMatrix} from '../../tirana-environment/FixtureFall';
 import {MappedParkLife} from '../../tirana-environment/MappedParkLife';
 import {SurfaceImpactMarks} from '../SurfaceImpactMarks';
+import {CrashSimulation} from './CrashSimulation.mjs';
 import {WheelPavement} from './WheelPavement';
 import {groundHeight} from '../../tirana-east/terrainCore.mjs';
 import type {Car,Effect} from '../shared/engine.mjs';
@@ -85,4 +86,77 @@ it('responds to the first wheel on raised paving at 30, 60 and 120 Hz, without c
  }
  expect(Math.max(...lifts)-Math.min(...lifts)).toBeLessThan(1e-6);
  road.dispose();
+});
+
+it('uses collision direction and velocity loss for a damped, reversible suspension load',()=>{
+  const hit=(normal:{x:number;z:number;breakawayLoss?:number},heading=0)=>{
+    const car={id:'a',heading,x:0,z:0,vx:-normal.x*15,vz:-normal.z*15,model:'sedan',w:1.9,d:4.5} as Car;
+    const crashes=new CrashSimulation({state:{mode:'solo',elapsed:1,players:{}},
+      combat:{damageVehicle(){},emit(){}},event(){}});
+    crashes.impact(car,null,normal);
+    return car;
+  };
+  const impulse=new WheelPavement({raisedPavingAt:()=>undefined});
+  const car=hit({x:0,z:1});
+  const pose={...car};
+  const pitches=[];
+  for(const hz of [30,60,120]){
+    impulse.reset();
+    for(let i=0;i<=hz/15;i++)impulse.sample(car,1/hz,false,1+i/hz);
+    expect(impulse.roll).toBeCloseTo(0);
+    expect(impulse.pitch).toBeLessThan(-.03);
+    pitches.push(impulse.pitch);
+  }
+  expect(Math.max(...pitches)-Math.min(...pitches)).toBeLessThan(1e-6);
+  impulse.sample(car,0,false,1.4);expect(impulse.pitch).toBe(pitches[0]);
+  impulse.sample(car,1/60,false,1.18);expect(impulse.pitch).toBeGreaterThan(0);
+  impulse.sample(car,1/60,false,1.75);expect(impulse.pitch).toBe(0);
+  impulse.sample(car,1/60,true,1.06);expect(impulse.pitch).toBe(0);
+  expect(car).toEqual(pose);
+  impulse.sample(hit({x:0,z:1,breakawayLoss:1}),1/60,false,1.06);
+  expect(impulse.pitch).toBeGreaterThan(-.005);expect(impulse.pitch).toBeLessThan(0);
+  impulse.sample(hit({x:0,z:-1}),1/60,false,1.06);
+  expect(impulse.pitch).toBeGreaterThan(.03);
+  for(const side of [1,-1]){
+    // A rotated car's right vector is world -Z at heading pi/2.
+    impulse.sample(hit({x:0,z:side},Math.PI/2),1/60,false,1.06);
+    expect(impulse.pitch).toBeCloseTo(0);
+    expect(impulse.roll*side).toBeLessThan(-.05);
+  }
+});
+
+it('keeps four authored wheel hubs on their own supports through body tilt and restores steering and spin',()=>{
+  const curb=new T.BufferGeometry(),y=groundHeight(0,0)+.16;
+  curb.setAttribute('position',new T.Float32BufferAttribute([0,y,0,6,y,0,0,y,-6],3));
+  curb.setAttribute('corridorMaterial',new T.Float32BufferAttribute([33,33,33],1));
+  const car={id:'driver',heading:0,x:0,z:0,model:'sedan',w:1.9,d:4.5} as Car;
+  const spring=new WheelPavement({raisedPavingAt:()=>curb});
+  spring.sample(car,1/60);
+  const root=new T.Group(),model=new T.Group();
+  root.add(model);root.rotation.y=Math.PI/2;model.scale.setScalar(2);
+  const wheels=[[-.74,-1.44],[.74,-1.44],[-.74,1.44],[.74,1.44]].map(([x,z])=>{
+    const steer=new T.Group(),pivot=new T.Group();
+    model.add(steer);steer.add(pivot);
+    steer.position.set(-z/2,.17,x/2);steer.rotation.y=.23;
+    pivot.rotation.x=.47;
+    pivot.userData.rollingWheel={radius:.34};
+    return {pivot,steer,start:pivot.getWorldPosition(new T.Vector3())};
+  });
+  const startQ=root.quaternion.clone();
+  for(let i=0;i<3;i++){
+    spring.apply(root,0);
+    expect(root.quaternion.equals(startQ)).toBe(false);
+    wheels.forEach(({pivot,start},n)=>{
+      const p=pivot.getWorldPosition(new T.Vector3());
+      expect(p.x).toBeCloseTo(start.x,5);expect(p.z).toBeCloseTo(start.z,5);
+      expect(p.y-start.y).toBeCloseTo(n===1?.13:0,3);
+    });
+    spring.restore();
+    for(const {pivot,start,steer} of wheels){
+      expect(pivot.position.length()).toBe(0);
+      expect(pivot.getWorldPosition(new T.Vector3()).distanceTo(start)).toBeLessThan(1e-6);
+      expect(steer.rotation.y).toBe(.23);expect(pivot.rotation.x).toBe(.47);
+    }
+  }
+  curb.dispose();
 });

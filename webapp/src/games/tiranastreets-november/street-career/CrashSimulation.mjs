@@ -25,6 +25,43 @@ export function crashResponse(a,b,normal){
   return {closing,deltaA,deltaB,panelLoad,damageA:damage(panelLoad),damageB:damage(deltaB),
     a:{x:av.x+deltaA*nx,z:av.z+deltaA*nz},b:{x:bv.x-deltaB*nx,z:bv.z-deltaB*nz}};
 }
+// Project the face (or corner for an oblique hit) facing the other car
+// onto the tangent of the separating axis. The solver has already pushed
+// the moving body out by its overlap, leaving a 1 cm clearance.
+function support(car,nx,nz,side){
+  const {width,length}=vehicleSize(car);
+  const c=Math.cos(car.heading),s=Math.sin(car.heading);
+  const right=nx*c-nz*s,back=nx*s+nz*c;
+  const plane=nx*car.x+nz*car.z+side*(Math.abs(right)*width+Math.abs(back)*length)/2;
+  let tangent=-nz*car.x+nx*car.z,half=0;
+  if(Math.abs(right)<1e-6)half=width/2;
+  else tangent-=side*Math.sign(right)*back*width/2;
+  if(Math.abs(back)<1e-6)half=length/2;
+  else tangent+=side*Math.sign(back)*right*length/2;
+  return {plane,min:tangent-half,max:tangent+half};
+}
+
+function pairContact(a,b,normal){
+  const length=Math.hypot(normal.x,normal.z),nx=normal.x/length,nz=normal.z/length;
+  const first=support(a,nx,nz,-1),second=support(b,nx,nz,1);
+  const plane=(first.plane+second.plane)/2;
+  const tangent=(Math.max(first.min,second.min)+Math.min(first.max,second.max))/2;
+  return {x:nx*plane-nz*tangent,z:nz*plane+nx*tangent};
+}
+
+// Local presentation only. Never serialize these impulses with a vehicle
+// or replay them on a new vehicle with the same id.
+const impulses=new WeakMap();
+export function bodyImpulse(car){return impulses.get(car);}
+function rememberImpulse(car,normal,delta,at){
+  const previous=impulses.get(car);
+  // Don't restart the animation for a weaker graze in the same contact.
+  if(previous&&at>=previous.at&&at-previous.at<.12&&previous.delta>=delta)return;
+  const c=Math.cos(car.heading),s=Math.sin(car.heading);
+  const length=Math.hypot(normal.x,normal.z);
+  impulses.set(car,{at,delta,right:(normal.x*c-normal.z*s)/length,back:(normal.x*s+normal.z*c)/length});
+}
+
 export class CrashSimulation{
   constructor(sim){this.sim=sim;this.contacts=new Map();}
   impact(a,b,normal){
@@ -58,13 +95,18 @@ export class CrashSimulation{
     }
     if(!contact.visual||response.closing>=contact.visual+3){
       contact.visual=response.closing;
-      const point={x:finite(normal.point?.x,a.x),y:groundHeight(a.x,a.z)+.65,z:finite(normal.point?.z,a.z)};
+      const solo=this.sim.state.mode==='solo';
+      const contactPoint=normal.point??(solo&&b?pairContact(a,b,normal):null);
+      const x=finite(contactPoint?.x,a.x),z=finite(contactPoint?.z,a.z);
+      const floor=groundHeight(a.x,a.z);
+      const point={x,y:(solo?groundHeight(x,z):floor)+.65,z};
+      if(solo)rememberImpulse(a,normal,response.deltaA,now);
       const severity=normal.breakawayLoss!==undefined?response.panelLoad:response.closing;
       const panelScuffs=[
-        collisionPanelScuff(a,vehicleSize(a),normal,normal.point||b,response.panelLoad,point.y-.65),
-        b&&!b.destroyed?collisionPanelScuff(b,vehicleSize(b),{x:-normal.x,z:-normal.z},normal.point||a,response.deltaB,groundHeight(b.x,b.z)):null
+        collisionPanelScuff(a,vehicleSize(a),normal,contactPoint||b,response.panelLoad,floor),
+        b&&!b.destroyed?collisionPanelScuff(b,vehicleSize(b),{x:-normal.x,z:-normal.z},contactPoint||a,response.deltaB,groundHeight(b.x,b.z)):null
       ].filter(Boolean);
-      if(this.sim.state.mode==='solo')for(const cue of panelScuffs){
+      if(solo)for(const cue of panelScuffs){
         const force=cue.objectId===a.id?response.panelLoad:response.deltaB;
         if(force>6)cue.dent=Math.min(.19,(force-6)*.009);
       }

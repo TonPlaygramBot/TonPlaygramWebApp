@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {crashResponse,CrashSimulation} from './CrashSimulation.mjs';
+import {bodyImpulse,crashResponse,CrashSimulation} from './CrashSimulation.mjs';
+import {vehicleSeparation} from '../shared/trafficSimulation.mjs';
 import {driveVehicle} from '../shared/vehicleDynamics.mjs';
 import {vehiclePolygonContact,slideVehicle} from '../shared/vehicleContacts.mjs';
 
@@ -85,4 +86,58 @@ test('a fast car does not tunnel through a thin solid in one long game tick',()=
   assert.ok(a.z>-1.1,`car crossed wall: ${a.z}`);
   assert.equal(vehiclePolygonContact(a,wall),null);
   assert.ok(Math.abs(a.speed)<.2);
+});
+
+function collision(a,b,mode='solo'){
+  const {crashes,sim,effects}=setup();
+  sim.state.mode=mode;
+  // Drive the same separated bodies into the response as movePlayer.
+  const normal=vehicleSeparation(a,b);
+  assert.ok(normal);
+  a.x+=normal.x;a.z+=normal.z;
+  crashes.impact(a,b,normal);
+  assert.equal(effects.length,1);
+  const [kind,point,{panelScuffs}]=effects[0];
+  assert.equal(kind,'crash');
+  return {point,panelScuffs};
+}
+
+test('offset rear-end collision shares the overlapping bumper patch across the debris and both dents',()=>{
+  const a=vehicle('driver',21),b={...vehicle('parked'),x:1.08,z:-4.48};
+  const {point,panelScuffs}=collision(a,b);
+  assert.ok(Math.abs(point.x-.54)<1e-8);
+  assert.ok(Math.abs(point.z-(a.z+b.z)/2)<1e-8);
+  assert.equal(panelScuffs.length,2);
+  for(const panel of panelScuffs){
+    assert.ok(Math.abs(panel.x-point.x)<1e-8);
+    assert.ok(Math.abs(panel.z-point.z)<.006);
+    assert.ok(panel.dent>0);
+  }
+  assert.equal(bodyImpulse({...a}),undefined);
+});
+
+test('an angled bumper hits at the leading corner, including rotated and translated streets',()=>{
+  for(const yaw of [0,1.01,Math.PI,-.73]){
+    const c=Math.cos(yaw),s=Math.sin(yaw),angle=Math.PI/6;
+    const a={...vehicle('a',20),heading:yaw,vx:-20*s,vz:-20*c,x:104,z:-82};
+    const gap=2.25+Math.cos(angle)*2.25+Math.sin(angle)*.95-.02;
+    const b={...vehicle('b'),heading:yaw+angle,x:a.x-gap*s,z:a.z-gap*c};
+    const {point}=collision(a,b);
+    const cornerX=2.25*Math.sin(angle)-.95*Math.cos(angle);
+    assert.ok(Math.abs((point.x-a.x)*c-(point.z-a.z)*s-cornerX)<1e-8);
+    assert.ok(Math.abs((point.x-a.x)*s+(point.z-a.z)*c+2.255)<1e-8);
+  }
+});
+
+test('T-bone uses the side of the other car, and presentation leaves the response identical across modes',()=>{
+  const a=vehicle('a',20),b={...vehicle('b'),x:.6,z:-3.18,heading:Math.PI/2};
+  const otherA={...a},otherB={...b};
+  const {point,panelScuffs}=collision(a,b);
+  assert.ok(Math.abs(point.x)<1e-8);
+  assert.ok(Math.abs(point.z-(b.z+.955))<1e-8);
+  assert.ok(Math.abs(panelScuffs[1].nz-1)<1e-8);
+  const other=collision(otherA,otherB,'royale-local-3d');
+  assert.equal(other.point.z,otherA.z);
+  assert.deepEqual(a,otherA);assert.deepEqual(b,otherB);
+  assert.ok(bodyImpulse(a));assert.equal(bodyImpulse(otherA),undefined);
 });
