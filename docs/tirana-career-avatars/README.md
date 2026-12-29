@@ -66,6 +66,24 @@ The mobile component test uses four separate renders generated from the local Tu
 
 ## Career
 
+### Iris Kola in this revision
+
+The 390 × 844 Chromium test tapped **Iris Kola** in the lobby and
+opened `/games/tiranastreets?mode=ai&activity=street-career&character=venue-guest-7`.
+The solo scene loaded `iris.glb`. Both the selected and loaded body IDs were
+`venue-guest-7`. A forward input moved the character about 1.28 m. The
+parked car filled the lower view at close range. This capture is from a
+second launch in third person before moving towards the car.
+
+![Iris Kola in Career, before approaching the parked car](iris-career.webp)
+
+The test router mounted the app's lobby and game components with local
+assets and software WebGL. The two officer models that timed out or were
+cancelled kept their fallbacks. Physical phone performance and rider
+poses during live driving still need visual checks.
+
+### Previous run with Ali
+
 | Touch selection | Third-person view |
 | --- | --- |
 | ![Ali in the lobby](career-picker.png) | ![Ali in solo Career](ali-career.png) |
