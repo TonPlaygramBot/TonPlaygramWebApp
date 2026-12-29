@@ -7,3 +7,22 @@ export async function asset(path:string){
  if(!r.ok)throw Error('Scanner model could not load. Try again.')
  return r.blob()
 }
+
+type GraphNode = {
+ name:string
+ op:string
+ attr?:{ T?:{type:string},transpose_a?:{b:boolean},transpose_b?:{b:boolean} }
+}
+
+// The attention mesh repeats interpolation indices with three int32 outer
+// products, [N, 1] × [1, 256]. TFJS WASM only supports float32 MatMul.
+// Broadcast multiplication is identical here and keeps the indices integral.
+export function prepareMeshForWasm(nodes:GraphNode[]){
+ for(const node of nodes){
+  if(node.op!=='MatMul'||!node.name.endsWith('/interpolate/repeat/MatMul'))continue
+  const attr=node.attr
+  if(attr?.T?.type!=='DT_INT32'||attr.transpose_a?.b!==false||attr.transpose_b?.b!==false)continue
+  node.op='Mul'
+  node.attr={T:attr.T}
+ }
+}
