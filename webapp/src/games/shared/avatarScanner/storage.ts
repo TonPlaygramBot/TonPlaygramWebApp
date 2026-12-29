@@ -1,7 +1,8 @@
+import { avatarBody } from './bodies'
 /** Private, device-local custom avatar. No photo, head or biometric data in public profile, analytics or multiplayer messages. */
 const DB='tpg-private-avatar-v1', STORE='heads'
 const MAX=8*1024*1024
-export type AvatarRecord={blob:Blob;outfit:string;enabled:boolean}
+export type AvatarRecord={blob:Blob;outfit:string;body?:string;enabled:boolean}
 export function avatarScope(expected?:string|null):string|null{
  try {
   const id=localStorage.getItem('accountId'), owner=localStorage.getItem('accountOwnerKey')
@@ -31,11 +32,11 @@ export async function readAvatar(scope:string):Promise<AvatarRecord|null>{
  if(scope!==avatarScope())return null
  const data=await transaction<AvatarRecord|undefined>('readonly',s=>s.get(scope))
  if(scope!==avatarScope()||!data||!(data.blob instanceof Blob)||data.blob.size<20||data.blob.size>MAX)return null
- return data
+ return {...data,body:avatarBody(data.body).id}
 }
 export async function saveAvatarHead(scope:string,record:AvatarRecord){
  if(scope!==avatarScope()||!(record.blob instanceof Blob)||record.blob.size<20||record.blob.size>MAX)throw Error('Avatar not saved: account or file changed.')
- await transaction('readwrite',s=>s.put(record,scope))
+ await transaction('readwrite',s=>s.put({...record,body:avatarBody(record.body).id},scope))
 }
 export async function removeAvatarHead(scope:string){
  if(scope!==avatarScope())throw Error('Account changed.')

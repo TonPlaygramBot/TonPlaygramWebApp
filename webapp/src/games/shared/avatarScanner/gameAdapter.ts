@@ -12,25 +12,68 @@ export interface AvatarMount {
   detach(): void
 }
 
-const HEAD_MATERIAL = 'Turi multi-view head'
+type HeadProfile = {
+  bones: number
+  joint: number
+  pivot: [number, number, number]
+  eyeHeight: number
+  // Material, vertex count and index count for every part replaced together.
+  parts: readonly [string, number, number][]
+  collar: readonly number[][]
+}
+
+// Measured in each authored bind pose. Collar rows in millimetres give height,
+// centre depth, two radii and front drop. Each collar overlaps the upper body
+// and the scanned jaw as the neck turns.
+const profiles: Record<string, HeadProfile> = {
+  turi: {
+    bones: 66, joint: 5, pivot: [.00342, 1.48885, -.03815], eyeHeight: 1.59785,
+    parts: [['Turi multi-view head', 130154, 288306]],
+    collar: [
+      [1450, -40, 66, 64, 11], [1474, -38, 81, 77, 14],
+      [1483, -37, 75, 71, 13], [1505, -34, 61, 62, 9],
+      [1534, -30, 55, 57, 5], [1560, -25, 45, 49, 0]
+    ]
+  },
+  'rpm-current': {
+    bones: 67, joint: 5, pivot: [0, 1.63845, .00757], eyeHeight: 1.72567,
+    parts: [
+      ['Wolf3D_Skin', 2162, 12282], ['Wolf3D_Eye', 120, 618], ['Wolf3D_Eye', 120, 618],
+      ['Wolf3D_Teeth', 84, 300], ['Wolf3D_Beard', 143, 708], ['Wolf3D_Headwear', 1486, 7494]
+    ],
+    collar: [
+      [1504, -31, 64, 65, 10], [1540, -25, 63, 64, 8],
+      [1584, -9, 53, 57, 4], [1635, 6, 51, 55, 0], [1684, 15, 44, 51, 0]
+    ]
+  },
+  operator: {
+    bones: 62, joint: 7, pivot: [-.00034, 1.58726, .04308], eyeHeight: 1.69668,
+    parts: [['Skin', 886, 1344], ['Eyebrows', 48, 72], ['Hair', 3920, 5880], ['Eye', 48, 72]],
+    collar: [
+      [1498, 45, 59, 60, 8], [1530, 45, 61, 63, 6],
+      [1570, 46, 54, 56, 5], [1613, 48, 51, 53, 3], [1658, 50, 44, 50, 0]
+    ]
+  }
+}
 const jointName = (node?: Object3D | null) =>
   node?.name.toLowerCase().replace(/[^a-z0-9]/g, '').replace(/^mixamorig/, '')
 
 // Read bind-space positions directly, never computing a bounding box on shared buffers.
-function headFit(skin: SkinnedMesh, avatar: Group) {
+function headFit(skin: SkinnedMesh, avatar: Group, profile: HeadProfile) {
   const { bones, boneInverses } = skin.skeleton
-  const bone = bones[5]
-  const inv = boneInverses[5]
-  if (bones.length !== 66 || boneInverses.length !== 66 || !bone?.isBone ||
+  const bone = bones[profile.joint]
+  const inv = boneInverses[profile.joint]
+  if (bones.length !== profile.bones || boneInverses.length !== profile.bones || !bone?.isBone ||
       !inv || jointName(bone) !== 'head' || jointName(bone.parent) !== 'neck' ||
-      bone.parent !== bones[4] || !bone.children.some(c => jointName(c) === 'headfront')) return null
+      bone.parent !== bones[profile.joint - 1]) return null
+  if (profile === profiles.turi && !bone.children.some(c => jointName(c) === 'headfront')) return null
 
   // The original head is authored in metres, facing forward. Convert into joint
   // coordinates through the bind matrices, never through the current animation.
   const toJoint = new Matrix4().multiplyMatrices(inv, skin.bindMatrix)
   if (Math.abs(toJoint.determinant() - 1) > .005 || !toJoint.elements.every(Number.isFinite)) return null
   const pivot = new Vector3().setFromMatrixPosition(toJoint.clone().invert())
-  if (pivot.distanceTo(new Vector3(.00342, 1.48885, -.03815)) > .002) return null
+  if (pivot.distanceTo(new Vector3(...profile.pivot)) > .002) return null
 
   const pos = skin.geometry.getAttribute('position')
   const bounds = new Box3()
@@ -49,27 +92,18 @@ function headFit(skin: SkinnedMesh, avatar: Group) {
         size.z > .09 && size.z < .36 && box.min.y < -.05 && box.max.y > .04 &&
         Math.abs(box.getCenter(p).x) < .06 && Math.abs(p.z) < .09)) return null
   const scale = MathUtils.clamp((target.x / size.x + target.z / size.z) * .5, .90, 1.10)
-  // The Hija eye / bridge region is centred at about 1.598 m in its bind pose.
-  center.y = pivot.y + .109
+  center.y = profile.eyeHeight
   const fit = toJoint.multiply(new Matrix4().makeTranslation(center.x, center.y, center.z))
     .scale(new Vector3(scale, scale, scale))
   return { bone, fit, center, scale }
 }
 
-// Turi's original head includes the nape. Bridge the open collar when using
-// createHead() alone. Each row is height, centre depth, two radii and front
-// drop in millimetres, fitted to the Hija body's sloping upper edge.
-function collarFor(avatar: Group, center: Vector3, scale: number) {
+function collarFor(avatar: Group, center: Vector3, scale: number, rows: HeadProfile['collar']) {
   const ear = avatar.getObjectByName('Ear_L') as Mesh | undefined
   const tint = ear?.geometry?.getAttribute('color')
   if (!tint?.count || !avatar.getObjectByName('HeadGeometry') || avatar.getObjectByName('NeckJoin')) return
   // The ear's inner rim is already in linear space and shaded to 62%.
   const skin = new Color(tint.getX(0), tint.getY(0) / .91, tint.getZ(0) / .91).multiplyScalar(.78 / .62)
-  const rows = [
-    [1450, -40, 66, 64, 11], [1474, -38, 81, 77, 14],
-    [1483, -37, 75, 71, 13], [1505, -34, 61, 62, 9],
-    [1534, -30, 55, 57, 5], [1560, -25, 45, 49, 0]
-  ] as const
   const pos: number[] = [], indices: number[] = [], sides = 48
   for (const [j, [y, z, rx, rz, slope]] of rows.entries()) {
     for (let i = 0; i < sides; i++) {
@@ -96,7 +130,7 @@ function collarFor(avatar: Group, center: Vector3, scale: number) {
 }
 
 /**
- * For an actor-private SkeletonUtils.clone of the Turi B Hija rig only.
+ * For an actor-private SkeletonUtils.clone of a supported body.
  * The head must be a rigid, head-only Group in metres (+Y up, +Z forward).
  * Its root preview transform is ignored. Fail closed and leave the actor intact
  * for unsupported assets, regular Object3D clones or ambiguous scenes.
@@ -104,22 +138,34 @@ function collarFor(avatar: Group, center: Vector3, scale: number) {
 export function attachAvatarHead(
   actorClone: Object3D,
   head: Group,
-  options: { replaceTuriHead?: boolean } = {}
+  options: { replaceTuriHead?: boolean; body?: string } = {}
 ): AvatarMount | null {
   if (options.replaceTuriHead !== true || !head?.isGroup || !head.visible) return null
-  const candidates: SkinnedMesh[] = []
+  const id = options.body ?? 'turi'
+  if (!Object.prototype.hasOwnProperty.call(profiles, id)) return null
+  const profile = profiles[id]
+  const parts: SkinnedMesh[] = []
   actorClone.traverse(node => {
-    const skin = node as SkinnedMesh
-    if (skin.isSkinnedMesh && !Array.isArray(skin.material) && skin.material?.name === HEAD_MATERIAL)
-      candidates.push(skin)
+    const mesh = node as SkinnedMesh
+    if (!mesh.isSkinnedMesh || Array.isArray(mesh.material)) return
+    const material = mesh.material?.name
+    if (profile.parts.some(([name, vertices, indices]) =>
+      material === name && mesh.geometry.getAttribute('position')?.count === vertices &&
+      mesh.geometry.index?.count === indices)) parts.push(mesh)
   })
-  const skin = candidates[0]
-  if (candidates.length !== 1 || !skin?.visible || !skin.skeleton || skin.children.length ||
-      skin.geometry.getAttribute('position')?.count !== 130154 ||
-      skin.geometry.index?.count !== 288306) return null
-  const links = skin.skeleton.bones
+  const skin = parts.find(part => !Array.isArray(part.material) && part.material.name === profile.parts[0][0])
+  if (!skin?.skeleton || parts.length !== profile.parts.length ||
+      parts.some(part => !part.visible || part.children.length ||
+        part.skeleton?.bones[profile.joint] !== skin.skeleton.bones[profile.joint])) return null
+  // Two eyes legitimately share a material. Reject duplicated/missing parts
+  // without hiding the hands on the Operator (which share its face material).
+  for (const [name] of profile.parts) {
+    if (parts.filter(p => !Array.isArray(p.material) && p.material.name === name).length !==
+        profile.parts.filter(([key]) => key === name).length) return null
+  }
   // Object3D.clone() leaves the skeleton pointing at the template's bones.
-  if (!links[5] || actorClone.getObjectById(links[5].id) !== links[5]) return null
+  const joint = skin.skeleton.bones[profile.joint]
+  if (!joint || actorClone.getObjectById(joint.id) !== joint) return null
   let rigid = true
   let visibleMesh = false
   head.traverse(node => { if ((node as SkinnedMesh).isSkinnedMesh) rigid = false })
@@ -135,11 +181,11 @@ export function attachAvatarHead(
   group.scale.setScalar(1)
   group.quaternion.identity()
   group.updateMatrix()
-  const mount = headFit(skin, group)
+  const mount = headFit(skin, group, profile)
   if (!mount) return null
 
   group.name = 'TonPlayGram personal head'
-  const freeCollar = collarFor(group, mount.center, mount.scale)
+  const freeCollar = collarFor(group, mount.center, mount.scale, profile.collar)
   group.traverse(node => {
     if ((node as Mesh).isMesh) {
       node.castShadow = skin.castShadow
@@ -148,7 +194,7 @@ export function attachAvatarHead(
   })
   group.applyMatrix4(mount.fit)
   mount.bone.add(group)
-  skin.visible = false
+  for (const part of parts) part.visible = false
   let attached = true
   return {
     group,
@@ -158,7 +204,7 @@ export function attachAvatarHead(
       attached = false
       group.removeFromParent()
       freeCollar?.()
-      skin.visible = true
+      for (const part of parts) part.visible = true
     }
   }
 }

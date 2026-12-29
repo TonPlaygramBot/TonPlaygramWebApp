@@ -32,7 +32,7 @@ export async function activePersonalHead(){
   const saved=await readAvatar(scope);if(saved?.enabled!==true)return null
   const head=await parseHead(saved.blob)
   if(scope!==avatarScope()){disposeHead(head);return null}
-  return {head,scope,outfit:saved.outfit}
+  return {head,scope,outfit:saved.outfit,body:saved.body}
  }catch{return null}
 }
 export function disposeHead(root:Group,keep?:Texture){

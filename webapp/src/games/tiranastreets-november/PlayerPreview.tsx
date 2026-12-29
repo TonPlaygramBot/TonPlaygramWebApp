@@ -9,10 +9,11 @@ import {normalizePlayableHuman} from './street-career/humanoidRig.mjs';
 import {createTuriPosture} from './street-career/turiPosture.mjs';
 import {prepareTuriWardrobe,type TuriOutfit} from './turiWardrobe.mjs';
 import {disposeWeaponResources} from './weaponModelResources';
+import {AVATAR_BODIES} from '../shared/avatarScanner/bodies';
 import {attachAvatarHead,type AvatarMount} from '../shared/avatarScanner/gameAdapter';
 export type PreviewState = {url:string;ready:boolean;message:string;assetFailed?:boolean};
 /** One model and one WebGL context at a time, released before the game mounts. */
-export function PlayerPreview({url,label,outfit='original',onState,personalHead}:{url:string|null;label:string;outfit?:TuriOutfit;personalHead?:T.Group;onState:(state:PreviewState)=>void}) {
+export function PlayerPreview({url,label,outfit='original',onState,personalHead,onHeadReady}:{url:string|null;label:string;outfit?:TuriOutfit;personalHead?:T.Group;onHeadReady?:(renderer:T.WebGLRenderer,head:T.Group)=>void;onState:(state:PreviewState)=>void}) {
   const host=useRef<HTMLDivElement>(null);
   const outfitRef=useRef(outfit);
   const wardrobe=useRef<ReturnType<typeof prepareTuriWardrobe>|undefined>(undefined);
@@ -45,9 +46,10 @@ export function PlayerPreview({url,label,outfit='original',onState,personalHead}
       const floor=new T.Mesh(new T.CircleGeometry(1.5,48),new T.MeshStandardMaterial({color:0x344650,roughness:.9}));
       floor.rotation.x=-Math.PI/2;floor.position.y=-.01;scene.add(floor);
       controls=new OrbitControls(camera,renderer.domElement);controls.target.set(0,.94,0);controls.enablePan=false;controls.enableDamping=true;
-      controls.minDistance=2.4;controls.maxDistance=5;controls.minPolarAngle=Math.PI*.22;controls.maxPolarAngle=Math.PI*.62;
+      controls.minDistance=personalHead ? .74 : 2.4;controls.maxDistance=5;controls.minPolarAngle=Math.PI*.22;controls.maxPolarAngle=Math.PI*.62;
       const resize=()=>{const width=root.clientWidth||320,height=root.clientHeight||330;camera.aspect=width/height;camera.updateProjectionMatrix();renderer?.setSize(width,height,false);};
       observer=new ResizeObserver(resize);observer.observe(root);resize();
+      if(personalHead)onHeadReady?.(renderer,personalHead);
       const render=()=>{
         if(closed)return;
         frame=requestAnimationFrame(render);
@@ -56,6 +58,14 @@ export function PlayerPreview({url,label,outfit='original',onState,personalHead}
         mixer?.update(dt);
         posture?.settleNeck();
         controls?.update();
+        if(personalHead && controls){
+          // Lift both camera and orbit centre on zoom so a close-up frames
+          // the scanned face and its join instead of cropping at the torso.
+          const focus = T.MathUtils.clamp((3.4-controls.getDistance())/2.66,0,1);
+          const dy = .94 + .67*focus - controls.target.y;
+          controls.target.y += dy;
+          camera.position.y += dy;
+        }
         renderer?.render(scene,camera);
       };render();
       void (async()=>{
@@ -66,7 +76,11 @@ export function PlayerPreview({url,label,outfit='original',onState,personalHead}
         releaseMaterials=prepareTiranaPortrait(model,{high,maxAnisotropy:renderer!.capabilities.getMaxAnisotropy()});
         wardrobe.current=prepareTuriWardrobe(model,outfitRef.current);
         posture=createTuriPosture(model);
-        if(personalHead){personalMount=attachAvatarHead(model,personalHead,{replaceTuriHead:true});if(!personalMount){scene.add(model);report(false,'The personal head does not fit this body.');return;}}
+        if(personalHead){
+          const body=AVATAR_BODIES.find(entry=>entry.url===url);
+          if(body)personalMount=attachAvatarHead(model,personalHead,{replaceTuriHead:true,body:body.id});
+          if(!personalMount){scene.add(model);report(false,'The personal head does not fit this body.');return;}
+        }
         scene.add(model);
         const idle=gltf.animations.find(clip=>/idle/i.test(clip.name));
         if(idle){mixer=new T.AnimationMixer(model);mixer.clipAction(idle).play();}
@@ -78,6 +92,6 @@ export function PlayerPreview({url,label,outfit='original',onState,personalHead}
       mixer?.stopAllAction();if(model)mixer?.uncacheRoot(model);personalMount?.detach();releaseMaterials?.();disposeWeaponResources([scene]);loader.dispose();
       renderer?.domElement.removeEventListener('webglcontextlost',lost);renderer?.dispose();renderer?.forceContextLoss();renderer?.domElement.remove();
     };
-  },[url,label,onState,personalHead]);
+  },[url,label,onState,personalHead,onHeadReady]);
   return <div ref={host} className="player-preview" />;
 }
