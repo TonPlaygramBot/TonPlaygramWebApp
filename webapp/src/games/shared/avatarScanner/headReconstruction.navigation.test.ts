@@ -50,6 +50,8 @@ test('one frontal measurement yields a closed, textured rear without synthetic c
  const input=photo()
  const surface=reconstruct([input])
  expect(surface.scan?.angles).toEqual([0])
+ expect(surface.scan?.indices).toEqual([0])
+ expect(surface.scan?.neckViews).toEqual({left:false,right:false,front:false,rear:false})
  expect(surface.scan?.pixels).toHaveLength(1)
  expect(surface.rear).toBeUndefined()
  expect(surface.scan?.depthChange).toBe(0)
@@ -91,6 +93,7 @@ test('keeps three-view refinement, projecting only the masked rear onto the corr
  const source=rear()
  const surface=reconstruct([photo(35,0),photo(-35,1),photo(0,2)],undefined,source)
  expect(surface.scan?.angles).toEqual([-35,0,35])
+ expect(surface.scan?.indices).toEqual([1,2,0])
  expect(surface.scan?.blend.left).toBeGreaterThan(.001)
  expect(surface.scan?.blend.right).toBeGreaterThan(.001)
  expect(surface.scan?.rear).toBe(true)
@@ -235,6 +238,8 @@ test('samples the nape below the eyes without mapping the transparent wall or lo
  try{
   expect(s.neck?.rear).toBe(true)
   expect(s.neck?.views).toBe(2)
+  expect(s.scan?.neckViews).toEqual({left:false,right:false,front:true,rear:true})
+  expect(s.neck).not.toHaveProperty('neckViews')
   expect(s.neck?.wrap).toHaveLength(48*12*3)
   const {paint,pos}=s.shell!
   const {C,R}=scalpGrid(s,'photo')

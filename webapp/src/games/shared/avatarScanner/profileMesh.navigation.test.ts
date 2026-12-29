@@ -35,6 +35,35 @@ test('unequal, rolled views recover independent cheek and jaw depth without movi
  expect(source.every((p,i)=>p.x===original[i].x&&p.y===original[i].y)).toBe(true)
 })
 
+test('bilateral relief recovers a projecting chin and cheeks in rolled views without shifting the portrait',()=>{
+ const target=template(),source=template(),original=template()
+ for(const p of target){
+  const jaw=Math.exp(-(p.x**2/450+(p.y+107)**2/730))
+  const cheek=Math.exp(-((Math.abs(p.x)-70)**2/450+(p.y+(p.x>0?26:65))**2/730))
+  p.z+=9*jaw+(p.x>0?11:-9)*cheek
+ }
+ const views=[photo(target,-33,8,1),photo(target,46,-6,2)]
+ const change=refineDepth(source,views)
+ const rms=(points:Vector3[])=>Math.sqrt(points.reduce((s,p,i)=>s+(p.z-target[i].z)**2,0)/points.length)
+ expect(rms(source)).toBeLessThan(.36*rms(original))
+ expect(source[152].z-original[152].z).toBeGreaterThan(4)
+ expect(source.every((p,i)=>p.x===original[i].x&&p.y===original[i].y&&Math.abs(p.z-original[i].z)<=14)).toBe(true)
+ const measured=Math.sqrt(source.reduce((s,p,i)=>s+p.distanceToSquared(original[i]),0)/source.length)
+ expect(change).toBeCloseTo(measured,8)
+})
+
+test('a solitary jaw error along the depth axis cannot produce a spike',()=>{
+ const target=template(),source=template()
+ // Keep a genuine change on the opposite cheek. A blanket refusal to
+ // refine when a landmark is bad would lose that change as well.
+ for(const p of target)p.z-=7*Math.exp(-((p.x+65)**2/480+(p.y+30)**2/800))
+ const left=photo(target,-33,0,1),right=photo(target,46,0,2)
+ left.observations[323].x+=9
+ refineDepth(source,[left,right])
+ expect(source[323].distanceTo(target[323])).toBeLessThan(1)
+ expect(source[93].distanceTo(target[93])).toBeLessThan(3)
+})
+
 test('a displaced or occluded side landmark cannot pull the opposite cheek out of place',()=>{
  const points=template(),initial=template()
  const left=photo(points,-39,2,1),right=photo(points,39,-4,2)

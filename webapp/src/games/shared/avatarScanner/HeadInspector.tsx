@@ -4,18 +4,20 @@ import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js'
 import {releasePreviewResources} from './headModel'
 import {headScene} from './headViews'
 import {directions,readDirections,type Direction} from './inspectionCamera'
+import type {CaptureReview} from './captureReview'
 
 const modes=['Photo','Shape','Mesh'] as const
 type Mode=typeof modes[number]
 
 // Mount instead of PlayerPreview until try-on. The model's geometry and maps
 // still belong to the studio. Only the collar and inspection materials are ours.
-export default function HeadInspector({head}:{head:Group}){
+export default function HeadInspector({head,capture}:{head:Group,capture?:CaptureReview}){
  const mount=useRef<HTMLDivElement>(null)
  const [mode,setMode]=useState<Mode>('Photo')
  const [failed,setFailed]=useState(false)
  const photos=useMemo(()=>readDirections(head),[head])
  const [angle,setAngle]=useState<Direction|null>('Front')
+ const check=angle&&capture?.[angle]
  const api=useRef<{view:(v:Direction)=>void;show:(m:Mode)=>void}|null>(null)
  useEffect(()=>{
   const node=mount.current
@@ -112,10 +114,17 @@ export default function HeadInspector({head}:{head:Group}){
   {!failed&&<div className="tpg-map-tools tpg-map-angles" role="group" aria-label="Head angle">
    {directions.map(view=>{
     const shot=view==='Left'||view==='Right'?photos[view]:undefined
-    return <button key={view} aria-label={view} aria-pressed={angle===view} onClick={()=>api.current?.view(view)}>
+    const retake=capture?.[view].retake
+    return <button key={view} aria-label={view} aria-pressed={angle===view} onClick={()=>api.current?.view(view)}
+     data-retake={retake?true:undefined} aria-description={retake?'Retake suggested':undefined}>
      {view}{shot&&<span> {shot.degrees}°</span>}
     </button>
    })}
+  </div>}
+  {!failed&&check&&<div className="tpg-map-check" aria-live="polite">
+   <strong>{angle} · {check.source}</strong>
+   <div>{check.detail}</div>
+   {check.retake&&<div className="tpg-map-retake">Retake suggested. {check.retake}</div>}
   </div>}
   <small>{failed?'Head viewer unavailable. You can still try the body preview.':'Drag to rotate · Pinch to zoom. Hidden areas are estimated.'}</small>
  </>

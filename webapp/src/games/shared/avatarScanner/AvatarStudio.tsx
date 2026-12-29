@@ -8,6 +8,7 @@ import {avatarScope,readAvatar,removeAvatarHead,saveAvatarHead} from './storage'
 import {AVATAR_BODIES,avatarBody} from './bodies'
 import {renderHeadViews} from './headViews'
 import {saveDirections} from './inspectionCamera'
+import {captureReview,type CaptureReview} from './captureReview'
 import type {MultiSurface} from './multiView'
 import {type Layout} from './photoLayout'
 import './avatarStudio.css'
@@ -25,7 +26,7 @@ function studioHead(surface:MultiSurface,style:Hair,hue:string){
  return head
 }
 
-function PhotoSlot({label,file,disabled,onChange}:{label:string;file:File|null;disabled:boolean;onChange:(file:File)=>void}){
+function PhotoSlot({label,slot,file,disabled,onChange}:{label:string;slot?:number;file:File|null;disabled:boolean;onChange:(file:File)=>void}){
  const [src,setSrc]=useState('')
  useEffect(()=>{
   if(!file){setSrc('');return}
@@ -34,13 +35,13 @@ function PhotoSlot({label,file,disabled,onChange}:{label:string;file:File|null;d
   return()=>URL.revokeObjectURL(url)
  },[file])
  return <label className="tpg-studio-photo">
-  <input aria-label={label} type="file" accept="image/*" disabled={disabled} onChange={e=>{
+  <input aria-label={label} aria-description={slot?'Photo '+slot:undefined} type="file" accept="image/*" disabled={disabled} onChange={e=>{
    const f=e.currentTarget.files?.[0]
    if(f)onChange(f)
    e.currentTarget.value=''
   }}/>
   {src?<img src={src} alt=""/>:<span aria-hidden="true">+</span>}
-  <strong>{label}</strong><small>{file?'Replace photo':'Choose photo'}</small>
+  <strong>{label}</strong><small>{file?'Replace photo':'Choose photo'}{slot&&' '+slot}</small>
  </label>
 }
 
@@ -57,6 +58,7 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
  const [message,setMessage]=useState(''),[hair,setHair]=useState<Hair>('short'),[hue,setHue]=useState('#33271e')
  const [outfit,setOutfit]=useState<TuriOutfit>('original'),[useCareer,setUseCareer]=useState(false)
  const [inspect,setInspect]=useState(false)
+ const [capture,setCapture]=useState<CaptureReview>()
  const [closeUp,setCloseUp]=useState<number|null>(null)
  const [angles,setAngles]=useState<string[]>([]),[retry,setRetry]=useState(0)
  // Changing body, clothing or Career settings must not re-encode the
@@ -121,6 +123,7 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
    const style=surface.crown||surface.rear&&surface.shell?'photo':hair==='photo'?'short':hair
    setHair(style)
    try{install(studioHead(surface,style,hue),undefined,true)}catch(e){surface.face.dispose();throw e}
+   setCapture(captureReview(surface,mode==='collage'?rear:undefined))
    raw.current=surface;setPhotos(empty());setMessage('')
    requestAnimationFrame(()=>preview.current?.scrollIntoView({block:'nearest'}))
   }catch(e){if(current())setMessage(e instanceof Error?e.message:'Try a clearer photo.')}
@@ -143,7 +146,7 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
   try{
    await removeAvatarHead(scope)
    if(mounted.current){
-    setSaved(false);install(null);raw.current=null;setBody('turi');setUseCareer(false);setOutfit('original')
+    setSaved(false);install(null);raw.current=null;setCapture(undefined);setBody('turi');setUseCareer(false);setOutfit('original')
     setMessage('Personal avatar removed. Turi is restored for the next game.')
    }
   }catch(e){if(mounted.current)setMessage(String(e))}
@@ -165,7 +168,7 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
   }}/> These are my own photos. Processing stays on this device.</label>
   <div className={'tpg-studio-photos '+mode}>
    {(mode==='collage'?['Four views in one image']:directions.slice(0,mode==='front'?1:4)).map((label,i)=>
-    <PhotoSlot key={label} label={label} file={photos[i]} disabled={!consent||busy}
+    <PhotoSlot key={label} label={label} slot={mode==='separate'?i+1:undefined} file={photos[i]} disabled={!consent||busy}
      onChange={file=>setPhotos(prev=>prev.map((f,j)=>j===i?file:f))}/>)}
   </div>
   {mode==='separate'&&(photos[3]?<button disabled={busy} onClick={()=>setPhotos(prev=>[...prev.slice(0,3),null])}>Remove back photo</button>:
@@ -182,7 +185,7 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
   {!head&&<p role="status">{message||(!scope?'Sign in to your account before scanning.':'Use a close-up with a neutral expression.')}</p>}
   {head&&<><section ref={preview} className="tpg-studio-result">
    <strong>{inspect?'1 · Check your 3D head':'2 · Choose a body'}</strong>
-   {inspect&&<Suspense fallback={<p>Opening head map…</p>}><HeadInspector head={head}/></Suspense>}
+   {inspect&&<Suspense fallback={<p>Opening head map…</p>}><HeadInspector head={head} capture={capture}/></Suspense>}
    {!inspect&&angles.length>0&&<>
     <div className="tpg-studio-angles" role="group" aria-label="Inspect head">{angles.map((src,i)=>
      <button key={i} aria-pressed={closeUp===i} onClick={()=>setCloseUp(closeUp===i?null:i)}>
@@ -197,7 +200,8 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
     {raw.current.shell&&<span>Contours · {raw.current.shell.views} {raw.current.shell.views===1?'view':'views'}</span>}
     <span>Ears · {raw.current.ears?.left&&raw.current.ears?.right?'Both sampled':raw.current.ears?.left||raw.current.ears?.right?'One sampled':'Estimated'}</span>
     <span>Hair · {raw.current.crown?'Crown sampled':raw.current.rear&&raw.current.shell?'Back sampled':'Estimated'}</span>
-    <span>Neck · {raw.current.neck?(raw.current.neck.rear?'Back sampled':'Front sampled'):'Estimated'}{raw.current.neck?.views ? ' · '+raw.current.neck.views+(raw.current.neck.views===1?' view':' views') : null}</span>
+    <span>Neck width · {raw.current.neck?(raw.current.neck.rear?'Back sampled':'Front sampled'):'Estimated'}</span>
+    {raw.current.neck?.views?<span>Neck texture · {raw.current.neck.views} {raw.current.neck.views===1?'view':'views'}</span>:null}
    </div>}
    <button className={inspect?'tpg-studio-primary':undefined} disabled={busy} onClick={()=>{
     setReviewed(false);setCloseUp(null);setInspect(!inspect);setMessage(inspect?'Opening preview…':'')

@@ -79,7 +79,9 @@ test('both oblique silhouettes strengthen the depth fit, clipped or clothed edge
  const covered=view(-53,()=>[45,65,170],{depth:69})
  const clipped=view(61,()=>skin,{depth:66})
  clipped.frame.span=()=>undefined
- const uncertain=wrapNeck(fit,[clipped,covered],skin)!
+ const contributors:number[]=[]
+ const uncertain=wrapNeck(fit,[covered,clipped],skin,i=>contributors.push(i))!
+ expect(contributors).toEqual([1])
  expect(uncertain.views).toBe(1)
  expect(uncertain.depth).toBeCloseTo(1,6)
 })

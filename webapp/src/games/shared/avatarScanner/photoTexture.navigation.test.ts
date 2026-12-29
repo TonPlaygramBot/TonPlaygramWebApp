@@ -68,6 +68,32 @@ test('a measured 30 degree view retains the visible profile even without a perpe
  expect(rgb.map(Math.round)).toEqual(skin)
 })
 
+test('one isolated skin-coloured sample inside a masked beard fades to the neck band',()=>{
+ const front=camera(0,skin)
+ const {sample}=front.frame
+ front.frame.sample=(x,y)=>{
+  if(Math.abs(x-209.5)<1&&Math.abs(y-276.5)<1)return [125,89,69]
+  return Math.abs(y-276.5)<6?undefined:sample(x,y)
+ }
+ const {atlas,wrap}=wrapNeck(fit,[front],skin)!
+ const detailed:number[]=[],band:number[]=[]
+ sampleNeck(wrap,decodeNeckAtlas(atlas),0,51/95,detailed)
+ sampleNeck(wrap,undefined,0,51/95,band)
+ expect(detailed.map(Math.round)).toEqual(band.map(Math.round))
+})
+
+test('skin visible in another camera takes precedence at the jaw edge only',()=>{
+ const front=camera(0,colors[0]),side=camera(.125,skin)
+ // Both see the same stripe. Only the front camera sees it directly
+ // under the chin, where it may be part of the beard.
+ front.face![0].fill(0,0,275)
+ front.face![1].fill(420,0,275)
+ const {wrap,atlas}=wrapNeck(fit,[front,side],skin)!
+ const rgb:number[]=[]
+ sampleNeck(wrap,decodeNeckAtlas(atlas),0,51/95,rgb)
+ expect(rgb.map(Math.round)).toEqual(skin)
+})
+
 test('preview wraps a restored atlas continuously, disposes its texture and tolerates old or corrupt data',()=>{
  const scan=captured()
  const head=new Group(),mm=new Group(),ear=new Mesh(new BoxGeometry())

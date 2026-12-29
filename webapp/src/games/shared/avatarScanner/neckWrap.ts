@@ -163,12 +163,29 @@ function sampleSkin(view:RegisteredView,x:number,y:number,skin:number[],out:numb
  return true
 }
 
+// A beard can extend past the measured jaw. In the narrow strip immediately
+// below it, favour another camera with a clear view of the skin. Follow the
+// photographed contour, including camera roll, rather than a fixed UV row.
+function jawClearance(view:RegisteredView,x:number,y:number){
+ if(!view.face)return 1
+ const [lo,hi]=view.face
+ for(let d=2;d<=10;d+=2){
+  const row=Math.floor(y-d*view.sy)
+  if(row<0)break
+  const margin=d*view.sx*.5
+  if(lo[row]<=hi[row] && x>=lo[row]-margin && x<=hi[row]+margin)
+   return smoothstep(d,2,12)
+ }
+ return 1
+}
+
 // Bake calibrated photo detail at texel resolution before the masks are
 // released. Use the lower-frequency fit only where visibility drops off.
 function bakeAtlas(fit:NeckFit,profile:ReturnType<typeof fitProfiles>,views:RegisteredView[],
                    counts:number[],skin:number[],wrap:number[]){
  const {depth,setback,offsets,depthContour}=profile
  const pixels=new Uint8ClampedArray(width*height*3),p=new Vector3()
+ const observed=new Uint8Array(width*height)
  const sample=[0,0,0],coarse=[0,0,0]
  for(let j=0;j<height;j++){
   const v=j/(height-1),y=-46-107*v,factor=neckSetbackFactor(y)
@@ -187,7 +204,7 @@ function bakeAtlas(fit:NeckFit,profile:ReturnType<typeof fitProfiles>,views:Regi
     // A 30° turn sees the side at 0.5 incidence. Preserve that sample
     // fully when it is the only view and use incidence to resolve overlap.
     // Feather the lower edge before an antialiased collar reaches the bake.
-    let visible=smoothstep(facing,.12,.47)
+    let visible=smoothstep(facing,.12,.47)*jawClearance(view,x,py)
     if(y< -115){
      let edge=0
      if(read(view,x,py+3*view.sy,skin))edge=read(view,x,py+6*view.sy,skin)?1:.55
@@ -202,9 +219,29 @@ function bakeAtlas(fit:NeckFit,profile:ReturnType<typeof fitProfiles>,views:Regi
    // footprint so the separately modelled ear casts a single shadow.
    const ear=smoothstep(Math.abs(s),.74,.96)*(1-smoothstep(-y,52,82))
    const k=(j*width+i)*3,detail=total?(1-ear)*Math.min(1,coverage)/total:0
+   if(total)observed[j*width+i]=1
    pixels[k]=coarse[0]+(r-total*coarse[0])*detail
    pixels[k+1]=coarse[1]+(g-total*coarse[1])*detail
    pixels[k+2]=coarse[2]+(b-total*coarse[2])*detail
+  }
+ }
+ // A few skin-coloured taps between beard hairs can pass the jaw mask.
+ // Fade isolated islands to the measured band, without blurring coherent
+ // photo detail. The two ends of the row touch at the front of the neck.
+ for(let j=0;j<height;j++)for(let i=0;i<width;i++){
+  const index=j*width+i
+  if(!observed[index])continue
+  let neighbours=0
+  for(let y=Math.max(0,j-1);y<=Math.min(height-1,j+1);y++){
+   const row=y*width
+   neighbours+=observed[row+(i+width-1)%width]+observed[row+i]+observed[row+(i+1)%width]
+  }
+  if(neighbours>=8)continue
+  const confidence=smoothstep(neighbours,2,8)
+  sampleNeck(wrap,undefined,i/width,j/(height-1),coarse)
+  for(let ch=0;ch<3;ch++){
+   const k=3*index+ch
+   pixels[k]=lerp(coarse[ch],pixels[k],confidence)
   }
  }
  let bytes=''
@@ -213,7 +250,7 @@ function bakeAtlas(fit:NeckFit,profile:ReturnType<typeof fitProfiles>,views:Regi
 }
 
 // The input canvases, masks and camera transforms stay local to reconstruction.
-export function wrapNeck(fit:NeckFit,views:RegisteredView[],skin:number[]){
+export function wrapNeck(fit:NeckFit,views:RegisteredView[],skin:number[],onContributor?:(index:number)=>void){
  const profile=fitProfiles(views,fit,skin)
  const {depth,setback,offsets,depthContour}=profile
  const raw=new Float32Array(rows*cols*4)
@@ -250,6 +287,7 @@ export function wrapNeck(fit:NeckFit,views:RegisteredView[],skin:number[]){
  // A frame with an isolated skin-coloured pixel on the collar must
  // contribute nothing, even when other frames supply a good fit.
  for(let n=0;n<views.length;n++)if(counts[n]>=6){
+  onContributor?.(n)
   for(let i=0;i<raw.length;i++)raw[i]+=evidence[n][i]
  }
  const wrap:number[]=[]

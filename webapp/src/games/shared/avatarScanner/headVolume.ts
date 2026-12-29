@@ -2,20 +2,21 @@ import { MathUtils, Vector3 } from 'three'
 import { oval, type Outline } from './outline'
 import {wrapNeck} from './neckWrap'
 import { scalpGrid, type Surface, type RearRegistration } from './portrait'
-import type { Measured } from './multiView'
+import type { Calibrated, MultiSurface } from './multiView'
 
 const {clamp,lerp,smoothstep}=MathUtils
 type Grid=ReturnType<typeof scalpGrid>
 export type RegisteredView={frame:Outline, u:Vector3,v:Vector3,w:Vector3, x:number,y:number, sx:number,sy:number,
   face?:[Float32Array,Float32Array],rim?:{x:number,y:number}[]}
 type View=RegisteredView
+type Direction=Calibrated['direction']|'rear'
 export type Plane={axis:Vector3,limit:number}
 export type Shell={pos:number[],paint:Uint8ClampedArray,views:number,error:number[]}
 
 // In the calibrated views the projected facial oval belongs to the portrait.
 // Exclude its entire span, with a margin, to avoid printing eyebrows or eyes
 // on the side of the head. Coordinates here refer to the bounded mask only.
-function camera(view:Measured,frame:Outline):View{
+function camera(view:Calibrated,frame:Outline):View{
  const {u,v,w,origin,center,s}=view.camera
  const kx=frame.w/view.image.width,ky=frame.h/view.image.height
  const lo=new Float32Array(frame.h).fill(frame.w),hi=new Float32Array(frame.h)
@@ -354,25 +355,26 @@ function projectHair(grid:Grid,pos:number[],views:View[],ears:Surface['ears']){
  return paint
 }
 
-export function mapHead(surface:Surface,photos:Measured[],frames:Map<HTMLCanvasElement,Outline>,rear?:HTMLCanvasElement):Shell|undefined{
+export function mapHead(surface:MultiSurface,photos:Calibrated[],frames:Map<HTMLCanvasElement,Outline>,rear?:HTMLCanvasElement):Shell|undefined{
  const grid=scalpGrid(surface,'photo')
- const views:View[]=[],registered:View[]=[],planes:Plane[]=[]
- function add(view?:View){
-  if(!view)return
-  registered.push(view)
+ const views:View[]=[],registered:(View & {direction:Direction})[]=[],planes:Plane[]=[]
+ function add(view:View,direction:Direction){
+  registered.push({...view,direction})
   const fitted=consistentPlanes(grid.pos,support(view))
   // A misregistered camera must not paint over a sound fit from other views.
   if(fitted.length>=12){views.push(view);planes.push(...fitted)}
  }
  for(const photo of photos){
   const frame=frames.get(photo.image)
-  if(frame)add(camera(photo,frame))
+  if(frame)add(camera(photo,frame),photo.direction)
  }
  const back=rear&&frames.get(rear)
  const reg=surface.rear?.registration
  const top=surface.crown?surface.points[10].y+surface.crown.rise:113*grid.rise
- if(back&&reg)add(behind(back,reg,top,164*grid.rearWidth))
- if(surface.neck)Object.assign(surface.neck,wrapNeck(surface.neck,registered,surface.skin))
+ if(back&&reg)add(behind(back,reg,top,164*grid.rearWidth),'rear')
+ if(surface.neck)Object.assign(surface.neck,wrapNeck(surface.neck,registered,surface.skin,i=>{
+  if(surface.scan?.neckViews)surface.scan.neckViews[registered[i].direction]=true
+ }))
  if(!surface.crown&&!reg)return
  const fit=fitShell(grid,planes)
  if(!fit)return
