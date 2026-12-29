@@ -1,7 +1,7 @@
 import { stepLanding } from './castTiming.mjs';
 
 // Distance belongs to the person, even out of view or between borrowed
-// skeletons. One cycle is two steps. The support foot in operator.glb's
+// skeletons. One cycle is two steps. The support foot in city-civilian.glb's
 // Walk travels ~.45 m from phase .10 to .35, and in Run ~.36 m in .15.
 const walkLength = 1.8;
 const runLength = 2.4;

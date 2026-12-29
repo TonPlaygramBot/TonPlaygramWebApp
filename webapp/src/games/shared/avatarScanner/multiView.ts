@@ -4,6 +4,7 @@ import {makeSurface,oval,type Point,type Surface} from './portrait'
 import topology from './topology'
 import {mapHead} from './headVolume'
 import {scanOutline,type Outline} from './outline'
+import type {BodyMatch} from './photoBody'
 import {neutralPose} from './neutralPose'
 import {blendViews,fitRear} from './blendViews'
 import {profileRotation,type PhotoRotations} from './inspectionCamera'
@@ -12,7 +13,7 @@ export type ScanSummary={
  angles:number[],pixels:number[],blend:{left:number,right:number},depthChange:number,rear?:boolean,rotations?:PhotoRotations
  indices?:number[],neckViews?:Record<'front'|'left'|'right'|'rear',boolean>
 }
-export type MultiSurface=Surface & {scan?:ScanSummary}
+export type MultiSurface=Surface & {scan?:ScanSummary,bodyMatch?:BodyMatch}
 const {clamp,radToDeg,smoothstep,lerp}=MathUtils
 const template=topology.base.map(([x,y,z])=>new Vector3(x*10,(y-2.66)*10,(z+2.43)*10))
 const neighbors=Array.from({length:468},()=>new Set<number>())

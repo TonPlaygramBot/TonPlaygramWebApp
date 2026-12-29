@@ -44,6 +44,7 @@ import { DEFAULT_SETTINGS, type StreetSettings } from './settings';
 import { direction3 } from './spatialCore.mjs';
 import {careerCharacter} from './careerCast';
 import {careerMotionRole,fitCareerCharacter} from './fitCareerCharacter';
+import {beginCareerAvatar,type CareerHead} from './personalCareerAvatar';
 import { CityRenderer } from '../renderer';
 import { WalkingPavement } from '../WalkingPavement';
 import { FREE_ROAM, type State } from '../shared/engine.mjs';
@@ -70,32 +71,20 @@ export class StreetRenderer extends CityRenderer {
   selectCareerCharacter(id:string){
     if(this.careerDetail)this.selectedCharacter=careerCharacter(id);
   }
-  private privateHead?: Awaited<ReturnType<typeof import('../../shared/avatarScanner/headModel').activePersonalHead>>;
-  private releasePrivateHead?: ()=>void;
+  private privateHead?: CareerHead;
   private personalActor?: Actor;
   private avatarRendererClosed=false;
   private avatarIdentityChecked=0;
   override async load(onProgress?:(message:string)=>void,careerAppearance=false){
     const selected=careerAppearance && this.careerDetail ? this.selectedCharacter : undefined;
-    if(careerAppearance && this.careerDetail && !selected){
-      // The optional local avatar must never delay or block loading the city.
-      let expired=false;
-      let timeout:ReturnType<typeof setTimeout>|undefined;
-      const attempt=import('../../shared/avatarScanner/headModel').then(async api=>{
-        const result=await api.activePersonalHead();
-        if(!result)return;
-        if(expired||this.avatarRendererClosed){api.disposeHead(result.head);return;}
-        this.privateHead=result;
-        this.releasePrivateHead=()=>{api.disposeHead(result.head);this.privateHead=undefined;this.releasePrivateHead=undefined;};
-      }).catch(()=>{});
-      await Promise.race([attempt,new Promise<void>(resolve=>{timeout=setTimeout(()=>{expired=true;resolve();},1500);})]);
-      clearTimeout(timeout);
-      if(this.avatarRendererClosed)return;
-    }
+    const personal=careerAppearance && this.careerDetail && !selected
+      ? await beginCareerAvatar(()=>this.avatarRendererClosed,result=>{this.privateHead=result;})
+      : undefined;
+    if(this.avatarRendererClosed)return;
     const role=careerAppearance && this.careerDetail
-      ? careerMotionRole(selected,this.privateHead?.body) : undefined;
+      ? careerMotionRole(selected,personal?.body) : undefined;
     this.careerCast=role ? {asset:role,fit:scene=>fitCareerCharacter(scene,role)} : undefined;
-    await super.load(onProgress,careerAppearance,this.privateHead?.outfit,this.privateHead?.body);
+    await super.load(onProgress,careerAppearance,personal?.outfit,personal?.body);
     // If the download failed and the verified default took over, return
     // that role to the marches rather than reserving an absent player.
     if(selected && this.loadedAvatarBody!==selected.id)this.selectedCharacter=undefined;
@@ -105,7 +94,7 @@ export class StreetRenderer extends CityRenderer {
     const now=performance.now();
     if(state.mode!=='solo'||((actor!==this.personalActor||now-this.avatarIdentityChecked>1000)&&this.privateHead.scope!==avatarScope())){
       this.personalActor?.personalAvatarMount?.detach();
-      this.personalActor=undefined;this.releasePrivateHead?.();return;
+      this.personalActor=undefined;this.privateHead.dispose();this.privateHead=undefined;return;
     }
     if(now-this.avatarIdentityChecked>1000||actor!==this.personalActor)this.avatarIdentityChecked=now;
     if(actor===this.personalActor)return;
@@ -839,7 +828,7 @@ export class StreetRenderer extends CityRenderer {
   override destroy() {
     this.avatarRendererClosed=true;
     this.personalActor?.personalAvatarMount?.detach();
-    this.releasePrivateHead?.();this.releasePrivateHead=undefined;this.personalActor=undefined;
+    this.privateHead?.dispose();this.privateHead=undefined;this.personalActor=undefined;
     if (this.disposed) return;
     this.stopGpuTiming();
     this.squareCivicCast?.dispose();this.squareCivicCast=undefined;this.squareCivicPlan=undefined;

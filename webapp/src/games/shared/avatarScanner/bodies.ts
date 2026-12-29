@@ -9,11 +9,13 @@ export const AVATAR_BODIES = [
     size: 1838884, sha256: 'b69cec7a5cc7dc7e1c1f19c324024d090ae06e1315441a7bce4bf236112addc1'
   },
   {
-    id: 'operator', label: 'City Operator', url: '/assets/tirana-streets/living/operator.glb',
-    size: 1058784, sha256: 'de314438d264c9a9bd8f4862124161a7d2ec90d02e89f4eeb9947372999bc74c'
+    id: 'classic', label: 'Classic · broad shoulders', url: '/assets/tirana-streets/players/turi.glb',
+    size: 12156604, sha256: '15aa91bb5206589087df60e47911f3b64ec1d95b4e380a685b3b025f21446f02'
   }
 ] as const
 
 export function avatarBody(id?: string) {
-  return AVATAR_BODIES.find(body => body.id === id) ?? AVATAR_BODIES[0]
+  // Migrate just the retired body. The saved scan, outfit and opt-in survive.
+  const current = id === 'operator' ? 'classic' : id
+  return AVATAR_BODIES.find(body => body.id === current) ?? AVATAR_BODIES[0]
 }

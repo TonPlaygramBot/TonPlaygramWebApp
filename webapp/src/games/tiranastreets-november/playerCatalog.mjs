@@ -8,7 +8,7 @@ export const PLAYER_CATALOG=Object.freeze([
 export const ORIGINAL_TURI_URL='/assets/tirana-streets/players/turi.glb';
 const TURI=Object.freeze({id:CAREER_TURI.id,url:CAREER_TURI.url});
 const ORIGINAL_TURI=Object.freeze({id:'turi',url:ORIGINAL_TURI_URL});
-const legacyIds=new Set(['tactical','polish','agent-47']);
+const legacyIds=new Set(['tactical','polish','agent-47','operator','royale-operator','quaternius-operator']);
 export function normalizePlayerSelection(id){
  return id===TURI.id||legacyIds.has(id)?TURI.id:null;
 }

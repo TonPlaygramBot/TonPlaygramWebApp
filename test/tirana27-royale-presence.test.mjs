@@ -7,7 +7,7 @@ import { clone } from '../webapp/node_modules/three/examples/jsm/utils/SkeletonU
 import { fitRoyaleWardrobe } from '../webapp/src/games/tiranastreets-november/battle-royale/royaleWardrobe.mjs';
 import { stepRoyaleWeightTransfer } from '../webapp/src/games/tiranastreets-november/battle-royale/royaleGroundMotion.mjs';
 import { RoyalePresence } from '../webapp/src/games/tiranastreets-november/battle-royale/royalePresence.mjs';
-import { ROYALE_CATALOGUE, ROYALE_HUMANS, ROYALE_RESERVES } from '../webapp/src/games/tiranastreets-november/battle-royale/royaleHumanRoster.mjs';
+import { ROYALE_CATALOGUE, ROYALE_HUMANS, ROYALE_RESERVES, royaleAppearance } from '../webapp/src/games/tiranastreets-november/battle-royale/royaleHumanRoster.mjs';
 import { HumanoidAnimation } from '../webapp/src/games/tiranastreets-november/street-career/humanoidAnimation.mjs';
 import { royaleOpponentPose } from '../webapp/src/games/tiranastreets-november/street-career/royaleHeldMotion.mjs';
 import { humanoidPalmPoint } from '../webapp/src/games/tiranastreets-november/street-career/humanoidHands.mjs';
@@ -335,10 +335,10 @@ for(const asset of ROYALE_CATALOGUE) test(asset.label+' keeps its bind pose, sta
   }
 });
 
-test('the active cast stays at five with two credited game-ready skins and two legacy appearances',async()=>{
+test('the active cast stays at five with two credited game-ready skins and one legacy appearance',async()=>{
   assert.equal(ROYALE_HUMANS.length,5);
-  assert.deepEqual(ROYALE_RESERVES.map(x=>x.id),['royale-adrian','royale-operator']);
-  assert.equal(new Set(ROYALE_CATALOGUE.map(x=>x.id)).size,7);
+  assert.deepEqual(ROYALE_RESERVES.map(x=>x.id),['royale-adrian']);
+  assert.equal(new Set(ROYALE_CATALOGUE.map(x=>x.id)).size,6);
   for(const id of ['royale-field','royale-night']){
     const actor=ROYALE_HUMANS.find(x=>x.id===id);
     const bytes=await readFile(new URL('../webapp/public'+actor.url,import.meta.url));
@@ -356,7 +356,25 @@ test('the active cast stays at five with two credited game-ready skins and two l
   }
 });
 
-test('the actual seven Royale armatures keep both palms on the displayed grips through cover, stride and reload',async()=>{
+test('saved Operator opponents render as Field without changing the round or the roster',()=>{
+  assert.ok(ROYALE_CATALOGUE.every(a=>!/operator/i.test([a.id,a.label,a.sourceId,a.url].join(' '))));
+  for(const avatarId of ['operator','quaternius-operator','royale-operator']){
+    const saved=Object.freeze({id:'saved-4',avatarId,kind:'royale-opponent',health:47,weapon:'pistol'});
+    const display=royaleAppearance(saved);
+    assert.deepEqual(display,{...saved,avatarId:'royale-field'});
+    assert.equal(ROYALE_CATALOGUE.find(a=>a.id===display.avatarId)?.url,'/assets/tirana-streets/battle-royale/field.glb');
+    assert.equal(saved.avatarId,avatarId);
+    assert.equal(royaleAppearance(display),display);
+  }
+  const other={avatarId:'operator',kind:'civilian'};
+  assert.equal(royaleAppearance(other),other);
+  for(const {id:avatarId} of ROYALE_CATALOGUE){
+    const current={kind:'royale-opponent',avatarId};
+    assert.equal(royaleAppearance(current),current);
+  }
+});
+
+test('the actual six Royale armatures keep both palms on the displayed grips through cover, stride and reload',async()=>{
  for(const asset of ROYALE_CATALOGUE){
   const g=await source(asset),{bones,model,root}=instance(g);
   const a=new HumanoidAnimation(root,model,g.animations,127);

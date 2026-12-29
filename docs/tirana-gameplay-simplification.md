@@ -13,7 +13,7 @@ Based on `main` at `105f65e`, then merged cleanly with `38b15d4`.
 
 ## Character and loading
 
-`living/operator.glb` is a CC0 Quaternius character built from the audited source already in this repository. The navy costume retains the original hair and seven movement/weapon animation clips. The shared Three.js/TypeScript controller supplies weapon grip IK, aiming, recoil, reload, crouch and vehicle interactions. The character model does not itself provide gameplay AI. Attribution, source and checksum are in `webapp/public/assets/tirana-streets/living/ATTRIBUTION.md`.
+Street pedestrians and the protest crowd now load `living/city-civilian.glb`. The retired rig is kept under `assets-source/tirana-agent/` for offline builds only. Career defaults to Turi, with personal head and body selection available in Avatar Studio. The shared Three.js controller handles animation and interactions. See `webapp/public/assets/tirana-streets/living/ATTRIBUTION.md` for the source credits.
 
 The generic camera gun is removed. Battlefield and career use the physical character and held weapon. The first-person head mask is reversible for vehicle chase view and keeps the complete body shadow.
 

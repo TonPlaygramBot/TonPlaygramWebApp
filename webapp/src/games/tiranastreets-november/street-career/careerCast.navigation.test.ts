@@ -16,6 +16,8 @@ import {humanoidBones,normalizePlayableHuman} from './humanoidRig.mjs';
 import {humanoidPalmPoint} from './humanoidHands.mjs';
 import {marchHands} from './city/marchHands.mjs';
 import {CAREER_TURI} from '../../../config/playerCharacter.js';
+import {AVATAR_BODIES} from '../../shared/avatarScanner/bodies';
+import {attachAvatarHead} from '../../shared/avatarScanner/gameAdapter';
 import motion from './data/careerMotion.json';
 import soles from './data/careerSoles.json';
 import type {Actor} from '../cityBaseRenderer';
@@ -372,5 +374,74 @@ it('seats the Career cast on the moving Lana hull and follows both sides of the 
         for(const side of ['left','right'] as const)contact(side,new T.Vector3().copy(rim[side]));
       }
     } finally {rig.dispose();actor.mixer.stopAllAction();}
+  }
+},60000);
+
+it('keeps a private head attached through run, jump, landing and camera switches on every supported template',async()=>{
+  const load=careerLoader();
+  for(const role of AVATAR_BODIES){
+    const source=await load(role.url);
+    // Replicate both clone boundaries. The shared loader reads bounds before
+    // fitting. Its independent NPC model must keep the original control rig.
+    const scene=clone(source.scene);
+    new T.Box3().setFromObject(scene);
+    const fitted=careerMotionRole(undefined,role.id);
+    const {root,clips}=fitted ? fitCareerCharacter(scene,fitted)
+      : {root:normalizePlayableHuman(scene),clips:source.animations};
+    const group=clone(root) as T.Group,bones=humanoidBones(group);
+    // A metre-scale head proxy exercises the actual private head fitting
+    // and collar, without needing a user's photographs in the test suite.
+    const head=new T.Group(),mm=new T.Group();
+    mm.name='HeadGeometry';
+    mm.scale.setScalar(.001);
+    const ear=new T.Mesh(new T.BoxGeometry(16,40,20));
+    ear.name='Ear_L';
+    ear.geometry.setAttribute('color',new T.Float32BufferAttribute([.45,.32,.21],3));
+    mm.add(ear,new T.Mesh(new T.BoxGeometry(180,220,202)));
+    head.add(mm);
+    const mount=attachAvatarHead(group,head,{replaceTuriHead:true,body:role.id})!;
+    expect(mount,role.id).toBeTruthy();
+    const joint=bones.get('head')!,offset=mount.group.position.clone();
+    const neck=mount.group.getObjectByName('NeckJoin') as T.SkinnedMesh;
+    expect(neck.skeleton.bones).toContain(joint);
+    const actor={...careerActor(group,clips),personalAvatarMount:mount};
+    const body=createBody(),rig=new FirstPersonBody(new T.Scene());
+    const player={x:3,z:8,speed:MOTOR.run,health:100,lastDamage:-100,weapon:'',nextShot:0} as Player;
+    body.travelZ=-MOTOR.run;
+    let time=0;
+    const frame=(eyes=false)=>{
+      time+=1/60;
+      rig.update(actor,player,body,time,1/60,undefined,eyes);
+      group.updateMatrixWorld(true);
+      expect(mount.group.visible,role.id).toBe(!eyes);
+      expect(mount.group.getWorldPosition(new T.Vector3()).distanceTo(joint.localToWorld(offset.clone()))).toBeLessThan(.0001);
+    };
+    try{
+      frame();
+      await import('./turiJumpPresentation.mjs');
+      for(let i=0;i<20;i++)frame();
+      body.grounded=false;
+      for(let i=1;i<36;i++){
+        body.vy=MOTOR.jumpSpeed-MOTOR.gravity*i/60;
+        frame();
+      }
+      body.grounded=true;
+      body.vy=0;
+      body.landUntil=time+.16;
+      frame();
+      const height=()=>bones.get('hips')!.getWorldPosition(new T.Vector3()).y;
+      const landing=height();
+      for(let i=0;i<4;i++)frame();
+      expect(landing-height(),role.id).toBeGreaterThan(.05);
+      frame(true);
+      frame(false);
+      expect(group.position.toArray()).toEqual([player.x,body.y,player.z]);
+    }finally{
+      rig.dispose();
+      actor.mixer.stopAllAction();
+      mount.detach();
+    }
+    expect(mount.group.parent).toBeNull();
+    expect(mount.group.getObjectByName('NeckJoin')).toBeUndefined();
   }
 },60000);

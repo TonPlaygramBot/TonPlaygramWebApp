@@ -1,3 +1,4 @@
+import { CITY_CIVILIAN_URL } from '../cityCivilian';
 import { marchPalette, protestPalette } from './marchPalette.mjs';
 import { crowdWardrobe, loadVolunteer } from './crowdWardrobe';
 import { marcherFaces } from './marcherFace';
@@ -75,7 +76,6 @@ function pressCamera() {
 const jackets = [0xffecd1,0xb34037,0x487b9c,0x25625b,0xc98334,0x9f2949,0x23354f,0x8c7699];
 const skins = [0xf4ab78,0xf4c497,0xb7784e,0xd79867];
 const hair = [0x271c22,0x5b3931,0x241d25,0x907460];
-const slots = ['Skin', 'Suit', 'Trousers', 'Hair', 'Tie', 'White', 'Eye', 'Black'];
 
 function wardrobe(index: number, formal = false) {
   const jacket = formal && index === 1 ? 0x343345 : index === 8 ? 0x17689f : jackets[index];
@@ -90,53 +90,16 @@ function wardrobe(index: number, formal = false) {
   return marchPalette(colors);
 }
 
-// Soften the original flat triangles without joining eyes, face or fabric
-// across material boundaries or changing the weights used by animation.
-function shadeGarment(g:THREE.BufferGeometry, slot:string) {
-  const {position:p,uv,normal:n}=g.attributes;
-  const soft=slot==='Skin'?.76:slot==='Hair'?.55:.39;
-  const u=(slots.indexOf(slot)+.5)/slots.length;
-  const merged=new Map<number,THREE.Vector3>();
-  const key=(i:number)=>Math.round(p.getX(i)*10000)+32768*(Math.round(p.getY(i)*10000)+32768*Math.round(p.getZ(i)*10000));
-  const v=new THREE.Vector3();
-  for (let i=0;i<p.count;i++) {
-    const id=key(i);
-    let total=merged.get(id);
-    if (!total) merged.set(id,total=new THREE.Vector3());
-    total.add(v.fromBufferAttribute(n,i));
-  }
-  for (const total of merged.values()) total.normalize();
-  for (let i=0;i<p.count;i++) {
-    const total=merged.get(key(i))!;
-    v.fromBufferAttribute(n,i);
-    if (v.dot(total)>.1) v.lerp(total,soft).normalize();
-    n.setXYZ(i,v.x,v.y,v.z);
-    const y=p.getY(i), x=Math.abs(p.getX(i)), z=p.getZ(i);
-    let shade=.5;
-    if (slot==='Suit' || slot==='White') {
-      const hem=Math.min(1,Math.abs(y-1.033)*18);
-      const collar=y>1.42 && x<.13 ? Math.min(1,(y-1.42)*8) : 0;
-      shade+=.055*Math.cos(y*51+x*12)-.23*(1-hem)-.24*collar;
-    } else if (slot==='Skin') {
-      shade+=.07*v.z-.32*THREE.MathUtils.smoothstep(y,1.703,1.773);
-      if (x<.1 && y<1.573) shade-=.23;
-    } else if (slot==='Hair') shade+=.085*Math.sin(x*132+z*85)+.05*v.y;
-    else if (slot==='Trousers') shade+=.04*Math.sin(y*38+x*19)-.21*THREE.MathUtils.smoothstep(y,.92,1.04);
-    uv.setXY(i,u,shade);
-  }
-}
-
 // The ten Quaternius primitives share one bind pose and skeleton. Combine them
 // into one draw per person. Palette UVs keep the geometry shared across outfits.
 function prepareBody(source: THREE.Group, owned: THREE.Object3D[], volunteer?: THREE.Group) {
   const meshes: THREE.SkinnedMesh[] = [];
   source.traverse(o => { if (o instanceof THREE.SkinnedMesh) meshes.push(o); });
   const parts = meshes.map(mesh => {
-    const name = (mesh.material as THREE.Material).name;
-    const slot = mesh.name === 'Suit_Legs' ? 'Trousers' : name === 'Eyebrows' ? 'Hair' : name;
+    // The civilian GLB bakes palette UVs and smoothed seams offline.
+    // The street vertex colours would tint the protest wardrobe twice.
     const geometry = mesh.geometry;
     geometry.deleteAttribute('color');
-    shadeGarment(geometry,slot);
     mesh.removeFromParent();
     owned.push(mesh);
     return geometry;
@@ -151,47 +114,34 @@ function prepareBody(source: THREE.Group, owned: THREE.Object3D[], volunteer?: T
   body.boundingSphere = new THREE.Sphere(new THREE.Vector3(0,1,0),1.3);
   source.add(body);
 
-  // Give some marchers and the reporter longer hair using the same head rig.
-  const hairPart = meshes.findIndex(m => (m.material as THREE.Material).name === 'Hair');
+  // Preserve the fitted hairstyle on each source. Stretching the cropped
+  // hair to fit the volunteer's taller cranium would expose her scalp.
+  const hairPart=meshes.findIndex(m=>(m.material as THREE.Material).name==='Hair');
   body.geometry.userData.hair={
     start:parts.slice(0,hairPart).reduce((n,g)=>n+g.getAttribute('position').count,0),
     count:parts[hairPart].getAttribute('position').count
   };
-  const longer = parts[hairPart].clone();
-  const pos = longer.getAttribute('position');
-  for (let i = 0; i < pos.count; i++) {
-    const back = 1 - THREE.MathUtils.smoothstep(pos.getZ(i), -.025, .085);
-    const fall = back * (1 - THREE.MathUtils.smoothstep(pos.getY(i), 1.62, 1.8));
-    pos.setY(i, pos.getY(i) - .245 * fall);
-    pos.setZ(i, pos.getZ(i) - .066 * fall);
-  }
-  const portraits = marcherFaces(volunteer,body.skeleton,parts,
-    meshes.map(mesh => (mesh.material as THREE.Material).name), longer);
-  for (const geometry of [portraits?.short, portraits?.long]) {
-    if (geometry) owned.push(new THREE.Mesh(geometry,palette[0]));
-  }
-  parts[hairPart] = longer;
-  const longHair = mergeGeometries(parts)!;
-  longHair.userData.hair=body.geometry.userData.hair;
-  function createBody(index: number, long: boolean, marcher: boolean, protesting: boolean) {
+  const alternate = marcherFaces(volunteer,body.skeleton,parts,
+    meshes.map(mesh => (mesh.material as THREE.Material).name));
+  if (alternate) owned.push(new THREE.Mesh(alternate,palette[0]));
+  function createBody(index: number, long: boolean, protesting: boolean) {
     const rig = clone(source);
     const human = rig.getObjectByName('Marcher') as THREE.SkinnedMesh;
     human.material = protesting ? protest[index] : palette[index];
-    if (long) human.geometry = (marcher && portraits?.long) || longHair;
-    else if (marcher && portraits?.short) human.geometry = portraits.short;
+    if (long && alternate) human.geometry = alternate;
     rig.rotation.y = Math.PI;
     return rig;
   }
   return {body:createBody,helperPalette:palette[1]};
 }
 
-/** Quaternius Ultimate Modular Characters, CC0. See living/ATTRIBUTION.md.
+/** Quaternius Universal Base + Ultimate Modular Characters, CC0. See living/ATTRIBUTION.md.
  * Use the civilian idle, walking and running animations. */
 export async function loadCrowd(signal: AbortSignal) {
   const flag = new Image();
   flag.src = '/assets/tirana-streets/revolucion/crest.svg';
   const [bytes] = await Promise.all([
-    loadCityAssetBytes('/assets/tirana-streets/living/operator.glb', {signal}), flag.decode()
+    loadCityAssetBytes(CITY_CIVILIAN_URL, {signal}), flag.decode()
   ]);
   const {scene, animations} = await new GLTFLoader().parseAsync(bytes, '');
   const owned: THREE.Object3D[] = [scene];
@@ -252,7 +202,7 @@ export async function loadCrowd(signal: AbortSignal) {
       const long = reporter || seed % 3 === 1;
       const group = new THREE.Group(), frame = new THREE.Group();
       const protesting = protester && role === 'marcher';
-      const rig = body(reporter ? 8 : seed % 8, long, role === 'marcher', protesting);
+      const rig = body(reporter ? 8 : seed % 8, long, protesting);
       if (deputy) {
         const suit = rig.getObjectByName('Marcher') as THREE.SkinnedMesh;
         suit.material = wardrobe(seed % 8, true);

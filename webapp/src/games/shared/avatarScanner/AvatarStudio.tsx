@@ -1,6 +1,7 @@
 import {lazy,Suspense,useCallback,useEffect,useRef,useState} from 'react'
 import type {Group,WebGLRenderer} from 'three'
 import {availableTuriOutfits,normalizeTuriOutfit,type TuriOutfit} from '../../tiranastreets-november/turiWardrobe.mjs'
+import {rememberCareerChoice} from '../../tiranastreets-november/street-career/careerChoice'
 import type {PreviewState} from '../../tiranastreets-november/PlayerPreview'
 import {createHead,type Hair,type Surface} from './portrait'
 import {disposeHead,exportHead,parseHead} from './headModel'
@@ -69,6 +70,11 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
  const mounted=useRef(true),raw=useRef<MultiSurface|null>(null),owned=useRef<Group|null>(null)
  const retired=useRef<{group:Group;keep?:Surface}[]>([])
  const selected=avatarBody(body)
+ const suggestion=raw.current?.bodyMatch
+ function chooseBody(id:string){
+  if(selected.id===id)return
+  setReviewed(false);setBody(id);setMessage('Opening preview…')
+ }
  const count=mode==='separate'?(photos[3]?4:3):1
  const complete=photos.slice(0,count).every(Boolean)
  const onPreview=useCallback((v:PreviewState)=>{
@@ -124,6 +130,7 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
    setHair(style)
    try{install(studioHead(surface,style,hue),undefined,true)}catch(e){surface.face.dispose();throw e}
    setCapture(captureReview(surface,mode==='collage'?rear:undefined))
+   if(surface.bodyMatch)setBody(surface.bodyMatch.id)
    raw.current=surface;setPhotos(empty());setMessage('')
    requestAnimationFrame(()=>preview.current?.scrollIntoView({block:'nearest'}))
   }catch(e){if(current())setMessage(e instanceof Error?e.message:'Try a clearer photo.')}
@@ -136,7 +143,14 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
    const blob=encoded.current??await exportHead(head)
    if(!mounted.current||scope!==avatarScope(accountId))return
    await saveAvatarHead(scope,{blob,outfit,body:selected.id,enabled:useCareer})
-   if(mounted.current){encoded.current=blob;setSaved(true);setMessage('Saved on this device. Career uses it only when enabled.')}
+   if(scope!==avatarScope(accountId))return
+   // A previously selected public guest would override the new local
+   // profile on the next lobby visit. Only switch after an opted-in save.
+   if(useCareer)rememberCareerChoice()
+   if(mounted.current){
+    encoded.current=blob;setSaved(true)
+    setMessage(useCareer?'Saved on this device. Choose “My avatar / Turi” in Career to play.':'Saved on this device. Career is off for this avatar.')
+   }
   }catch(e){if(mounted.current)setMessage(String(e))}
   finally{if(mounted.current)setBusy(false)}
  }
@@ -161,7 +175,7 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
     if(v!==mode){setMode(v);setPhotos(empty());setMessage('')}
    }}>{modes[v]}</button>)}
   </div>
-  <p>For hair and neck, include the top of your head down to the collar against a plain, contrasting wall. {mode==='front'?'Look straight ahead. The sides and back are estimated.':
+  <p>Use a plain, contrasting wall. Show your whole head, neck and the tops of both shoulders for a body suggestion. {mode==='front'?'Look straight ahead. The sides and back are estimated.':
     'Keep both eyes visible when you turn left and right. Centre the back of your head in the rear view.'}</p>
   <label className="tpg-studio-consent"><input type="checkbox" checked={consent} disabled={busy} onChange={e=>{
    setConsent(e.target.checked);if(!e.target.checked)setPhotos(empty())
@@ -208,10 +222,16 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
     requestAnimationFrame(()=>preview.current?.scrollIntoView({block:'start'}))
    }}>{inspect?'Try on body':'Inspect 3D head'}</button>
    {inspect?(message&&<p role="status">{message}</p>):<>
-   <label className="tpg-studio-body">Character body<select value={selected.id} disabled={busy} onChange={e=>{setReviewed(false);setBody(e.target.value)}}>
+   <label className="tpg-studio-body">Character body<select value={selected.id} disabled={busy} onChange={e=>chooseBody(e.target.value)}>
     {AVATAR_BODIES.map(item=><option value={item.id} key={item.id}>{item.label}</option>)}</select></label>
+   {raw.current&&<div className="tpg-studio-match">
+    {suggestion?<>
+     <small>Suggested from {suggestion.shoulders?'neck and shoulders':'neck width'} · <strong>{avatarBody(suggestion.id).label}</strong></small>
+     {selected.id!==suggestion.id&&<button disabled={busy} onClick={()=>chooseBody(suggestion.id)}>Use suggestion</button>}
+    </>:<small>No clear match. Choose a body or retake the front photo with your neck and shoulders visible.</small>}
+   </div>}
    <div className="tpg-studio-preview"><Suspense fallback={<p>Loading body…</p>}>
-    <PlayerPreview key={retry} url={selected.url} label="Your personal avatar" outfit={selected.id==='turi'?outfit:'original'}
+    <PlayerPreview key={retry} url={selected.url} label="Your personal avatar" outfit={selected.id!=='rpm-current'?outfit:'original'}
      personalHead={head} onHeadReady={onHeadReady} onState={onPreview}/>
    </Suspense></div>
    <p role="status">{message}</p>
@@ -226,7 +246,7 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
     <button disabled={busy} onClick={()=>{if(raw.current)install(studioHead(raw.current,hair,hue),raw.current,inspect)}}>Apply hair</button>
    </div>}
    {!inspect&&<>
-   {selected.id==='turi'&&<div className="tpg-studio-style"><label>Outfit<select value={outfit} disabled={busy} onChange={e=>setOutfit(normalizeTuriOutfit(e.target.value))}>
+   {selected.id!=='rpm-current'&&<div className="tpg-studio-style"><label>Outfit<select value={outfit} disabled={busy} onChange={e=>setOutfit(normalizeTuriOutfit(e.target.value))}>
     {availableTuriOutfits().map(x=><option key={x.id} value={x.id}>{x.label}</option>)}</select></label></div>}
    <label className="tpg-studio-consent"><input type="checkbox" checked={useCareer} disabled={busy} onChange={e=>setUseCareer(e.target.checked)}/>Use my avatar in local Tirana Career</label>
    <button className="tpg-studio-primary" disabled={!reviewed||busy} onClick={save}>Save on this device</button>

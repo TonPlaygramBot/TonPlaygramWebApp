@@ -40,7 +40,7 @@ async function skin(asset,profile) {
 for (const [asset,profile] of [
   ['albanian-forces/glb/fnsh_officer.glb','police'],
   ['albanian-forces/glb/shqiponja_officer.glb','police'],
-  ['players/turi.glb','turi'], ['living/operator.glb','marcher']
+  ['players/turi.glb','turi'], ['living/city-civilian.glb','marcher']
 ]) test(asset+' · the flinch precedes the transfer and both leave the original gait intact',async()=>{
   const {bones,read,rig} = await skin(asset,profile);
   const start = [...bones.values()].map(b=>[b,b.quaternion.clone(),b.position.clone()]);

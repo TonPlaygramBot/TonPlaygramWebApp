@@ -35,10 +35,10 @@ test('the imported three CC0 clips have only six authored upper-body rotation tr
   }
  }
 });
-for(const [label,path] of Object.entries({Turi:'players/turi.glb',Operator:'living/operator.glb'})){
+for(const [label,path] of Object.entries({Turi:'players/turi.glb',Field:'battle-royale/field.glb'})){
  test(`${label}: each clip moves original mapped joints without changing root, position or scale`,()=>{
   const {root,bones}=bindRig(path);
-  const candidates=(label==='Operator'?['torso','chest','shoulderl','shoulderr','leftarm','rightarm']:relevant).filter(name=>bones.has(name));
+  const candidates=relevant.filter(name=>bones.has(name));
   assert.ok(candidates.length>=3,`${label}: ${candidates}`);
   const q0=new Quaternion(),rootBefore=root.quaternion.clone(),rest=new Map([...bones.values()].map(b=>[b,{q:b.quaternion.clone(),p:b.position.clone(),s:b.scale.clone()}]));
   const phases=[['idle',0,[.25,.48,.92]],['aim',1,[.25]],['reload',0,[.26,.47,.68]]];

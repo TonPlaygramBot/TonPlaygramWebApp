@@ -59,4 +59,7 @@ j['bufferViews']=newviews;binary=packed
 j['buffers']=[{'byteLength':len(binary)}]
 data=json.dumps(j,separators=(',',':')).encode();data+=b' '*((-len(data))%4)
 out=struct.pack('<III',0x46546c67,2,28+len(data)+len(binary))+struct.pack('<II',len(data),0x4e4f534a)+data+struct.pack('<II',len(binary),0x004e4942)+binary
-p=ROOT/'webapp/public/assets/tirana-streets/living'/('operator.glb' if operator else 'suited-agent.glb');p.write_bytes(out);print({'bytes':len(out),'animations':len(j['animations']),'sha256':hashlib.sha256(out).hexdigest()})
+# Keep the old source rig available for offline tooling only.
+p = ROOT / ('assets-source/tirana-agent/operator.glb' if operator else 'webapp/public/assets/tirana-streets/living/suited-agent.glb')
+p.write_bytes(out)
+print({'bytes':len(out),'animations':len(j['animations']),'sha256':hashlib.sha256(out).hexdigest()})

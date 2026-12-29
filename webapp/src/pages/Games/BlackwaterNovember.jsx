@@ -9,7 +9,8 @@ import { PlayerPicker } from '../../games/tiranastreets-november/PlayerPicker';
 import { careerCharacter } from '../../games/tiranastreets-november/street-career/careerCast';
 import { lastCareerChoice, rememberCareerChoice } from '../../games/tiranastreets-november/street-career/careerChoice';
 import { avatarBody } from '../../games/shared/avatarScanner/bodies';
-import { avatarScope, readAvatar } from '../../games/shared/avatarScanner/storage';
+import { avatarScope } from '../../games/shared/avatarScanner/storage';
+import { warmCareerProfile } from '../../games/tiranastreets-november/street-career/personalCareerAvatar';
 import { isStrictCareerEntry } from '../../games/tiranastreets-november/street-career/careerAppearanceGate.mjs';
 import { selectedPlayerAsset } from '../../games/tiranastreets-november/playerCatalog.mjs';
 import { loadStreetCareer } from '../../games/blackwater-november/streetCareerEntry';
@@ -33,11 +34,11 @@ function resolveCharacter(search) {
 }
 
 // Warm the matching public body only. Reading the local Blob does not
-// decode the head. That work stays with the renderer and its timeout.
+// decode the head. The renderer handles that asynchronously.
 async function warmSelection(options,character) {
   const scope=character ? null : avatarScope();
   if (scope && !options.connection?.saveData) {
-    const record=await readAvatar(scope).catch(()=>null);
+    const record=await warmCareerProfile(scope,options.signal);
     if (options.signal.aborted || scope!==avatarScope()) return;
     if (record?.enabled===true) character=avatarBody(record.body);
   }

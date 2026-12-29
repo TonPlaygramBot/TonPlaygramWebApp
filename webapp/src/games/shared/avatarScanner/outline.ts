@@ -2,6 +2,7 @@ import {MathUtils} from 'three'
 
 import type {RearRegistration} from './portrait'
 import type {Photo} from './multiView'
+import {matchPhotoBody} from './photoBody'
 
 export const oval=[10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109]
 
@@ -120,7 +121,7 @@ function crown(photo:Photo,frame:Outline,side?:{sign:number,fit:CrownFit}){
 // Follow the narrowing below the ears. Compare with the measured cheek
 // tone to discard jacket, hair, beard, collar and background samples.
 // Fit width and three colour bands only; a neck never changes rig length.
-function neck(frame:Outline,cx:number,jaw:number,breadth:number,skin:number[],rear:boolean):NeckFit|undefined{
+function neck(frame:Outline,cx:number,jaw:number,breadth:number,skin:number[],rear:boolean,exposed?:number[]):NeckFit|undefined{
  const bands:RGB[][]=[[],[],[]],sections:number[][]=[[],[],[]]
  const base=skin as RGB
  for(let i=0;i<21;i++){
@@ -128,15 +129,19 @@ function neck(frame:Outline,cx:number,jaw:number,breadth:number,skin:number[],re
   const span=frame.span(cx,y)
   if(!span||span.width<.44*breadth||span.width>.99*breadth||Math.abs((span.r+span.l)/2-cx)>.12*breadth)continue
   const samples:RGB[]=[]
+  let left=false,right=false
   for(let j=1;j<20;j++){
    const p=frame.sample(lerp(span.l,span.r,j/20),y)
    if(!p||distance(p,base)>81||Math.abs((p[0]-p[2])-(base[0]-base[2]))>39)continue
    samples.push(p)
+   if(j<=4)left=true
+   if(j>=16)right=true
   }
   if(samples.length<5)continue
   const band=Math.floor(i/7)
   bands[band].push(...samples)
   sections[band].push(span.width)
+  if(left&&right&&i>=10)exposed?.push(span.width)
  }
  const all=bands.flat(),widths=sections.flat()
  // A jaw alone can be skin-coloured and narrow. Require exposed skin
@@ -164,7 +169,7 @@ function nape(frame:Outline,skin:number[],reg?:RearRegistration){
  const width=median(widths)
  return neck(frame,cx,top+1.34*width,width,skin,true)
 }
-export function scanOutline(front:Photo,skin:number[],back?:HTMLCanvasElement,sides?:{left:Photo,right:Photo},
+export function scanOutline(front:Photo&{camera?:{yaw:number,roll:number,pitch:number}},skin:number[],back?:HTMLCanvasElement,sides?:{left:Photo,right:Photo},
  frames?:Map<HTMLCanvasElement,Outline>,registration?:RearRegistration){
  const read=(image:HTMLCanvasElement)=>{
   const frame=outline(image)
@@ -172,8 +177,10 @@ export function scanOutline(front:Photo,skin:number[],back?:HTMLCanvasElement,si
   return frame
  }
  const frame=read(front.image),p=front.points
+ const exposed:number[]=[]
  const jaw=frame&&neck(frame,frame.w*(p[234].x+p[454].x)/2,p[152].y*frame.h,
-  (p[454].x-p[234].x)*frame.w,skin,false)
+  (p[454].x-p[234].x)*frame.w,skin,false,exposed)
+ const bodyMatch=frame&&jaw&&front.camera&&matchPhotoBody(frame,p,exposed,front.camera)
  const fit=frame&&crown(front,frame)
  if(sides){
   for(const sign of [-1,1]){
@@ -189,5 +196,5 @@ export function scanOutline(front:Photo,skin:number[],back?:HTMLCanvasElement,si
   backFit.width=lerp(backFit.width,jaw.width,.35)
   backFit.contour=backFit.contour.map((n,i)=>lerp(n,jaw.contour[i],.35))
  }
- return {crown:fit,neck:backFit||jaw}
+ return {crown:fit,neck:backFit||jaw,...(bodyMatch&&{bodyMatch})}
 }

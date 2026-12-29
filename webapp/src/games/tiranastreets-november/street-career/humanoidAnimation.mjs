@@ -2,8 +2,6 @@ import {groundedStep,RoyalePresence,RoyalePose} from '../battle-royale/royalePre
 import * as T from 'three';
 import {ROYALE_CROUCH_DEPTH,ROYALE_CROUCH_SNAP} from '../battle-royale/royaleGroundMotion.mjs';
 import {humanoidBoneGroups,solveHumanoidLimb} from './humanoidRig.mjs';
-import {advanceRoyaleAuthoredGait,sampleRoyaleAuthoredFoot} from './royaleAuthoredGait.mjs';
-import {applyRoyaleAuthoredMotion,applyRoyaleTraversalAccent,royaleCrouchPhase} from './royaleAuthoredMotion.mjs';
 import {weaponHandFrame} from './weaponPose.mjs';
 import {npcWeaponPose} from '../shared/npcWeaponPose.mjs';
 import {sampleHumanoidMotion} from './humanoidMotions.mjs';
@@ -69,7 +67,6 @@ export class HumanoidAnimation {
   constructor(root,model,clips=[],ambientSeed=0) {
     this.root=root;this.model=model;this.clips=clips;this.mixer=new T.AnimationMixer(model);
     this.motion='';this.action=undefined;this.gait=0;this.locomotion=locomotionClips(clips);this.running=false;
-    this.royaleGait=undefined;
     this.ambientSeed=ambientSeed>>>0;this.ambientPhase=ambientIdlePhase(ambientSeed);
     this.walkPhase=(this.ambientSeed%997)/997;
     this.walkStride=1.03+.12*this.walkPhase;this.walkBlend=0;
@@ -148,8 +145,6 @@ export class HumanoidAnimation {
     const cover=royaleCrouch===undefined?legacyCover:royaleCrouch>=ROYALE_CROUCH_SNAP;
     // Hysteresis avoids rapid walk/run restarts near the transition speed.
     this.running=moving&&(n.anim==='run'||speed>(this.running?2.6:3.2));
-    this.royaleGait=advanceRoyaleAuthoredGait(this.royaleGait,speed,cover,speed>4.5,dt,
-      royaleCrouch!==undefined&&n.avatarId==='royale-operator'&&n.health>0&&moving);
     const running=this.running,base=moving?(running?'run':'walk'):'idle';
     const presence=royaleCrouch!==undefined?this.presence:undefined;
     presence?.step(n,speed,time,dt,royaleCrouch);
@@ -226,9 +221,6 @@ export class HumanoidAnimation {
     const recoil=clamp(1-(time-(n.firedAt??-10))/.18,0,1),reload=n.anim==='reload';
     const grips=n.weapon?(heldDisplayPose??npcWeaponPose(n)):undefined;
     for(const rig of this.rigs){
-      if(heldDisplayPose?.authored)applyRoyaleAuthoredMotion(this.root,rig.bones,heldDisplayPose.authored);
-      if(royaleCrouch!==undefined&&n.avatarId==='royale-operator'&&cover&&!moving&&n.health>0)
-        applyRoyaleTraversalAccent(this.root,rig.bones,'crouch',royaleCrouchPhase(time),royaleCrouch);
       // Counter the rhythmic shoulder swing so a straight walk keeps a
       // steady gaze. Share deliberate turns between the chest and head.
       const gaze=this.glanceYaw+.72*this.turnLead-(rig.chest ? .8*shoulderSwing : 0);
@@ -282,7 +274,7 @@ export class HumanoidAnimation {
       }
       // Independent foot controls in the Operator GLB already have tracks.
       // Re-solving them as children of the shins stretches the shoe mesh.
-      if(!clip||(!presence&&this.royaleGait))for(const side of ['left','right']){
+      if(!clip)for(const side of ['left','right']){
         const rest=rig.feet.get(side);if(!rest)continue;
         const foot=rig.footTarget.copy(rest),offset=rig.offset,animatedFoot=clip?rig.bones.get(side+'foot'):undefined;
         if(presence){
@@ -305,11 +297,6 @@ export class HumanoidAnimation {
           foot.x+=offset.x*.35;foot.y+=Math.max(0,offset.y)*.8;foot.z+=offset.z*(running?.65:.85);
         }
         if(cover)foot.y+=ROYALE_CROUCH_DEPTH*(royaleCrouch??1);
-        if(this.royaleGait){
-          const layered=sampleRoyaleAuthoredFoot(this.royaleGait,side,0,1,rig.stanceOffset).add(rest);
-          if(cover)layered.y+=ROYALE_CROUCH_DEPTH*(royaleCrouch??1);
-          foot.lerp(layered,.7*this.royaleGait.weight);
-        }
         // Leg IK rotates the shin. Keep the sole level at contact, fading
         // out that correction as the free heel swings up.
         const shoe=walking&&rig.bones.get(side+'foot');

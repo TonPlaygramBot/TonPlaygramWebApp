@@ -3,8 +3,8 @@ import {QUATERNIUS_ROYALE_ATHLETIC as athletic} from './royaleAthleticClipData.m
 import {QUATERNIUS_ROYALE_TRAVERSAL as traversal} from './royaleTraversalClipData.mjs';
 import {QUATERNIUS_ROYALE_CLIPS as clips} from './royaleAuthoredClipData.mjs';
 
-// City Operator uses named torso, chest and dotted shoulders. Keep these
-// aliases local to the optional track import, rather than remapping the rig.
+// Some source rigs use named torso, chest and dotted shoulders. Keep
+// these aliases local to the optional track import.
 const alternate={spine1:'torso',spine2:'chest',leftshoulder:'shoulderl',rightshoulder:'shoulderr'};
 const keys=['spine1','spine2','leftshoulder','rightshoulder','leftarm','rightarm'];
 const identity=new Quaternion(),worldRoot=new Quaternion(),basis=new Quaternion(),inverse=new Quaternion();

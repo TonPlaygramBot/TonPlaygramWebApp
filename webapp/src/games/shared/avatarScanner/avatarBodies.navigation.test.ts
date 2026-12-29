@@ -21,15 +21,38 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 
-test('old or invalid IDs resolve to Turi, valid IDs survive local storage', async () => {
+test('retired bodies migrate to Classic and unknown IDs fall back to Turi', async () => {
   const scope = avatarScope('body-test')!
   const blob = new Blob([new Uint8Array(20)])
-  for (const body of [undefined, 'https://example.org/any.glb', '__proto__', 'operator', 'rpm-current']) {
+  for (const body of [undefined, 'https://example.org/any.glb', '__proto__', 'operator', 'classic', 'rpm-current']) {
     await saveAvatarHead(scope, { body, blob, outfit: 'original', enabled: true })
-    const expected = body === 'operator' || body === 'rpm-current' ? body : 'turi'
+    const expected = body === 'operator' || body === 'classic' ? 'classic' : body === 'rpm-current' ? body : 'turi'
     expect(avatarBody(body).id).toBe(expected)
     expect((await readAvatar(scope))?.body).toBe(expected)
   }
+  await removeAvatarHead(scope)
+})
+
+test('a retired body in an existing profile keeps the scan and its privacy preference', async () => {
+  const scope=avatarScope('body-test')!
+  const blob=new Blob(['existing locally generated head'])
+  // Write the old record directly so the current save path cannot migrate
+  // the identifier before readAvatar sees it.
+  await saveAvatarHead(scope,{body:'turi',blob,outfit:'original',enabled:true})
+  await new Promise<void>((resolve,reject)=>{
+    const open=indexedDB.open('tpg-private-avatar-v1',1)
+    open.onerror=()=>reject(open.error)
+    open.onsuccess=()=>{
+      const db=open.result,tx=db.transaction('heads','readwrite')
+      tx.oncomplete=()=>{db.close();resolve()}
+      tx.onabort=()=>{db.close();reject(tx.error)}
+      tx.objectStore('heads').put({blob,body:'operator',outfit:'olive',enabled:false},scope)
+    }
+  })
+  const profile=await readAvatar(scope)
+  expect(profile).toMatchObject({body:'classic',outfit:'olive',enabled:false})
+  expect(await profile?.blob.text()).toBe(await blob.text())
+  expect(AVATAR_BODIES.some(b=>b.url.includes('operator'))).toBe(false)
   await removeAvatarHead(scope)
 })
 
@@ -178,7 +201,7 @@ for (const body of AVATAR_BODIES) test(body.label + ' replaces only its own face
   const { head, mm } = scannedHead()
   const options = { replaceTuriHead: true, body: body.id }
   expect(attachAvatarHead(template.clone(), head, options)).toBeNull()
-  expect(attachAvatarHead(actor, head, { ...options, body: body.id === 'turi' ? 'operator' : 'turi' })).toBeNull()
+  expect(attachAvatarHead(actor, head, { ...options, body: body.id === 'turi' ? 'classic' : 'turi' })).toBeNull()
   const original = new Map<T.Object3D, boolean>()
   actor.traverse((mesh: T.Object3D) => original.set(mesh, mesh.visible))
   const mount = attachAvatarHead(actor, head, options)!
@@ -192,9 +215,9 @@ for (const body of AVATAR_BODIES) test(body.label + ' replaces only its own face
   expect(head.rotation.y).toBe(.25)
   expect(head.getObjectByName('NeckJoin')).toBeUndefined()
   const hidden = [...original].filter(([mesh, visible]) => visible && !mesh.visible)
-  expect(hidden.length).toBe({ turi: 1, operator: 4, 'rpm-current': 6 }[body.id])
+  expect(hidden.length).toBe({ turi: 1, classic: 2, 'rpm-current': 6 }[body.id])
   for (const [mesh] of hidden) expect(template.getObjectByName(mesh.name)?.visible).toBe(true)
-  if (body.id === 'operator') expect(actor.getObjectByName('Cube007')?.visible).toBe(true)
+  if (body.id === 'classic') expect(animations.map(a=>a.name)).toEqual(['Idle','Walk','Run'])
   const joint = mount.group.parent!
   const local = mount.group.position.clone()
   if (animations.length) {
@@ -221,11 +244,27 @@ for (const body of AVATAR_BODIES) test(body.label + ' replaces only its own face
   const fitted = attachAvatarHead(actor, head, options)!
   const g = (fitted.group.getObjectByName('NeckJoin') as T.Mesh).geometry
   const p = g.getAttribute('position')
-  expect(p.count).toBe((body.id === 'turi' ? 16 : 13)*48)
+  expect(p.count).toBe((body.id === 'rpm-current' ? 13 : 16)*48)
   expect(g.getAttribute('color').count).toBe(p.count)
   expect(p.array.slice(0,48*3)).toEqual(basePosition.array.slice(0,48*3))
   expect(p.array.slice(-48*3)).toEqual(basePosition.array.slice(-48*3))
-  expect(Math.abs(napeAt(p,-.070) + .076)).toBeLessThan(.004)
+  if(body.id==='classic'){
+    // At 70 mm below the eyes this jacket already covers the nape.
+    // Test its actual diagonal opening in the authored bind space instead.
+    const skin=fitted.group.getObjectByName('NeckJoin') as T.SkinnedMesh
+    const bind=skin.skeleton.boneInverses[5].clone().invert().multiply(fitted.group.matrix)
+    const rim=(i:number)=>new T.Vector3().fromBufferAttribute(p,6*48+i).applyMatrix4(bind)
+    for(let i=0;i<48;i++){
+      const edge=rim(i)
+      expect(Math.abs(edge.y+.5*edge.z-1.480)).toBeLessThan(.001)
+    }
+    // Measured at front, side and rear. Cover the edge by at most 10 mm.
+    for(const overlap of [rim(0).z-.031,rim(12).x-.0725,-rim(24).z-.094]){
+      expect(overlap).toBeGreaterThan(0)
+      expect(overlap).toBeLessThan(.010)
+    }
+    for(let i=24;i<p.count-48;i+=48)expect(p.getY(i+48)).toBeGreaterThan(p.getY(i))
+  }else expect(Math.abs(napeAt(p,-.070) + .076)).toBeLessThan(.004)
   verifyNeckAnchors(actor, fitted.group, hidden.map(([part]) => part))
   fitted.detach()
   expect(fitted.group.getObjectByName('NeckJoin')).toBeUndefined()

@@ -65,7 +65,7 @@ function original(path){
  return {root,bones:humanoidBones(root)};
 }
 test('verified authored landing and crouched idle move the original rigs without root motion',()=>{
- for(const path of ['players/turi.glb','living/operator.glb']){
+ for(const path of ['players/turi.glb','battle-royale/field.glb']){
   for(const kind of ['land','crouch']){
    const {root,bones}=original(path),snapshot=new Map([...bones.values()].map(b=>[b,{q:b.quaternion.clone().normalize(),p:b.position.clone(),s:b.scale.clone()}]));
    assert.ok(applyRoyaleTraversalAccent(root,bones,kind,.29,1)>=3);

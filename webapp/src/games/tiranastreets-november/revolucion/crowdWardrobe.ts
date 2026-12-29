@@ -114,7 +114,7 @@ function protectiveWear(source:Headgear, finish:ReturnType<typeof createCostumeF
   }
 }
 
-// Keep the skinned seam shading and weights of the original CC0 operator.
+// Keep the skinned seam shading and weights of the CC0 civilian.
 // Tuck away the whole hair primitive (including the long ponytail) instead
 // of scaling the head or permanently editing a geometry shared with others.
 function hoodedBody(original:T.BufferGeometry) {
@@ -134,7 +134,7 @@ function hoodedBody(original:T.BufferGeometry) {
     const slot=Math.floor(uv.getX(i)*8);
     const x=position.getX(i), y=position.getY(i), z=position.getZ(i);
     const reach=Math.abs(x);
-    // Both cuffs and all ten fingers come from the original operator's
+    // Both cuffs and all ten fingers come from the civilian's
     // outstretched hands. Pad those surfaces in bind space, keeping every
     // joint weight and shared seam intact as the fingers curl.
     if ((slot===0 || slot===5) && reach>.55) {

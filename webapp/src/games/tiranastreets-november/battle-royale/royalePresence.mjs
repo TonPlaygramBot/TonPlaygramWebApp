@@ -161,7 +161,7 @@ export class RoyalePose {
     const b=rig.bones;
     this.head=joint(root,b.get('head'));
     this.spine=joint(root,b.get('spine1')??b.get('torso')??b.get('spine'));
-    // The Operator and Polish assets branch into legs and torso above the
+    // Some rigs branch into legs and torso above the
     // named hips bone. Move their common parent or half the body stays up.
     this.hips=joint(root,b.get('body')??b.get('polishbone0')??b.get('hips'));
     this.legAxes=new Object3D();
@@ -174,8 +174,8 @@ export class RoyalePose {
       if(!bone||!shin)continue;
       const rest=bone.getWorldQuaternion(new Quaternion()).premultiply(root.getWorldQuaternion(new Quaternion()).invert());
       let chain=b;
-      // The Operator's animated shoe is an independent IK control outside
-      // its shin chain. Solve using a private endpoint, then place the shoe.
+      // For independent IK shoe controls outside the shin chain,
+      // solve using a private endpoint, then place the shoe.
       // Some skins add twist joints between calf and foot. Those shoes
       // already follow the shin and must keep their authored translation.
       if(!shin.getObjectById(bone.id)) {

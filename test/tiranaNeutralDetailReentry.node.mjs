@@ -28,7 +28,8 @@ test('one already pinned model may be shown after ordinary natural reentry, with
 
 const src=fs.readFileSync(new URL('../webapp/src/games/tiranastreets-november/street-career/SharedHumans.ts',import.meta.url),'utf8');
 const start=src.indexOf('    const readyForReturn=');
-const end=src.indexOf('    for(const n of selected)',start);
+// Stop before the separate march-reservation and appearance selection code.
+const end=src.indexOf('    const poolForCity=',start);
 assert.ok(start>=0&&end>start);
 // Execute the actual host eviction loop (not a duplicate helper). All
 // coordinates are arbitrary local fixtures, not the city or a real street.

@@ -116,16 +116,22 @@ export function fitShell({C,R,pos}:Pick<Grid,'C'|'R'|'pos'>,observations:Plane[]
    const i=3*(j*(C+1)+k)
    const freedom=smoothstep(j/R,0,.16)*smoothstep(pos[i+1],-4,32)
    if(!freedom)continue
-   let x=0,y=0,z=0,total=.16
+   let x=0,y=0,z=0,total=.16,peak=0
    for(let p=0;p<planes.length;p++){
     const {axis,limit}=planes[p]
     const gap=support[p]-projected(best,i,axis)
     if(gap>34)continue
     const w=1-smoothstep(gap,0,34)
+    peak=Math.max(peak,w)
     const shift=w*(limit-support[p])
     x+=axis.x*shift;y+=axis.y*shift;z+=axis.z*shift;total+=w
    }
-   const scale=freedom*.75/total
+   // The normalised average otherwise cancels the falloff when just
+   // one oblique silhouette grazes the occiput. Attenuate weak evidence
+   // near eye level, then restore the full fit over the next 36 mm
+   // towards the crown where several views constrain hair volume.
+   const supportWeight=lerp(peak,1,smoothstep(pos[i+1],32,68))
+   const scale=freedom*.75*supportWeight/total
    x=x*scale+best[i]-pos[i];y=y*scale+best[i+1]-pos[i+1];z=z*scale+best[i+2]-pos[i+2]
    const bound=16/Math.max(16,Math.hypot(x,y,z))
    next[i]=pos[i]+bound*x;next[i+1]=pos[i+1]+bound*y;next[i+2]=pos[i+2]+bound*z
