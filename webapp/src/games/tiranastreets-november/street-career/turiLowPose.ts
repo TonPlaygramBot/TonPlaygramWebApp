@@ -18,7 +18,7 @@ export class TuriLowPose {
   private readonly turn = new Quaternion();
   private readonly rotation = new Quaternion();
   private readonly parent = new Quaternion();
-  private readonly feet = new Map<string, {rotation: Quaternion; height: number}>();
+  private readonly feet = new Map<string, {rotation: Quaternion; height: number; reach: number}>();
   private readonly fitted: boolean;
   private readonly stretch?: {fit: Object3D; scale: Vector3};
 
@@ -33,9 +33,16 @@ export class TuriLowPose {
     const inverse = root.getWorldQuaternion(new Quaternion()).invert();
     for (const side of sides) {
       const foot = bones.get(side+'foot');
+      let reach = 0;
+      if (this.fitted && foot?.parent?.parent) {
+        const knee=foot.parent.getWorldPosition(this.bend);
+        reach=.997*(knee.distanceTo(foot.parent.parent.getWorldPosition(this.hip))+
+          knee.distanceTo(foot.getWorldPosition(this.current)));
+      }
       // Fitted Career templates are grounded at local Y=0 before the mixer
       // runs. The ankle sits at a different height above each model's sole.
       if (foot) this.feet.set(side,{
+        reach,
         rotation: foot.getWorldQuaternion(new Quaternion()).premultiply(inverse),
         height: this.fitted ? root.worldToLocal(foot.getWorldPosition(this.current)).y : .148
       });
@@ -142,6 +149,38 @@ export class TuriLowPose {
         }
       }
       foot.quaternion.copy(knee.getWorldQuaternion(this.parent).invert().multiply(this.rotation));
+    }
+  }
+
+  // Pedal anchors are ankle positions in the tilted cabin. Some fitted
+  // thigh roots are well behind the pelvis and cannot reach a stock driver's
+  // target. Slide back along the footwell instead of lifting a shoe in the air.
+  drive(left: Vector3, right: Vector3) {
+    const {root,bones,stretch} = this;
+    if (stretch) stretch.fit.scale.setScalar(stretch.scale.y);
+    try {
+      const facing=root.getWorldQuaternion(this.rotation);
+      for (const side of sides) {
+        const foot=bones.get(side+'foot'), rest=this.feet.get(side);
+        const knee=foot?.parent, thigh=knee?.parent;
+        if (!foot || !rest || !knee || !thigh) continue;
+        const target=root.worldToLocal(this.target.copy(side==='left' ? left : right));
+        if (stretch) target.sub(stretch.fit.position).divide(stretch.scale)
+          .multiplyScalar(stretch.scale.y).add(stretch.fit.position);
+        const start=root.worldToLocal(thigh.getWorldPosition(this.hip));
+        // The lower links do not change length. Leave slight knee flexion
+        // at full extension rather than solving a singular straight chain.
+        const reach=rest.reach;
+        const span=reach*reach-(target.x-start.x)**2-(target.y-start.y)**2;
+        target.z=Math.min(target.z,start.z+Math.sqrt(Math.max(0,span)));
+        if (solveHumanoidLimb(root,bones,side,root.localToWorld(target),true))
+          foot.quaternion.copy(knee.getWorldQuaternion(this.parent).invert().multiply(facing).multiply(rest.rotation));
+      }
+    } finally {
+      if (stretch) {
+        stretch.fit.scale.copy(stretch.scale);
+        stretch.fit.updateWorldMatrix(false,true);
+      }
     }
   }
 

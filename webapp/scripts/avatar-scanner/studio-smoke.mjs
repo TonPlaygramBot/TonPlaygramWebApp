@@ -1,5 +1,6 @@
 // From the repo root with both npm installs and Chromium available:
 // node webapp/scripts/avatar-scanner/studio-smoke.mjs [front|separate|collage]
+// Set AVATAR_SCAN_GRADIENT=1 for a plain, unevenly lit background.
 // Local component test. Only the bundled, original Turi GLB is used as input.
 import assert from 'node:assert/strict'
 import {writeFile} from 'node:fs/promises'
@@ -51,10 +52,15 @@ try{
   await page.getByLabel('Equal panels').selectOption('row')
   await page.getByLabel('Back of head').selectOption('2')
  }
- await page.evaluate(method=>window.fillPhotos(method),mode)
+ await page.evaluate(([method,sideLight])=>window.fillPhotos(method,sideLight),[mode,process.env.AVATAR_SCAN_GRADIENT==='1'])
  await page.locator('.tpg-studio-primary').first().click()
  console.log('Processing local fixture')
  const map=page.getByLabel('Rotatable 3D head')
+ await page.waitForFunction(()=>{
+  if(document.querySelector('.tpg-studio-result'))return true
+  if(document.querySelector('.tpg-studio-primary:enabled'))
+   throw Error(document.querySelector('.tpg-studio [role=status]')?.textContent||'Scan failed')
+ })
  await map.waitFor()
  assert.equal(await page.locator('.player-preview canvas').count(),0)
  assert.equal(await page.getByLabel('Character body').count(),0)
@@ -110,9 +116,15 @@ try{
   assert.ok(await page.locator('.tpg-studio').evaluate(el=>el.scrollWidth<=el.clientWidth))
  }
  await ready()
- console.log('Fit',await page.locator('.tpg-studio-fit').innerText())
+ const report=await page.locator('.tpg-studio-fit').innerText()
+ console.log('Fit',report)
  assert.equal(await page.getByRole('combobox',{name:'Hair'}).inputValue(),'photo')
- assert.match(await page.locator('.tpg-studio-fit').innerText(),mode==='front'?/Front sampled/:/Back sampled/)
+ assert.match(report,mode==='front'?/Front sampled/:/Back sampled/)
+ if(mode!=='front'&&process.env.AVATAR_SCAN_GRADIENT==='1'){
+  assert.match(report,/Contours · 4 views/)
+  assert.match(report,/Ears · Both sampled/)
+  assert.match(report,/Neck texture · 4 views/)
+ }
  await page.locator('.tpg-studio-angles button').nth(1).click()
  assert.ok(await page.getByLabel('Close enlarged view').isVisible())
  if(mode==='separate'){

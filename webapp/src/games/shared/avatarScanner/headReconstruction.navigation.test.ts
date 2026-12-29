@@ -66,6 +66,30 @@ function upperBody(head:number,neck:number,inner:number,outer:number,scale=1,cov
  return {...front,image:image as unknown as HTMLCanvasElement,camera:{yaw:0,pitch:0,roll:0}}
 }
 
+test('a softly lit wall keeps the measured jaw and neck from both directions',()=>{
+ const scan=(direction:number)=>{
+  const front=upperBody(200,152,146,164)
+  const image=front.image as unknown as Canvas
+  const color=image.color
+  image.color=(x,y)=>{
+   const rgba=color(x,y)
+   if(rgba[0]!==12)return rgba
+   const v=180+direction*(x-250)*.22-(y-250)*.06
+   return [v,v+3,v+5,255]
+  }
+  const frames=new Map()
+  const fit=scanOutline(front,skin,undefined,undefined,frames)
+  const frame=frames.get(front.image)!
+  expect(frame.span(248,254)).toEqual({l:173,r:323,width:150})
+  expect(frame.sample(38,254)).toBeUndefined()
+  expect(frame.sample(448,254)).toBeUndefined()
+  expect(fit.bodyMatch).toEqual({id:'turi',shoulders:true})
+  expect(fit.neck).toBeDefined()
+  return fit.neck
+ }
+ expect(scan(1)).toEqual(scan(-1))
+})
+
 test('photo suggestions use the real shoulder flare and unclamped neck across framing scales',()=>{
  for(const scale of [.7,1,2]){
   const samples=[

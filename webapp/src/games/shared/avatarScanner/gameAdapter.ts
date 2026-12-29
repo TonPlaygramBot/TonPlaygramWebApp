@@ -33,12 +33,14 @@ type HeadProfile = {
 // centre depth, two radii and front drop. The last two values blend the
 // neck and head joints, leaving the remainder on the upper chest. Turi’s
 // high collar follows the head earlier than the two lower shirt openings.
+// The second ring spreads the idle head turn across both adjacent strips.
+// The next strip is only 9 mm high on Turi, versus 25 mm on Classic.
 const profiles: Record<string, HeadProfile> = {
   turi: {
     bones: 66, joint: 5, pivot: [.00342, 1.48885, -.03815], eyeHeight: 1.59785,
     parts: [['Turi multi-view head', 130154, 288306]],
     collar: [
-      [1450, -40, 66, 64, 11, 0, 0], [1474, -38, 81, 77, 14, .25, .55],
+      [1450, -40, 66, 64, 11, 0, 0], [1474, -38, 81, 77, 14, .38, .58],
       [1483, -37, 75, 71, 13, .16, .82], [1505, -34, 61, 62, 9, .06, .94],
       [1534, -30, 55, 57, 5, 0, 1], [1560, -25, 45, 49, 0, 0, 1]
     ]
@@ -59,7 +61,7 @@ const profiles: Record<string, HeadProfile> = {
     parts: [['Turi multi-view head', 45062, 211146], ['Turi fine beard strands', 12588, 25176]],
     // The broad jacket meets the neck on a diagonal, higher at the nape.
     collar: [
-      [1450, -35, 62, 56, 20, 0, 0], [1472, -35, 64, 55, 23, .25, .56],
+      [1450, -35, 62, 56, 20, 0, 0], [1472, -35, 64, 55, 23, .25, .35],
       [1497, -35, 80, 68, 34, .04, .79], [1512, -33, 68, 63, 23, .03, .94],
       [1530, -30, 55, 56, 9, 0, 1], [1560, -25, 45, 49, 0, 0, 1]
     ]

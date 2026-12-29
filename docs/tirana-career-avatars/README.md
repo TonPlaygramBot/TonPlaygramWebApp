@@ -1,5 +1,54 @@
 # Tirana 27 · Career and Avatar Studio
 
+## Side light, ear depth and grounded drivers
+
+| Left input angle | Right input angle | Nape |
+| --- | --- | --- |
+| ![Left 35 degree inspection](side-light-left.webp) | ![Right 32 degree inspection](side-light-right.webp) | ![Back inspection](side-light-back.webp) |
+
+These are local Avatar Studio captures in Chromium with a 360 × 800 viewport.
+The fixture renders four portraits of the bundled Turi GLB against the same
+unevenly lit wall. The previous rear fit rejected the input. The revised scan
+found four contours, both ears, the crown and neck texture from all four views.
+The light estimate is for masking only. The original skin colours are sampled
+from the input. The fit needs a plain background with visible margins.
+Hair covering an ear or missing views still limit the result.
+
+For a saved avatar, repeat the scan to get the new ear geometry. The joint
+weights on the neck are applied when the personal head is mounted on a body.
+No canonical head or saved photo is rewritten.
+
+Local measurements used the same inputs before and after each change.
+
+| Check | Before | After |
+| --- | ---: | ---: |
+| Mean ear outline error, left view | 0.638 px | 0.288 px |
+| Mean ear outline error, right view | 1.591 px | 0.480 px |
+| Minimum retained neck triangle area, Turi body | 8.43% | 23.20% |
+| Minimum retained neck triangle area, Classic body | 2.98% | 25.79% |
+| Mean absolute shoe height error, fitted drivers | 29.2 mm | 9.0 mm |
+| Largest shoe height error | 165.2 mm | 35.7 mm |
+
+* Ear error measures the projected rim of the closed mesh at 48 and 47
+  matched rows of the original, evenly lit views. It measures agreement
+  with those inputs. Real-face accuracy requires independent photographs.
+  The test head stayed at 16,756 vertices and 32,968 triangles.
+* The collar check sampled 120 phases each of Idle, Walk and Run on three
+  GLB bodies. Triangle samples below 22% of rest area fell from 1,106 to zero.
+  RPM kept its existing weights.
+* The driving check used 21 fitted rigs, four cabin layouts, three steering
+  angles and both feet. It measures the distance to the ankle anchor height
+  after allowing for each shoe's sole. These are proxy targets. Shorter legs
+  can rest behind the target along the floor instead of stretching. The
+  largest setback was 28.5 cm on the right in the Golf GTI for venue-guest-16.
+
+Run from the repository root with Chromium and both npm installs available.
+
+```sh
+AVATAR_SCAN_GRADIENT=1 CHROMIUM_PATH=/usr/bin/chromium node webapp/scripts/avatar-scanner/studio-smoke.mjs separate
+npm --prefix webapp run test:navigation -- shared/avatarScanner careerCast.navigation personalCareerAvatar --maxWorkers=1
+```
+
 ## Profile fit and replacement of City Operator
 
 | Local Chromium WebGL inspection | Previous | Revised |

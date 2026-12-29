@@ -328,6 +328,13 @@ it('seats the Career cast on the moving Lana hull and follows both sides of the 
     const player={x:12,z:-9,speed:0,health:100,lastDamage:-100,weapon:'',nextShot:0} as Player;
     const body=createBody(),rig=new FirstPersonBody(new T.Scene()),bones=humanoidBones(group);
     const at=(name:string)=>bones.get(name)!.getWorldPosition(new T.Vector3());
+    const fitted=!!group.userData.careerCharacter;
+    const sole=fitted ? careerSoleHeights(group) : undefined;
+    const shoes=new Map<string,{height:number;toe:T.Vector3}>();
+    if(sole)for(const side of ['left','right'] as const){
+      const ankle=at(side+'foot');
+      shoes.set(side,{height:ankle.y-sole(side),toe:at(side+'toebase').sub(ankle).normalize()});
+    }
     const surface={left:handSurface(group,bones.get('lefthand')!),right:handSurface(group,bones.get('righthand')!)};
     const contact=(side:'left'|'right',target:T.Vector3)=>{
       expect(humanoidPalmPoint(bones,side).distanceTo(target),character.label).toBeLessThan(.002);
@@ -362,17 +369,44 @@ it('seats the Career cast on the moving Lana hull and follows both sides of the 
       }
       player.weapon='';
       body.interaction='driving';
-      for(const steering of [-1,0,.65,1]){
-        const car={x:player.x,z:player.z,model:'city-car',heading:steering+1.4,steering} as Car;
-        const before=structuredClone({player,body,car});
-        rig.update(actor,player,body,7+steering,1/60,car,steering>0);
-        group.updateMatrixWorld(true);
-        expect({player,body,car}).toEqual(before);
-        const {seat}=vehicleAnchors(car);
-        expect(at('hips').distanceTo(new T.Vector3().copy(carPoint(car,{...seat,z:seat.z-.035})))).toBeLessThan(.001);
-        const rim=steeringWheelContacts(car);
-        for(const side of ['left','right'] as const)contact(side,new T.Vector3().copy(rim[side]));
+      for(const vehicle of fitted ? ['city-car','golf-gti','benz','tirana-bus'] : ['city-car']){
+        const planted=new Map<string,T.Vector3>();
+        for(const steering of [-1,0,.65,1]){
+          const car={x:player.x,z:player.z,model:vehicle==='tirana-bus'?vehicle:'city-car',
+            collectionVehicle:['golf-gti','benz'].includes(vehicle)?vehicle:undefined,heading:steering+1.4,steering} as Car;
+          const before=structuredClone({player,body,car});
+          rig.update(actor,player,body,7+steering,1/60,car,steering>0);
+          group.updateMatrixWorld(true);
+          expect({player,body,car}).toEqual(before);
+          const {seat,leftPedal,rightPedal}=vehicleAnchors(car);
+          expect(at('hips').distanceTo(new T.Vector3().copy(carPoint(car,{...seat,z:seat.z-.035})))).toBeLessThan(.001);
+          const rim=steeringWheelContacts(car);
+          for(const side of ['left','right'] as const){
+            const label=character.label+' '+vehicle+' '+side;
+            contact(side,new T.Vector3().copy(rim[side]));
+            if(!sole)continue;
+            const rest=shoes.get(side)!,ankle=at(side+'foot');
+            const pedal=carPoint(car,side==='left'?leftPedal:rightPedal);
+            // These are ankle targets, not modelled pedals. A short leg may
+            // rest farther back, but never lift or slide while steering.
+            expect(Math.abs(sole(side)+rest.height-pedal.y),label).toBeLessThan(.04);
+            const inverse=group.quaternion.clone().invert();
+            const toe=at(side+'toebase').sub(ankle).applyQuaternion(inverse);
+            expect(toe.angleTo(rest.toe),label).toBeLessThan(.001);
+            const offset=ankle.sub(pedal).applyQuaternion(inverse);
+            expect(Math.hypot(offset.x,offset.y),label).toBeLessThan(.001);
+            expect(offset.z,label).toBeLessThan(.001);
+            expect(offset.z,label).toBeGreaterThan(-.29);
+            if(planted.has(side))expect(offset.distanceTo(planted.get(side)!),label).toBeLessThan(.001);
+            else planted.set(side,offset);
+          }
+        }
       }
+      body.interaction='free';
+      body.grounded=true;
+      for(let i=0;i<18;i++)rig.update(actor,player,body,9+i/60,1/60,undefined,false);
+      group.updateMatrixWorld(true);
+      if(sole)expect(Math.abs(Math.min(sole('left'),sole('right'))-body.y),character.label).toBeLessThan(.006);
     } finally {rig.dispose();actor.mixer.stopAllAction();}
   }
 },60000);

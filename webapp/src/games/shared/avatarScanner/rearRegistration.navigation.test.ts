@@ -34,6 +34,31 @@ test('black hair survives a transparent border and the wall never enters the fie
  expect(cutout.field.some((c,i)=>i%4===1&&c===255)).toBe(false)
 })
 
+test('side lighting does not change the registered head or add wall pixels to the nape',()=>{
+ const original=fitRear(back(195,25))
+ for(const direction of [-1,1]){
+  const frame=back(195,25) as unknown as Canvas
+  for(let y=0;y<frame.height;y++)for(let x=0;x<frame.width;x++){
+   const i=(frame.width*y+x)*4
+   if(frame.data[i+1]!==255)continue
+   const level=177+direction*119*(x/frame.width-.5)+16*y/frame.height
+   frame.data.set([level,level-5,level-2],i)
+  }
+  const lit=fitRear(frame as unknown as HTMLCanvasElement)
+  expect(lit.registration).toEqual(original.registration)
+  expect(lit.field.every((v,i)=>v===original.field[i])).toBe(true)
+ }
+})
+
+test('an abrupt two-colour backdrop is not a light gradient',()=>{
+ const frame=back(195,25) as unknown as Canvas
+ for(let i=0;i<frame.width*frame.height;i++){
+  if(frame.data[i*4+1]===255&&i%frame.width>=frame.width/2)
+   frame.data.set([238,185,202,255],4*i)
+ }
+ expect(()=>fitRear(frame as unknown as HTMLCanvasElement)).toThrow(/back of your head/)
+})
+
 test('rear registration follows a shifted crown and preserves scale across different crops',()=>{
  const original=fitRear(back(192,19)).registration!
  const shifted=fitRear(back(228,46,364,432)).registration!

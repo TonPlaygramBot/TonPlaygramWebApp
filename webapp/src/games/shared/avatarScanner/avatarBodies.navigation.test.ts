@@ -9,6 +9,7 @@ import 'fake-indexeddb/auto'
 import { AVATAR_BODIES, avatarBody } from './bodies'
 import { attachAvatarHead, previewNeck } from './gameAdapter'
 import { avatarScope, readAvatar, removeAvatarHead, saveAvatarHead } from './storage'
+import { careerMotionClips } from '../../tiranastreets-november/street-career/careerMotionClips'
 import { normalizePlayableHuman } from '../../tiranastreets-november/street-career/humanoidRig.mjs'
 
 beforeEach(() => {
@@ -191,6 +192,36 @@ function verifyNeckAnchors(actor: T.Object3D, group: T.Group, hidden: T.Object3D
   actor.updateMatrixWorld(true)
 }
 
+// End rings can still track their bones exactly while a strip between them
+// folds flat. Compare every deformed triangle with its own bind-space area.
+function verifyNeckDeformation(actor: T.Object3D, join: T.SkinnedMesh, clips: T.AnimationClip[]) {
+  const { index, attributes } = join.geometry
+  if (!index || !index.count || !clips.length) throw new Error('Missing neck faces or motion clips')
+  const rest = Array.from({length:attributes.position.count}, (_, i) =>
+    new T.Vector3().fromBufferAttribute(attributes.position, i))
+  const posed = rest.map(() => new T.Vector3())
+  const triangle = new T.Triangle()
+  const area = (points:T.Vector3[], i:number) =>
+    triangle.set(points[index.getX(i)], points[index.getX(i+1)], points[index.getX(i+2)]).getArea()
+  const mixer = new T.AnimationMixer(actor)
+  let minRatio = Infinity
+  for (const clip of clips) {
+    const action = mixer.clipAction(clip).play()
+    // Include the deepest collar bends measured in 120 samples of Idle.
+    for (const phase of [0, 26/120, 32/120, .5, 65/120, .75]) {
+      mixer.setTime(clip.duration * phase)
+      actor.updateMatrixWorld(true)
+      posed.forEach((v, i) => join.getVertexPosition(i, v))
+      for (let i=0; i<index.count; i+=3) {
+        minRatio = Math.min(minRatio, area(posed,i) / area(rest,i))
+      }
+    }
+    action.stop()
+  }
+  mixer.uncacheRoot(actor)
+  expect(minRatio).toBeGreaterThan(.2)
+}
+
 for (const body of AVATAR_BODIES) test(body.label + ' replaces only its own face parts and follows the joint', async () => {
   const file = readFileSync(new URL('../../../../public' + body.url, import.meta.url))
   expect(file.length).toBe(body.size)
@@ -266,6 +297,8 @@ for (const body of AVATAR_BODIES) test(body.label + ' replaces only its own face
     for(let i=24;i<p.count-48;i+=48)expect(p.getY(i+48)).toBeGreaterThan(p.getY(i))
   }else expect(Math.abs(napeAt(p,-.070) + .076)).toBeLessThan(.004)
   verifyNeckAnchors(actor, fitted.group, hidden.map(([part]) => part))
+  verifyNeckDeformation(actor, fitted.group.getObjectByName('NeckJoin') as T.SkinnedMesh,
+    animations.length ? animations : careerMotionClips(template))
   fitted.detach()
   expect(fitted.group.getObjectByName('NeckJoin')).toBeUndefined()
   mm.userData.neckFit = {width: NaN, rgb: [[300,0,0]], rear: true}

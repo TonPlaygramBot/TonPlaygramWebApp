@@ -10,8 +10,8 @@ createRoot(document.body.appendChild(document.createElement('div'))).render(
  <AvatarStudio accountId="studio-fixture" onClose={()=>{}}/>
 )
 
-async function fillPhotos(mode:string){
- const renderer=new T.WebGLRenderer({preserveDrawingBuffer:true,antialias:true})
+async function fillPhotos(mode:string,sideLight=false){
+ const renderer=new T.WebGLRenderer({preserveDrawingBuffer:true,antialias:true,alpha:sideLight})
  const loader=new HumanModelLoader()
  try{
   renderer.setSize(520,580)
@@ -19,7 +19,7 @@ async function fillPhotos(mode:string){
   loader.configure(renderer)
   const {scene:actor}=await loader.loadAsync(CAREER_TURI.url)
   const scene=new T.Scene(),camera=new T.OrthographicCamera(-.163,.163,.18,-.18,.02,5)
-  scene.background=new T.Color(0xced0cc)
+  if(!sideLight)scene.background=new T.Color(0xced0cc)
   const key=new T.DirectionalLight(0xffefe2,2)
   scene.add(actor,new T.HemisphereLight(0xffffff,0xdccaba,2.1),key)
   actor.updateMatrixWorld(true)
@@ -40,7 +40,15 @@ async function fillPhotos(mode:string){
    camera.lookAt(center)
    key.position.set(camera.position.x*3,2,camera.position.z*3)
    renderer.render(scene,camera)
-   canvas.getContext('2d')!.drawImage(renderer.domElement,row?520*i:0,0)
+   const ctx=canvas.getContext('2d')!,x=row?520*i:0
+   if(sideLight){
+    const wall=ctx.createLinearGradient(x,0,x+520,80)
+    wall.addColorStop(0,'#8a8e93')
+    wall.addColorStop(1,'#fafaf9')
+    ctx.fillStyle=wall
+    ctx.fillRect(x,0,520,580)
+   }
+   ctx.drawImage(renderer.domElement,x,0)
    if(row&&i<3)continue
    const photo=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('Empty capture'))))
    const transfer=new DataTransfer(),input=inputs[row?0:i]
