@@ -1,5 +1,6 @@
 import { maskHead } from './firstPersonShadow';
 export { maskHead };
+import {lanaCraftMotion,LANA_CRAFT_DRAFT} from '../lanaWatercraftLayout.mjs';
 import {LANA_SKI_Y,type LanaCraft} from './lanaJetSki.mjs';
 import {pocketWeapon,isPocketWeapon} from '../PocketWeapons';
 import { weaponPose, weaponAnchors, weaponHandFrame } from './weaponPose.mjs';
@@ -117,6 +118,7 @@ export class FirstPersonBody {
   private turiJump?: TuriJumpPresentation;
   private turiJumpLoading = false;
   private turiJumpFeet = new Map<string,T.Vector3>();
+  private readonly riderFeet = new Map<string,T.Quaternion>();
   private legTarget = new T.Quaternion();
   private legEuler = new T.Euler();
   private previousYaw?: number;
@@ -200,9 +202,11 @@ export class FirstPersonBody {
     this.stance=useTuriRig ? new TuriStance(actor.group,this.bones) : undefined;
     this.turiVault=useTuriRig ? new TuriVaultPresentation(actor.group,this.bones) : undefined;
     this.turiJumpFeet=new Map();
+    this.riderFeet.clear();
     if(this.turiLookImpact)for(const side of ['left','right'] as const){
       calibrateHumanoidFist(this.bones,side);
       const foot=this.bones.get(side+'foot');
+      if(foot)this.riderFeet.set(side,actor.group.getWorldQuaternion(new T.Quaternion()).invert().multiply(foot.getWorldQuaternion(q)));
       if(foot)this.turiJumpFeet.set(side,actor.group.worldToLocal(foot.getWorldPosition(new T.Vector3())));
     }
     this.hasLocomotion = Object.values(actor.clips || {Walk:actor.walk, Run:actor.run})
@@ -246,6 +250,41 @@ export class FirstPersonBody {
       }));
       if (joints.has('leftarm') && joints.has('rightarm')) this.freeArmClips.add(action);
     }
+  }
+  // Some Career skeletons have their hips up to 20 cm ahead of or behind
+  // their shoulders. Pivot the rider on the seat until both palms can reach,
+  // without lengthening a limb or changing a vehicle or camera socket.
+  private seatRider(root:T.Group,seat:T.Vector3,left:T.Vector3,right:T.Vector3,minPitch:number) {
+    const hips=this.bones.get('hips');
+    if(!hips)return;
+    const local=(bone:T.Bone,out:T.Vector3)=>root.worldToLocal(bone.getWorldPosition(out));
+    const pivot=local(hips,this.carryPalm);
+    let lean=minPitch;
+    for(const side of ['left','right'] as const){
+      const arm=this.bones.get(side+'arm'),forearm=this.bones.get(side+'forearm'),hand=this.bones.get(side+'hand');
+      if(!arm || !forearm || !hand)continue;
+      const upper=local(arm,this.shoulderLine),elbow=local(forearm,this.contactPalm),wrist=local(hand,this.contactScratch);
+      const palm=root.worldToLocal(humanoidPalmPoint(this.bones,side,this.supportInward));
+      const length=upper.distanceTo(elbow)+elbow.distanceTo(wrist)+wrist.distanceTo(palm)-.012;
+      // The shoulder traces a circle in the rider's vertical plane. Keep
+      // enough slack to bend the elbow as the lower hand follows the rim.
+      const start=upper.sub(pivot);
+      const goal=elbow.copy(side==='left'?left:right).sub(seat).applyQuaternion(q.copy(root.quaternion).invert());
+      const a=Math.hypot(start.y,start.z),b=Math.hypot(goal.y,goal.z);
+      if(a*b<1e-5)continue;
+      const cosine=(a*a+b*b+(goal.x-start.x)**2-length*length)/(2*a*b);
+      const angle=Math.atan2(goal.z,goal.y)-Math.atan2(start.z,start.y);
+      lean=Math.max(lean,angle-Math.acos(T.MathUtils.clamp(cosine,-1,1)));
+    }
+    lean=Math.min(lean,1);
+    root.position.copy(seat).sub(pivot.applyQuaternion(root.quaternion));
+    const pitch=(part:T.Bone|undefined,angle:number)=>{
+      if(!part?.parent)return;
+      const axis=v.set(1,0,0).applyQuaternion(root.quaternion).applyQuaternion(part.parent.getWorldQuaternion(q).invert()).normalize();
+      part.quaternion.premultiply(q.setFromAxisAngle(axis,angle));
+    };
+    pitch(hips,lean);
+    pitch(this.bones.get('neck'),-lean*.86);
   }
   private loadWeapon(id: string, model: string, priority=false) {
     if(isPocketWeapon(id)){if(!this.models.has(id))this.models.set(id,pocketWeapon(id));return Promise.resolve();}
@@ -587,11 +626,14 @@ export class FirstPersonBody {
     else if(traversal&&crouch&&b.grounded&&travelSpeed<.22)
       applyRoyaleTraversalAccent(root,this.bones,'crouch',royaleCrouchPhase(time),crouchBlend);
 
-    if(craft){
-      set('leftupleg',-.83,0,.22);set('rightupleg',-.83,0,-.22);
-      set('leftleg',1.2);set('rightleg',1.2);
-      set('spine',-.17);set('spine1',-.09);
-      this.weapon.visible=false;
+    const rider=!royale && !!this.turiLookImpact && !!(craft||car);
+    if(rider) {
+      // Support the upper body on the controls instead of inheriting the
+      // looking-around twist and arm swing from the current walking clip.
+      for(const part of ['hips','spine','spine1','spine2','neck','leftshoulder','rightshoulder']){
+        const bone=this.bones.get(part);
+        if(bone)bone.quaternion.copy(this.rests.get(bone)!);
+      }
     }
     if(glide){
       const ease=T.MathUtils.clamp(this.airBlend,.35,1);
@@ -661,7 +703,7 @@ export class FirstPersonBody {
     const pocketThrow = isPocketWeapon(p.weapon) && config?.category === 'throwable';
     const meleeProp = armed && config?.category === 'melee';
     const fitHands = armed && !!config && config.category !== 'drone' && config.category !== 'explosive' && config.category !== 'equipment';
-    const viewBlend=firstPerson&&!car&&!glide&&armed&&['sidearm','rifle','shotgun','smg','marksman','launcher'].includes(config?.category??'')
+    const viewBlend=firstPerson&&!car&&!craft&&!glide&&armed&&['sidearm','rifle','shotgun','smg','marksman','launcher'].includes(config?.category??'')
       ? royaleHeldMotion(p.weapon,this.heldAim,b.aim,reload?phase:undefined,dt,this.heldViewId!==p.weapon)
       : undefined;
     this.heldViewId=viewBlend?p.weapon:undefined;
@@ -739,15 +781,16 @@ export class FirstPersonBody {
       root.lookAt(seat.x+forward.x,seat.y+forward.y,seat.z+forward.z);
       // Seat the actual pelvis, then solve the authored leg lengths into the
       // footwell. Local Euler bends differ across the supplied player rigs.
-      if(hips){root.updateWorldMatrix(true,true);root.position.sub(hips.getWorldPosition(new T.Vector3()).sub(new T.Vector3(seat.x,seat.y,seat.z)));}
+      const contact=steeringWheelContacts(car);
+      left.set(contact.left.x,contact.left.y,contact.left.z);
+      r.set(contact.right.x,contact.right.y,contact.right.z);
+      if(rider)this.seatRider(root,new T.Vector3(seat.x,seat.y,seat.z),left,r,.08);
+      else if(hips){root.updateWorldMatrix(true,true);root.position.sub(hips.getWorldPosition(new T.Vector3()).sub(new T.Vector3(seat.x,seat.y,seat.z)));}
       for(const side of ['left','right'] as const){
         set(side+'upleg',0);set(side+'leg',0);set(side+'foot',0);
         const pedal=carPoint(car,side==='left'?anchors.leftPedal:anchors.rightPedal);
         armPose(root,this.bones,side,new T.Vector3(pedal.x,pedal.y,pedal.z),true);
       }
-      const contact=steeringWheelContacts(car);
-      left.set(contact.left.x,contact.left.y,contact.left.z);
-      r.set(contact.right.x,contact.right.y,contact.right.z);
     } else root.up.set(0,1,0);
     const weaponRotation = new T.Quaternion().setFromEuler(new T.Euler(
       -pose.pitch + (carry?.tilt ?? (reload?swing*.6:0)) + (meleeProp ? (a?.kind === 'punch' ? -.75 * swing : .2) : 0),
@@ -819,7 +862,7 @@ export class FirstPersonBody {
     // With hands free, the supplied idle/walk/run clips already have a natural
     // arm swing. Do not force their wrists into a fixed camera-space stance,
     // which crosses them into the torso while the body turns toward travel.
-    const freeArms = !march && !glide && !p.weapon && !car && !b.guard && !a && (!p.arrest || p.arrest.phase === 'pursuit') && !b.crouched;
+    const freeArms = !craft && !march && !glide && !p.weapon && !car && !b.guard && !a && (!p.arrest || p.arrest.phase === 'pursuit') && !b.crouched;
     const authoredArms = freeArms && !!this.activeMotion && this.freeArmClips.has(this.activeMotion);
     if (freeArms && !authoredArms) {
       // For a static skin, use the avatar's body-facing basis, independently
@@ -860,19 +903,23 @@ export class FirstPersonBody {
       weaponOrigin.copy(r);
     }
     if(craft){
-      // Position the actual rig pelvis on the shared GLB's saddle. Source
-      // anchors come from the hull/seat/grip POSITION accessors, not guessed hand heights.
-      const bob=Math.sin(time*1.12+craft.dock.index*2.1)*.055;
-      const mount=(lateral:number,height:number,ahead:number)=>new T.Vector3(craft.x,LANA_SKI_Y+bob+height,craft.z)
-        .addScaledVector(right,lateral).addScaledVector(new T.Vector3(forward.x,0,forward.z),ahead);
-      const seat=mount(0,.565,-.39);
-      root.position.copy(seat);root.lookAt(seat.clone().add(new T.Vector3(forward.x,0,forward.z)));
-      root.rotateZ(craft.roll*.76);
-      if(hips){root.updateWorldMatrix(true,true);root.position.sub(hips.getWorldPosition(new T.Vector3()).sub(seat));}
-      armPose(root,this.bones,'left',mount(-.42,.185,-.29),true);
-      armPose(root,this.bones,'right',mount(.42,.185,-.29),true);
-      left=mount(-.35,.764,.402);
-      r=mount(.35,.764,.402);
+      // The GLB origin is level with the keel, its nose points along +Z.
+      // Grip centres and mat height come from the rotated mesh bounds.
+      const {bob,pitch,roll}=lanaCraftMotion(time,craft.dock.index,craft);
+      const hull=new T.Vector3(craft.x,LANA_SKI_Y-LANA_CRAFT_DRAFT+bob,craft.z);
+      root.quaternion.setFromEuler(this.legEuler.set(pitch,craft.heading+Math.PI,roll,'YXZ'));
+      const mount=(x:number,y:number,z:number)=>new T.Vector3(x,y,z).applyQuaternion(root.quaternion).add(hull);
+      left=mount(.349,1.0335,.402);
+      r=mount(-.349,1.0335,.402);
+      this.seatRider(root,mount(0,.92,-.21),left,r,.36+Math.abs(craft.speed)*.008);
+      for(const side of ['left','right'] as const){
+        const foot=this.bones.get(side+'foot'),rest=this.riderFeet.get(side);
+        const height=this.turiJumpFeet.get(side)?.y??.1;
+        set(side+'upleg',0);set(side+'leg',0);set(side+'foot',0);
+        armPose(root,this.bones,side,mount(side==='left'?.42:-.42,.4585+height,-.29),true);
+        if(foot?.parent && rest)
+          foot.quaternion.copy(foot.parent.getWorldQuaternion(q).invert().multiply(root.quaternion).multiply(rest));
+      }
     }
 
     if(glide){
@@ -929,9 +976,16 @@ export class FirstPersonBody {
         const inward=new T.Vector3(side==='left'?1:-1,0,0).applyAxisAngle(new T.Vector3(STEERING_WHEEL_AXIS.x,STEERING_WHEEL_AXIS.y,STEERING_WHEEL_AXIS.z),steeringWheelAngle(car));
         const normalPoint=carPoint(car,{x:inward.x,y:inward.y,z:inward.z});
         const normal=new T.Vector3(normalPoint.x-origin.x,normalPoint.y-origin.y,normalPoint.z-origin.z);
+        const shoulder=rider && this.bones.get(side+'arm');
+        if(shoulder)along.subVectors(target,shoulder.getWorldPosition(this.contactScratch));
         solved=solveHumanoidGrip(root,this.bones,side,target,along,normal,.9);
       }else if(craft){
-        solved=solveHumanoidGrip(root,this.bones,side,target,new T.Vector3(forward.x,0,forward.z),new T.Vector3(side==='left'?1:-1,0,0).applyAxisAngle(new T.Vector3(0,1,0),b.yaw),.75);
+        const shoulder=this.bones.get(side+'arm');
+        if(shoulder){
+          const along=this.contactScratch.subVectors(target,shoulder.getWorldPosition(this.shoulderLine));
+          const normal=this.supportInward.set(0,-1,0).applyQuaternion(root.quaternion);
+          solved=solveHumanoidGrip(root,this.bones,side,target,along,normal,.8);
+        }
       }else if(glide){
         solved=solveHumanoidGrip(root,this.bones,side,target,new T.Vector3(0,1,0),
           new T.Vector3(-Math.sin(b.yaw),0,-Math.cos(b.yaw)),.90);
@@ -989,7 +1043,7 @@ export class FirstPersonBody {
     const falling=march && march.fall>0 && !firstPerson && b.grounded;
     if (falling) replayImpactAge=Math.max(0,Math.min(1.3-march.fall, march.fall*.75));
     this.turiLookImpact?.update({
-      enabled: !firstPerson && !car && !p.aircraftId && p.health > 0 && !down && !seated &&
+      enabled: !firstPerson && !car && !craft && !p.aircraftId && p.health > 0 && !down && !seated &&
         !b.aim && (!a || (unarmed && a.kind === 'punch')) && !b.guard &&
         b.grounded && b.interaction === 'free' && (!p.arrest || p.arrest.phase === 'pursuit'),
       glanceOnly: !unarmed,
@@ -1035,20 +1089,17 @@ export class FirstPersonBody {
     }
     this.lowPose?.relax(onGround && !firstPerson && !royale && unarmed && !a && !b.guard &&
       !b.aim && !p.arrest && replayImpactAge===undefined, !!b.resting, b.y, dt, moving || !crouch);
-    if (config) void this.loadWeapon(p.weapon, config.model,true);
+    if (config && !craft) void this.loadWeapon(p.weapon, config.model,true);
     const current = display ?? this.models.get(p.weapon);
     if (this.mounted!==current) {
       this.mounted?.removeFromParent();
       this.mounted=current;
       if (current) this.weapon.add(current);
     }
-    this.weapon.visible =
-      armed && !car && this.models.has(p.weapon) && p.health > 0;
+    this.weapon.visible = !car && !craft && p.health > 0 &&
+      (isPocketWeapon(p.weapon) ? pocketThrow : armed && this.models.has(p.weapon));
     this.weapon.position.copy(weaponOrigin);
     this.weapon.quaternion.copy(weaponRotation);
-    if(isPocketWeapon(p.weapon)){
-      this.weapon.visible=pocketThrow&&!car&&p.health>0;
-    }
     this.muzzle.position.set(
       pose.anchors.muzzle.x,
       pose.anchors.muzzle.y,

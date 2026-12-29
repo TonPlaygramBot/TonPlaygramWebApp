@@ -227,7 +227,6 @@ export function reconstruct(pictures:Photo[],progress:(value:string)=>void=()=>{
    s.scan.rear=true
   }
   progress('Checking the hairline and neck…')
-  s.ears=scanEars(front,s.skin,triple)
   const frames=new Map<HTMLCanvasElement,Outline>()
   Object.assign(s,scanOutline(front,s.skin,rear,triple,frames,s.rear?.registration))
   if(triple){
@@ -238,10 +237,10 @@ export function reconstruct(pictures:Photo[],progress:(value:string)=>void=()=>{
    s.scan.blend=blend
   }
   const fitOutline=s.crown||s.rear||s.neck
+  const calibrated:Calibrated[]=[]
   if(fitOutline||triple){
    if(fitOutline)progress('Mapping the shape and texture of your head…')
    const views=triple?[front,triple.left,triple.right]:[front]
-   const calibrated:Calibrated[]=[]
    let reference=front.camera
    for(const view of views){
     // Refit to the assembled face. Even without a usable hair silhouette,
@@ -256,8 +255,9 @@ export function reconstruct(pictures:Photo[],progress:(value:string)=>void=()=>{
      rotations[view===triple.left?'Left':'Right']=profileRotation(pose,reference,view.camera,front.camera)
     }
    }
-   if(fitOutline)s.shell=mapHead(s,calibrated,frames,rear)
   }
+  s.ears=scanEars(front,s.skin,triple,calibrated)
+  if(fitOutline)s.shell=mapHead(s,calibrated,frames,rear)
   return s
  }catch(error){s.face.dispose();throw error}
 }

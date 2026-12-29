@@ -5,8 +5,9 @@ import soleSamples from './data/careerSoles.json';
 import type {CareerCharacter} from './careerCast';
 
 // Signed tenths of a millimetre from the lowest skinned shoe vertices at
-// and between Turi keys. Measured offline by scripts/sample-career-soles.mjs.
-type SoleCurve = {sha256:string; height:number; offsets:Record<string,number[]>};
+// and between Turi keys. Each sample lasts 1/rate of a source frame.
+// Measured offline by scripts/sample-career-soles.mjs.
+type SoleCurve = {sha256:string; height:number; offsets:Record<string,{rates:number[]; values:number[]}>};
 const curves:Record<string,SoleCurve>=soleSamples;
 
 // Bind the three in-place Turi cycles once at character load. The fitted rig
@@ -46,7 +47,10 @@ export function careerMotionClips(root:T.Group,character?:CareerCharacter) {
   const up=new T.Vector3(),direction=new T.Vector3(),q=new T.Quaternion();
   return reference.clips.map(({name,duration,frames})=>{
     const idle=name==='Idle';
-    const support=offsets?.[name];
+    const samples=offsets?.[name];
+    // A newly sampled source cycle may have a different frame count.
+    const support=samples && samples.rates?.length===samples.values.length &&
+      samples.rates.reduce((total,rate)=>total+1/rate,0)===frames.length ? samples : undefined;
     const rotations=targets.map(()=>[] as number[]);
     const times:number[]=[],heights:number[]=[];
     for(let frame=0;frame<=frames.length;frame++){
@@ -80,20 +84,21 @@ export function careerMotionClips(root:T.Group,character?:CareerCharacter) {
     }
     for(const {joint,rest} of targets)joint.quaternion.copy(rest);
     root.updateMatrixWorld(true);
-    // Interpolating joint rotations between keys swings the sole in an arc.
-    // Use a denser translation track for the faster cycles without resampling
-    // any rotations or doing skinning work on the phone.
-    const curve=support?.length && support.length%frames.length===0 ? support : undefined;
-    const steps=curve?.length ?? frames.length;
+    // The lowest point changes quickly when support switches feet. Only
+    // the hip translation needs extra keys there. Rates are powers of two
+    // so these fractional steps land exactly on the original frame times.
+    const steps=support?.values.length ?? frames.length;
     const positionTimes:number[]=[],translations:number[]=[];
-    for(let i=0;i<=steps;i++){
-      const sample=i%steps;
-      const key=sample*frames.length/steps;
+    let key=0;
+    for(let i=0;i<steps;i++){
       const first=Math.floor(key);
       const height=T.MathUtils.lerp(heights[first],heights[first+1],key-first);
-      positionTimes.push(i*duration/steps);
-      translations.push(base.x,height+(curve?.[sample]??0)/(scale*10000),base.z);
+      positionTimes.push(key*duration/frames.length);
+      translations.push(base.x,height+(support?.values[i]??0)/(scale*10000),base.z);
+      key+=1/(support?.rates[i]??1);
     }
+    positionTimes.push(duration);
+    translations.push(translations[0],translations[1],translations[2]);
     return new T.AnimationClip(name,duration,[
       ...targets.map(({joint},i)=>new T.QuaternionKeyframeTrack(joint.name+'.quaternion',times,rotations[i])),
       new T.VectorKeyframeTrack(hips.name+'.position',positionTimes,translations)

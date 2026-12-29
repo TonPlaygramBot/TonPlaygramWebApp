@@ -2,7 +2,7 @@
 import {afterEach,beforeEach,expect,test,vi} from 'vitest'
 import {BufferGeometry,Color,Float32BufferAttribute,Vector3} from 'three'
 import {ear,earSetback,scanEars} from './earFit'
-import type {Photo} from './multiView'
+import type {Calibrated,Photo} from './multiView'
 
 const skin=[192,138,112]
 class Canvas {
@@ -34,6 +34,14 @@ function photo(left:number,right:number,tint=0):Photo{
   image.pixels.set(inside?[skin[0]+tint,skin[1],skin[2],255]:[0,255,0,255],(y*w+x)*4)
  }
  return {image:image as unknown as HTMLCanvasElement,points,index:0}
+}
+
+function calibrated(photo:Photo,direction:Calibrated['direction'],yaw:number,offset=0,error=0):Calibrated{
+ const angle=yaw*Math.PI/180
+ const u=new Vector3(Math.cos(angle),0,Math.sin(angle)),v=new Vector3(0,1,0)
+ const camera={u,v,w:u.clone().cross(v),origin:new Vector3(160+offset,-145,0),center:new Vector3(),
+  s:1,yaw,roll:0,pitch:0,error}
+ return {...photo,direction,camera,yaw,observations:[],pixels:178}
 }
 
 test('fits each visible ear independently and samples only the near oblique view',()=>{
@@ -74,6 +82,11 @@ test('mirrored closed auricles preserve the ear tint used by the body collar',()
    expect(rgb.getZ(0)).toBeCloseTo(color.b*.62*.91,6)
    expect(side*n.getX(0)).toBeGreaterThan(0)
    expect(Array.from(n.array).every(Number.isFinite)).toBe(true)
+   let lobe=0
+   for(let i=1;i<p.count;i++)if(p.getY(i)<p.getY(lobe))lobe=i
+   expect(side*n.getX(lobe)).toBeGreaterThan(.35)
+   expect(n.getY(lobe)).toBeLessThan(0)
+   expect(new Vector3().fromBufferAttribute(n,lobe).length()).toBeCloseTo(1,5)
    expect(g.index!.count/3).toBeLessThan(2200)
    g.computeBoundingBox()
    expect(g.boundingBox!.getSize(new Vector3()).y).toBeGreaterThan(50)
@@ -118,6 +131,64 @@ test('the near camera resolves ear depth independently without changing frontal 
  }finally{mesh.geometry.dispose();mesh.material.dispose();scalp.dispose()}
 })
 
+test('a change in the registered near camera corrects depth without shifting the frontal rim',()=>{
+ const front=calibrated(photo(17,17),'front',0)
+ const left=calibrated(photo(35,17),'left',-35,10)
+ const right=calibrated(photo(17,35),'right',35,-10)
+ const shifted=calibrated(right,'right',35,-14)
+ const a=scanEars(front,skin,{left,right},[right,front,left])
+ const b=scanEars(front,skin,{left,right},[front,left,shifted])
+ expect(a.left).toEqual(b.left)
+ expect(earSetback(a.right,0)-earSetback(b.right,0)).toBeGreaterThan(4)
+ const first=ear(-1,skin,75,a,undefined,0),second=ear(-1,skin,75,b,undefined,0)
+ try{
+  const extent=(mesh:typeof first,{camera}:Calibrated)=>{
+   const p=mesh.geometry.getAttribute('position')
+   let min=Infinity
+   for(let i=0;i<p.count;i++)min=Math.min(min,new Vector3().fromBufferAttribute(p,i).dot(camera.u)+camera.origin.x)
+   return min
+  }
+  expect(extent(first,front)).toBeCloseTo(extent(second,front),4)
+  expect(Math.abs(extent(first,right)-extent(second,shifted))).toBeLessThan(1)
+ }finally{
+  for(const mesh of [first,second]){mesh.geometry.dispose();mesh.material.map?.dispose();mesh.material.dispose()}
+ }
+})
+
+test('missing, unreliable and nearly parallel poses retain the independent oblique fit',()=>{
+ const front=calibrated(photo(17,17),'front',0)
+ const left=calibrated(photo(35,17),'left',-35,10)
+ const right=calibrated(photo(17,35),'right',35,-10)
+ const sides={left,right}
+ const baseline=scanEars(front,skin,sides)
+ const flat=calibrated(left,'left',-8,10)
+ const uncertain=calibrated(right,'right',35,-10,9)
+ for(const poses of [[left,right],[front,flat,uncertain]]){
+  const fallback=scanEars(front,skin,sides,poses)
+  for(const key of ['left','right'] as const){
+   expect(fallback[key]?.registered).toBeUndefined()
+   expect(fallback[key]?.oblique).toBe(true)
+   expect(earSetback(fallback[key],-8)).toBe(earSetback(baseline[key],-8))
+  }
+ }
+})
+
+test('an occluded near rim cannot steer the depth of the other ear',()=>{
+ const front=calibrated(photo(17,17),'front',0)
+ const left=calibrated(photo(35,17),'left',-35,10)
+ const right=calibrated(photo(17,35),'right',35,-10)
+ const image=right.image as unknown as Canvas
+ // A narrow band of unrelated foreground hides only the outer contour.
+ for(let y=143;y<185;y++){
+  let x=0
+  while(x<image.width&&image.pixels[4*(y*image.width+x)+1]===255)x++
+  for(let j=0;j<5;j++)image.pixels.set([15,50,200,255],4*(y*image.width+x+j))
+ }
+ const result=scanEars(front,skin,{left,right},[front,left,right])
+ expect(result.left?.registered).toBeDefined()
+ expect(result.right?.oblique).toBe(true)
+ expect(result.right?.registered).toBeUndefined()
+})
 
 test('a local change in the frontal outline moves just the measured part of one auricle',()=>{
  const straight=photo(18,16),narrow=photo(18,16)
@@ -201,6 +272,28 @@ test('ear placement follows measured cheek depth while the forward folds clear t
    expect(Math.min(...fold)).toBeGreaterThan(79)
    expect(side*p.getX(p.count-1)).toBeLessThan(79)
    expect(p.getZ(0)).toBeLessThan(-back+2)
+  }finally{mesh.geometry.dispose();mesh.material.map?.dispose();mesh.material.dispose()}
+ }
+ scalp.dispose()
+})
+
+test('a narrow skull meets the back of the bowl without drawing the visible rim inward',()=>{
+ const front=calibrated(photo(20,20),'front',0)
+ const left=calibrated(photo(40,20),'left',-35,10)
+ const right=calibrated(photo(20,40),'right',35,-10)
+ const fits=scanEars(front,skin,{left,right},[front,left,right])
+ const scalp=new BufferGeometry(),samples:number[]=[]
+ for(let y=-60;y<=0;y+=4)for(let z=-55;z<=0;z+=4)samples.push(-71,y,z,71,y,z)
+ scalp.setAttribute('position',new Float32BufferAttribute(samples,3))
+ for(const side of [-1,1]){
+  const mesh=ear(side,skin,75,fits,scalp,-8)
+  try{
+   const p=mesh.geometry.getAttribute('position')
+   expect(side*p.getX(0)).toBeGreaterThan(75)
+   expect(side*p.getX(p.count-1)).toBeLessThan(71)
+   mesh.geometry.computeBoundingBox()
+   const box=mesh.geometry.boundingBox!
+   expect(Math.max(side*box.min.x,side*box.max.x)).toBeGreaterThan(90)
   }finally{mesh.geometry.dispose();mesh.material.map?.dispose();mesh.material.dispose()}
  }
  scalp.dispose()

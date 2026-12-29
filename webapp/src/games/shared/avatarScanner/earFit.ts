@@ -1,11 +1,12 @@
-import {BufferGeometry,Color,DataTexture,Float32BufferAttribute,LinearFilter,LinearMipmapLinearFilter,SRGBColorSpace,MathUtils,Mesh,MeshStandardMaterial} from 'three'
-import type {Photo} from './multiView'
+import {BufferGeometry,Color,DataTexture,Float32BufferAttribute,LinearFilter,LinearMipmapLinearFilter,SRGBColorSpace,MathUtils,Mesh,MeshStandardMaterial,Vector3} from 'three'
+import type {Calibrated,Photo} from './multiView'
 
 const {lerp,clamp,smoothstep}=MathUtils
 type RGB=[number,number,number]
 type EarFit={
  height:number,centerY:number,flare:number,lobe:number,breadth:number,setback:number,
- tones:Uint8ClampedArray,oblique:boolean,outline:number[],crest?:number,detail?:Uint8Array
+ tones:Uint8ClampedArray,oblique:boolean,outline:number[],crest?:number,detail?:Uint8Array,
+ registered?:ReturnType<typeof registeredRim>
 }
 export type EarFits={left?:EarFit,right?:EarFit}
 const cols=16,rows=24,detailWidth=64,detailHeight=96
@@ -25,10 +26,10 @@ function frame(photo:Photo){
  ctx.drawImage(image,0,0,w,h)
  const rgba=ctx.getImageData(0,0,w,h).data
  canvas.width=canvas.height=1
- return {points,w,h,rgba}
+ return {points,w,h,rgba,sx:image.width/w,sy:image.height/h}
 }
 type Frame=NonNullable<ReturnType<typeof frame>>
-function trace({points,w,h,rgba}:Frame,sign:number,skin:number[]){
+function trace({points,w,h,rgba,sx,sy}:Frame,sign:number,skin:number[]){
  const position=(i:number)=>({x:points[i].x*w,y:points[i].y*h})
  const p=position(10),q=position(152)
  const px=Math.hypot(p.x-q.x,p.y-q.y)/178
@@ -61,7 +62,8 @@ function trace({points,w,h,rgba}:Frame,sign:number,skin:number[]){
   while(end<58*px&&raw(x+sign*end,y))end++
   const outer=x+sign*(end+3)
   if(outer<1||outer>w-2||end>=58*px||raw(outer,y))return
-  return {width:end/px,read(u:number,interior=false){
+  const edge=(Math.round(x+sign*end)-sign*.5)*sx
+  return {width:end/px,edge,read(u:number,interior=false){
    if(u*px<1.5||u*px>end-2)return
    const rgb=raw(x+sign*u*px,y)
    if(!rgb)return
@@ -72,7 +74,7 @@ function trace({points,w,h,rgba}:Frame,sign:number,skin:number[]){
   }}
  }
  const samples=Array.from({length:92},(_,i)=>section(i-34))
- return {eye,at:(offset:number)=>samples[34+Math.round(offset)]}
+ return {eye,y0:y0*sy,px:px*sy,at:(offset:number)=>samples[34+Math.round(offset)]}
 }
 
 type Trace=NonNullable<ReturnType<typeof trace>>
@@ -87,8 +89,49 @@ function peak(view:Trace,start=-18,end=19){
  return {widest,level}
 }
 
+// Follow each frontal rim pixel along its camera ray until it meets the
+// near silhouette. This keeps both cheek landmark drift and head roll out
+// of the inferred depth. Keep only a few robust bands, never the photos.
+function registeredRim(view:Trace,angled:Trace,sign:number,top:number,bottom:number,fit:EarFit,cameras:Calibrated[]){
+ const f=cameras.find(c=>c.direction==='front')?.camera
+ const a=cameras.find(c=>c.direction===(sign>0?'left':'right'))?.camera
+ if(!f||!a||Math.max(f.error,a.error)>6)return
+ const baseline=f.w.dot(a.u)
+ if(-sign*baseline<.3)return
+ const points:{t:number,x:number,depth:number}[]=[]
+ for(let i=top+1;i<bottom;i++){
+  const row=view.at(i)
+  if(!row?.read(row.width-3,true))continue
+  const p=f.center.clone().addScaledVector(f.u,(row.edge-f.origin.x)/f.s)
+   .addScaledVector(f.v,(-view.y0-i*view.px-f.origin.y)/f.s)
+  p.addScaledVector(f.w,(-fit.setback-fit.breadth*.4-p.z)/f.w.z)
+  // Pitch and roll move the projected row as the estimate moves in Z.
+  for(let step=0;step<3;step++){
+   const q=p.clone().sub(a.center)
+   const offset=(-a.origin.y-a.s*a.v.dot(q)-angled.y0)/angled.px
+   const near=angled.at(offset)
+   if(!near?.read(near.width-3,true))break
+   const delta=((near.edge-a.origin.x)/a.s-a.u.dot(q))/baseline
+   p.addScaledVector(f.w,delta)
+   if(Math.abs(delta)<1){
+    if(-p.z>5&&-p.z<70)points.push({t:.5+(fit.centerY-p.y)/fit.height,x:p.x*sign,depth:-p.z})
+    break
+   }
+  }
+ }
+ const crest=points.filter(p=>p.t>.12&&p.t<.4).map(p=>p.depth)
+ if(crest.length<6)return
+ const depth=median(crest)
+ if(median(crest.map(d=>Math.abs(d-depth)))>4)return
+ const widths=fit.outline.map((_,i)=>{
+  const xs=points.filter(p=>Math.abs(p.t-i/(fit.outline.length-1))<.07).map(p=>p.x)
+  return xs.length>=3?median(xs):undefined
+ })
+ return {setback:depth-.4*fit.breadth,widths}
+}
+
 type SidePhoto=Photo & {yaw?:number}
-function fit(front:Frame,skin:number[],sign:number,side?:SidePhoto):EarFit|undefined{
+function fit(front:Frame,skin:number[],sign:number,side?:SidePhoto,cameras?:Calibrated[]):EarFit|undefined{
  const view=trace(front,sign,skin)
  if(!view)return
  const {widest,level}=peak(view)
@@ -152,12 +195,14 @@ function fit(front:Frame,skin:number[],sign:number,side?:SidePhoto):EarFit|undef
   return clamp(median(widths)/widest,0,1)
  })
  const detail=oblique&&angled?earDetail(angled,skin,top+shift,bottom+shift,breadth):undefined
- return {height,centerY,flare:clamp(widest,10,21),lobe,breadth,setback,tones,oblique,outline,crest,detail}
+ const result:EarFit={height,centerY,flare:clamp(widest,10,21),lobe,breadth,setback,tones,oblique,outline,crest,detail}
+ if(oblique&&angled&&cameras)result.registered=registeredRim(view,angled,sign,top,bottom,result,cameras)
+ return result
 }
 
-export function scanEars(front:Photo,skin:number[],sides?:{left:SidePhoto,right:SidePhoto}):EarFits{
+export function scanEars(front:Photo,skin:number[],sides?:{left:SidePhoto,right:SidePhoto},cameras?:Calibrated[]):EarFits{
  const face=frame(front)
- return face?{left:fit(face,skin,1,sides?.left),right:fit(face,skin,-1,sides?.right)}:{}
+ return face?{left:fit(face,skin,1,sides?.left,cameras),right:fit(face,skin,-1,sides?.right,cameras)}:{}
 }
 
 // A single closed surface in millimetres per side. The cartilage profile
@@ -226,12 +271,16 @@ function fitOutline(positions:number[],side:number,fit:EarFit,width:number){
  const peak=Math.max(...envelope)
  const adjustment=outline.map((w,i)=>{
   const target=lerp(peak,width+flare,.18)-flare*(1-w)
-  return clamp(target-envelope[i],-6,6)
+  const prior=.8*clamp(target-envelope[i],-6,6)
+  const measured=fit.registered?.widths[i]
+  if(measured===undefined)return prior
+  // Keep the lateral displacement monotonic through the attachment.
+  return clamp(prior+.85*clamp(measured-envelope[i]-prior,-4,4),-6,6)
  })
  for(let i=0;i<positions.length;i+=3){
   const t=band(positions[i+1]),j=Math.min(last-1,Math.floor(t))
   const exposure=smoothstep(positions[i]*side-width,-5,7)
-  positions[i]+=side*exposure*lerp(adjustment[j],adjustment[j+1],t-j)*.8
+  positions[i]+=side*exposure*lerp(adjustment[j],adjustment[j+1],t-j)
  }
 }
 
@@ -239,8 +288,9 @@ function fitOutline(positions:number[],side:number,fit:EarFit,width:number){
 // need not be on the template's zero-depth plane. Share this placement
 // with the scalp's photo mask to keep the ear out of the sideburn.
 export function earSetback(fit?:EarFit,cheekZ?:number){
- return fit?.crest!==undefined&&cheekZ!==undefined?
+ const prior=fit?.crest!==undefined&&cheekZ!==undefined?
   clamp(lerp(fit.setback,fit.crest-cheekZ,.72),8,37):fit?.setback??11
+ return fit?.registered?clamp(prior+.85*clamp(fit.registered.setback-prior,-9,9),8,45):prior
 }
 
 const spine=[.97,.89,.68,.44,.22]
@@ -269,9 +319,8 @@ export function ear(side:number,skin:number[],width:number,fits?:EarFits,scalp?:
  // A single centre anchor can bury the forward folds in a broad temple.
  // Sample the fitted scalp at the front of the bowl from lobe to crest.
  // Tilt the front out locally while leaving the measured outer edge fixed.
- const support=Array.from({length:7},(_,i)=>{
-  if(!fit?.oblique||!scalp)return 0
-  const v=i/3-1,a=-.29*breadth+v*4.3,y=centerY+v*height*.5,z=-setback-a*along
+ function scalpAt(y:number,z:number){
+  if(!fit?.oblique||!scalp)return
   const p=scalp.getAttribute('position')
   let total=0,lateral=0
   for(let k=0;k<p.count;k++){
@@ -282,8 +331,18 @@ export function ear(side:number,skin:number[],width:number,fits?:EarFits,scalp?:
    const weight=(1-d/100)**2
    total+=weight;lateral+=weight*x
   }
-  return total?clamp(lateral/total+3-(base+lift+a*tilt),0,7):0
+  if(total)return lateral/total
+ }
+ const support=Array.from({length:7},(_,i)=>{
+  const v=i/3-1,a=-.29*breadth+v*4.3
+  const x=scalpAt(centerY+v*height*.5,-setback-a*along)
+  return x===undefined?0:clamp(x+3-(base+lift+a*tilt),0,7)
  })
+ // The skull narrows behind the ear. Let the back of the bowl reach
+ // just inside it without pulling the measured crest or the folds inward.
+ const skull=scalpAt(centerY,-setback-8*tilt)
+ const inner=base+lift-8*along+support[3]*(1-smoothstep(0,-.57,.4))
+ const inset=skull===undefined?0:clamp(inner-skull+2,0,5)
  const pigment=new Color(skin[0]/255,skin[1]/255,skin[2]/255).convertSRGBToLinear()
  const positions:number[]=[],colors:number[]=[],indices:number[]=[]
  const count=contour.length
@@ -306,7 +365,8 @@ export function ear(side:number,skin:number[],width:number,fits?:EarFits,scalp?:
   const t=clamp((v+1)*3,0,6),row=Math.min(5,Math.floor(t))
   const seat=lerp(support[row],support[row+1],smoothstep(t-row,0,1))
   const x=base+lift+a*tilt+z*along+seat*(1-smoothstep(u,-.57,.4))
-  positions.push(side*x,centerY+height*v*.5,-setback-a*along+z*tilt)
+  const anchor=back?inset*rimRound*(1-smoothstep(u,0,.6)):0
+  positions.push(side*(x-anchor),centerY+height*v*.5,-setback-a*along+z*tilt)
   const shade=back ? .77 : .90+.07*helix+.074*fold-.23*bowl-.31*canal-.13*upper*hill((r-.72)/.11,0)
   sample.copy(pigment)
   if(fit&&!back&&!fit.oblique){
@@ -353,6 +413,17 @@ export function ear(side:number,skin:number[],width:number,fits?:EarFits,scalp?:
  geometry.setAttribute('color',new Float32BufferAttribute(colors,3))
  geometry.setIndex(indices)
  geometry.computeVertexNormals()
+ // The larger triangles on the back pull the shared lobe normals down
+ // into a dark line. Blend in the adjacent front ring only on the lobe.
+ const normals=geometry.getAttribute('normal'),n=new Vector3(),front=new Vector3()
+ const rimStart=end-count*(spine.length+1)
+ for(let i=0;i<count;i++){
+  const weight=.5*smoothstep(-contour[i][1],.34,.8)
+  if(!weight)continue
+  const k=rimStart+i
+  n.fromBufferAttribute(normals,k).lerp(front.fromBufferAttribute(normals,k-count),weight).normalize()
+  normals.setXYZ(k,n.x,n.y,n.z)
+ }
  const material=new MeshStandardMaterial({vertexColors:true,roughness:.81})
  if(fit?.detail){
   geometry.setAttribute('uv',new Float32BufferAttribute(uv,2))

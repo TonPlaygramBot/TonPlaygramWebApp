@@ -47,9 +47,11 @@ const buildReach=(line,width,roads)=>{
 export const LANA_REACH=path&&buildReach(path.line,path.width,WORLD.roads);
 export const LANA_JET_SKI_DOCKS=Object.freeze(LANA_REACH?anchors.map((a,index)=>{
   const {along}=LANA_REACH.project(a.x,a.z);
-  // On the upper bank beyond the authored 6.8 m channel margin.
+  // The old 11.45 m offset intersects a solid along all three landings.
+  // Use the clear pedestrian strip beyond the bank fixtures, preserving
+  // each hull's position, the channel limits and the normal clearance test.
   return Object.freeze({id:'lana-ski:'+index,index,along,homeX:a.x,homeZ:a.z,
-    ...LANA_REACH.at(along,11.45),heading:a.yaw+Math.PI});
+    ...LANA_REACH.at(along,15),heading:a.yaw+Math.PI});
 }):[]);
 export const LANA_SKI_Y=LANA_SOLO_WATER_LEVEL;
 const endpoint=(q,r)=>q.along<=r.min+.015||q.along>=r.max-.015;

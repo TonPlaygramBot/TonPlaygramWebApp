@@ -115,11 +115,18 @@ function project(view:SideView, dst:P[], size:number, target:Uint8ClampedArray, 
  // on both sides of the oval. Otherwise keep the wall-safe frontal padding.
  const flank=src.map((_,i)=>{
   const [x,y]=base[i]
-  if(!frame||-sign*x<4.6)return 0
+  const across=-sign*x
+  if(!frame||across<2.8)return 0
+  const cheek=smooth(4.6,6.2,across)*smooth(-8.8,-6,y)*(1-smooth(5,7,y))
+  // The near jaw turns in below the mouth. The front view is foreshortened
+  // there, especially under a beard. Keep the lips and centre of the chin
+  // frontal and only borrow detail if there is room below the jaw in-frame.
+  const jaw=smooth(2.8,4.7,across)*smooth(-9.2,-8.05,y)*(1-smooth(-6.5,-5,y))
+  if(!cheek&&!jaw)return 0
   const p=view.points[i],px=p.x*frame.w,py=p.y*frame.h
   const margin=Math.max(3,faceHeight*frame.h/view.image.height*.022)
   if(!frame.sample(px,py)||!frame.sample(px-sign*margin,py))return 0
-  return smooth(4.6,6.2,-sign*x)*smooth(-8.8,-6,y)*(1-smooth(5,7,y))
+  return jaw>cheek&&frame.sample(px,py+.65*margin)?jaw:cheek
  })
  const weights=src.map((_,i)=>Math.max(mask(i,sign),flank[i]))
  const quality=(.56+.44*smooth(.3,1,faceHeight/detail))*(.62+.38*smooth(10,32,Math.abs(view.yaw)))

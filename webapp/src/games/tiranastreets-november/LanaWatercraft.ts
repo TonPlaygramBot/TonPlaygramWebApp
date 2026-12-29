@@ -3,7 +3,7 @@ import type {LanaCraft} from './street-career/lanaJetSki.mjs';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {WATER_PATHS} from '../tirana-environment/riverGeometry';
-import {LANA_CRAFT_DRAW_RADIUS,LANA_CRAFT_LOAD_RADIUS,LANA_SOLO_WATER_LEVEL,lanaCraftAnchors} from './lanaWatercraftLayout.mjs';
+import {LANA_CRAFT_DRAW_RADIUS,LANA_CRAFT_LOAD_RADIUS,LANA_SOLO_WATER_LEVEL,LANA_CRAFT_DRAFT,lanaCraftMotion,lanaCraftAnchors} from './lanaWatercraftLayout.mjs';
 
 const ASSET='/assets/tirana-streets/environment/lana-watercraft.glb';
 type Batch={mesh:T.InstancedMesh;restY:number};
@@ -47,10 +47,11 @@ export class LanaWatercraft {
     if(this.active===this.lastActive&&time>=this.at&&time-this.at<(this.active?0:battery?.15:.08))return;
     this.at=time;this.lastActive=this.active;
     // Every craft uses the same animation matrix across all material batches.
-    const matrices=this.anchors.map(({x,z,yaw,phase},index)=>{
-      const c=this.active?.dock.index===index?this.active:null,step=(c?this.riderTime:time)*1.12+phase;
-      this.dummy.position.set(c?.x??x,this.batches[0].restY+Math.sin(step)*.055,c?.z??z);
-      this.dummy.rotation.set(Math.sin(step+.3)*.014+(c?c.speed*.007:0),c?c.heading+Math.PI:yaw,Math.cos(step*.9)*.021+(c?.roll??0),'YXZ');
+    const matrices=this.anchors.map(({x,z,yaw},index)=>{
+      const c=this.active?.dock.index===index?this.active:null;
+      const {bob,pitch,roll}=lanaCraftMotion(c?this.riderTime:time,index,c);
+      this.dummy.position.set(c?.x??x,this.batches[0].restY+bob,c?.z??z);
+      this.dummy.rotation.set(pitch,c?c.heading+Math.PI:yaw,roll,'YXZ');
       this.dummy.updateMatrix();
       return this.dummy.matrix.clone();
     });
@@ -64,7 +65,7 @@ export class LanaWatercraft {
     source.updateMatrixWorld(true);
     const hull=new T.Box3().setFromObject(source);
     if(hull.isEmpty()||hull.max.y-hull.min.y<.5)throw Error('Invalid watercraft asset');
-    const restY=LANA_SOLO_WATER_LEVEL-hull.min.y-.27;
+    const restY=LANA_SOLO_WATER_LEVEL-hull.min.y-LANA_CRAFT_DRAFT;
     const sets=new Map<string,{material:T.Material;geometries:T.BufferGeometry[]}>();
     source.traverse(object=>{
       if(!(object instanceof T.Mesh)||Array.isArray(object.material))return;
