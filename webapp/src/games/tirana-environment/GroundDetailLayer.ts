@@ -55,7 +55,7 @@ export class GroundDetailLayer {
     this.group.add(this.median.group);
     this.courts=new MappedCourts(trackBlocked);
     this.group.add(this.courts.group);
-    this.cover=new ParkGroundCover(errors,(x,z,r)=>trackBlocked(x,z,r)||overParkApron(x,z,r)||overCourt(x,z,r)||!!this.coverExclusion?.(x,z,r));
+    this.cover=new ParkGroundCover(errors,(x,z,r)=>trackBlocked(x,z,r)||overParkApron(x,z,r)||overCourt(x,z,r)||!!this.coverExclusion?.(x,z,r),grass);
     this.group.add(this.cover.group);
     if(parks.length){
       // A numerically recovered park should not cost a draw per fragment.
@@ -147,6 +147,9 @@ export class GroundDetailLayer {
     if(options.profile==='racing'){const points=seededParkPoints(parks,{spacing:15,limit:100,excluded:(x:number,z:number)=>trackBlocked(x,z,3)||overCourt(x,z,3)});
       new GLTFLoader().load('/assets/tirana-streets/street-furniture.glb',g=>{if(this.dead){this.release(g.scene);return;}this.source=g.scene;g.scene.visible=false;this.group.add(g.scene);const tree=g.scene.getObjectByName('tree');if(!tree){errors.push('Existing tree model unavailable');return;}tree.updateWorldMatrix(true,true);const d=new T.Object3D();tree.traverse(o=>{if(!(o instanceof T.Mesh))return;const instance=new T.InstancedMesh(o.geometry,o.material,points.length);points.forEach((p,i)=>{d.position.set(p.x,.03,p.z);d.scale.setScalar(p.scale);d.rotation.y=i*2.399;d.updateMatrix();instance.setMatrixAt(i,new T.Matrix4().multiplyMatrices(d.matrix,o.matrixWorld));});instance.computeBoundingSphere();this.group.add(instance);});},undefined,()=>{if(!this.dead)errors.push('Existing park-tree glTF failed to load');});
     }
+  }
+  setCareerFootfall(active:boolean,seconds:number,feet:{x:number;z:number}|undefined,y:number,reduced:boolean){
+    this.cover.setCareerFootfall(active,seconds,feet,y,reduced);
   }
   update(viewer?:{x:number;z:number},battery=false){
     if(this.dead)return;

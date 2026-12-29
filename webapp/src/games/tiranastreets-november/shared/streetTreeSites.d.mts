@@ -1,0 +1,12 @@
+import type {CanopyTree} from '../../tirana-street-life/canopyRegistry.mjs';
+type Site=readonly [number,number];
+type Span=readonly [Site,Site];
+export const SOLO_STREET_TREE_INFILL:readonly CanopyTree[];
+export const KAVAJE_21_ROOTS:readonly (readonly [number,number,number])[];
+export const KAVAJE_21_CURBSIDE_TREES:readonly CanopyTree[];
+export const DURRES_RETAIL_TREES:readonly CanopyTree[];
+export const DURRES_RETAIL_START:Site;
+export const DURRES_RAIL_PANELS:Span[];
+export const KAVAJE_MEDIAN_TREES:readonly CanopyTree[];
+export const KAVAJE_MEDIAN_START:Site;
+export const KAVAJE_MEDIAN_RAILS:Span[];

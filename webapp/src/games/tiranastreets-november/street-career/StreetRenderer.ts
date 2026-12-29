@@ -688,6 +688,9 @@ export class StreetRenderer extends CityRenderer {
           });
       }else if(this.mediaGroup)this.mediaGroup.group.visible=false;
     }
+    if (squareSim) this.details.ground.setCareerFootfall(squareSim.state.mode==='solo', squareSim.state.elapsed,
+      squareSim.body.grounded && !squareSim.player.carId && !squareSim.flight.current ? squareSim.player : undefined,
+      squareSim.body.y, !!this.reduceMotion?.matches);
     this.details.update(
       state?.elapsed || 0,
       this.camera,

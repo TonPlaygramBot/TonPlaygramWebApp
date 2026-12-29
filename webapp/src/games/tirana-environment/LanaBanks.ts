@@ -2,8 +2,7 @@ import * as T from 'three';
 import {bindStreetSky,streetSkyKey} from '../tirana-neighbourhood/streetSky';
 import type {StreetGlassWeather} from '../tirana-neighbourhood/upperFacade';
 import {nearbyIndex} from '../tirana-street-life/streetModels.mjs';
-import type {CanopyTree} from '../tirana-street-life/canopyRegistry.mjs';
-import {LANA_PLANTS,LANA_VERGE,LANA_TRUNK_LEVELS} from './lanaBankData.mjs';
+import {LANA_PLANTS,LANA_VERGE} from './lanaBankData.mjs';
 import {promenadeSeat,riverLantern,bankPatch} from './lanaBankModels';
 
 type Viewer={x:number;z:number};
@@ -12,22 +11,7 @@ type Veto=(x:number,z:number,pad:number)=>boolean;
 const index=(items:Feature[],cellSize:number)=>nearbyIndex(items,cellSize);
 const benchRange=122,lampRange=186;
 
-type BankTree=CanopyTree&{baseOffset?:number};
-const roots=new Map(LANA_TRUNK_LEVELS);
-export function seatBankTrees(trees:readonly CanopyTree[]):BankTree[]{
-  const out:BankTree[]=[];
-  for(const tree of trees){
-    const baseOffset=roots.get(tree.id);
-    if(baseOffset!==null)out.push(baseOffset===undefined?tree:{...tree,baseOffset});
-  }
-  return out;
-}
-
-export const LANA_TREES:BankTree[]=LANA_VERGE.filter(([k])=>k==='tree').map(([,x,z,,id],i)=>{
-  const seed=(i*797+831)%4831;
-  return {id:id||'lana-verge/'+i,x,z,seed,baseOffset:-.065,shape:seed%3?'upright':'umbrella',height:7.6+seed%8*.52,
-    crown:4.56+seed%5*.41,zone:'lana-verge',accuracy:id?'mapped':'inferred bank planting',speciesAccuracy:'generic-canopy'};
-});
+export {seatBankTrees,LANA_TREES} from './lanaBankTrees.mjs';
 
 function makePool(weather?:StreetGlassWeather){
   const painted=new T.MeshStandardMaterial({vertexColors:true,roughness:.77});

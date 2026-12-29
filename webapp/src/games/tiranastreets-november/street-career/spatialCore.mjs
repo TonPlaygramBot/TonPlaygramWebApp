@@ -2,6 +2,7 @@ import {PYRAMID,pyramidWalk} from './pyramidWalk.mjs';
 import {planVault} from './wallTraversal.mjs';
 import {mappedPerimeterSolids} from '../../tirana-environment/mappedPerimeterPlan.mjs';
 import {careerFixtureSolids} from './city/careerFixtureSolids.mjs';
+import {careerTreeSolids} from './careerTreeSolids.mjs';
 import {royaleFixtureSolids} from './royaleFixtureSolids.mjs';
 import {fitInternationalHotelSolids} from '../../tirana-city-source/internationalHotelVolumes.mjs';
 import {petroRaisedLandingHeight} from '../../tirana-tabakeve/petroRaisedLanding.mjs';
@@ -64,7 +65,7 @@ const edgeHasMaterial=(b,a,c,q)=>{
  return solidAt(b,q[0]+nx,q[1]+nz)||solidAt(b,q[0]-nx,q[1]-nz);
 };
 const NO_ROYALE_STAIRS = Object.freeze([]);
-let cachedHomeStairs, cachedCareerFixtures;
+let cachedHomeStairs, cachedCareerFixtures, cachedCareerTrees;
 let cachedRoyaleStairs, cachedFixtures;
 export class StreetWorld {
   constructor(
@@ -108,6 +109,8 @@ export class StreetWorld {
       for (const stem of cachedFixtures) this.indexSolid(stem);
     }
     if (usingStandardWorld && mode==='solo') {
+      cachedCareerTrees ??= Array.from(careerTreeSolids(this.solids));
+      for (const trunk of cachedCareerTrees) this.indexSolid(trunk);
       cachedCareerFixtures ??= Array.from(careerFixtureSolids(WORLD));
       for (const fixture of cachedCareerFixtures) this.indexSolid(fixture);
     }
@@ -189,6 +192,8 @@ export class StreetWorld {
     if(this.pyramid&&p.y<this.pyramid.floor(p.x,p.z)-.001)return false;
     for (const b of this.nearby(p.x, p.z)) {
       if (b.pyramidStep || p.y + height <= b.minY + 0.001 || p.y >= b.h - 0.001) continue;
+      // Reject distant fixtures in this 40 m cell before testing every edge.
+      if(p.x+radius<b.minX||p.x-radius>b.maxX||p.z+radius<b.minZ||p.z-radius>b.maxZ)continue;
       if(this.broken(b,p.x,p.y+radius,p.z,radius)&&this.broken(b,p.x,p.y+height-radius,p.z,radius))continue;
       if (solidAt(b, p.x, p.z)) return false;
       for (const ring of [b.p, ...(b.holes || [])])

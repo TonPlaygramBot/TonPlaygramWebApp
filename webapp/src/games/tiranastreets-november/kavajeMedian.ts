@@ -1,28 +1,9 @@
 import {BoxGeometry,DoubleSide,Group,InstancedMesh,Matrix4,Mesh,MeshStandardMaterial,Quaternion,Raycaster,Vector3} from 'three';
-import {WORLD} from './shared/world.mjs';
-import {clearRoadSegment,clearStreetPoint} from './shared/streetSafety.mjs';
-import {coversCrossing} from '../tirana-street-detail/sharedRoadDetails.mjs';
-import {CANOPY_TREES} from '../tirana-street-life/canopyRegistry.mjs';
 import {fixtureContact,type PavingSource} from '../tirana-neighbourhood/raisedPaving';
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
-import type {CanopyTree} from '../tirana-street-life/canopyRegistry.mjs';
+import {KAVAJE_MEDIAN_START as a,KAVAJE_MEDIAN_RAILS} from './shared/streetTreeSites.mjs';
+export {KAVAJE_MEDIAN_RAILS,KAVAJE_MEDIAN_TREES} from './shared/streetTreeSites.mjs';
 
-const a=[-1038.09,87.55] as const,b=[-1119.08,121.14] as const;
-const tangent=(b[0]-a[0])/Math.hypot(b[0]-a[0],b[1]-a[1]),normal=(b[1]-a[1])/Math.hypot(b[0]-a[0],b[1]-a[1]);
-const point=(s:number,m:number)=>[a[0]+tangent*s+normal*m,a[1]+normal*s-tangent*m] as const;
-const twoLanes=WORLD.roads.some(r=>r.id==='173191502:2'&&r.w===6.2&&r.a.every((v,i)=>v===a[i])&&r.b.every((v,i)=>v===b[i]))&&
- WORLD.roads.some(r=>r.id==='552713973:0'&&r.w===6.2&&r.a.join(',')==='-1114.9,131.13'&&r.b.join(',')==='-1043.95,102.19');
-const clear=(p:readonly [number,number],q:readonly [number,number],margin:number)=>clearRoadSegment([...p],[...q],margin)&&!coversCrossing([...p],[...q],margin,1.5);
-
-// Geotagged IrdiIs photos show the X-pattern on the flank of the planted
-// separator. No opposite railing, sidewalk fence or exact species inferred.
-export const KAVAJE_MEDIAN_TREES:readonly CanopyTree[]=twoLanes?[14,24,35,46,58].flatMap((s,i)=>{
- const p=point(s,5.28),[x,z]=p;
- if(!clearStreetPoint({x,z},.58)||!clear(point(s-.2,5.28),point(s+.2,5.28),.55)||
-  CANOPY_TREES.some(t=>Math.abs(t.x-x)<4&&Math.hypot(t.x-x,t.z-z)<4))return [];
- return [{id:`kavaje-reviewed-median/${i}`,x,z,height:8.4+i%3*.42,crown:4.0+i%2*.42,shape:'garden',seed:651+i,zone:'kavaje-verified-median',accuracy:'Existing median and photo-supported tree rhythm; trunk locations approximate',speciesAccuracy:'Spreading deciduous habit only'}];
-}):[];
-export const KAVAJE_MEDIAN_RAILS=twoLanes?Array.from({length:20},(_,i)=>[point(11+i*2.6,3.62),point(11+(i+1)*2.6,3.62)] as const).filter(([p,q])=>clear(p,q,.35)):[];
 export class KavajeMedianRail {
  readonly group=new Group();
  private geo=new BoxGeometry(1,1,1);
