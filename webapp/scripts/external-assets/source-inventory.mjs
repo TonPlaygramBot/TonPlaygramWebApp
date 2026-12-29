@@ -36,9 +36,6 @@ function normalizedHttpUrl(value) {
 export function isSupportedExternalAsset(value, { resourceType } = {}) {
   const url = normalizedHttpUrl(value);
   if (!url || LIVE_SCRIPT_HOSTS.has(url.hostname) || LIVE_METADATA_URLS.has(`${url.origin}${url.pathname}`)) return false;
-  // PaidRewardedAdCard loads this live service only after consent and a
-  // reservation. Never download or rewrite it into an offline game asset.
-  if (url.href === 'https://yoszi.com/sdk.js') return false;
   // Wikimedia File: articles describe attribution/licensing and return HTML,
   // even when their titles end in .jpg. Actual uploaded image URLs and the
   // Special:FilePath image redirect remain eligible resources.
