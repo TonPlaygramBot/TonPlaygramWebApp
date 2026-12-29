@@ -1,3 +1,4 @@
+import {bankFront,bankEntrance,bankStreetWindows,BANK_GILT} from './BankPortico';
 import {firedBrick,firedBrickTile} from './SquareFinish';
 import {civicWindowMaterial,hasCivicWindows} from './CivicWindowFinish';
 import type {StreetGlassWeather} from '../tirana-neighbourhood/upperFacade';
@@ -55,7 +56,7 @@ export class ReferenceFacades {
   private mosque?:BlenderMosque;
   private parliament?:ParliamentEntrance;
   private podium?:TwinTowersFront;
-  constructor(world=WORLD, onlyIds?:ReadonlySet<string>, {careerDetail=false,civicWeather,financeFinish=false,etcCurtainFinish=false,etcDowntownGlassFinish=false,operaPorticoFinish=false,mondialLighting=false,internationalHotel=false,commercialGlassFinish=false}:{careerDetail?:boolean;civicWeather?:StreetGlassWeather;etcDowntownGlassFinish?:boolean;commercialGlassFinish?:boolean;internationalHotel?:boolean;mondialLighting?:boolean;financeFinish?:boolean;etcCurtainFinish?:boolean;operaPorticoFinish?:boolean}={}) {
+  constructor(world=WORLD, onlyIds?:ReadonlySet<string>, {careerDetail=false,bankPortico=false,civicWeather,financeFinish=false,etcCurtainFinish=false,etcDowntownGlassFinish=false,operaPorticoFinish=false,mondialLighting=false,internationalHotel=false,commercialGlassFinish=false}:{careerDetail?:boolean;bankPortico?:boolean;civicWeather?:StreetGlassWeather;etcDowntownGlassFinish?:boolean;commercialGlassFinish?:boolean;internationalHotel?:boolean;mondialLighting?:boolean;financeFinish?:boolean;etcCurtainFinish?:boolean;operaPorticoFinish?:boolean}={}) {
     this.group.name='Tirana:photo-referenced-institution-facades';
     if(!onlyIds || onlyIds.has(podiumId)){
       const edge=podiumFace(world.buildings.find(b=>b.id===podiumId));
@@ -104,7 +105,9 @@ export class ReferenceFacades {
         if(w<=0||h<=0||d<=0)return;
         add(color,new T.BoxGeometry(w,h,d).rotateY(yaw).translate(x,y,z));
       };
-      const shape=new T.Shape(b.p.map(p=>new T.Vector2(p[0],-p[1])));
+      const bank=careerDetail&&bankPortico&&b.id==='236566880'&&profile.style==='bank'
+        ?bankFront(b.p,height):undefined;
+      const shape=new T.Shape((bank?.shell??b.p).map(p=>new T.Vector2(p[0],-p[1])));
       for(const hole of b.holes??[])shape.holes.push(new T.Path(hole.map(p=>new T.Vector2(p[0],-p[1]))));
       const shellHeight=profile.shellHeight??(profile.style==='sky'?height-12:height);
       const market=profile.style==='pazari-pavilion'?marketExterior(b.p):null;
@@ -166,6 +169,7 @@ export class ReferenceFacades {
       if(profile.style==='laguna-kiosk')for(const e of edges)
         wall(e,profile.trim,e.length/2,shellHeight-.085,e.length+.04,.17,.15,.09);
       for(const e of detailed||municipalFacade||profile.style==='laguna-kiosk'||market?[]:edges){
+        if(bank&&bank.arc.some(edge=>edge.a===e.a))continue;
         if(profile.style==='shallvaret-east'&&shallvaretFacadeDetails(e,height,add,wall))continue;
         if(profile.style==='nine-storey-dibra'){
           wall(e,profile.trim,e.length/2,height-.16,e.length,.29,.29);
@@ -193,6 +197,9 @@ export class ReferenceFacades {
         wall(e,profile.trim,e.length/2,height-.48,e.length+.02,.12,.24,.07);
         wall(e,profile.trim,e.length/2,.42,e.length,.72,.14);
         if(e.length<3)continue;
+        if(bank&&edges.indexOf(e)<4){
+          bankStreetWindows(e,profile.trim,add,wall);continue;
+        }
         if(profile.style==='swiss'){
           // Ribbed cladding and grilles, rather than apartment balconies.
           for(let u=.12;u<e.length;u+=.18)wall(e,0xb9b8ac,u,height/2,.016,height-.6,.018,.09);
@@ -270,7 +277,10 @@ export class ReferenceFacades {
           wall(e,profile.trim,e.length/2,3.3,e.length,.22,.3,.17);
         }
       }
-      if(profile.style==='bank'){
+      if(bank){
+        bankEntrance(bank,profile.trim,profile.color,add,wall);
+        group.userData.bankPortico=true;
+      }else if(profile.style==='bank'){
         // The mapped curved northeast corner is sampled by arc length, so its
         // four portico piers cannot accidentally move to the long rear wall.
         const curved=edges.filter(e=>e.nx>.15&&e.nz<-.15&&e.length<8);
@@ -308,7 +318,9 @@ export class ReferenceFacades {
             :new T.MeshStandardMaterial({color,roughness:glass?.33:.88,metalness:glass?.22:0}));
         }
         const material=this.materials.get(key)!;
-        if(color===POLICE_BLUE){
+        if(bank&&color===BANK_GILT){
+          material.roughness=.44;material.metalness=.36;
+        }else if(color===POLICE_BLUE){
           material.emissive.setHex(0x2465ff);material.emissiveIntensity=.94;
           material.roughness=.38;
         }else if(color===ROGNER_RED){

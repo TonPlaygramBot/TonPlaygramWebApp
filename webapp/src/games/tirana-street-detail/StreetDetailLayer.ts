@@ -1,3 +1,4 @@
+import {addBankCrossings} from './KavajeBankCrossing';
 import {inheritScopedWallFinish} from './wallFinishLifecycle';
 import {roadBandGeometry} from './RoadBandGeometry';
 import {crossingKey,paintBatches,priorityTexture,signalPaint} from './PriorityStencils';
@@ -227,6 +228,8 @@ export class StreetDetailLayer {
     if(controls.length)this.signs.push(new UrbanSigns(nearbyIndex(controls)));
     for(const signs of this.signs)this.group.add(signs.group);
     const paint=paintBatches(details.decals,streetDetailProfile(this.profile).skipPaint,blockedByRace);
+    if(options.careerDetail && this.profile==='street' && !options.track)
+      addBankCrossings(paint,world.roads ?? []);
     this.signals=nearbySignals(paint);
     // The original race ribbon, barrier and start-grid take priority. City props
     // never sit inside that driveable ribbon and do not alter race collision.
