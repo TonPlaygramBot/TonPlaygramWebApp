@@ -57,9 +57,10 @@ it('uses the packed material only on two accepted soil cores, preserving donor a
  const rim=root.children.find(x=>x.userData.treeSoilRim) as T.Mesh;
  const material=soil.material as T.MeshStandardMaterial;
  expect(material.transparent).toBe(false);
- expect(material.map?.image.data).toEqual(earthTexturePixels(true).data);
+ if(!(material.map instanceof T.DataTexture) || !material.map.image.data)throw new Error("Expected a packed soil data texture");
+ expect(material.map.image.data).toEqual(earthTexturePixels(true).data);
  expect(material.roughness).toBe(.97);
- expect(material.map?.image.data.byteLength).toBe(65536);
+ expect(material.map.image.data.byteLength).toBe(65536);
  expect((rim.material as T.MeshStandardMaterial).map).toBeNull();
  expect(layer.coverage().beds).toBe(2);
  for(const mesh of [soil,rim]){
