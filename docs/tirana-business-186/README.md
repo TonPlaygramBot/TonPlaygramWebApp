@@ -1,5 +1,7 @@
 # Tirana 27 · Career në Tiranë
 
+[Banka dhe Rruga e Kavajës · pamjet e shkurtit 2026, krahasimet në Career dhe testet](qendra-2026.md)
+
 Baza e krahasimit është `d4f241a7`. Ndryshimet qëndrojnë në degën e punës. Provë në Chromium me SwiftShader në Linux. Shifrat nuk janë matje në telefon fizik.
 
 ## Ambientet e bizneseve
