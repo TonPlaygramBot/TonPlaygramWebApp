@@ -1,34 +1,50 @@
-import {Box3, DynamicDrawUsage, Frustum, Matrix4, Vector3, type Camera, type Mesh} from 'three';
+import {Box3, DynamicDrawUsage, Frustum, Matrix4, type Camera, type Mesh} from 'three';
 import {cityAltitude} from '../../tirana-east/cityTerrain.mjs';
 
 // Consecutive triangles in the river and window batches already follow
 // frontage / channel order. Retain their exact winding, seams and ordering.
-const PAGE = 96 * 3;
+// Only the static window, wall and paint batches opt into finer ranges.
+// A long river run still benefits from the original 96-triangle page.
+type Role = 'channel' | 'glass' | 'paint' | 'shell';
+const pageSize = {channel:96, glass:24, paint:8, shell:12};
 const PAGES_PER_BLOCK = 8;
 const identity = new Matrix4();
 
-function prepare(mesh:Mesh) {
+function prepare(mesh:Mesh, role:Role) {
+  const page = pageSize[role]*3;
   const geometry=mesh.geometry, index=geometry.index, p=geometry.getAttribute('position');
   const full=geometry.drawRange.count;
-  if(!index || !p || index.count<PAGE*2 || geometry.groups.length || mesh.castShadow ||
+  if(!index || !p || index.count<page*2 || geometry.groups.length || (mesh.castShadow && role!=='shell') ||
       geometry.drawRange.start!==0 || (full!==Infinity && full!==index.count))return;
-  // Only world-space, rigid, non-casting batches owned by the city renderer.
+  // Only rigid world-space batches. Shadow casters have a full-index path below.
   mesh.updateWorldMatrix(true,false);
   if(!mesh.matrixWorld.equals(identity))return;
   const original=index.array;
   if(!(original instanceof Uint16Array || original instanceof Uint32Array))return;
-  const point=new Vector3(), bounds:Box3[]=[];
+  const bounds:Box3[]=[];
   // Include the same DEM lift used in CityRelief. The camera's datum changes
   // later. A page that crosses a tile boundary owns all its vertices.
-  const y=new Float32Array(p.count);
-  for(let i=0;i<p.count;i++)y[i]=p.getY(i)+cityAltitude(p.getX(i),p.getZ(i));
-  for(let start=0;start<index.count;start+=PAGE){
-    const box=new Box3(),end=Math.min(start+PAGE,index.count);
+  // Read each index once. Retain the two most recent elevations for
+  // vertical pairs of wall vertices and the shared diagonal of each quad.
+  let x0=NaN,z0=NaN,h0=0,x1=NaN,z1=NaN,h1=0;
+  for(let start=0;start<index.count;start+=page){
+    const box=new Box3(),end=Math.min(start+page,index.count);
+    let left=Infinity,bottom=Infinity,near=Infinity,right=-Infinity,top=-Infinity,far=-Infinity;
     for(let i=start;i<end;i++){
-      const v=original[i];
-      box.expandByPoint(point.set(p.getX(v),y[v],p.getZ(v)));
+      const v=original[i],x=p.getX(v),z=p.getZ(v);
+      if(x!==x0||z!==z0){
+        const h=x===x1&&z===z1?h1:cityAltitude(x,z);
+        x1=x0;z1=z0;h1=h0;
+        x0=x;z0=z;h0=h;
+      }
+      const y=p.getY(v)+h0;
+      left=Math.min(left,x);right=Math.max(right,x);
+      bottom=Math.min(bottom,y);top=Math.max(top,y);
+      near=Math.min(near,z);far=Math.max(far,z);
     }
-    bounds.push(box.expandByScalar(1)); // margins for precision and animated water
+    box.min.set(left-1,bottom-1,near-1);
+    box.max.set(right+1,top+1,far+1);
+    bounds.push(box); // margins for precision and animated water
   }
   // Adjacent pages follow the same waterway or frontage. A conservative
   // union can reject the whole run without changing a single visible page.
@@ -47,6 +63,15 @@ function prepare(mesh:Mesh) {
   const positions='data' in p?p.data:p;
   const positionVersion=positions.version;
   let used=0, active=false, selected=-1, indexVersion=index.version, retired=false;
+  // Restoring the JS index in finally does not restore the WebGL buffer.
+  // Keep track of the last data requested for upload across quality changes.
+  let cropped=false;
+  const upload=(count:number)=>{
+    index.clearUpdateRanges();
+    index.addUpdateRange(0,count);
+    index.needsUpdate=true;
+    indexVersion=index.version;
+  };
   const update=(frustum:Frustum)=>{
     let changed=false;
     for(let first=0,b=0;first<bounds.length;first+=PAGES_PER_BLOCK,b++){
@@ -64,18 +89,13 @@ function prepare(mesh:Mesh) {
     used=0;
     for(let i=0;i<visible.length;i++){
       if(!visible[i])continue;
-      const end=Math.min((i+1)*PAGE,index.count);
-      for(let j=i*PAGE;j<end;j++)packed[used++]=original[j];
+      const end=Math.min((i+1)*page,index.count);
+      for(let j=i*page;j<end;j++)packed[used++]=original[j];
     }
-    if(used){
-      index.clearUpdateRanges();
-      index.addUpdateRange(0,used);
-      index.needsUpdate=true;
-      indexVersion=index.version;
-    }
+    if(used) { upload(used); cropped=true; }
   };
   return {
-    select(frustum:Frustum,revision:number){
+    select(frustum:Frustum,revision:number,shadows:boolean){
       if(retired)return;
       if(!mesh.visible || mesh.geometry!==geometry || geometry.index!==index){
         selected=-1;
@@ -90,10 +110,17 @@ function prepare(mesh:Mesh) {
         index.needsUpdate=true;
         return;
       }
+      // Off-camera buildings can still cast into the frame. On profiles
+      // with real shadows always draw the original shell in both passes.
+      if(mesh.castShadow && shadows){
+        if(cropped){upload(index.count);cropped=false;}
+        return;
+      }
       if(selected!==revision){
         update(frustum);
         selected=revision;
       }
+      if(used && !cropped){upload(used);cropped=true;}
       // restore() gives gameplay its original index after every draw. Even
       // on an exact camera hit we must reapply the temporary selection.
       active=true;
@@ -120,18 +147,18 @@ export class StaticCityView {
   private readonly datum=new Matrix4();
   private readonly frustum=new Frustum();
   private readonly batches:NonNullable<ReturnType<typeof prepare>>[]=[];
-  private readonly pending:Mesh[]=[];
-  add(mesh:Mesh){ this.pending.push(mesh); }
+  private readonly pending:{mesh:Mesh;role:Role}[]=[];
+  add(mesh:Mesh,role:Role='channel'){ this.pending.push({mesh,role}); }
   // The museum and Eyes replacements swap the pane geometry and trim its
   // index. Never retain the pre-replacement pages or restore removed panes.
   prepareBatches(){
-    for(const mesh of this.pending){
-      const batch=prepare(mesh);
+    for(const {mesh,role} of this.pending){
+      const batch=prepare(mesh,role);
       if(batch)this.batches.push(batch);
     }
     this.pending.length=0;
   }
-  select(camera:Camera){
+  select(camera:Camera,shadows=true){
     if(this.pending.length)this.prepareBatches();
     camera.updateWorldMatrix(true,false);
     const m=camera.matrixWorld.elements;
@@ -143,7 +170,7 @@ export class StaticCityView {
       this.frustum.setFromProjectionMatrix(this.projection);
       this.revision++;
     }
-    for(const batch of this.batches)batch.select(this.frustum,this.revision);
+    for(const batch of this.batches)batch.select(this.frustum,this.revision,shadows);
   }
   restore(){
     for(const batch of this.batches)batch.restore();

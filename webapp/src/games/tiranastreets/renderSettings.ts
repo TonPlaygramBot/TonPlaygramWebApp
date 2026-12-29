@@ -17,11 +17,16 @@ export function renderPixelRatio(width:number,height:number,deviceRatio:number,r
 export class FramePacer {
   private deadline = 0;
   private rate = 0;
-  shouldRender(now: number, fps: number) {
+  shouldRender(now: number, fps: number, clock: 'timer' | 'raf' = 'timer') {
     if (fps !== this.rate) { this.rate = fps; this.deadline = now; }
     const interval = 1000 / fps;
-    if (now + 0.1 < this.deadline) return false;
+    // Browsers can round RAF stamps to 1–2 ms. Accept a slightly early
+    // refresh without counting that rounding as a missed frame when late.
+    const tolerance = clock === 'raf' ? 2 : 0.1;
+    if (now + tolerance < this.deadline) return false;
     this.deadline += Math.max(1, Math.floor((now - this.deadline + 0.1) / interval) + 1) * interval;
+    // After a late draw, keep this stamp outside the next acceptance window.
+    if (clock === 'raf') this.deadline = Math.max(this.deadline, now + tolerance + 0.1);
     return true;
   }
 }

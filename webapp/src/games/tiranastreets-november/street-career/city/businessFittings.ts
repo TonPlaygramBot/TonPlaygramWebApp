@@ -1,5 +1,7 @@
 import type { BusinessDoor, BusinessKind } from '../../../tirana-street-life/businessDoor.mjs';
 import type { BusinessRoom } from './BusinessRoom';
+import { tradeDisplay } from './tradeDisplays';
+import { localWelcome, fitLocalShop, localAccent, localTable, localBackdrop } from './localShop';
 
 // The dialogue describes the simulated scene, never a real inventory or price.
 export const trades: Record<BusinessKind, [string, string]> = {
@@ -30,14 +32,16 @@ export const trades: Record<BusinessKind, [string, string]> = {
   office: ['Zyrë', 'Mirë se erdhe! Mund të ulesh në pritje.']
 };
 
-(''); // A trade identifies a service, never the layout of an individual branch.
+// A trade identifies a service, never the layout of an individual branch.
 export function tradeWelcome(door: BusinessDoor): [string, string] {
+  const welcome = localWelcome(door);
+  if (welcome) return welcome;
   if (door.trade === 'optician') return ['Optikë', 'Shiko skeletet në stendë. Cila formë të pëlqen?'];
   if (door.trade === 'travel_agency' || door.trade === 'office_travel_agent')
     return ['Agjenci udhëtimi', 'Po planifikon një udhëtim? Broshurat i gjen mbi banak.'];
   if (door.trade === 'mobile_phone' || door.trade === 'telecommunication')
     return ['Telefoni', 'Mund t’i krahasosh telefonat mbi banak.'];
-  return trades[door.kind];
+  return tradeDisplay(door.trade)?.welcome ?? trades[door.kind];
 }
 
 const ink = 0x263036,
@@ -47,6 +51,15 @@ const ink = 0x263036,
 const colours = [0x994935, 0x245052, 0x434c68, 0x785846, 0x515e38, 0x8a3837];
 const stock = [0xe6c07b, 0xdc684b, 0x668391, 0xc4cfad, 0xd9b489, 0xf1e3c7, 0x51615d];
 const halfPi = Math.PI / 2;
+const shelfCount: Partial<Record<BusinessKind, number>> = {
+  florist: 4,
+  books: 24,
+  tech: 6,
+  sports: 6,
+  jewellery: 8,
+  produce: 8,
+  cosmetics: 8
+};
 
 export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
   const { kind } = door;
@@ -57,11 +70,10 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
   const food = ['cafe', 'bar', 'dining', 'bakery', 'gelato'].includes(kind);
   const display = ['bakery', 'deli', 'gelato'].includes(kind);
   const service = ['clinic', 'finance', 'office', 'home'].includes(kind);
-  const accent = bakery
-    ? 0x842b27
-    : kind === 'pharmacy'
-      ? 0x106b58
-      : colours[Math.floor(r.random() * colours.length)];
+  const plan = tradeDisplay(door.trade);
+  const accent =
+    localAccent(door) ??
+    (bakery ? 0x842b27 : kind === 'pharmacy' ? 0x106b58 : colours[Math.floor(r.random() * colours.length)]);
   const pick = () => stock[Math.floor(r.random() * stock.length)];
   const { box } = r;
   const part = r.part.bind(r);
@@ -86,7 +98,15 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
     if (bakery) {
       for (let i = 0; i < 4; i++)
         for (let j = 0; j < 15; j++)
-          box(side > 0 ? accent : 0xc3c4c3, side * 2.68, 0.155 + 0.31 * i, -3.08 + 0.44 * j, 0.037, 0.305, 0.435);
+          box(
+            side > 0 ? accent : 0xc3c4c3,
+            side * 2.68,
+            0.155 + 0.31 * i,
+            -3.08 + 0.44 * j,
+            0.037,
+            0.305,
+            0.435
+          );
     } else wood(side * 2.68, 0.56, 0, 0.04, 1.1, 6.6);
     box(ink, side * 2.65, 0.06, 0, 0.045, 0.12, 6.6);
     box(brass, side * 2.655, 1.14, 0, 0.04, 0.025, 6.6);
@@ -107,11 +127,13 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
   // Seam contact under the back counter and skirtings.
   part('shade', 0x2a1610, 0, 0.007, -1.225, 4.8, 0.001, 0.54);
   // Wall panels, a sign high enough to clear a standing attendant, and POS.
-  box(0x815538, 0, 1.49, -3.24, 3.08, 2.98, 0.1);
-  for (let i = -13; i <= 13; i++) box(0x4d291d, i * 0.11, 1.48, -3.18, 0.014, 2.96, 0.018);
-  box(ink, 0, 2.21, -3.12, 2.74, 0.52, 0.1);
-  r.sign(bakery ? 'BYREKTORE' : door.name || tradeWelcome(door)[0], 0, 2.21, -3.064, 2.68, 0.46, bakery);
-  lamp(0, 1.94, -3.12, 2.52, 0.042);
+  if (!localBackdrop(r, door)) {
+    box(0x815538, 0, 1.49, -3.24, 3.08, 2.98, 0.1);
+    for (let i = -13; i <= 13; i++) box(0x4d291d, i * 0.11, 1.48, -3.18, 0.014, 2.96, 0.018);
+    box(ink, 0, 2.21, -3.12, 2.74, 0.52, 0.1);
+    r.sign(bakery ? 'BYREKTORE' : door.name || tradeWelcome(door)[0], 0, 2.21, -3.064, 2.68, 0.46, bakery);
+    lamp(0, 1.94, -3.12, 2.52, 0.042);
+  }
   if (bakery) {
     // Louvered wall unit, dark right-hand tiled reveal, terracotta threshold.
     box(ivory, -2.47, 2.32, 0.3, 0.38, 0.56, 0.86);
@@ -123,9 +145,10 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
   part('wood', ivory, 0, 1, -1.5, 4.68, 0.09, 0.64);
   lamp(0, 0.947, -1.2, 4.48, 0.025);
   r.footprint(0, -1.5, 4.68, 0.64);
-  box(ink, 0.83, 1.14, -1.44, 0.095, 0.19, 0.1);
-  box(ink, 0.83, 1.306, -1.43, 0.49, 0.29, 0.049, -0.18);
-  box(0x616563, 0.83, 1.28, -1.398, 0.07, 0.035, 0.01, -0.18);
+  const register = fitLocalShop(r, door) ? 1.76 : 0.83;
+  box(ink, register, 1.14, -1.44, 0.095, 0.19, 0.1);
+  box(ink, register, 1.306, -1.43, 0.49, 0.29, 0.049, -0.18);
+  box(0x616563, register, 1.28, -1.398, 0.07, 0.035, 0.01, -0.18);
 
   function plant(x: number, z: number, y: number, flowers = false) {
     round(0xb16951, x, y + 0.135, z, 0.31, 0.27);
@@ -172,10 +195,14 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
     round(brass, x, y + 0.315, z, 0.047, 0.023);
     round(ivory, x, y + 0.13, z, 0.096, 0.069);
   }
-  if (display) {
+  const kit = { r, accent, pick, round };
+  if (plan?.counter) {
+    plan.counter(kit);
+  } else if (display) {
     box(ink, -1.29, 1.083, -1.46, 1.73, 0.07, 0.53);
     part('glass', 0xaddae2, -1.29, 1.281, -1.461, 1.72, 0.36, 0.527);
-    for (const x of [-2.14, -0.44]) for (const z of [-1.72, -1.2]) box(brass, x, 1.289, z, 0.023, 0.356, 0.023);
+    for (const x of [-2.14, -0.44])
+      for (const z of [-1.72, -1.2]) box(brass, x, 1.289, z, 0.023, 0.356, 0.023);
     for (const y of [1.286, 1.464]) {
       box(ink, -1.29, y, -1.46, 1.74, 0.024, 0.54);
       lamp(-1.29, y - 0.024, -1.24, 1.65, 0.04);
@@ -189,17 +216,13 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
             box(0xf8cf80, x, y - 0.103, z, 0.229, 0.014, 0.168);
             box(j % 2 ? 0xbc6421 : 0xd58331, x, y - 0.064, z, 0.232, 0.02, 0.168);
             box(0x8e4a24, x, y - 0.053, z, 0.007, 0.002, 0.244, 0, 0.86);
-          } else
-            part(
-              'fruit',
-              kind === 'gelato' ? pick() : kind === 'deli' ? 0xc87a60 : j % 2 ? 0xe5ae57 : 0xd48938,
-              x,
-              y - 0.086,
-              z,
-              0.237,
-              0.105,
-              0.176
-            );
+          } else if (plan?.tray) {
+            plan.tray(kit, x, y, z, j);
+          } else if (kind === 'bakery') {
+            part('fruit', j % 2 ? 0xe5ae57 : 0xd48938, x, y - 0.086, z, 0.237, 0.105, 0.161);
+            for (const dx of [-0.056, 0, 0.056])
+              box(0xf8cf80, x + dx, y - 0.042, z, 0.011, 0.017, 0.078, 0, 0.34);
+          } else part('fruit', kind === 'gelato' ? pick() : 0xc87a60, x, y - 0.086, z, 0.237, 0.105, 0.176);
         }
       }
     }
@@ -254,12 +277,6 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
       part('glow', pick(), x, 1.247, -1.436, 0.105, 0.197, 0.006, -0.29);
       box(ink, x, 1.341, -1.463, 0.036, 0.014, 0.009, -0.29);
     }
-  } else if (kind === 'pharmacy') {
-    for (const [w, h] of [
-      [0.57, 0.18],
-      [0.18, 0.57]
-    ])
-      part('glow', 0x56ebae, 0, 0.525, -1.181, w, h, 0.013);
   }
   for (const side of [-1, 1]) {
     plant(side * 2.09, 2.78, 0, kind === 'florist');
@@ -280,6 +297,11 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
             box(ivory, side * 2.035 + j * 0.155, y + 0.135, -2.955, 0.084, 0.081, 0.01);
           }
         }
+    }
+    const sideDisplay = side < 0 ? plan?.left : plan?.right;
+    if (sideDisplay) {
+      sideDisplay(kit, side);
+      continue;
     }
     if (travel || optics) {
       const frame = travel ? 0x365456 : 0x99b4bd;
@@ -309,7 +331,8 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
         if (kind === 'barber') {
           box(ink, side * 2.614, 1.62, z, 0.08, 1.84, 1.12);
           box(0x9aafb2, side * 2.562, 1.62, z, 0.036, 1.74, 1);
-          for (const dz of [-0.535, 0.535]) part('glow', ivory, side * 2.548, 1.62, z + dz, 0.042, 1.78, 0.03);
+          for (const dz of [-0.535, 0.535])
+            part('glow', ivory, side * 2.548, 1.62, z + dz, 0.042, 1.78, 0.03);
           round(ink, x, 0.044, z, 0.56, 0.087);
           round(0x9a9386, x, 0.325, z, 0.18, 0.56);
           box(ink, x, 0.605, z, 0.661, 0.164, 0.698);
@@ -323,13 +346,18 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
           for (const dz of [-0.67, 0.67]) wood(x, 0.534, z + dz, 0.67, 0.268, 0.09);
           r.footprint(x, z, 0.75, 1.47);
         } else {
-          wood(x, 0.762, z, 0.892, 0.062, 0.698);
+          part('wood', localTable(door) ?? 0xffdfae, x, 0.762, z, 0.892, 0.062, 0.698);
           round(ink, x, 0.371, z, 0.088, 0.736);
           round(ink, x, 0.025, z, 0.44, 0.047);
           for (const dir of [-1, 1]) {
             chair(x, z + dir * 0.577, dir, bakery ? 0xe8b237 : accent);
             round(ivory, x, 0.807, z + dir * 0.185, kind === 'dining' ? 0.264 : 0.144, 0.019);
             if (kind !== 'dining') round(0xf3ddbf, x, 0.866, z + dir * 0.185, 0.091, 0.101);
+            else {
+              box(ivory, x + dir * 0.224, 0.799, z + dir * 0.185, 0.099, 0.008, 0.21);
+              for (const dx of [-0.022, 0.022])
+                part('metal', 0xc6ccc9, x + dir * 0.224 + dx, 0.808, z + dir * 0.185, 0.016, 0.008, 0.174);
+            }
           }
           r.footprint(x, z, 0.945, 1.645);
           box(ink, x, 2.812, z, 0.015, 0.545, 0.015);
@@ -364,6 +392,7 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
 
   function fitAisle(side: number) {
     const x = side * 2.312;
+    const count = door.trade === 'beverages' ? 8 : (shelfCount[kind] ?? 12);
     const levels =
       kind === 'apparel' || kind === 'florist' ? [0.18, 1.26, 2.34] : [0.232, 0.75, 1.268, 1.786, 2.304];
     box(accent, side * 2.618, 1.295, 0.778, 0.07, 2.55, 3.474);
@@ -373,7 +402,6 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
       wood(x, y, 0.778, 0.648, 0.046, 3.516);
       lamp(side * 2.023, y - 0.03, 0.778, 0.027, 3.382);
       if (y > 2.2) continue;
-      const count = kind === 'florist' ? 4 : kind === 'books' ? 24 : ['tech', 'sports'].includes(kind) ? 6 : 12;
       for (let i = 0; i < count; i++) {
         const z = -0.936 + ((i + 0.5) * 3.414) / count;
         const color = pick();
@@ -382,7 +410,8 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
         switch (kind) {
           case 'apparel':
             box(color, x, top + 0.56, z, 0.412, 0.702, 0.103);
-            for (const a of [-1, 1]) box(color, x + a * 0.235, top + 0.731, z, 0.126, 0.35, 0.097, 0, 0, a * 0.37);
+            for (const a of [-1, 1])
+              box(color, x + a * 0.235, top + 0.731, z, 0.126, 0.35, 0.097, 0, 0, a * 0.37);
             part('ring', brass, x, top + 0.948, z, 0.097, 0.099, 0.12);
             break;
           case 'sports':
@@ -407,7 +436,7 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
             break;
           case 'cosmetics':
           case 'grocery':
-            if (kind === 'cosmetics' || i % 3) {
+            if (kind === 'cosmetics' || door.trade === 'beverages' || i % 2) {
               bottle(x, top, z, color);
               break;
             }

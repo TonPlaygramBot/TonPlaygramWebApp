@@ -1149,7 +1149,7 @@ export class StreetCareerRuntime {
       const fps = this.clubDraw ? 30 : this.paused&&(!this.royaleInsertion||this.royaleInsertion.suspended)&&!this.renderer.royaleReplay
         ? this.pausedRenderBudget.rate(now, canvas.width, canvas.height)
         : this.settings.targetFps;
-      if (this.renderPacer.shouldRender(now, fps)) {
+      if (this.renderPacer.shouldRender(now, fps, this.storyPreview || this.royalePreview ? 'timer' : 'raf')) {
         if(this.clubDraw && this.paused) this.clubDraw(this.renderer.renderer, this.renderDelta);
         else {
           const dt=this.paused ? 0 : this.renderDelta;

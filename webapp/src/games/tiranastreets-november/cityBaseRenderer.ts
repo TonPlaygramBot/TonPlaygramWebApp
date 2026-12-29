@@ -345,6 +345,7 @@ export class CityRenderer {
     const geometry = roadDashGeometry(markings, this.careerDetail ? 'career' : 'city');
     if (geometry) {
       const mesh = new THREE.Mesh(geometry, white);
+      this.staticView?.add(mesh, "paint");
       mesh.receiveShadow = true;
       this.scene.add(mesh);
     }
@@ -539,10 +540,14 @@ export class CityRenderer {
         if(!this.sceneryOnly&&key==='city'&&centralReliefPalette(i))installCentralRelief(material,this.centralReliefQuality);
         this.shellMaterials.push(material);
         const mesh = this.merged(geos, material, bucket.group);
-        if (mesh && material.userData.centralRelief) indexCentralWalls(THREE,mesh.geometry);
+        // The existing indexer keeps every vertex attribute and only commits
+        // a lossless reduction. Register the merged Career shell alone.
+        if (mesh && (material.userData.centralRelief || (this.staticView && key === "city")))
+          indexCentralWalls(THREE,mesh.geometry);
         if (mesh) {
           mesh.castShadow = true;
           if (key === "city") {
+            this.staticView?.add(mesh, "shell");
             this.soloBackgroundMaterials[i] = material;
             // The core GLB and licensed photo palette own these UVs/maps.
             // Do not let the earlier asynchronous generic plaster replace
@@ -563,7 +568,7 @@ export class CityRenderer {
       windowGeos,
       upperGlass(),
     );
-    if(panes)this.staticView?.add(panes);
+    if(panes)this.staticView?.add(panes, "glass");
     this.treePoints = MAPPED_TREES.filter(t=>!MATURE_TREE_IDS.has(t.id)&&keepSquareTree(t));
   }
   private async loadStreetFurniture(loader: GLTFLoader) {
@@ -1507,7 +1512,7 @@ export class CityRenderer {
     const visible=exterior?.visible;
     if(exterior&&cockpit)exterior.visible=false;
     try{
-      this.staticView?.select(this.camera);
+      this.staticView?.select(this.camera,this.renderer.shadowMap.enabled);
       this.relief.draw(this.renderer,this.scene,this.camera,this.landscape.lighting.localLights);
     }finally{
       this.staticView?.restore();

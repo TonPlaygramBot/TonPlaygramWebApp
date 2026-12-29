@@ -1,8 +1,14 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { URL as FileURL } from 'node:url';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as T from 'three';
 import { BusinessInterior } from './BusinessInterior';
-import { trades, tradeWelcome } from './businessFittings';
+import { furnish, trades, tradeWelcome } from './businessFittings';
+import { shopReference } from './localShop';
+import { BusinessRoom } from './BusinessRoom';
+import { businessKind } from '../../../tirana-street-life/businessDoor.mjs';
 import type { BusinessDoor, BusinessKind } from '../../../tirana-street-life/businessDoor.mjs';
 
 const door = (kind: BusinessKind): BusinessDoor => ({
@@ -22,12 +28,12 @@ const renderer = {
   render,
   getDrawingBufferSize: (dest: T.Vector2) => dest.copy(size)
 } as unknown as T.WebGLRenderer;
-const late: ((texture: T.Texture) => void)[] = [];
+const late: NonNullable<Parameters<T.TextureLoader['load']>[1]>[] = [];
 beforeEach(() => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   vi.spyOn(T.TextureLoader.prototype, 'load').mockImplementation((_, onLoad) => {
     if (onLoad) late.push(onLoad);
-    return new T.Texture();
+    return new T.Texture(document.createElement('img'));
   });
 });
 afterEach(() => {
@@ -96,8 +102,8 @@ it('skips unchanged draws and cleans up instance buffers and late texture respon
   expect(render).toHaveBeenCalledTimes(2);
   const batch = room.scene.getObjectByName('shop-wood') as T.InstancedMesh;
   const release = vi.spyOn(batch, 'dispose');
-  const loaded = new T.Texture(),
-    delayed = new T.Texture();
+  const loaded = new T.Texture(document.createElement('img')),
+    delayed = new T.Texture(document.createElement('img'));
   const a = vi.spyOn(loaded, 'dispose'),
     b = vi.spyOn(delayed, 'dispose');
   late[0](loaded);
@@ -147,3 +153,134 @@ it.each([
   expect(b.calls).toBeLessThanOrEqual(10);
   expect(b.z).toBe(a.z);
 });
+
+// Exercise the real trade -> room mapping. A tag can replace a complete
+// furniture aisle, so an increase in box count is not a reliable signal.
+function mapped(trade: string): BusinessDoor {
+  const kind = businessKind({ id: 'site', kind: trade, buildingId: 'host', x: 0, z: 0, yaw: 0 });
+  if (!kind) throw new Error('Unmapped trade ' + trade);
+  return { ...door(kind), id: 'site', trade };
+}
+
+function layout(trade: string) {
+  const room = new BusinessRoom(32, vi.fn());
+  try {
+    furnish(room, mapped(trade), 0.5);
+    const batches = room.group.children.filter(
+      (item): item is T.InstancedMesh => item instanceof T.InstancedMesh
+    );
+    const triangles = batches.reduce((n, batch) => n + (batch.count * batch.geometry.index!.count) / 3, 0);
+    expect(batches.length, trade).toBeLessThanOrEqual(10);
+    expect(triangles, trade).toBeLessThan(28000);
+    for (const x of [-1.1, 0, 1.1]) {
+      for (let i = 0; i <= 19; i++) expect(room.clear(x, 2.85 - i * 0.2), trade).toBe(true);
+    }
+    return Object.fromEntries(batches.map((batch) => [batch.name, batch.count]));
+  } finally {
+    room.dispose();
+  }
+}
+
+it.each([
+  ['supermarket', 'variety_store', 'Supermarket'],
+  ['restaurant', 'fast_food', 'Restorant'],
+  ['pastry', 'bakery', 'Pastiçeri'],
+  ['seafood', 'butcher', 'Peshk'],
+  ['cheese', 'deli', 'Bulmet'],
+  ['laundry', 'clothes', 'Lavanderi'],
+  ['dry_cleaning', 'laundry', 'Pastrim kimik'],
+  ['beauty', 'perfumery', 'Sallon bukurie'],
+  ['dentist', 'clinic', 'Klinikë dentare'],
+  ['fitness_centre', 'sports', 'Palestër'],
+  ['post_office', 'bureau_de_change', 'Dërgesa'],
+  ['office_estate_agent', 'office_company', 'Pasuri të paluajtshme'],
+  ['computer', 'video_games', 'Kompjuterë'],
+  ['camera', 'electronics', 'Aparate fotografike'],
+  ['stationery', 'copyshop', 'Kancelari'],
+  ['lighting', 'hardware', 'Ndriçim'],
+  ['paint', 'appliance', 'Bojëra'],
+  ['art', 'gift', 'Art'],
+  ['bed', 'houseware', 'Dyshekë'],
+  ['watches', 'jewelry', 'Ora dore'],
+  ['tailor', 'fashion_accessories', 'Rrobaqepësi']
+])('distinguishes %s from %s inside one broad room category', (trade, other, title) => {
+  expect(mapped(trade).kind).toBe(mapped(other).kind);
+  expect(tradeWelcome(mapped(trade))[0]).toBe(title);
+  expect(layout(trade)).not.toEqual(layout(other));
+});
+
+it('blocks the replacement furniture itself and leaves the foreground clear', () => {
+  for (const [trade, x, z] of [
+    ['laundry', -1.74, 0.69],
+    ['dentist', -1.77, 1.38],
+    ['fitness_centre', 1.78, 0.8]
+  ] as const) {
+    const room = new BusinessRoom(7, vi.fn());
+    furnish(room, mapped(trade), 0);
+    expect(room.clear(x, z), trade).toBe(false);
+    expect(room.clear(0, z), trade).toBe(true);
+    room.dispose();
+  }
+});
+
+it('does not infer a trade from a storefront name', () => {
+  const anonymous = { ...door('office'), trade: 'office_unknown', name: 'Optician' };
+  expect(tradeWelcome(anonymous)).toEqual(trades.office);
+});
+
+it('keeps brand references scoped to the trade and site they describe', () => {
+  const cafe = { ...mapped('cafe'), name: 'Mon Chéri' };
+  expect(shopReference(cafe)).toBe('mon');
+  expect(shopReference({ ...mapped('clothes'), name: 'Mon Cheri' })).toBeUndefined();
+  expect(shopReference({ ...mapped('office_company'), name: 'One' })).toBeUndefined();
+  const branch = { ...cafe, name: 'Harli', id: 'node/10101347122' };
+  expect(shopReference(branch)).toBe('harli');
+  expect(shopReference({ ...branch, id: 'node/4602176085' })).toBeUndefined();
+  expect(shopReference({ ...branch, id: 'node/4602176085', name: 'Harli Kafe' })).toBe('harli20');
+});
+
+it.each([
+  ['travel_agency', 'Choose Balkans', 'commercial-frontage/node/11180620474', 'Theth'],
+  ['mobile_phone', 'One', 'way/1174006990', 'SIM'],
+  ['electronics', 'Neptun', 'commercial-frontage/node/6841201390', 'lagështisë']
+])(
+  'puts the %s service next to the attendant in portrait and keeps the counter reachable',
+  async (tag, name, id, text) => {
+    const visit = { ...mapped(tag), id, name };
+    expect(tradeWelcome(visit)[1]).toContain(text);
+    const panel = vi.spyOn(BusinessRoom.prototype, 'panel');
+    const near = vi.fn();
+    const actor = readFileSync(
+      new FileURL('../../../../../public/assets/tirana-streets/population/citizen-0.glb', import.meta.url)
+    );
+    const loader = new GLTFLoader().register(() => ({
+      name: 'stub-image',
+      loadTexture: async () => new T.Texture()
+    }));
+    const model = (await loader.parseAsync(Uint8Array.from(actor).buffer, '')).scene;
+    const interior = new BusinessInterior(visit, 0, () => model, near);
+    try {
+      interior.draw(renderer, 1 / 30, false);
+      const camera = interior.camera;
+      camera.updateMatrixWorld();
+      const center = new T.Vector3(0, 1.5, -2.28).project(camera);
+      expect(Math.abs(center.x)).toBeLessThan(0.05);
+      if (tag !== 'electronics') {
+        const item = panel.mock.calls.find(([, y]) => y < 1.5);
+        expect(item).toBeDefined();
+        const [x, y, z, w] = item!;
+        for (const edge of [x - w / 2, x + w / 2]) {
+          const screen = new T.Vector3(edge, y, z).project(camera);
+          expect(Math.abs(screen.x)).toBeLessThan(0.9);
+          expect(Math.abs(screen.y)).toBeLessThan(0.9);
+        }
+      }
+      interior.walk(0, 1);
+      for (let i = 0; i < 72; i++) interior.draw(renderer, 1 / 30, false);
+      expect(near).toHaveBeenCalledWith(true);
+      expect(camera.position.z).toBeLessThan(-0.9);
+    } finally {
+      interior.dispose();
+    }
+  }
+);
