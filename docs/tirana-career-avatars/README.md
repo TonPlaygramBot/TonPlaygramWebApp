@@ -1,5 +1,69 @@
 # Tirana 27 · Career and Avatar Studio
 
+## Inspecting the face, ears and neckline
+
+In Profile, open **Create your 3D avatar**. For a new scan, photograph the front,
+both sides turned about 30–45° with both eyes visible, and the back. Keep
+the expression neutral, ears clear and neck visible against a plain wall.
+Double-tap an ear, cheek or the neck to centre that point at 3×. Double-tap
+again or choose **Fit** to return. Photo, Shape and Mesh share the same view.
+An existing saved head supports inspection. Scan again to update its geometry
+and texture. The app does not retain the original input photos for rescanning.
+
+| Front photo only, before | Same input after fitting to each temple | Four views, 3× in Avatar Studio |
+| --- | --- | --- |
+| ![Left ear partly inside the scalp](front-ear-before.webp) | ![Left ear with the fold exposed](front-ear-after.webp) | ![Inspection at the measured angle](detail-zoom.webp) |
+
+The first two images show the same orthographic close-up of an estimated
+ear. One frontal photo cannot measure a hidden profile. The third image is
+the interactive inspector in Chromium at 360 × 800 with four separate inputs.
+
+| High-resolution scan before | Same inputs after |
+| --- | --- |
+| ![Previous exported head in profile](highres-before.webp) | ![Updated exported head in profile](highres-after.webp) |
+
+These profiles use the same lighting and camera after GLB export and reload.
+The four source views were rendered from the bundled Turi model at 1300 × 1450.
+The comparison reuses the detected landmarks. Neither test uses a real person's
+photographs or a phone GPU.
+
+* The 640 px silhouette still controls registration. Masked crops from the
+  original image recover detail at the temple and ear. Each temporary crop is
+  capped at 512 × 768. Missing data or unavailable readback keeps the existing
+  lower-resolution sampling path. Both ear maps in this example went from
+  64 × 96 to 96 × 144. The reloaded GLB grew from 1,138,864 to 1,164,764 bytes
+  with 16,756 vertices and 32,968 triangles in both versions.
+* The coarse and fine neck textures now both mask the lower ear, beard edge
+  and shirt. In a synthetic three-view test the largest absolute channel error
+  near those boundaries fell from 40 to 2, 39 to 3 and 40 to 0 respectively,
+  on a 0–255 scale. Real lighting and occlusion can still leave a seam.
+* The depth fit checks nearby landmarks and camera agreement before increasing
+  relief. Fine triangles carry more weight when computing curvature at the
+  eyelids and lips. The scalp seam and original front UVs stay fixed.
+
+The table gives local depth RMS error in millimetres on synthetic surfaces.
+Each test displaces a known feature, projects it into two tilted cameras
+at −33° and +46° and checks points moved by more than 1 mm. With 3 px
+of synthetic landmark jitter the nose test kept the baseline error of
+1.538 mm. These fixtures measure the solver in isolation. They do not establish
+millimetre accuracy on photographs.
+
+| Feature without jitter | Before | After |
+| --- | ---: | ---: |
+| Nose tip | 1.524 | 1.193 |
+| Lips | 0.884 | 0.457 |
+| Outer eyes | 0.867 | 0.694 |
+| Chin | 1.470 | 1.246 |
+
+To repeat the local checks from the repository root with Chromium installed,
+set `CHROMIUM_PATH` to its executable and run
+
+```sh
+npm --prefix webapp run test:navigation -- shared/avatarScanner --maxWorkers=1 --minWorkers=1
+AVATAR_SCAN_GRADIENT=1 node webapp/scripts/avatar-scanner/studio-smoke.mjs separate
+node webapp/scripts/avatar-scanner/studio-smoke.mjs front
+```
+
 ## Side light, ear depth and grounded drivers
 
 | Left input angle | Right input angle | Nape |

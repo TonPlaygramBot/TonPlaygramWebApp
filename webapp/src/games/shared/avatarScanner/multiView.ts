@@ -253,10 +253,10 @@ export function refineDepth(shape:Vector3[],sides:Measured[],registration?:Map<M
 
 function depthOffsets(start:Vector3[],sides:Measured[],cams:Pose[],normal:Vector3[],pass:number){
  const evidence=start.map((p,i)=>{
-  let top=0,bottom=0,profile=0,firstDepth=0,chin=0
+  let top=0,bottom=0,profile=0,firstDepth=0,chin=0,paired=0,visible=0
   for(let j=0;j<2;j++){
    const cam=cams[j],incidence=normal[i].dot(cam.w)
-   if(incidence<=.02){chin=0;continue}
+   if(incidence<=.02){chin=paired=0;continue}
    const res=sub(sides[j].observations[i],project(cam,p)).divideScalar(cam.s)
    const a=cam.u.z,b=cam.v.z
    // A change in depth can only move this point parallel to (a,b).
@@ -264,18 +264,23 @@ function depthOffsets(start:Vector3[],sides:Measured[],cams:Pose[],normal:Vector
    const across=Math.abs(b*res.x-a*res.y)/Math.hypot(a,b)
    const support=clamp((incidence-.02)/.58,0,1)*(1-smoothstep(across,2,8))
     *(1-smoothstep(res.length(),9,18))
+   if(support>.18)visible++
    // Under the mouth both views can see the chin. Require agreement
    // on depth and a small error perpendicular to the projected depth.
    const along=a*res.x+b*res.y,power=a*a+b*b,depth=along/power
    if(!j){
-    firstDepth=depth
+    firstDepth=depth;paired=support
     chin=support*smoothstep(-p.y,78,98)
-   }else chin*=support*(1-smoothstep(Math.abs(depth-firstDepth),2,6))
+   }else {
+    const discrepancy=Math.abs(depth-firstDepth)
+    chin*=support*(1-smoothstep(discrepancy,2,6))
+    paired*=support*(1-smoothstep(discrepancy,.65,3.5))
+   }
    const weight=support*Math.min(1,5/Math.max(res.length(),.001))
    top+=weight*along
    bottom+=weight*power
    // Let only the near camera strengthen an individual temple, cheek or
-   // jaw measurement. Leave the eyes and central features at prior strength.
+   // jaw measurement in the coarse pass.
    profile=Math.max(profile,support*smoothstep(Math.sign(p.x)*cam.w.x,.22,.5)*smoothstep(Math.abs(p.x),36,61))
   }
   profile=Math.max(profile,chin)
@@ -284,11 +289,31 @@ function depthOffsets(start:Vector3[],sides:Measured[],cams:Pose[],normal:Vector
   const bound=pass?lerp(10,14,profile):10
   const raw=clamp(top/(bottom+prior),-bound,bound)*amount
   const smooth=lerp(anchors.has(i)?.44:.66,.34,profile)
-  return {raw,smooth}
+  // Give a single well exposed profile less influence than two aligned
+  // views. Two disagreeing views must not receive the single-view bonus.
+  const confidence=visible===1 ? .7*smoothstep(bottom,.19,.38) : paired
+  return {raw,smooth,confidence,target:amount*clamp(top/(bottom+.008),-bound,bound)}
  })
+ // Estimate detector jitter in mm across the face. A genuine local
+ // feature affects few rings. If most rings disagree by over a millimetre,
+ // retain the original regularization for the whole refinement pass.
+ const local=pass?evidence.map((_,i)=>median(Array.from(neighbors[i],j=>evidence[j].raw))):undefined
+ const detail=local?1-smoothstep(median(evidence.map(({raw},i)=>Math.abs(raw-local[i]))),.55,1.1):0
  // A spurious rim detection can line up with the depth axis. Only
  // trust large displacements if at least one adjacent vertex agrees.
- const supported=evidence.map(({raw},i)=>{
+ const supported=evidence.map(({raw,confidence,target},i)=>{
+  if(local&&detail){
+   // A real ridge displaces a neighbourhood in the same direction.
+   // Estimate relief and dispersion in mm against the unchanged first
+   // estimates. Tighten noisy regions instead of sharpening detector jitter.
+   const agreement=local[i]*Math.sign(raw)
+   const noise=median(Array.from(neighbors[i],j=>Math.abs(evidence[j].raw-local[i])))
+   const coherent=smoothstep(agreement,.45,1.7)
+   const trust=detail*coherent*confidence*(1-smoothstep(noise,.65,1.65))
+   raw=lerp(raw,target,trust)
+   const reject=detail*(1-coherent)*smoothstep(noise,.45,1.3)
+   evidence[i].smooth=lerp(lerp(evidence[i].smooth,.85,reject),.22,trust)
+  }
   let match=0
   for(const j of neighbors[i])match=Math.max(match,evidence[j].raw*Math.sign(raw))
   return raw*(1-smoothstep(Math.abs(raw)-2*match,2,5))

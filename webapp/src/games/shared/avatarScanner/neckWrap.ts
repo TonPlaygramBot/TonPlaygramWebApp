@@ -260,6 +260,20 @@ function jawClearance(view:RegisteredView,x:number,y:number){
  return 1
 }
 
+// Keep both layers clear of the ear, beard and fabric. The low-resolution
+// field is the fallback at exactly those edges, so a coloured tap left in
+// that field can reappear even when the detailed atlas rejects it.
+function earClearance(s:number,y:number){
+ return 1-smoothstep(Math.abs(s),.74,.96)*(1-smoothstep(-y,52,82))
+}
+function skinClearance(view:RegisteredView,x:number,py:number,y:number,skin:number[]){
+ const jaw=jawClearance(view,x,py)
+ if(!jaw||y>=-115)return jaw
+ let edge=0
+ if(read(view,x,py+3*view.sy,skin))edge=read(view,x,py+6*view.sy,skin)?1:.55
+ return jaw*lerp(1,edge,smoothstep(-y,115,127))
+}
+
 // Bake calibrated photo detail at texel resolution before the masks are
 // released. Use the lower-frequency fit only where visibility drops off.
 function bakeAtlas(fit:NeckFit,profile:ReturnType<typeof fitProfiles>,views:RegisteredView[],
@@ -273,9 +287,10 @@ function bakeAtlas(fit:NeckFit,profile:ReturnType<typeof fitProfiles>,views:Regi
   const w=neckWidthAt(fit.contour,y),d=neckDepthAt(depthContour,depth,y)
   for(let i=0;i<width;i++){
    const u=i/width,a=u*2*Math.PI,s=Math.sin(a),c=Math.cos(a)
-   neckPoint(p,s,c,y,w,d,setback)
+   const ear=earClearance(s,y)
+   if(ear)neckPoint(p,s,c,y,w,d,setback)
    let r=0,g=0,b=0,total=0,coverage=0
-   for(let n=0;n<views.length;n++){
+   for(let n=0;ear&&n<views.length;n++){
     if(counts[n]<6)continue
     const view=views[n],facing=view.w.x*s+view.w.z*c
     if(facing<=.12)continue
@@ -285,12 +300,7 @@ function bakeAtlas(fit:NeckFit,profile:ReturnType<typeof fitProfiles>,views:Regi
     // A 30° turn sees the side at 0.5 incidence. Preserve that sample
     // fully when it is the only view and use incidence to resolve overlap.
     // Feather the lower edge before an antialiased collar reaches the bake.
-    let visible=smoothstep(facing,.12,.47)*jawClearance(view,x,py)
-    if(y< -115){
-     let edge=0
-     if(read(view,x,py+3*view.sy,skin))edge=read(view,x,py+6*view.sy,skin)?1:.55
-     visible*=lerp(1,edge,smoothstep(-y,115,127))
-    }
+    const visible=smoothstep(facing,.12,.47)*skinClearance(view,x,py,y,skin)
     const weight=visible*facing*facing
     coverage+=visible
     r+=weight*sample[0];g+=weight*sample[1];b+=weight*sample[2];total+=weight
@@ -298,9 +308,8 @@ function bakeAtlas(fit:NeckFit,profile:ReturnType<typeof fitProfiles>,views:Regi
    sampleNeck(wrap,undefined,u,v,coarse)
    // Ear lobes pass a skin colour test. Taper detail only in their
    // footprint so the separately modelled ear casts a single shadow.
-   const ear=smoothstep(Math.abs(s),.74,.96)*(1-smoothstep(-y,52,82))
-   const k=(j*width+i)*3,detail=total?(1-ear)*Math.min(1,coverage)/total:0
-   if(total)observed[j*width+i]=1
+   const k=(j*width+i)*3,detail=total?ear*Math.min(1,coverage)/total:0
+   if(detail)observed[j*width+i]=1
    pixels[k]=coarse[0]+(r-total*coarse[0])*detail
    pixels[k+1]=coarse[1]+(g-total*coarse[1])*detail
    pixels[k+2]=coarse[2]+(b-total*coarse[2])*detail
@@ -342,6 +351,8 @@ export function wrapNeck(fit:NeckFit,views:RegisteredView[],skin:number[],onCont
   const a=2*Math.PI*i/cols,s=Math.sin(a),c=Math.cos(a)
   for(let j=0;j<rows;j++){
    const y=-46-107*j/(rows-1),offset=(j*cols+i)*4
+   const ear=earClearance(s,y)
+   if(!ear)continue
    const width=neckWidthAt(fit.contour,y),factor=neckSetbackFactor(y)
    neckPoint(p,s,c,y,width,neckDepthAt(depthContour,depth,y),setback)
    for(let n=0;n<views.length;n++){
@@ -349,17 +360,23 @@ export function wrapNeck(fit:NeckFit,views:RegisteredView[],skin:number[],onCont
     if(facing<=.18)continue
     const shift=offsets[n]*factor*smoothstep(s*Math.sign(v.w.x),0,.8)
     const x=v.x+v.sx*(p.dot(v.u)+shift),py=v.y-v.sy*p.dot(v.v)
-    const weight=smoothstep(facing,.18,.9)**2
+    const incidence=smoothstep(facing,.18,.9)**2
     let hits=0
     for(const dy of [-2,0,2])for(const dx of [-2,0,2]){
-     const q=read(v,x+dx*v.sx,py+dy*v.sy,skin)
+     const tx=x+dx*v.sx,ty=py+dy*v.sy
+     const q=read(v,tx,ty,skin)
      if(!q)continue
+     // One coarse tap can spread over several millimetres. Only use it
+     // when it has support beyond the antialiased edge of the mask.
+     const tapY=y+dx*v.u.y-dy*v.v.y
+     const weight=incidence*smoothstep(ear*skinClearance(v,tx,ty,tapY,skin),.2,.85)
+     if(!weight)continue
      for(let ch=0;ch<3;ch++)evidence[n][offset+ch]+=q[ch]*weight
      evidence[n][offset+3]+=weight
      hits++
     }
     if(hits<5)evidence[n].fill(0,offset,offset+4)
-    else if(weight>.06)counts[n]++
+    else if(incidence>.06)counts[n]++
    }
   }
  }

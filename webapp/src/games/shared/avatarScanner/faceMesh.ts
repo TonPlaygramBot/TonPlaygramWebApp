@@ -11,6 +11,24 @@ function subdivide(points:Vector3[],uv:number[],triangles:number[],rim:number[])
  const count=points.length,edges=new Map<number,Edge>()
  const normals=points.map(()=>new Vector3())
  const ab=new Vector3(),ac=new Vector3(),normal=new Vector3()
+ // Keep the original area-weighted tangents at the scalp seam and its
+ // first ring. They also determine the interpolated seam normals on export.
+ const border=new Uint8Array(count)
+ for(const i of rim)border[i]=2
+ for(let i=0;i<triangles.length;i+=3){
+  const a=triangles[i],b=triangles[i+1],c=triangles[i+2]
+  if(border[a]===2||border[b]===2||border[c]===2){
+   border[a]||=1;border[b]||=1;border[c]||=1
+  }
+ }
+ // Max's inverse-edge normal weighting prevents a broad cheek triangle
+ // from flattening the finer eyelid or lip next to it. Regularize each
+ // squared edge length at 5 mm so nearly coincident samples cannot give
+ // a single noisy triangle disproportionate influence.
+ const addNormal=(i:number,u:number,v:number)=>{
+  const weight=border[i]?1:1/((u+25)*(v+25))
+  normals[i].addScaledVector(normal,weight)
+ }
  const key=(a:number,b:number)=>Math.min(a,b)*count+Math.max(a,b)
  function add(a:number,b:number,bound:number){
   const id=key(a,b),edge=edges.get(id)
@@ -23,10 +41,11 @@ function subdivide(points:Vector3[],uv:number[],triangles:number[],rim:number[])
   const a=triangles[i],b=triangles[i+1],c=triangles[i+2]
   ab.subVectors(points[b],points[a]);ac.subVectors(points[c],points[a])
   normal.crossVectors(ab,ac)
-  normals[a].add(normal);normals[b].add(normal);normals[c].add(normal)
+  const u=ab.lengthSq(),v=ac.lengthSq(),w=points[b].distanceToSquared(points[c])
+  addNormal(a,u,v);addNormal(b,u,w);addNormal(c,v,w)
   // Cap relief relative to the shortest altitude of either incident
   // triangle. Even the skinny eyelid and lip triangles keep their winding.
-  const longest=Math.max(ab.length(),ac.length(),points[b].distanceTo(points[c]))
+  const longest=Math.sqrt(Math.max(u,v,w))
   const bound=Math.min(1.5,.1*normal.length()/(longest||1))
   add(a,b,bound);add(b,c,bound);add(c,a,bound)
  }

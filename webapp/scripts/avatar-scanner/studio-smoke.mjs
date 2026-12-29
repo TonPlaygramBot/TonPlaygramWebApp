@@ -30,7 +30,7 @@ const origin='http://127.0.0.1:'+server.address().port
 let browser
 try{
  browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH, args:['--enable-unsafe-swiftshader']})
- const page=await browser.newPage({viewport:mode==='front'?{width:390,height:844}:{width:360,height:800}})
+ const page=await browser.newPage({hasTouch:true,viewport:mode==='front'?{width:390,height:844}:{width:360,height:800}})
  page.setDefaultTimeout(180000)
  const failures=[]
  page.on('pageerror',error=>failures.push(error.message))
@@ -84,11 +84,13 @@ try{
   await takeMap(name+'-turned')
  }
  const sideLabels=new Map()
+ const zoom=page.getByRole('button',{name:'Inspect detail at 3×'})
  const angleButton=name=>page.getByRole('group',{name:'Head angle'}).getByRole('button',{name,exact:true})
  for(const direction of ['Left','Right','Back','Front']){
   const preset=angleButton(direction)
   await preset.click()
   assert.equal(await preset.getAttribute('aria-pressed'),'true')
+  assert.equal(await zoom.getAttribute('aria-pressed'),'false')
   if(direction==='Left'||direction==='Right'){
    const label=await preset.innerText()
    if(mode==='front')assert.doesNotMatch(label,/°/)
@@ -101,6 +103,23 @@ try{
    console.log('Angle',label)
   }
   if(direction!=='Front')await takeMap(direction)
+  if(direction==='Left'){
+   await map.scrollIntoViewIfNeeded()
+   const rect=await map.boundingBox()
+   // The left ear is on screen right in this fixture.
+   const tap=()=>page.touchscreen.tap(rect.x+rect.width*(mode==='front' ? .55 : .7),rect.y+rect.height*.53)
+   await tap()
+   await tap()
+   await page.waitForSelector('.tpg-map-display button[aria-label="Inspect detail at 3×"][aria-pressed=true]',{timeout:8000})
+   assert.equal(await preset.getAttribute('aria-pressed'),'true')
+   await takeMap('ear')
+   await zoom.press('Enter')
+   assert.equal(await zoom.getAttribute('aria-pressed'),'false')
+   assert.equal(await preset.getAttribute('aria-pressed'),'true')
+   await zoom.click()
+   assert.equal(await zoom.getAttribute('aria-pressed'),'true')
+   console.log('Detail zoom centred and angle preserved')
+  }
  }
  await button('Reset').click()
  await button('Try on body').click()

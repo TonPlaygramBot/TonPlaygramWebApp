@@ -72,9 +72,10 @@ test('an inverted narrow triangle is repaired locally even below the spike thres
  expect(points[61]).toEqual(clean[61])
 })
 
-function photo(points:Vector3[],yaw:number,roll:number,index:number){
+function photo(points:Vector3[],yaw:number,roll:number,index:number,pitch=0){
  const image={width:790,height:760} as HTMLCanvasElement
  const cameraSpace=points.map(p=>p.clone().applyAxisAngle(new Vector3(0,1,0),yaw*Math.PI/180)
+  .applyAxisAngle(new Vector3(1,0,0),pitch)
   .applyAxisAngle(new Vector3(0,0,1),roll*Math.PI/180))
  const scale=index===1?1.75:2.5
  return measure({image,index,points:cameraSpace.map(({x,y,z})=>({
@@ -132,6 +133,46 @@ test('bilateral relief recovers a projecting chin and cheeks in rolled views wit
  expect(source.every((p,i)=>p.x===original[i].x&&p.y===original[i].y&&Math.abs(p.z-original[i].z)<=14)).toBe(true)
  const measured=Math.sqrt(source.reduce((s,p,i)=>s+p.distanceToSquared(original[i]),0)/source.length)
  expect(change).toBeCloseTo(measured,8)
+})
+
+// Known smooth relief on the actual landmark graph, in millimetres. The
+// held-out target is the 3D surface, independent of the fitted camera error.
+test.each([
+ {name:'nose tip',ridges:[[1,6,10]],limit:1.3},
+ {name:'lips',ridges:[[0,4,13],[17,3,9]],limit:.6},
+ {name:'orbital contours',ridges:[[33,-3,12],[263,-4,11]],limit:.8},
+ {name:'chin',ridges:[[152,9,18]],limit:1.35}
+])('preserves measured $name relief across different side scales, pitch and roll',({ridges,limit})=>{
+ const original=template(),target=template(),fitted=template()
+ for(const p of target)for(const [id,depth,radius] of ridges){
+  p.z+=depth*Math.exp(-p.distanceToSquared(original[id])/(radius*radius))
+ }
+ refineDepth(fitted,[photo(target,-33,8,1,.12),photo(target,46,-6,2,-.06)])
+ const errors=fitted.map((p,i)=>p.z-target[i].z)
+  .filter((_,i)=>Math.abs(target[i].z-original[i].z)>1)
+ expect(errors.length).toBeGreaterThan(6)
+ expect(Math.sqrt(errors.reduce((s,v)=>s+v*v,0)/errors.length)).toBeLessThan(limit)
+ expect(minimumArea(fitted)).toBeGreaterThan(.079)
+ expect(fitted.every((p,i)=>p.x===original[i].x&&p.y===original[i].y)).toBe(true)
+})
+
+test.each([0,6])('independent detector jitter is not sharpened into ridges with a %i mm nose offset',offset=>{
+ const source=template(),target=template()
+ for(const p of target)p.z+=offset*Math.exp(-p.distanceToSquared(source[1])/100)
+ const nose=source.map((p,i)=>Math.abs(target[i].z-p.z)>1)
+ const views=[photo(target,-33,8,1,.12),photo(target,46,-6,2,-.06)]
+ for(const view of views)view.observations.forEach((p,i)=>{
+  p.x+=3*Math.sin(i*7.25+view.index*3.3)
+  p.y+=3*Math.cos(i*3.7-view.index*14)
+ })
+ const delta=refineDepth(source,views)
+ if(!offset)expect(delta).toBeLessThan(.8)
+ else {
+  const squared=source.map((p,i)=>(p.z-target[i].z)**2)
+   .filter((_,i)=>nose[i])
+  expect(Math.sqrt(squared.reduce((a,b)=>a+b,0)/squared.length)).toBeLessThan(1.6)
+ }
+ expect(minimumArea(source)).toBeGreaterThan(.079)
 })
 
 test('adjacent side errors cannot fold the lip or suppress a real cheek change',()=>{

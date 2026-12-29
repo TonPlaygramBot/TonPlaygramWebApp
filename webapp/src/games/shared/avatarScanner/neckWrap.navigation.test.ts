@@ -236,3 +236,34 @@ test('profile texture follows the lower neck back towards the shoulder',()=>{
  expect(at(128)).toBeGreaterThan(204)
  expect(at(112)).toBe(skin[0])
 })
+
+test('the fallback cannot paint ear lobes, a beard edge or a shirt fringe back onto the neck',()=>{
+ // Every border colour except the solid shirt passes the skin-tone filter.
+ // The clear stripe below the chin falls between coarse rings.
+ const dark:RGB=[124,88,68],bright:RGB=[216,152,119]
+ const exposed=(down:number)=>Math.abs(down-109)<1.6?bright:skin
+ const front=view(0,(_,down)=>down<97?dark:down>=134?[10,43,185]:down>=131?bright:exposed(down),
+  {jaw:94,sy:2})
+ const sides=[90,-90].map(yaw=>view(yaw,(x,down)=>
+  Math.abs(x)<20&&down<=56?dark:exposed(down),{sx:2,sy:2}))
+ const {atlas,wrap}=wrapNeck(fit,[front,...sides],skin)!
+ const decoded=decodeNeckAtlas(atlas)!
+ const rgb:number[]=[]
+ function error(turn:number,start:number,end:number,detail:boolean){
+  let worst=0
+  for(let down=start;down<=end;down++){
+   sampleNeck(wrap,detail?decoded:undefined,turn,(down-46)/107,rgb)
+   for(let i=0;i<3;i++)worst=Math.max(worst,Math.abs(Math.round(rgb[i])-skin[i]))
+  }
+  return worst
+ }
+ for(const detail of [false,true]){
+  expect(error(0,76,99,detail)).toBeLessThanOrEqual(4)
+  expect(error(0,123,148,detail)).toBeLessThanOrEqual(4)
+  for(const side of [-.25,.25])expect(error(side,46,62,detail)).toBeLessThanOrEqual(4)
+ }
+ for(const turn of [-.25,0,.25]){
+  sampleNeck(wrap,decoded,turn,(109-46)/107,rgb)
+  expect(rgb.map(Math.round)).toEqual(bright)
+ }
+})

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import {expect,test} from 'vitest'
-import {Box3,BoxGeometry,Euler,Group,MathUtils,Mesh,Vector3} from 'three'
-import {directions,photoRotation,profileRotation,readDirections,saveDirections} from './inspectionCamera'
+import {Box3,BoxGeometry,Euler,Group,MathUtils,Mesh,Vector2,Vector3} from 'three'
+import {centerInspection,directions,inspectDetail,inspectionTaps,photoRotation,profileRotation,readDirections,saveDirections} from './inspectionCamera'
 import {headScene} from './headViews'
 import {fitCamera} from './multiView'
 import topology from './topology'
@@ -86,4 +86,69 @@ test('profile turns are relative to Front and keep asymmetric angles and roll',(
  expect(axis.x).toBeCloseTo(-Math.sin(MathUtils.degToRad(5)),6)
  const tilted=sample(11,13,4).pose
  expect(profileRotation(left,tilted,left,tilted)).toEqual(photoRotation(left))
+})
+
+test('detail inspection centres the actual hit and preserves the calibrated turn through zoom and orbit',()=>{
+ const head=fixture()
+ saveDirections(head,{Left:sample(-31,12,-7).rotation})
+ const stage=headScene(head)!
+ const {pivot,camera}=stage
+ const half=stage.frame('Left'),angle=pivot.quaternion.clone()
+ camera.left=-half;camera.right=half
+ camera.bottom=-half*1.32;camera.top=half*1.32
+ camera.updateProjectionMatrix()
+ camera.updateMatrixWorld()
+ const initial=camera.clone(),target=new Vector3()
+ expect(inspectDetail(camera,target,pivot,true,new Vector2(.98,.98))).toBe(false)
+ expect(camera.zoom).toBe(1)
+ const tap=new Vector2(.31,-.28)
+ expect(inspectDetail(camera,target,pivot,true,tap)).toBe(true)
+ expect(camera.zoom).toBe(3)
+ expect(target.z).toBeGreaterThan(0)
+ const seen=target.clone().project(initial)
+ camera.updateMatrixWorld()
+ const centred=target.clone().project(camera)
+ expect(seen.x).toBeCloseTo(tap.x,6)
+ expect(seen.y).toBeCloseTo(tap.y,6)
+ expect(Math.hypot(centred.x,centred.y)).toBeLessThan(1e-6)
+ expect(pivot.quaternion.angleTo(angle)).toBeLessThan(1e-6)
+ // Orbit while zoomed, then fit from the same direction.
+ camera.position.copy(target).add(new Vector3(1,0,0))
+ camera.lookAt(target)
+ const turned=camera.quaternion.clone()
+ expect(inspectDetail(camera,target,pivot,false)).toBe(true)
+ expect(camera.quaternion.angleTo(turned)).toBeLessThan(1e-6)
+ expect(camera.position.distanceTo(new Vector3(1,0,0))).toBeLessThan(1e-6)
+ expect(target.length()).toBe(0)
+ expect(camera.zoom).toBe(1)
+ // Keyboard and pinch reset need no hit test.
+ camera.position.copy(initial.position)
+ camera.lookAt(target)
+ expect(inspectDetail(camera,target,pivot,true)).toBe(true)
+ expect(camera.zoom).toBe(3)
+ centerInspection(camera,target,new Vector3(.03,-.02,.08))
+ camera.zoom=.8
+ centerInspection(camera,target)
+ expect(camera.zoom).toBe(.8)
+ expect(camera.position.distanceTo(initial.position)).toBeLessThan(1e-6)
+ stage.dispose()
+})
+
+test('only nearby double taps or clicks trigger detail, never a drag, pinch or long press',()=>{
+ const hits:number[][]=[]
+ const record=inspectionTaps((x,y)=>hits.push([x,y]))
+ const send=(type:string,timeStamp:number,x=120,pointerId=1,isPrimary=true,pointerType='touch')=>
+  record({type:'pointer'+type,clientX:x,clientY:45,pointerId,pointerType,button:0,isPrimary,timeStamp})
+ const tap=(t:number,x=120,id=1,kind='touch')=>{
+  send('down',t,x,id,true,kind);send('up',t+50,x,id,true,kind)
+ }
+ tap(0);tap(130,122,2)
+ tap(300);send('down',410);send('move',430,180);send('up',490)
+ tap(600);send('down',740);send('down',810,150,2,false)
+ send('up',820,150,2,false);send('up',830)
+ tap(940);send('down',1020);send('cancel',1070)
+ tap(1180);send('down',1250);send('up',1570)
+ tap(1690);tap(1850,200);tap(2350,200)
+ tap(2460,200,3,'mouse');tap(2560,199,3,'mouse')
+ expect(hits).toEqual([[122,45],[199,45]])
 })
