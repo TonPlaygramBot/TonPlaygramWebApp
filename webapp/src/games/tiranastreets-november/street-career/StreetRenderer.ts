@@ -51,6 +51,7 @@ import { vehicleDamageAppearance } from './vehicleDamageAppearance.mjs';
 import { MissileVisuals } from '../MissileVisuals';
 import { CareerEntrance } from './CareerEntrance';
 import { BuildingAccessVisuals } from './BuildingAccessVisuals';
+import { PublicFoyerFittings } from './PublicFoyerFittings';
 import {pilotView,angleDifference} from './flightView.mjs';
 /** Unified street campaign presentation: full-body combat, driving and the
  * streamed city share one camera, effects budget and rendering lifecycle. */
@@ -180,6 +181,7 @@ export class StreetRenderer extends CityRenderer {
   private pockets:PocketVisuals;
   private equipmentVisuals:EquipmentVisuals;
   private buildingAccess:BuildingAccessVisuals;
+  private readonly foyerFittings?:PublicFoyerFittings;
   get residentialAssetErrors(){return this.buildingAccess.assetErrors;}
   private wreckAt=-Infinity;
   private wreckMaterials=new Map<T.Mesh,{original:T.Material|T.Material[];copies:T.Material[]}>();
@@ -241,6 +243,7 @@ export class StreetRenderer extends CityRenderer {
     this.pockets = new PocketVisuals(this.scene);
     this.equipmentVisuals = new EquipmentVisuals(this.scene,this.renderer);
     this.buildingAccess = new BuildingAccessVisuals(this.scene);
+    if(careerDetail)this.foyerFittings = new PublicFoyerFittings(this.scene,this.buildingAccess.sites);
     this.airMobility.authoritativeMissiles = true;
     this.camera.near = 0.035;
     this.setFirstPerson(true);
@@ -519,6 +522,7 @@ export class StreetRenderer extends CityRenderer {
       this.entrance.update(this.camera.position,this.quality==='battery',this.atmosphere.current.night);
     }
     const delivery=sim?.dispatchArrival;
+    this.foyerFittings?.update(sim?.state.mode==='solo'?sim.player:undefined,sim?.body.y??0,this.quality==='battery');
     const marker=delivery&&delivery.id===sim?.dispatch?.targetId ? delivery : undefined;
     if(marker&&!this.dispatchMarker){
       this.dispatchMarker=new DispatchMarker();
@@ -742,6 +746,7 @@ export class StreetRenderer extends CityRenderer {
     this.royaleSupplyModel?.traverse(o=>{if(o instanceof T.Mesh){o.geometry.dispose();(o.material as T.Material).dispose();}});
     this.royaleSupplyModel?.removeFromParent();
     this.royaleSupplyModel=undefined;
+    this.foyerFittings?.dispose();
     this.buildingAccess.dispose();
     this.clearWrecks();this.impactMarks.dispose();this.combatEffects.dispose();this.missileMeshes.dispose();this.pockets.dispose();this.equipmentVisuals.dispose();
     this.humans.dispose();
