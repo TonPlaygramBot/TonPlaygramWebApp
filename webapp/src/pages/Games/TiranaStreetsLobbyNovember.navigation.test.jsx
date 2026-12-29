@@ -24,6 +24,8 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  sessionStorage.clear();
+  localStorage.removeItem('accountId');
   vi.unstubAllEnvs();
   vi.resetModules();
 });
@@ -46,6 +48,40 @@ function click(target) {
 }
 
 describe('Tirana 27 lobby', () => {
+  it('links every portrait to its own Career player and keeps the profile option available',async()=>{
+    await showMenu();
+    const faces=[...container.querySelectorAll('.tsl-faces button')];
+    const select=container.querySelector('.tsl-character select');
+    const play=link('Play / Continue Career');
+    expect(faces).toHaveLength(22);
+    const positions=new Set();
+    for(const [i,{value,text}] of [...select.options].entries()){
+      const face=faces[i];
+      expect(face.getAttribute('aria-label')).toBe(text);
+      click(face);
+      expect(select.value).toBe(value);
+      expect([...container.querySelectorAll('.tsl-faces [aria-pressed=true]')]).toEqual([face]);
+      const route=new URL(play.href);
+      expect(route.searchParams.get('activity')).toBe('street-career');
+      expect(route.searchParams.get('character')).toBe(value||null);
+      if(value)positions.add(face.querySelector('span').style.backgroundPosition);
+    }
+    expect(positions.size).toBe(21);
+    click(faces[0]);
+    expect(play.search).toBe('?mode=ai&activity=street-career');
+  });
+
+  it('restores the selected role after a mobile back navigation for the same account',async()=>{
+    const {rememberCareerChoice}=await import('../../games/tiranastreets-november/street-career/careerChoice');
+    const {careerCharacter}=await import('../../games/tiranastreets-november/street-career/careerCast');
+    localStorage.setItem('accountId','test-career');
+    rememberCareerChoice(careerCharacter('media-ali'));
+    await showMenu();
+    expect(container.querySelector('.tsl-character select').value).toBe('media-ali');
+    expect(container.querySelector('.tsl-faces button[aria-pressed=true]').getAttribute('aria-label')).toBe('Ali');
+    expect(link('Play / Continue Career').search).toContain('character=media-ali');
+  });
+
   it('keeps protests in Career without a second launch card', async () => {
     await showMenu();
     expect([...container.querySelectorAll('h2')].map(x=>x.textContent)).toEqual(['Career','Battle Royale']);

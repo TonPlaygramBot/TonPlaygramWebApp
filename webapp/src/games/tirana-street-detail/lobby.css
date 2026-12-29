@@ -17,8 +17,14 @@
 .tsl-card button.tsl-mode-unavailable{background:#13212b;text-shadow:none;-webkit-text-stroke:0}
 .tsl-card p{margin:0 0 16px}
 
-.tsl-character{display:grid;grid-template-rows:auto auto;grid-auto-columns:minmax(0,1fr);gap:6px 12px;margin:16px 0 12px;color:#c6d9a8;font-size:12px;font-weight:650}
-.tsl-portrait{grid-area:1/1/3/2;align-self:center;aspect-ratio:1;border-radius:12px;background:#17323a url('./career-heads.webp') no-repeat;background-size:700% 300%;box-shadow:inset 0 0 0 1px #74968a}
-.tsl-character.tsl-with-portrait{grid-template-columns:64px minmax(0,1fr)}
+.tsl-title{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.tsl-title h1{margin:0}
+.tsl-character{margin:16px 0 12px;color:#c6d9a8;font-size:12px;font-weight:650}
+.tsl-character label{display:grid;gap:6px}
+.tsl-faces{position:relative;display:flex;gap:7px;overflow-x:auto;overscroll-behavior-inline:contain;scroll-snap-type:x proximity;scrollbar-width:thin;scrollbar-color:#71988a transparent;padding:7px 2px 5px}
+.tsl-faces button{display:grid;place-items:center;flex:0 0 58px;height:58px;min-width:0;padding:0;border:1px solid #53746d;border-radius:14px;overflow:hidden;color:#b1cac4;background:#12302f;cursor:pointer;scroll-snap-align:center}
+.tsl-faces button[aria-pressed=true]{border-color:#d6e5b2;color:#d6e5b2;box-shadow:0 0 0 1px #d6e5b2}
+.tsl-faces button:focus-visible{outline:2px solid #fff;outline-offset:0}
+.tsl-face{width:100%;height:100%;background:#17323a url('./career-heads.webp') no-repeat;background-size:700% 300%}
 .tsl-character select{color-scheme:dark;width:100%;min-width:0;min-height:46px;padding:8px 12px;border-radius:10px;border:1px solid #74968a;background:#102329;color:#fff;font:inherit;font-size:16px}
 .tsl-character select:focus-visible{outline:2px solid #d6e5b2;outline-offset:2px}

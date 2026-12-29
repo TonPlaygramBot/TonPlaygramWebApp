@@ -1,8 +1,10 @@
+import {earSetback} from './earFit'
 import { MathUtils, Vector3 } from 'three'
 import { oval, type Outline } from './outline'
 import {wrapNeck} from './neckWrap'
 import { scalpGrid, type Surface, type RearRegistration } from './portrait'
 import type { Calibrated, MultiSurface } from './multiView'
+import topology from './topology'
 
 const {clamp,lerp,smoothstep}=MathUtils
 type Grid=ReturnType<typeof scalpGrid>
@@ -213,6 +215,44 @@ export function fitNape(grid:SkullGrid,views:View[]){
  return pos
 }
 
+// A silhouette constrains the width but not the angle where the forehead
+// meets the side of the skull. Continue the measured face tangent through
+// the first few millimetres of each temple, then return to the fitted hull.
+export function fitTemples({pos,C,R}:SkullGrid,points:Vector3[]){
+ const normals=points.map(()=>new Vector3())
+ const d=new Vector3(),n=new Vector3(),anchor=new Vector3()
+ for(let i=0;i<topology.faces.length;i+=3){
+  const a=topology.faces[i],b=topology.faces[i+1],c=topology.faces[i+2]
+  n.subVectors(points[b],points[a]).cross(d.subVectors(points[c],points[a]))
+  normals[a].add(n);normals[b].add(n);normals[c].add(n)
+ }
+ for(const v of normals)v.normalize()
+ const candidate=pos.slice(),stride=3*(C+1),end=Math.floor(.4*R)
+ for(let col=1;col<C;col++){
+  const u=col*oval.length/C,k=Math.floor(u),h=Math.min(u,oval.length-u)
+  const weight=smoothstep(h,.5,2)*(1-smoothstep(h,8,10))
+  if(!weight)continue
+  n.copy(normals[oval[k]]).lerp(normals[oval[(k+1)%oval.length]],u-k).normalize()
+  anchor.fromArray(pos,3*col)
+  // Cubic Hermite along the surface normal. At the face the normal
+  // displacement and slope vanish. At the second control ring they
+  // match the photographed hull, including its change of direction.
+  const offset=(row:number)=>d.fromArray(pos,3*col+row*stride).sub(anchor).dot(n)
+  const height=offset(end),slope=(offset(end+1)-offset(end-1))*end*.5
+  for(let row=1;row<end;row++){
+   const i=3*col+row*stride,t=row/end
+   const target=t*t*((3-2*t)*height+(t-1)*slope)
+   const shift=weight*6*Math.tanh((target-offset(row))/6)
+   d.fromArray(pos,i).addScaledVector(n,shift).toArray(candidate,i)
+  }
+ }
+ for(let pass=0;pass<4;pass++){
+  if(preservesWinding(pos,candidate,C,R))return candidate
+  for(let i=0;i<pos.length;i++)candidate[i]=lerp(pos[i],candidate[i],.5)
+ }
+ return pos
+}
+
 // Register the visible sideburn and jaw strip to the actual near-side
 // landmarks. A global weak-perspective fit can miss the ear by several
 // pixels. Project *displacements* from the measured rim instead. Stop
@@ -240,7 +280,8 @@ function sideStrip(grid:Grid,pos:number[],views:View[],ears:Surface['ears']){
   // Keep a narrow margin for an uncertain or hidden ear.
   let stop=.083
   if(fit?.oblique&&ear){
-   const front=-fit.setback+.41*fit.breadth
+   const cheek=oval.indexOf(u<18?454:234)*C/oval.length
+   const front=-earSetback(fit,pos[3*cheek+2])+.41*fit.breadth
    const stride=3*(C+1)
    for(let row=1;row<=grid.R*.32;row++){
     const at=row*stride+lo+2
@@ -250,6 +291,17 @@ function sideStrip(grid:Grid,pos:number[],views:View[],ears:Surface['ears']){
   }
   return {view,dx,dy,weight,limit:lerp(.28,stop,ear),chin:view.rim[18].y-6*view.sy}
  })
+}
+
+// The temple and sideburn are magnified in profile. Sample around pixel
+// centres and fall back to a single valid texel at a masked edge.
+function templeSample(frame:Outline,x:number,y:number){
+ const i=Math.floor(x-.5),j=Math.floor(y-.5)
+ const a=frame.sample(i,j),b=frame.sample(i+1,j),c=frame.sample(i,j+1),d=frame.sample(i+1,j+1)
+ if(!a||!b||!c||!d)return frame.sample(x,y)
+ const u=x-i-.5,v=y-j-.5,rgb=[]
+ for(let k=0;k<3;k++)rgb.push(lerp(lerp(a[k],b[k],u),lerp(c[k],d[k],u),v))
+ return rgb
 }
 
 // Bake camera-facing samples onto the fitted UV grid while the masks exist.
@@ -292,7 +344,7 @@ function projectHair(grid:Grid,pos:number[],views:View[],ears:Surface['ears']){
     const {view,dx,dy,weight,limit}=side
     const fade=1-smoothstep(v,limit*.45,limit)
     const x=view.x+view.sx*p.dot(view.u)+dx*fade,y=view.y-view.sy*p.dot(view.v)+dy*fade
-    const sample=y<side.chin?view.frame.sample(x,y):undefined
+    const sample=y<side.chin?templeSample(view.frame,x,y):undefined
     if(sample){
      paint[off]=sample[0];paint[off+1]=sample[1];paint[off+2]=sample[2]
      paint[off+3]=232*weight*fade
@@ -307,19 +359,23 @@ function projectHair(grid:Grid,pos:number[],views:View[],ears:Surface['ears']){
     // rear photo the helix overlaps the skull outline. Feather in the
     // adjacent hair just inside that outline instead of duplicating it.
     const ear=p.x>0?ears?.left:ears?.right
-    const top=ear?.oblique?clamp(ear.centerY+ear.height*.5+9,4,14):2
-    const temple=smoothstep(p.y,top-2,top+11)
+    const top=ear?.oblique?clamp(ear.centerY+ear.height*.5+1,1,11):2
+    const temple=ear?.oblique?smoothstep(p.y,top-4,top+6):smoothstep(p.y,0,13)
     const lateral=(1-temple)*smoothstep(Math.abs(p.x),60,77)
     const behind=view.face?0:lateral*smoothstep(-p.z,24,55)
     const clear=view.face?temple:1-lateral+behind
     if(!clear)continue
     const insetX=view.face?0:smoothstep(Math.abs(p.x),49,74)*8*(1-smoothstep(p.y,2,30))
-    const x=view.x+view.sx*(p.dot(view.u)+Math.sign(p.x)*insetX),y=view.y-view.sy*p.dot(view.v)
+    // The upper helix and the hair above it may project onto the same
+    // pixels. Continue only the hair down to the separate ear geometry.
+    const insetY=view.face&&ear?.oblique?8*smoothstep(Math.abs(p.x),58,74)*(1-smoothstep(p.y,top,top+21)):0
+    const x=view.x+view.sx*(p.dot(view.u)+Math.sign(p.x)*insetX),y=view.y-view.sy*(p.dot(view.v)+insetY)
     const row=Math.floor(y)
     // Feather the edges of each camera's contribution in model units.
     const gap=view.face?Math.max(view.face[0][row]-x,x-view.face[1][row]):Infinity
     if(!(gap>3))continue
-    const color=view.frame.sample(x,y)
+    const color=view.rim&&Math.abs(p.x)>48&&p.y<68&&p.z> -40?
+     templeSample(view.frame,x,y):view.frame.sample(x,y)
     if(!color)continue
     // At grazing incidence, a single rear texel would be magnified into a
     // streak across the mastoid. Filter a small foreground-only footprint.
@@ -378,6 +434,7 @@ export function mapHead(surface:MultiSurface,photos:Calibrated[],frames:Map<HTML
  if(!surface.crown&&!reg)return
  const fit=fitShell(grid,planes)
  if(!fit)return
- const pos=fitNape({...grid,pos:fit.pos},views)
+ const nape=fitNape({...grid,pos:fit.pos},views)
+ const pos=views.some(v=>v.rim&&Math.abs(v.w.x)>.27)?fitTemples({...grid,pos:nape},surface.points):nape
  return {...fit,pos,views:views.length,paint:projectHair(grid,pos,views,surface.ears)}
 }

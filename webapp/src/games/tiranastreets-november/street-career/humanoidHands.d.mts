@@ -2,6 +2,8 @@ import type {Object3D} from 'three';
 export function poseHumanoidHandGrip<J extends {bone:Object3D}>(root:Object3D,get:(name:string)=>J|undefined,remember:(joint:J)=>void,side:'R'|'L',pitch:number,amount:number):void;
 
 import type {Bone,Quaternion,Vector3} from 'three';
+export function calibrateCareerPalms(root:Object3D,bones:Map<string,Bone>):void;
+export function alignCareerPalm(bones:Map<string,Bone>,side:'left'|'right',weight:number):void;
 export function humanoidPalmPoint(bones:Map<string,Bone>,side:'left'|'right',out?:Vector3):Vector3;
 export function solveHumanoidGrip(root:Object3D,bones:Map<string,Bone>,side:'left'|'right',target:Vector3,along:Vector3,normal:Vector3,curl?:number,visualReach?:{inward:Vector3;meters:number}):boolean;
 

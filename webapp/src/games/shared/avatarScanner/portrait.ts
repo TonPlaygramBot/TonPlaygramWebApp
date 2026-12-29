@@ -223,6 +223,27 @@ export function scalpGrid(s:Surface,style:Hair){
  }
  return {pos,uv,id,C,R,hairAt,rise,depth,rearWidth}
 }
+// Read the final, blended portrait along the same linear UV edge the GPU
+// uses. Per-landmark colours alone miss narrow sideburns between landmarks.
+export function templeEdge(image:HTMLCanvasElement,uv:number[],width:number){
+ const n=image.width
+ const data=image.getContext('2d')!.getImageData(0,0,n,n).data
+ const strip=new Float32Array(3*width)
+ for(let i=0;i<width;i++){
+  const u=i*oval.length/(width-1),k=Math.floor(u)
+  const h=Math.min(u,oval.length-u)
+  if(h<=1||h>=14)continue
+  const a=oval[k]*2,b=oval[k+1]*2
+  const x=clamp(lerp(uv[a],uv[b],u-k)*n-.5,0,n-1)
+  const y=clamp((1-lerp(uv[a+1],uv[b+1],u-k))*n-.5,0,n-1)
+  const ix=Math.min(n-2,Math.floor(x)),iy=Math.min(n-2,Math.floor(y))
+  for(let c=0;c<3;c++){
+   const p=4*(ix+iy*n)+c,q=p+4*n
+   strip[3*i+c]=lerp(lerp(data[p],data[p+4],x-ix),lerp(data[q],data[q+4],x-ix),y-iy)
+  }
+ }
+ return strip
+}
 function skull(s:Surface,style:Hair,hair:string){
  const {skin,rim,rear}=s
  const crown=style==='photo'?s.crown:undefined
@@ -260,6 +281,7 @@ function skull(s:Surface,style:Hair,hair:string){
   normal.setXYZ(i,along.x,along.y,along.z)
  }
  const w=1024,h=512,c=sheet(w,h),ctx=c.getContext('2d')!,pixels=ctx.createImageData(w,h)
+ const seam=shell&&shell.views>1?templeEdge(s.face.image,s.uv,w):undefined
  let seed=73213
  const next=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)
  const wave=Array.from({length:w-1},()=>next()-.5)
@@ -311,6 +333,7 @@ function skull(s:Surface,style:Hair,hair:string){
     const turn=Math.atan2(lateral,z+17+setback*neckSetbackFactor(f))/(2*Math.PI)
     sampleNeck(wrap,atlas,turn,(-46-f)/107,collar)
    }
+   const edgeWeight=seam&&v<.032?fade(1,2,Math.abs(signed))*(1-fade(12,14,Math.abs(signed)))*(1-fade(.004,.032,v)):0
    if(rear&&tint&&v>.22){
     weight=fade(30,87,-z/depth)*(crown ? .82 : .15+.62*hairMix)*(1-.6*earBand)
     const reg=rear.registration
@@ -337,6 +360,7 @@ function skull(s:Surface,style:Hair,hair:string){
      tone=lerp(tone,shell.paint[at+t],shell.paint[at+3]/255)
     }
     if(join)tone=lerp(tone,collar[t]*.97+(atlas?0:rand*7),join)
+    if(seam&&edgeWeight)tone=lerp(tone,seam[3*i+t],edgeWeight)
     pixels.data[(j*w+i)*4+t]=tone
    }
    pixels.data[(j*w+i)*4+3]=255
@@ -354,6 +378,9 @@ export function createHead(s:Surface,hair:Hair,hue:string){
  joinRim(portrait,back.geometry)
  if(s.neck)mm.userData.neckFit=s.neck
  mm.add(face,back)
- for(const side of [-1,1])mm.add(ear(side,s.skin,Math.abs(s.points[side<0?234:454].x),s.ears,back.geometry))
+ for(const side of [-1,1]){
+  const cheek=s.points[side<0?234:454]
+  mm.add(ear(side,s.skin,Math.abs(cheek.x),s.ears,back.geometry,cheek.z))
+ }
  return root
 }
