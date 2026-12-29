@@ -81,7 +81,7 @@ export class StreetRenderer extends CityRenderer {
       clearTimeout(timeout);
       if(this.avatarRendererClosed)return;
     }
-    return super.load(onProgress,careerAppearance,this.privateHead?.outfit);
+    return super.load(onProgress,careerAppearance,this.privateHead?.outfit,this.privateHead?.body);
   }
   private applyPrivateHead(actor:Actor,state:State){
     if(!this.privateHead)return;
@@ -94,7 +94,7 @@ export class StreetRenderer extends CityRenderer {
     if(actor===this.personalActor)return;
     this.personalActor?.personalAvatarMount?.detach();
     this.personalActor=actor;
-    actor.personalAvatarMount=attachAvatarHead(actor.group,this.privateHead.head,{replaceTuriHead:true})??undefined;
+    actor.personalAvatarMount=attachAvatarHead(actor.group,this.privateHead.head,{replaceTuriHead:true,body:this.loadedAvatarBody})??undefined;
   }
 
   private entrance?:CareerEntrance;

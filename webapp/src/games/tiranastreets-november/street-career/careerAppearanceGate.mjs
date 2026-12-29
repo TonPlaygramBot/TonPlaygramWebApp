@@ -82,6 +82,12 @@ export async function withinCareerAppearance(load, {disposeLate, signal, timeout
   }
 }
 
-export function loadCareerAppearanceWithin({read, parse, ...scope}) {
-  return withinCareerAppearance(signal=>loadExactCareerAppearance(CAREER_TURI,{read,parse,digest:browserSha256,signal}),scope);
+/**
+ * @template T
+ * @param {{read:(url:string, signal:AbortSignal)=>Promise<ArrayBuffer>, parse:(bytes:ArrayBuffer, url:string)=>Promise<T>, signal?:AbortSignal, disposeLate:(model:T)=>void, timeoutMs?:number}} options
+ * @param {Readonly<{id:string,url:string,size:number,sha256:string}>} [asset]
+ */
+export function loadCareerAppearanceWithin(options, asset = CAREER_TURI) {
+  const {read, parse, ...scope}=options;
+  return withinCareerAppearance(signal=>loadExactCareerAppearance(asset,{read,parse,digest:browserSha256,signal}),scope);
 }

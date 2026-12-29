@@ -2,7 +2,7 @@ import * as tf from '@tensorflow/tfjs-core'
 import '@tensorflow/tfjs-backend-cpu'
 import {setWasmPaths,setThreadsCount} from '@tensorflow/tfjs-backend-wasm'
 import {load} from '@tensorflow-models/face-landmarks-detection/dist/tfjs/detector'
-import {asset,SCANNER_ASSETS} from './assets'
+import {asset,prepareMeshForWasm,SCANNER_ASSETS} from './assets'
 import type {Point} from './portrait'
 let setup:Promise<void>|undefined
 async function init(){
@@ -16,6 +16,7 @@ async function init(){
 async function model(name:string){
  const [definition,weights]=await Promise.all([asset(name+'/model.json'),asset(name+'/group1-shard1of1.bin')])
  const {modelTopology,weightsManifest,signature}=JSON.parse(await definition.text())
+ if(name==='mesh'&&tf.getBackend()==='wasm')prepareMeshForWasm(modelTopology.node)
  return tf.io.fromMemory({modelTopology,signature,weightSpecs:weightsManifest[0].weights,weightData:await weights.arrayBuffer()})
 }
 // Reuse neural weights within a scan but reset tracking between each shot.
