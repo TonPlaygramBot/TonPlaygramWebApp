@@ -14917,7 +14917,9 @@ const shotPowerRef = useRef(0);
     const expiredState = resolveSnookerShotClockExpiry({
       rules,
       state: frameRef.current,
-      localSeat: localSeatRef.current
+      localSeat: localSeatRef.current,
+      retainUnplacedCue: localAiRailScopeRef.current && hudRef.current?.inHand === true &&
+        !cueBallPlacedFromHandRef.current
     });
     shotClockExpiryPendingRef.current = false;
     if (!expiredState) return;

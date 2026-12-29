@@ -43,12 +43,21 @@ export function buildSnookerRemoteHud ({ state, incomingHud, previousHud = {}, l
   return buildSnookerViewerHud(state, { ...previousHud, ...incomingHud }, localSeat)
 }
 
-export function resolveSnookerShotClockExpiry ({ rules, state, localSeat = 'A' }) {
+export function resolveSnookerShotClockExpiry ({ rules, state, localSeat = 'A', retainUnplacedCue = false }) {
   if (!rules?.applyShot || !state || state.frameOver) return null
   if (normalizeSeat(state.activePlayer) !== normalizeSeat(localSeat)) return null
-  return rules.applyShot(
+  const expired = rules.applyShot(
     state,
     [{ type: 'FOUL', reason: 'shot clock expired' }],
     { contactMade: false }
   )
+  // A time foul before the white is placed is not a physical stroke or a pot.
+  // In a regular free local match, the incoming AI still has to place it.
+  // The caller supplies this only when the placement UI has not committed.
+  if (retainUnplacedCue && state.meta?.variant === 'snooker' &&
+      state.meta?.state?.ballInHand && expired && !expired.frameOver &&
+      expired.meta?.variant === 'snooker' && expired.meta?.state) {
+    return { ...expired, meta: { ...expired.meta, state: { ...expired.meta.state, ballInHand: true } } }
+  }
+  return expired
 }
