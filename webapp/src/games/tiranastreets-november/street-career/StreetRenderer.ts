@@ -43,7 +43,7 @@ import type { StreetSimulation } from './StreetSimulation.mjs';
 import { DEFAULT_SETTINGS, type StreetSettings } from './settings';
 import { direction3 } from './spatialCore.mjs';
 import {careerCharacter} from './careerCast';
-import {fitCareerCharacter} from './fitCareerCharacter';
+import {careerMotionRole,fitCareerCharacter} from './fitCareerCharacter';
 import { CityRenderer } from '../renderer';
 import { WalkingPavement } from '../WalkingPavement';
 import { FREE_ROAM, type State } from '../shared/engine.mjs';
@@ -77,9 +77,6 @@ export class StreetRenderer extends CityRenderer {
   private avatarIdentityChecked=0;
   override async load(onProgress?:(message:string)=>void,careerAppearance=false){
     const selected=careerAppearance && this.careerDetail ? this.selectedCharacter : undefined;
-    if(selected && selected.id!=='turi'){
-      this.careerCast={asset:selected,fit:scene=>fitCareerCharacter(scene,selected)};
-    }
     if(careerAppearance && this.careerDetail && !selected){
       // The optional local avatar must never delay or block loading the city.
       let expired=false;
@@ -95,6 +92,9 @@ export class StreetRenderer extends CityRenderer {
       clearTimeout(timeout);
       if(this.avatarRendererClosed)return;
     }
+    const role=careerAppearance && this.careerDetail
+      ? careerMotionRole(selected,this.privateHead?.body) : undefined;
+    this.careerCast=role ? {asset:role,fit:scene=>fitCareerCharacter(scene,role)} : undefined;
     await super.load(onProgress,careerAppearance,this.privateHead?.outfit,this.privateHead?.body);
     // If the download failed and the verified default took over, return
     // that role to the marches rather than reserving an absent player.
@@ -377,7 +377,7 @@ export class StreetRenderer extends CityRenderer {
     const step=!firstPerson && escort?.door;
     this.bodyRig.update(actor, march?{...p,weapon:'',speed:escort?.speed??retreat?.speed??p.speed,
       x:step ? step.x : p.x,z:step ? step.z : p.z}:p,
-      march?{...pose,yaw,y:pose.y+(step ? escort.rise : 0),guard:march.guard}:pose, state.elapsed, dt, transfer?.car??car,
+      march?{...pose,...march.travel,yaw,y:pose.y+(step ? escort.rise : 0),guard:march.guard}:pose, state.elapsed, dt, transfer?.car??car,
       firstPerson,undefined,glide?chute:undefined,state.mode==='royale-local-3d',this.royalePickupTimes.get(state),undefined,march,
       // setEyeView commits the final mask after frameIncomingRound tests
       // clearance. Never cut and restore the same skin twice per frame.

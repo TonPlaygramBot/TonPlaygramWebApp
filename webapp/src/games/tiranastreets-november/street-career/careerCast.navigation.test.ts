@@ -7,7 +7,7 @@ import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import {clone} from 'three/examples/jsm/utils/SkeletonUtils.js';
 import {careerCharacter,careerCharacters} from './careerCast';
-import {fitCareerCharacter} from './fitCareerCharacter';
+import {careerMotionRole,fitCareerCharacter} from './fitCareerCharacter';
 import {careerGuestRoster} from './city/careerGuestRoster';
 import {openCityEvents} from './city/events.mjs';
 import {FirstPersonBody} from './FirstPersonBody';
@@ -36,13 +36,25 @@ it('maps every march identity to one verified solo model and keeps partners in t
   }
 });
 
-it('moves all twenty actual skinned rigs through the local player controller and frees the hands during marches',async()=>{
+it('keeps personal bodies separate from lobby roles and preserves existing authored clips',()=>{
+  const guest=careerCharacter('venue-guest-7');
+  expect(careerMotionRole(guest,'rpm-current')).toBe(guest);
+  expect(careerMotionRole(careerCharacter('turi'),'rpm-current')).toBeUndefined();
+  for(const body of ['operator','turi','unknown',undefined])
+    expect(careerMotionRole(undefined,body)).toBeUndefined();
+  expect(careerCharacter('rpm-current')).toBeUndefined();
+  expect(careerMotionRole(undefined,'rpm-current')?.id).toBe('rpm-current');
+});
+
+it('moves the twenty skinned characters and the clipless personal body through the local controller',async()=>{
+  vi.stubGlobal('createImageBitmap',async()=>({width:1,height:1,close(){}}));
+  vi.stubGlobal('ProgressEvent',class{});
   const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   loader.register(()=>({name:'EXT_texture_webp',loadTexture:async()=>new T.Texture()}));
   const ctx=new Proxy({},{get:()=>()=>{}});
   vi.stubGlobal('document',{createElement:()=>({getContext:()=>ctx})});
   vi.stubGlobal('self',globalThis);
-  for(const character of careerCharacters.slice(1)){
+  for(const character of [careerMotionRole(undefined,'rpm-current')!,...careerCharacters.slice(1)]){
     const data=readFileSync(new URL('../../../../public'+character.url,import.meta.url));
     const source=await loader.parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength),'');
     const {root,clips}=fitCareerCharacter(source.scene,character);
@@ -52,6 +64,9 @@ it('moves all twenty actual skinned rigs through the local player controller and
     const actor={model:'local-player',group,mixer,clips:actions,idle:actions.Idle,walk:actions.Walk,run:actions.Run} as Actor;
     const player={x:2,z:-3,speed:0,health:100,lastDamage:-100,weapon:'',nextShot:0} as Player;
     const b=createBody(),rig=new FirstPersonBody(new T.Scene()),bones=humanoidBones(group);
+    const head=bones.get('head')!;
+    const forward=new T.Vector3(0,0,1).applyQuaternion(head.getWorldQuaternion(new T.Quaternion()).invert());
+    const elevation=()=>forward.clone().applyQuaternion(head.getWorldQuaternion(new T.Quaternion())).y;
     let time=0;
     const frame=(speed:number,eyes=false,fall=0)=>{
       player.speed=speed;
@@ -67,6 +82,18 @@ it('moves all twenty actual skinned rigs through the local player controller and
       expect(clips.map(clip=>clip.name)).toEqual(['Idle','Walk','Run']);
       for(const clip of clips)expect(clip.validate()).toBe(true);
       frame(0);
+      if(character.id==='rpm-current'){
+        // The controller deliberately blends out of bind pose over 180 ms.
+        for(let i=0;i<17;i++)frame(0);
+        expect(actor.idle!.getEffectiveWeight()).toBeCloseTo(1);
+        const hip=bones.get('hips')!.getWorldPosition(new T.Vector3());
+        for(const side of ['left','right']){
+          const hand=bones.get(side+'hand')!.getWorldPosition(new T.Vector3());
+          // The personal body's authored A pose must not leak into idle.
+          expect(Math.abs(hand.x-hip.x)).toBeLessThan(.39);
+          expect(Math.abs(hand.x-hip.x)).toBeGreaterThan(.17);
+        }
+      }
       for(const [speed,key] of [[MOTOR.walk,'Walk'],[MOTOR.run,'Run']] as const){
         const strides:number[]=[];
         for(let i=0;i<42;i++){
@@ -79,7 +106,13 @@ it('moves all twenty actual skinned rigs through the local player controller and
       }
       frame(0,true);
       frame(0,false);
-      const head=bones.get('head')!;
+      b.pitch=.85;
+      for(let i=0;i<24;i++)frame(0);
+      const up=elevation();
+      b.pitch=-.85;
+      for(let i=0;i<24;i++)frame(0);
+      expect(up-elevation(),character.label).toBeGreaterThan(.24);
+      b.pitch=0;
       const upright=head.getWorldPosition(new T.Vector3()).y;
       frame(0,false,.8);
       expect(head.getWorldPosition(new T.Vector3()).y,character.label).toBeLessThan(upright-.18);

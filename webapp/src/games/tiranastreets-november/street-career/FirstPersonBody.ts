@@ -48,6 +48,7 @@ const armPose = solveHumanoidLimb;
 type Palm = {right:number;height:number;forward:number};
 export type MarchPose = {
   guard:boolean; fall:number; health:number;
+  travel?:{travelX:number;travelZ:number};
   retreat?:{yaw:number;speed:number};
   escort?:{yaw:number;speed:number;impact:number;duck:number;rise:number;door?:{x:number;z:number}};
   hands?:{right:Palm;left?:Palm;open:boolean};

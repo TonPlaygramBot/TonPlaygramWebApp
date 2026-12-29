@@ -7,6 +7,7 @@ import {normalizeCity,resolveEvent} from '../webapp/src/games/tiranastreets-nove
 import {custodyBayFor} from '../webapp/src/games/tiranastreets-november/revolucion/parkedVan.mjs';
 import {beginCustody,custodyStop} from '../webapp/src/games/tiranastreets-november/revolucion/custody.mjs';
 import {toWorld} from '../webapp/src/games/tiranastreets-november/revolucion/cityWalk.mjs';
+import {requestRescue} from '../webapp/src/games/tiranastreets-november/revolucion/fieldRescue.mjs';
 
 const minute=60000, now=7*12*minute+minute;
 const at=(event,x=0,z=-30)=>toWorld(event.district,{x,z});
@@ -120,6 +121,16 @@ test('walk in, opt out, walk away and return to the same cast and equipment, acr
     city.step(sim,1/60,0);
     assert.equal(city.joined,true,'a displacement alone does not exit');
     sim.intent.x=1;
+    // A player changing direction near the edge has not walked away, even
+    // when the sum of all their outward steps exceeds two metres.
+    if (e===streets[0]) {
+      for(let n=0;n<90;n++){
+        city.before(p);
+        Object.assign(p,at(e,41+((n+1)%2)*.05));
+        city.step(sim,1/60,0);
+      }
+      assert.equal(city.joined,true,'pacing beside a crowd must not trigger an exit');
+    }
     for(let n=0;n<45;n++){
       city.before(p);
       Object.assign(p,at(e,41+(n+1)*.05));
@@ -302,6 +313,40 @@ test('result, recovery, a new time slot and an arrest never eject an on-foot Car
   assert.equal(save.news.length,1);
 });
 
+test('walking to the ambulance follows the street displacement and pauses against a wall',async t=>{
+  t.mock.method(Date,'now',()=>now);
+  const e=openCityEvents(now).find(site=>site.district===1);
+  class View { ready=Promise.resolve(true); update(){} dispose(){} }
+  class Audio { enable(){} dispose(){} tick(){} cue(){} arcade(){} }
+  const renderer={yaw:0,pitch:0,quality:'battery'};
+  const city=new CareerDistricts(renderer,async()=>({CareerMarch,CareerMarchView:View,MarchAudio:Audio}));
+  t.after(()=>city.dispose());
+  const p={...at(e,1),health:90};
+  let wall=false;
+  const sim={player:p,body:{grounded:true},access:{},intent:{x:0,y:0,yaw:0,pitch:0,fire:false},
+    world:{move(q,dx,dz){if(!wall){q.x+=dx;q.z+=dz;}}}};
+  city.sync([e],p);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.ok(city.join(e.serial,p,false,0));
+  const s=city.active.state;
+  assert.ok(requestRescue(s,-1,'canister'));
+  let steps=0;
+  for(let i=0;i<60;i++){
+    wall=i>=20 && i<40;
+    const {x,z}=p;
+    city.before(p);
+    city.step(sim,1/60,0);
+    city.draw(1/60);
+    const {travel,retreat}=renderer.marchPose;
+    assert.equal(s.session.field.player.rescue,'retreat');
+    assert.equal(travel.travelX,(p.x-x)*60);
+    assert.equal(travel.travelZ,(p.z-z)*60);
+    if(wall)assert.equal(retreat,undefined);
+    else if(retreat)steps++;
+  }
+  assert.ok(steps>30,'the player takes real steps before and after the obstruction');
+});
+
 test('Career escort keeps the host outside the van and will not drag Turi through a blocked pavement',async t=>{
   t.mock.method(Date,'now',()=>now);
   const e=openCityEvents(now).find(site=>site.district===1);
@@ -323,16 +368,27 @@ test('Career escort keeps the host outside the van and will not drag Turi throug
     Object.assign(officer,{x:stop.x-1.15,z:stop.z+.65});
     beginCustody(s,officer,s.player);
     s.outcome='arrested';
-    let boarded=false;
+    let boarded=false,steps=0;
     for(let i=0;i<370 && m.escorted;i++) {
+      const prev={...p};
       city.before(p);
       city.step(sim,1/60,0);
       city.draw(1/60);
       if (m.boarding) boarded=true;
-      if (m.escorted) assert.ok(Number.isFinite(renderer.marchPose.escort.yaw));
+      if (m.escorted) {
+        assert.ok(Number.isFinite(renderer.marchPose.escort.yaw));
+        const {travelX,travelZ}=renderer.marchPose.travel;
+        if(!m.boarding){
+          assert.ok(Math.abs((p.x-prev.x)*60-travelX)<1e-6);
+          assert.ok(Math.abs((p.z-prev.z)*60-travelZ)<1e-6);
+          if(Math.hypot(travelX,travelZ)>.1)steps++;
+        }
+      }
       assert.ok(Math.hypot(start.x-p.x,start.z-p.z)<1.3);
     }
     assert.equal(m.escorted,false);
+    assert.equal(steps>0,!blocked);
+    assert.equal(renderer.marchPose.travel,undefined);
     assert.equal(boarded,!blocked);
     assert.equal(s.session.crowd.takenIn,blocked?0:1);
     assert.equal(s.session.crowd.transfers.length,0);

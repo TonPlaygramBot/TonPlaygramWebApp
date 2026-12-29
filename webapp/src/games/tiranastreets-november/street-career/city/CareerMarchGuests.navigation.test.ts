@@ -97,12 +97,30 @@ it('streams all twenty distinct people across the seven opening marches within t
         expect(layer.replaced.size).toBe(groups.flat().length);
       },{timeout:10000,interval:30});
       expect(root.children.length).toBeLessThanOrEqual(4);
+      const party=[...root.children];
       for(const actor of root.children){
         const agent=street.crowd.agents[actor.userData.actor];
         expect(layer.replaced.has(agent)).toBe(true);
         expect(agent.faction).toBe('marcher');
         expect(actor.visible).toBe(true);
         seen.push(actor.name.slice('Career · '.length));
+        agent.state='stumble';
+        agent.stateTime=.52;
+      }
+      layer.update(street,[],eye,.82,false);
+      expect(layer.replaced.size).toBe(party.length);
+      for(const actor of party){
+        const agent=street.crowd.agents[actor.userData.actor];
+        expect(actor.parent).toBe(root);
+        expect(layer.replaced.has(agent)).toBe(true);
+        const bones=humanoidBones(actor);
+        const aboveStreet=(joint:string)=>bones.get(joint)!.getWorldPosition(new T.Vector3()).y-street.y;
+        expect(aboveStreet('hips'),actor.name).toBeLessThan(.42);
+        for(const side of ['left','right']){
+          expect(aboveStreet(side+'leg'),actor.name).toBeGreaterThan(.07);
+          expect(aboveStreet(side+'foot'),actor.name).toBeGreaterThan(.04);
+          expect(aboveStreet(side+'foot'),actor.name).toBeLessThan(.19);
+        }
       }
     }
     expect(seen.sort()).toEqual(ids(roster).sort());
@@ -113,6 +131,87 @@ it('streams all twenty distinct people across the seven opening marches within t
       expect(player.root.getObjectByName('Selfie stick')).toBeUndefined();
       player.dispose();
     }
+  }finally{layer.clear();}
+},45000);
+
+it('keeps the same reporter through contact, falls and first aid on a rotated street',async()=>{
+  const {originals,makeFrame}=await fixture();
+  const street=makeFrame(1,3);
+  street.yaw=Math.PI/2;
+  street.y=2;
+  const roster:GuestRoster=new Map([[1,[[{id:'media-turi',media:2}]]]]);
+  const root=new T.Group(),eye=new T.Vector3(-22,1.6,0);
+  const layer=new CareerMarchGuests(root,{roster,reserved:new Set(),citizenAssets:new Set(),source:id=>originals.get(id),budget:()=>1});
+  try{
+    const draw=(calm=false)=>layer.update(street,[],eye,2,calm);
+    draw();
+    const reporter=root.getObjectByName('Turi Media')!;
+    const phone=reporter.getObjectByName('Phone')!;
+    const agent=street.crowd.agents[reporter.parent!.userData.actor];
+    const bones=humanoidBones(reporter);
+    const position=(key:string)=>bones.get(key)!.getWorldPosition(new T.Vector3());
+    const rest=position('hips'),head=position('head');
+    agent.duel=pose(0);
+    const check=(activity:string,calm=false)=>{
+      draw(calm);
+      expect(root.getObjectByName('Turi Media')).toBe(reporter);
+      expect([...layer.replaced]).toEqual([agent]);
+      expect(layer.shadows).toHaveLength(1);
+      expect(reporter.userData.activity).toBe(activity);
+      expect(phone.visible).toBe(activity==='film');
+    };
+    agent.duel.reaction=.2;
+    agent.duel.contactSpan=.4;
+    agent.duel.dx=1;
+    check('react');
+    expect(position('head').z).toBeLessThan(head.z-.03);
+    agent.duel.dx=-1;
+    check('react');
+    expect(position('head').z).toBeGreaterThan(head.z+.03);
+    agent.duel.reaction=agent.duel.contactSpan=0;
+    agent.state='stumble';
+    agent.stateTime=.52;
+    check('stumble');
+    const low=position('hips');
+    expect(low.y).toBeLessThan(rest.y-.5);
+    agent.state='recover';
+    agent.stateTime=0;
+    check('recover');
+    expect(position('hips').distanceTo(low)).toBeLessThan(.001);
+    const rising=position('head');
+    check('recover');
+    expect(position('head').distanceTo(rising)).toBeLessThan(.001);
+    agent.stateTime=.52;
+    check('recover');
+    expect(position('hips').y).toBeGreaterThan(low.y+.2);
+    agent.state='idle';
+    agent.slipAge=.52;
+    check('slip');
+    expect(position('hips').y).toBeCloseTo(low.y);
+    check('slip',true);
+    expect(position('hips').y).toBeCloseTo(rest.y);
+    agent.slipAge=-1;
+    agent.duel.fall=.8;
+    check('fall');
+    expect(position('hips').y).toBeCloseTo(low.y);
+    agent.rescue='down';
+    check('down');
+    agent.rescue='waiting';
+    check('down',true);
+    expect(position('hips').y).toBeCloseTo(low.y);
+    agent.rescue='';
+    agent.duel.fall=0;
+    agent.condition.kind='limp';
+    agent.condition.remaining=1.2;
+    check('injury');
+    agent.condition.remaining=0;
+    check('film');
+    expect(position('hips').distanceTo(rest)).toBeLessThan(.001);
+    expect(position('head').distanceTo(head)).toBeLessThan(.001);
+    agent.rescue='loading';
+    draw();
+    expect(layer.replaced.size).toBe(0);
+    expect(root.children).toHaveLength(0);
   }finally{layer.clear();}
 },45000);
 

@@ -12,9 +12,16 @@ export function careerMotionClips(root:T.Group) {
   const targets=[...reference.joints,...reference.limbs.map(([start])=>start)].map((key,i)=>{
     const joint=bones.get(key)!;
     const end=reference.limbs[i-reference.joints.length]?.[1];
+    const axis=end?position(end).sub(position(key)).normalize():undefined;
+    // A wide bind pose (e.g. the personal avatar) is not a resting pose.
+    // Lower the elbows and let the wrists hang a little forward of the hips.
+    // Keep the original axis for the rotation and all moving cycles.
+    const idleAxis=axis && key.endsWith('arm') && Math.abs(axis.x)>.42 ?
+      new T.Vector3(Math.sign(axis.x)*(key.endsWith('forearm')?.06:.24),-1,
+        key.endsWith('forearm')?.16:-.04).normalize() : axis;
     return {
       joint,rest:joint.quaternion.clone(),bind:joint.getWorldQuaternion(new T.Quaternion()),
-      axis:end?position(end).sub(position(key)).normalize():undefined
+      axis,idleAxis
     };
   });
   const hips=bones.get('hips')!, base=hips.position.clone();
@@ -36,13 +43,13 @@ export function careerMotionClips(root:T.Group) {
       times.push(frame*duration/frames.length);
       hips.position.copy(base);
       let offset=0;
-      for(const [i,{joint,bind,axis}] of targets.entries()){
+      for(const [i,{joint,bind,axis,idleAxis}] of targets.entries()){
         if(axis){
           direction.fromArray(values,offset).normalize();
           offset+=3;
           // The original idle looks over one shoulder in a wide stance.
           // Retain a relaxed stance on narrower bodies and avoid leg crossing.
-          if(idle)direction.lerp(axis,.68).normalize();
+          if(idle && idleAxis)direction.lerp(idleAxis,.68).normalize();
           q.setFromUnitVectors(axis,direction);
         }else{
           q.fromArray(values,offset).normalize();

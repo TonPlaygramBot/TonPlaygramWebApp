@@ -7,6 +7,8 @@ import BlackwaterNovember from './BlackwaterNovember';
 const city = vi.hoisted(() => ({
   warmSoloCity: vi.fn(), warmCareerPlayer: vi.fn()
 }));
+const profile=vi.hoisted(()=>({avatarScope:vi.fn(),readAvatar:vi.fn()}));
+vi.mock('../../games/shared/avatarScanner/storage',()=>profile);
 vi.mock('../../games/tiranastreets-november/soloCityWarmup.mjs', () => city);
 vi.mock('../../games/blackwater-november/streetCareerEntry', () => ({
   loadStreetCareer: async () => ({default: ({careerAppearance,characterId}) => characterId || (careerAppearance ? 'Strict Career' : 'Other activity')})
@@ -34,8 +36,37 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(async () => root.unmount());
+  profile.avatarScope.mockReset();
+  profile.readAvatar.mockReset();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
+});
+
+it('warms only the verified body of an enabled local head, without exposing its scan',async()=>{
+  profile.avatarScope.mockReturnValue('current');
+  profile.readAvatar.mockResolvedValue({enabled:true,body:'rpm-current',blob:'private'});
+  await mount(career);
+  const [{character}]=city.warmCareerPlayer.mock.calls[0];
+  expect(character.url).toBe('/assets/pool-royale/readyplayer.me.glb');
+  expect(character).not.toHaveProperty('blob');
+  await act(async()=>navigate(career+'&character=turi'));
+  expect(city.warmCareerPlayer.mock.calls[1][0].character.id).toBe('turi');
+  expect(profile.readAvatar).toHaveBeenCalledTimes(1);
+  profile.readAvatar.mockResolvedValue({enabled:false,body:'operator'});
+  await act(async()=>navigate(career));
+  expect(city.warmCareerPlayer.mock.calls[2][0].character).toBeUndefined();
+});
+
+it('ignores a delayed avatar read after the player picks another character',async()=>{
+  let finish;
+  profile.avatarScope.mockReturnValue('current');
+  profile.readAvatar.mockReturnValue(new Promise(resolve=>{finish=resolve;}));
+  await mount(career);
+  expect(city.warmSoloCity).toHaveBeenCalledTimes(1);
+  await act(async()=>navigate(career+'&character=media-ali'));
+  await act(async()=>finish({enabled:true,body:'operator'}));
+  expect(city.warmCareerPlayer).toHaveBeenCalledTimes(1);
+  expect(city.warmCareerPlayer.mock.calls[0][0].character.id).toBe('media-ali');
 });
 
 it('starts the mandatory city and player reads together and cancels on a same-page change of activity', async () => {

@@ -1,5 +1,4 @@
 import {throwSeconds} from '../../revolucion/festivalIgnition.mjs';
-import { districts } from '../../revolucion/districtLocations.mjs';
 import type { StreetRenderer } from '../StreetRenderer';
 import type { StreetSimulation, StreetIntent } from '../StreetSimulation.mjs';
 import type { Point } from '../../shared/engine.mjs';
@@ -7,7 +6,7 @@ import type { Kit } from '../../revolucion/arcade.mjs';
 import type { MarchAudio } from '../../revolucion/sound';
 import type { District } from '../../revolucion/districtLife.mjs';
 import type { CareerMarch } from './careerMarch.mjs';
-import {careerGuestRoster} from './careerGuestRoster';
+import {careerGuestRoster} from './marchRoster.mjs';
 import type {GuestContext} from './CareerMarchGuests';
 import type { CareerMarchView } from './CareerMarchView';
 import { cityEvents, marchDistance, meters, streamedMarch } from './events.mjs';
@@ -48,6 +47,7 @@ export class CareerDistricts {
   private optedOut?:number;
   private reported?:number;
   private outwardSteps=0;
+  private readonly guidedStep={travelX:0,travelZ:0};
   active?:CareerMarch;
   get joined() { return !!this.active?.joined; }
 
@@ -168,6 +168,7 @@ export class CareerDistricts {
     if (!this.active.join(player,this.renderer.yaw,this.renderer.pitch)) return false;
     this.optedOut=undefined;
     this.outwardSteps=0;
+    this.guidedStep.travelX=this.guidedStep.travelZ=0;
     if (!paused) this.resume(volume);
     return true;
   }
@@ -244,14 +245,19 @@ export class CareerDistricts {
     if (m.joined) {
       // Side streets, knockback, jumps, waiting and an idle joystick are
       // not exits. Count deliberate outward steps beyond the pavement.
-      if (distance<35) this.outwardSteps=0;
       const moved=meters(this.previous,p);
-      if (walking && distance>40 && moved<1 && (sim.intent.x || sim.intent.y)) {
-        this.outwardSteps+=Math.max(0,distance-marchDistance(site,this.previous));
+      if (distance<=40 || moved>=1 || m.escorted || s.session?.field?.player.rescue || !m.pace) {
+        this.outwardSteps=0;
+      } else if (walking && (sim.intent.x || sim.intent.y)) {
+        // Track net travel outside the edge. Pacing back and forth must not
+        // slowly build up an exit. Contact impulses run after this check.
+        const prior=Math.max(40,marchDistance(site,this.previous));
+        this.outwardSteps=Math.max(0,this.outwardSteps+distance-prior);
       }
       if (p.carId || p.aircraftId || sim.lanaSki?.current || p.arrest && p.arrest.phase!=='pursuit' || p.health<=0 ||
           this.outwardSteps>=2) this.leave();
     }
+    const fromDoor=m.boarding ? m.escortPose()?.door : undefined;
     if (m.joined) {
       const escorting=m.escorted;
       m.play(dt,p,sim.intent,!this.renderer.thirdPersonOnFoot,sim);
@@ -263,6 +269,17 @@ export class CareerDistricts {
     } else m.observe(dt,p,!!p.carId);
     this.flow?.step(sim,dt,m,this.nearby);
     this.collide(sim,dt,distance,walking);
+    // The joystick motor stops during assisted travel. Measure the movement
+    // which survived wall collision, or the visible step through the van door.
+    // Never feed this presentation velocity back into the player motor.
+    if (m.joined && (m.escorted || s.session?.field?.player.rescue==='retreat')) {
+      const from=fromDoor ?? this.previous;
+      const to=m.boarding ? m.escortPose()?.door ?? p : p;
+      const dx=to.x-from.x,dz=to.z-from.z;
+      const rate=dt>0 && Math.hypot(dx,dz)<1 ? 1/dt : 0;
+      this.guidedStep.travelX=dx*rate;
+      this.guidedStep.travelZ=dz*rate;
+    }
     if (m.joined && m.owner && this.reported!==site.serial) {
       this.reported=site.serial;
       return {serial:site.serial,district:site.district,owner:m.owner};
@@ -302,10 +319,13 @@ export class CareerDistricts {
     const m=this.active;
     if (!this.view || !m) return;
     const v=m.state.duel.player;
-    const body=m.state.player;
-    const retreat=m.state.session?.field?.player.rescue==='retreat' && (body.vx || body.vz) ?
-      {speed:Math.hypot(body.vx,body.vz),yaw:Math.atan2(-body.vx,-body.vz)+districts[m.event.district].yaw} : undefined;
-    this.renderer.marchPose=m.joined ? {retreat,hands:m.hands(),escort:m.escortPose(),guard:!!v.guard,fall:m.fall,health:v.health} : undefined;
+    const escort=m.escortPose();
+    const retreating=m.state.session?.field?.player.rescue==='retreat';
+    const travel=escort || retreating ? this.guidedStep : undefined;
+    const speed=travel ? Math.hypot(travel.travelX,travel.travelZ) : 0;
+    const retreat=retreating && travel && speed>.01 ?
+      {speed,yaw:Math.atan2(-travel.travelX,-travel.travelZ)} : undefined;
+    this.renderer.marchPose=m.joined ? {travel,retreat,hands:m.hands(),escort,guard:!!v.guard,fall:m.fall,health:v.health} : undefined;
     if (this.flow?.walkers.length) this.view.update(m.state,dt,m.joined,this.frames,this.flow.walkers);
     else this.view.update(m.state,dt,m.joined,this.frames);
   }

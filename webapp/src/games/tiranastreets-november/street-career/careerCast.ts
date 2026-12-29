@@ -1,6 +1,6 @@
 import {CAREER_TURI} from '../../../config/playerCharacter.js';
 import {VENUE_GUESTS} from './city/venueGuestCatalog.mjs';
-import {marchCompanions} from './city/marchRoles';
+import {marchCompanions} from './city/marchRoles.mjs';
 import {PEACEFUL_CAST,guestVisit,peacefulCastSeed,type VenueGuest} from './city/venueGuestPolicy.mjs';
 
 export type CareerCharacter = Readonly<{

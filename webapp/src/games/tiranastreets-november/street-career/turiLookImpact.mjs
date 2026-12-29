@@ -25,7 +25,14 @@ export class TuriLookImpact {
     this.posture=createTuriPosture(root);
     this.neck=bones.get('neck');
     this.head=bones.get('head');
-    this.front=bones.get('headfront');
+    const front=bones.get('headfront');
+    if(this.head && front?.parent===this.head) this.faceAxis=front.position;
+    else if(this.head && root.userData.careerCharacter){
+      // These fitted GLBs lack Turi's headfront marker. Record their +Z
+      // facing in the head's *bind* frame once, before the first mixer step.
+      this.faceAxis=new Vector3(0,0,1).applyQuaternion(root.getWorldQuaternion(new Quaternion()))
+        .applyQuaternion(this.head.getWorldQuaternion(new Quaternion()).invert());
+    }
     this.chest=bones.get('spine2')||bones.get('spine1');
     this.look=0;
     this.pitch=0;
@@ -54,7 +61,7 @@ export class TuriLookImpact {
     // The idle clip looks over either shoulder. Pitch across the face's
     // actual lateral axis so looking up during that scan never rolls the head.
     this.head.getWorldQuaternion(this.offset);
-    const front=this.pitchAxis.copy(this.front.position).applyQuaternion(this.offset)
+    const front=this.pitchAxis.copy(this.faceAxis).applyQuaternion(this.offset)
       .applyQuaternion(this.inverseParent.copy(this.rootBasis).invert()).normalize();
     const level=Math.hypot(front.x,front.z);
     if(level<1e-5)return;
@@ -123,7 +130,7 @@ export class TuriLookImpact {
     const follow=(gesture?.right?1:-1)*accent;
     const target=MathUtils.clamp(requested,-LOOK_LIMIT,LOOK_LIMIT)*(1-.38*impact-.24*accent);
     this.look=MathUtils.damp(this.look,target,17,elapsed);
-    if(this.front?.parent===this.head && this.neck && !glanceOnly && Number.isFinite(lookPitch)){
+    if(this.faceAxis && this.neck && !glanceOnly && Number.isFinite(lookPitch)){
       const tilt=.32*Math.tanh(lookPitch*1.65)*(1-.65*impact-.5*recovery);
       this.pitch=MathUtils.damp(this.pitch,tilt,11,elapsed);
     }else this.pitch=0;

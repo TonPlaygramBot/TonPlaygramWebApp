@@ -7,6 +7,7 @@ import { humanoidBones, HumanoidLegPose, solveHumanoidLimb } from '../humanoidRi
 import { NeutralVenueGuest } from './NeutralVenueGuest';
 import { fitMarchCompanion, marchCompanions, type GuestRoster, type MarchGuest, type MarchGroup } from './careerGuestRoster';
 import { marchHands } from './marchHands.mjs';
+import { bindMarchReaction } from './marchReaction';
 
 export type GuestContext = {
   roster:GuestRoster;
@@ -36,10 +37,10 @@ function positions(agents:CrowdAgent[]){
 }
 
 function eligible(a:CrowdAgent){
-  // The original specialist rigs own linked rescues, falls and custody.
-  return !a.hidden && a.visible!==false && !a.inTransit && !a.rescue && !a.held &&
-    !a.custodyPose && !a.evac && !a.knockedOut && a.slipAge<0 && !a.duel?.fall &&
-    a.state!=='stumble' && a.state!=='recover';
+  // Leave linked holds and stretcher transfers to their specialist rigs.
+  // A patient awaiting help on the street still owns their original slot.
+  return !a.hidden && a.visible!==false && !a.inTransit && !a.held && !a.custodyPose && !a.evac &&
+    (!a.rescue || a.rescue==='down' || a.rescue==='waiting');
 }
 
 function candidates(frame:Frame,groups:MarchGroup[],eye:T.Vector3,resident:Set<string>,out:Party[]){
@@ -65,6 +66,7 @@ function candidates(frame:Frame,groups:MarchGroup[],eye:T.Vector3,resident:Set<s
 function bind(root:T.Group,height:number){
   const bones=humanoidBones(root);
   const legs=new HumanoidLegPose(root,bones);
+  const reaction=bindMarchReaction(root,bones,height);
   const chest=bones.get('spine1')!,head=bones.get('head')!;
   const rest=['spine1','head','leftarm','rightarm','leftforearm','rightforearm'].map(key=>{
     const joint=bones.get(key)!;
@@ -73,30 +75,34 @@ function bind(root:T.Group,height:number){
   const target=new T.Vector3(),grip=new T.Vector3();
   const phone=['Selfie stick','Phone','Display'].flatMap(name=>root.getObjectByName(name)??[]);
   return (seat:Seat,time:number,calm:boolean)=>{
+    reaction.restore();
     for(const {joint,rotation} of rest)joint.quaternion.copy(rotation);
     const {agent:a,frame}=seat;
+    const yaw=ensembleYaw(a);
+    const {stride,activity}=reaction.sample(a,yaw,time,calm);
     const rhythm=calm?0:Math.sin(time*4.9+a.phase);
     const step=(a.gait?.cycle??0)*Math.PI*2;
-    const stride=(a.gait?.stride??0)*(calm?.45:1);
-    const takingCover=!!(a.duck || a.scattered || a.eyeSting || a.state==='disperse' || a.state==='react' || a.duel?.stun);
-    const helping=a.helper && a.aiding>0;
-    const action=!helping && !takingCover ? a.duel?.action : null;
+    const takingCover=activity ? calm && activity!=='down' :
+      !!(a.duck || a.scattered || a.eyeSting || a.state==='disperse' || a.state==='react');
+    const helping=!activity && a.helper && a.aiding>0;
+    const action=!activity && !helping && !takingCover ? a.duel?.action : null;
     const hands=action ? marchHands(a.duel,calm) : undefined;
     const weight=action ? joinWeight(action) : 0;
-    const bracing=!action && !!(a.duel?.guard || a.paired || a.state==='contact');
-    const filming=phone.length>0 && !helping && !takingCover && !action && !bracing;
+    const bracing=!activity && !action && !!(a.duel?.guard || a.paired || a.state==='contact');
+    const filming=phone.length>0 && !activity && !helping && !takingCover && !action && !bracing;
     for(const prop of phone)prop.visible=filming;
-    const call=marcherBeat(a,time,calm);
+    const call=activity?0:marcherBeat(a,time,calm);
     const lean=helping?.34:takingCover?.24:bracing?.15:.07*stride;
     root.position.set(seat.x,frame.y+a.boardRise,seat.z);
     // City rigs face +Z, while the crowd solver's heading zero is -Z.
-    root.rotation.y=frame.yaw+ensembleYaw(a)+Math.PI;
+    root.rotation.y=frame.yaw+yaw+Math.PI;
     root.updateWorldMatrix(true,true);
     chest.rotateX(lean);
     const answer=a.answerAt>=0 && time>=a.answerAt && time-a.answerAt<1.15;
     head.rotateY(calm?0:answer?a.answerTurn*call:.16*Math.sin(time*1.61+a.phase));
     head.rotateX(helping?.21:takingCover?.16:-.05*rhythm);
-    legs.update(step,stride*(3.0+.75*(a.gait?.run??0)));
+    if(stride)legs.update(step,stride*(3.0+.75*(a.gait?.run??0)));
+    else legs.reset();
     for(const side of ['left','right'] as const){
       const sign=side==='left'?1:-1;
       let x=.16,y=.535,z=.08-sign*.12*stride*Math.sin(step);
@@ -114,8 +120,9 @@ function bind(root:T.Group,height:number){
       if(palm)target.lerp(grip.set(-palm.right,palm.height,palm.forward),weight);
       solveHumanoidLimb(root,bones,side,root.localToWorld(target));
     }
-    root.userData.activity=helping?'help':takingCover?'shelter':action?action.kind:bracing?'guard':
-      filming?'film':a.helper?'volunteer':call?'chant':'march';
+    reaction.apply();
+    root.userData.activity=activity || (helping?'help':takingCover?'shelter':action?action.kind:bracing?'guard':
+      filming?'film':a.helper?'volunteer':call?'chant':'march');
   };
 }
 

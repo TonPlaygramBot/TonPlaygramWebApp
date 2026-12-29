@@ -5,7 +5,7 @@ import {humanoidBones,normalizePlayableHuman,solveHumanoidLimb} from '../humanoi
 import {humanoidPalmPoint,solveHumanoidGrip} from '../humanoidHands.mjs';
 
 import {styleBeard} from './MarchWardrobe';
-import {venueMediaRoles} from './marchRoles';
+import {venueMediaRoles} from './marchRoles.mjs';
 export {venueMediaRoles};
 
 type Point={x:number;y:number;z:number};

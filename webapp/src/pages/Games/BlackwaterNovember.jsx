@@ -7,6 +7,8 @@ import { TiranaLoading } from '../../games/blackwater-november/TiranaLoading';
 import { GameModeBoundary } from '../../games/shared/GameModeBoundary';
 import { PlayerPicker } from '../../games/tiranastreets-november/PlayerPicker';
 import { careerCharacter } from '../../games/tiranastreets-november/street-career/careerCast';
+import { avatarBody } from '../../games/shared/avatarScanner/bodies';
+import { avatarScope, readAvatar } from '../../games/shared/avatarScanner/storage';
 import { isStrictCareerEntry } from '../../games/tiranastreets-november/street-career/careerAppearanceGate.mjs';
 import { selectedPlayerAsset } from '../../games/tiranastreets-november/playerCatalog.mjs';
 import { loadStreetCareer } from '../../games/blackwater-november/streetCareerEntry';
@@ -28,6 +30,18 @@ function resolveCharacter(search) {
     try { return careerCharacter(sessionStorage.getItem(returnKey)); } catch { return undefined; }
   }
   return careerCharacter(params.get('character'));
+}
+
+// Warm the matching public body only. Reading the local Blob does not
+// decode the head. That work stays with the renderer and its timeout.
+async function warmSelection(options,character) {
+  const scope=character ? null : avatarScope();
+  if (scope && !options.connection?.saveData) {
+    const record=await readAvatar(scope).catch(()=>null);
+    if (options.signal.aborted || scope!==avatarScope()) return;
+    if (record?.enabled===true) character=avatarBody(record.body);
+  }
+  return warmCareerPlayer({...options,character});
 }
 
 export default function BlackwaterNovember() {
@@ -54,7 +68,7 @@ export default function BlackwaterNovember() {
         if (character) sessionStorage.setItem(returnKey,character.id);
         else sessionStorage.removeItem(returnKey);
       } catch { /* Private storage is optional. */ }
-      void warmCareerPlayer({...options, character});
+      void warmSelection(options,character);
     }
     return () => controller.abort();
   }, [playerReady, online, storyPreview, wantsRoyale, revolucion, careerAppearance, character]);
