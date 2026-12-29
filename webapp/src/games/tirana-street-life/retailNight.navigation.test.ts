@@ -5,6 +5,7 @@ import * as T from 'three';
 import {GLTFLoader, type GLTF} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {TradeSignLayer} from './TradeSignLayer';
 import {DimensionalSigns} from './DimensionalSigns';
+import {doorHours} from './shopHours';
 
 // Isolate asset loading and reuse from the full map. Two storefronts use
 // the same relief model and must share one material and one logo texture.
@@ -69,3 +70,42 @@ for(const timing of ['before','after']){
     expect(dispose).toHaveBeenCalledTimes(1);
   });
 }
+
+it('dims scheduled Career reliefs independently, then restores daylight without reloading the brand',async()=>{
+  const scene=new T.Group(),map=new T.Texture();
+  const logo=new T.MeshStandardMaterial({map}),rim=new T.MeshStandardMaterial();
+  const artwork=new T.Mesh(new T.PlaneGeometry(),logo);
+  artwork.name='logo';
+  scene.add(artwork,new T.Mesh(new T.BoxGeometry(),rim));
+  const dispose=vi.spyOn(map,'dispose');
+  const load=vi.spyOn(GLTFLoader.prototype,'load').mockImplementation((_,loaded)=>loaded({scene} as GLTF));
+  vi.spyOn(doorHours,'has').mockImplementation(id=>id==='branch-a');
+  let light=1.4;
+  const layer=new DimensionalSigns(false,id=>light*(id==='branch-a'?.06:1));
+  const viewer={x:0,z:0};
+  try{
+    layer.update(0,viewer);
+    await Promise.resolve();
+    layer.update(1,viewer);
+    const face=(id:string)=>(layer.group.getObjectByName(id)!.getObjectByName('logo') as T.Mesh).material as T.MeshStandardMaterial;
+    const scheduled=face('branch-a'),other=face('branch-b');
+    expect(scheduled).not.toBe(other);
+    expect(other).toBe(logo);
+    expect(scheduled.emissiveMap).toBe(map);
+    expect(scheduled.emissiveIntensity).toBeCloseTo(.084);
+    expect(other.emissiveIntensity).toBeCloseTo(1.4);
+    expect(rim.emissiveMap).toBeNull();
+    const release=vi.spyOn(scheduled,'dispose');
+    light=0;
+    layer.update(2,viewer,true);
+    expect(scheduled.emissiveIntensity).toBe(0);
+    expect(other.emissiveIntensity).toBe(0);
+    layer.update(3,{x:400,z:400});
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(dispose).not.toHaveBeenCalled();
+    layer.update(4,viewer);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(face('branch-a').map).toBe(map);
+  }finally{layer.dispose();}
+  expect(dispose).toHaveBeenCalledTimes(1);
+});

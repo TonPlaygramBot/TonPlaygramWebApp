@@ -57,7 +57,13 @@ export class BusinessAttendant {
   constructor(
     private readonly source: (index: number) => T.Object3D | undefined,
     private readonly seed: number,
-    private readonly work?: (root: T.Group, bones: Map<string, T.Bone>, elapsed: number) => void
+    private readonly work?: (
+      root: T.Group,
+      bones: Map<string, T.Bone>,
+      elapsed: number,
+      x: number,
+      z: number
+    ) => void
   ) {
     this.group.name = 'Business attendant';
     this.group.visible = false;
@@ -88,7 +94,7 @@ export class BusinessAttendant {
     if (reduced) {
       if (this.wasReduced) return false;
       this.wasReduced = true;
-      if (this.work) this.work(this.rig.root, this.rig.bones, this.elapsed);
+      if (this.work) this.work(this.rig.root, this.rig.bones, this.elapsed, x, z);
       else this.rig.pose(0, 0, 0);
       return true;
     }
@@ -104,7 +110,7 @@ export class BusinessAttendant {
     this.tick = 0;
     this.elapsed += step;
     if (this.work) {
-      this.work(this.rig.root, this.rig.bones, this.elapsed);
+      this.work(this.rig.root, this.rig.bones, this.elapsed, x, z);
       return true;
     }
     this.greetingAge += step;

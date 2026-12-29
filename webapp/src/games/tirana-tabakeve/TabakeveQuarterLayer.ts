@@ -81,6 +81,21 @@ export class TabakeveQuarterLayer {
   this.lamce=mountLamceFrontage(NEIGHBOURHOOD.buildings,QUARTER.storefronts,this.blocked??undefined,this.materials,this.textures)??undefined;
   if(this.lamce)this.signs.add(this.lamce);
   this.group.add(this.bridge,this.signs,this.todiSigns);if(this.bigLondon)this.signs.add(this.bigLondon);
+  if(options.careerDetail){
+   // The market row, Lamçe and Pik Loti own separate printed planes.
+   // The merged Big Market glazing and the already lit bakery/office
+   // atlas use different materials, so neither gets a second backlight.
+   for(const root of [this.signs,this.todiSigns,this.pikLoti])root?.traverse(o=>{
+    if(!(o instanceof T.Mesh)||!(o.geometry instanceof T.PlaneGeometry))return;
+    const m=o.material;
+    if(!(m instanceof T.MeshStandardMaterial)||!m.map||m.emissiveMap)return;
+    m.emissiveMap=m.map;
+    m.emissive.set(0xffffff);
+    m.emissiveIntensity=0;
+    m.userData.environmentLight='business';
+    m.userData.nightIntensity=1.15;
+   });
+  }
   for(const sign of [...this.signs.children,...this.todiSigns.children]){
    const p=sign.position;
    if(this.blocked?.(p.x,p.z,Math.max(4,Number(sign.userData.width)||0)))sign.visible=false;

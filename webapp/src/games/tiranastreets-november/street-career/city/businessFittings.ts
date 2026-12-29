@@ -1,5 +1,6 @@
 import type { BusinessDoor, BusinessKind } from '../../../tirana-street-life/businessDoor.mjs';
 import type { BusinessRoom } from './BusinessRoom';
+import { furnishLobby } from './lodging';
 import { furnishWash } from './washFittings';
 import { tradeDisplay } from './tradeDisplays';
 import { localWelcome, fitLocalShop, localAccent, localTable, localBackdrop } from './localShop';
@@ -29,6 +30,7 @@ export const trades: Record<BusinessKind, [string, string]> = {
   automotive: ['Automjete', 'Shiko gomat në ekspozim.'],
   sports: ['Sport', 'Topat i gjen në raftet e sallës.'],
   home: ['Shtëpi', 'Shiko këndin me ndenjëse pranë hyrjes.'],
+  lodging: ['Recepsion', 'Mirë se erdhe! Mund të pushosh te divani pranë dritares.'],
   clinic: ['Recepsion', 'Mund të presësh te ndenjëset pranë hyrjes.'],
   finance: ['Sportel', 'Mirë se erdhe! Prit radhën pranë sportelit.'],
   office: ['Zyrë', 'Mirë se erdhe! Mund të ulesh në pritje.']
@@ -120,6 +122,10 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
     for (const y of [0.17, 1.02, 2.54]) box(ink, 1.35 * side, y, 3.23, 2.7, 0.07, 0.1);
     part('metal', brass, side * 0.45, 1.11, 3.18, 0.032, 0.48, 0.04);
     r.footprint(side * 2.635, 0, 0.19, 6.5);
+  }
+  if (kind === 'lodging') {
+    furnishLobby(r, door, plant);
+    return r.build();
   }
   // Seam contact under the back counter and skirtings.
   part('shade', 0x2a1610, 0, 0.007, -1.225, 4.8, 0.001, 0.54);

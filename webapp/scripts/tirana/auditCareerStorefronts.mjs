@@ -3,7 +3,11 @@
 // Counts candidates before streaming, not simultaneous or guaranteed reachable rooms.
 // Public map searches are for manual review only. No Places requests or photos.
 import { pathToFileURL } from 'node:url';
-import { businessDoor, unitTwoDoor } from '../../src/games/tirana-street-life/businessDoor.mjs';
+import {
+  businessDoor,
+  careerWindowPlan,
+  unitTwoDoor
+} from '../../src/games/tirana-street-life/businessDoor.mjs';
 import { nineShops, kavajeShops } from '../../src/games/tirana-street-life/nineShops.ts';
 import { STREET_SOURCE } from '../../src/games/tirana-street-life/streetSourceData.mjs';
 import { VERIFIED_STOREFRONT_BOARDS } from '../../src/games/tirana-street-life/verifiedStorefrontBoards.mjs';
@@ -68,7 +72,7 @@ function collectFronts(add) {
     } else if (site.id === LAGUNA_BOULEVARD_ID) {
       add('bespoke', site, windowPlan(site, parts, { tile: 5, flip: false }));
     } else {
-      add('city', site, site.wallPlaque || site.facadeEntrance ? null : windowPlan(site, parts));
+      add('city', site, site.wallPlaque || site.facadeEntrance ? null : careerWindowPlan(site, parts));
     }
   }
   add(

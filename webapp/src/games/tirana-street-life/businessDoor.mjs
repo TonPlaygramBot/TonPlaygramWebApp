@@ -1,3 +1,4 @@
+import { windowPlan } from './shopWindows.mjs';
 import { petroMarketSteps } from '../tirana-tabakeve/petroMarketRow.mjs';
 
 // Interior layouts are original game art. Do not turn a name, a sign or a
@@ -27,6 +28,7 @@ const uses = new Map(
     car_wash: 'car_wash',
     sports: 'sports fitness_centre sports_centre',
     home: 'furniture interior_decoration houseware bed retail gift art photo',
+    lodging: 'hostel guest_house',
     clinic: 'clinic optician doctors dentist',
     finance: 'money_transfer bureau_de_change bank post_office',
     office: 'office travel_agency driving_school car_rental coworking_space language_school'
@@ -44,6 +46,13 @@ export function businessKind(site) {
     return;
   const use = site.shop || site.kind;
   return uses.get(use) ?? (use?.startsWith('office_') ? 'office' : undefined);
+}
+
+// Only Career dresses these existing glass doors. Use the neutral reception
+// window tile, subject to the same host and placement checks as entry.
+export function careerWindowPlan(site, parts) {
+  const lobby = businessKind(site) === 'lodging';
+  return windowPlan(site, parts, lobby ? { tile: 11, flip: false } : undefined);
 }
 
 // Transfer to a separate walkable room only on the pavement side of the

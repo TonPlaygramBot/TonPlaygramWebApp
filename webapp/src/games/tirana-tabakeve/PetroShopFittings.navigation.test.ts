@@ -148,3 +148,24 @@ it('hides the descending run from straight ahead and exposes the real step tops 
  }finally{layer.dispose();}
  expect(dispose).toHaveBeenCalledTimes(1);
 });
+
+it('only connects the dedicated printed plates to the Career business lighting',()=>{
+ for(const careerDetail of [true,false]){
+  const layer=new TabakeveQuarterLayer({profile:'street',careerDetail});
+  try{
+   let plates=0;
+   layer.group.traverse(o=>{
+    if(!(o instanceof T.Mesh)||!(o.material instanceof T.MeshStandardMaterial))return;
+    const m=o.material;
+    if(m.userData.environmentLight!=='business')return;
+    expect(o.geometry).toBeInstanceOf(T.PlaneGeometry);
+    expect(m.map).toBeTruthy();
+    expect(m.emissiveMap).toBe(m.map);
+    expect(m.emissiveIntensity).toBe(0);
+    plates++;
+   });
+   if(careerDetail)expect(plates).toBeGreaterThanOrEqual(7);
+   else expect(plates).toBe(0);
+  }finally{layer.dispose();}
+ }
+},60000);

@@ -1,4 +1,5 @@
-import {businessDoor, doorDistance, type BusinessDoor, type BusinessSite} from './businessDoor.mjs';
+import {businessDoor, careerWindowPlan, doorDistance, type BusinessDoor, type BusinessSite} from './businessDoor.mjs';
+import {careerSignFace,installSignSpill,setSignSpill} from './businessSignLighting';
 import {shelterGlazing} from './shelterGlazing';
 import {paintGenericFasciaText} from './genericFasciaText';
 import {stopMount} from './stopMount';
@@ -63,7 +64,7 @@ type Point={x:number;z:number};
 type Part=StreetPart & {barberFallback?:boolean};
 type Sign=ShopFace & {brand?:string;poster?:string;todiMark?:string};
 type TradeSign=NonNullable<ReturnType<typeof tradeSignFor>>;
-type Model=Point&{portal?:BusinessDoor;site?:BusinessSite;mount?:ReturnType<typeof stopMount>;seat?:PublicSeat;projecting?:ReturnType<typeof projectingSign>;cover?:Cover;clothVisible?:boolean;counter?:Counter;trim?:Part[];display?:WindowPlan;kit?:{name:string;width:number};tradeSign?:TradeSign;id:string;yaw:number;type:string;parts:Part[];signs:Sign[]};
+type Model=Point&{spill?:number;portal?:BusinessDoor;site?:BusinessSite;mount?:ReturnType<typeof stopMount>;seat?:PublicSeat;projecting?:ReturnType<typeof projectingSign>;cover?:Cover;clothVisible?:boolean;counter?:Counter;trim?:Part[];display?:WindowPlan;kit?:{name:string;width:number};tradeSign?:TradeSign;id:string;yaw:number;type:string;parts:Part[];signs:Sign[]};
 type Data=Pick<StreetLifeData,'storefronts'|'stops'|'fuel'|'advertising'>;
 
 /** Three standard geometry draws, one optional parasol batch and a sign-atlas draw. Packaged brand artwork
@@ -94,6 +95,7 @@ export class StreetLifeLayer {
  private near:(p:Point,r:number,n:number)=>Model[];
  private nearTodi?:(p:Point,r:number,n:number)=>Model[];
  private nearArterial?:(p:Point,r:number,n:number)=>Model[];
+ private signSpill?:T.InstancedBufferAttribute;
  private shelterGlass?:T.InstancedBufferAttribute;
  private surfaces?:ReturnType<typeof transitFinish>;
  private meshes=new Map<string,T.InstancedMesh>();
@@ -207,7 +209,7 @@ export class StreetLifeLayer {
           // Only this kiosk owns these service openings. Keep the generic
           // full-height door trim off its counter and use the dessert room.
           model.display=windowPlan(store,model.parts,{tile:5,flip:false});
-        }else model.display=windowPlan(store,model.parts);
+        }else model.display=options.careerDetail?careerWindowPlan(store,model.parts):windowPlan(store,model.parts);
         if(model.display&&store.id!==LAGUNA_BOULEVARD_ID) {
           model.trim=store.lowGallery?[]:shopTrim(store,model.display,model.parts);
           if(model.display.tile<=5){
@@ -393,7 +395,10 @@ export class StreetLifeLayer {
    const limit=this.labelsOnly?(authoredEntrances||regionalMarketCount?48*24:48):6720+(shape==='box'?boxExtra:0);
    const mesh=new T.InstancedMesh(geo,shape==='glass'?this.glassMaterial:this.material,capacity(shape,limit));
    if(shape==='glass'&&data.stops.length)this.shelterGlass=shelterGlazing(this.glassMaterial,mesh);
-   if(shape==='box'&&data.stops.length&&!labelsOnly)this.surfaces=transitFinish(mesh,this.material);
+   if(shape==='box'&&data.stops.length&&!labelsOnly){
+    this.surfaces=transitFinish(mesh,this.material);
+    if(options.careerDetail)this.signSpill=installSignSpill(mesh,this.surfaces.material);
+   }
    mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.castShadow=true;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.meshes.set(shape,mesh);this.group.add(mesh);
   }
   if(models.some(model=>model.parts.some(p=>p.awningGlow))){
@@ -407,18 +412,19 @@ export class StreetLifeLayer {
    this.awning.count=0;this.awning.frustumCulled=false;this.awning.receiveShadow=true;
    this.awning.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(this.awning);
   }
-  this.signMaterial=new T.MeshStandardMaterial({map:this.atlas,roughness:.7,emissiveMap:this.atlas,emissive:0xffffff,emissiveIntensity:.18,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
+  this.signMaterial=new T.MeshStandardMaterial({map:this.atlas,roughness:.7,emissiveMap:this.atlas,emissive:0xffffff,emissiveIntensity:options.careerDetail?0:.18,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
   this.signMaterial.userData.environmentLight='business';
   this.signMaterial.userData.nightIntensity=1.4;
-  this.signMaterial.onBeforeCompile=shader=>{
+  this.signMaterial.onBeforeCompile=options.careerDetail?careerSignFace:shader=>{
    shader.vertexShader='attribute vec4 instanceAtlas; attribute float instanceShopPower; varying float vShopPower;\n'+shader.vertexShader;
    shader.vertexShader=shader.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\nvShopPower=instanceShopPower;\n#ifdef USE_MAP\nvMapUv=vMapUv*instanceAtlas.zw+instanceAtlas.xy;\n#endif\n#ifdef USE_EMISSIVEMAP\nvEmissiveMapUv=vEmissiveMapUv*instanceAtlas.zw+instanceAtlas.xy;\n#endif');
    shader.fragmentShader='varying float vShopPower;\n'+shader.fragmentShader.replace(
     '#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance*=vShopPower;');
   };
-  this.signMaterial.customProgramCacheKey=()=> 'tirana-street-atlas-v2';
+  this.signMaterial.customProgramCacheKey=()=>options.careerDetail?'tirana-career-signs-v1':'tirana-street-atlas-v2';
   const geometry=new T.PlaneGeometry(1,1);geometry.setAttribute('instanceAtlas',new T.InstancedBufferAttribute(new Float32Array(384*4),4).setUsage(T.DynamicDrawUsage));
-  geometry.setAttribute('instanceShopPower',new T.InstancedBufferAttribute(new Float32Array(384),1).setUsage(T.DynamicDrawUsage));
+  const fields=options.careerDetail?2:1;
+  geometry.setAttribute('instanceShopPower',new T.InstancedBufferAttribute(new Float32Array(384*fields),fields).setUsage(T.DynamicDrawUsage));
   this.labels=new T.InstancedMesh(geometry,this.signMaterial,384);this.labels.count=0;this.labels.frustumCulled=false;this.labels.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(this.labels);
   this.near=nearbyIndex(models);if(arterial.length)this.nearArterial=nearbyIndex(arterial);
   if(todiConnectors.length)this.nearTodi=nearbyIndex(todiConnectors);
@@ -477,6 +483,12 @@ export class StreetLifeLayer {
   this.retailMinute=weekMinute(hour,weekday);
   this.minuteFraction=hour*60-Math.floor(hour*60);
  }
+ // Raised logos use the same atmosphere level as the atlas, including the
+ // first frame after streaming and the shutter movement on scheduled shops.
+ signBacklight(id:string){
+  const open=shopOpen(id,this.retailMinute);
+  return this.signMaterial.emissiveIntensity*signPower(open,shutterTravel(id,this.retailMinute,open,this.minuteFraction));
+ }
  setNightRetail(){
   if(this.projecting)this.projecting.mesh.material.emissiveIntensity=.92;
   this.windows?.setNightRetail();
@@ -522,8 +534,11 @@ export class StreetLifeLayer {
     this.seats.push(model.seat);
    }
    this.parent.position.set(model.x,height,model.z);this.parent.rotation.set(0,model.yaw,0);this.parent.updateMatrix();
-   const open=model.display||model.portal?shopOpen(model.id,this.retailMinute):undefined;
+   const business=power.itemSize===2&&model.type!=='stop'&&model.type!=='advertising'&&model.type!=='facade-billboard';
+   const open=model.display||model.portal||business?shopOpen(model.id,this.retailMinute):undefined;
    const travel=shutterTravel(model.id,this.retailMinute,open,this.minuteFraction);
+   const backlight=signPower(open,travel);
+   if(this.signSpill)model.spill=business&&model.signs.length?backlight*T.MathUtils.clamp(((battery?28:52)-distance)/8,0,1):0;
    if(model.portal&&distance<12&&open!==false&&travel===0)this.doors.push(model.portal);
    if(model.counter&&open!==false)this.counters?.add(model.counter,this.parent.matrix,distance,battery);
    if(model.display && (!model.kit || loadedKits?.has(model.kit.name))){
@@ -574,13 +589,15 @@ export class StreetLifeLayer {
      (this.surface.geometry.getAttribute('instanceSurface') as T.InstancedBufferAttribute).setX(n,p.surface);
      continue;
     }
-    const closeAwning=this.awning&&p.awningGlow&&this.awning.count<(battery?24:64)&&
+    const closeAwning=this.awning&&p.awningGlow&&(!business||open!==false)&&this.awning.count<(battery?24:64)&&
       distance<(battery?34:58);
     const mesh=closeAwning?this.awning!:this.meshes.get(p.shape)!;if(mesh.count>=mesh.instanceMatrix.count)continue;
     this.dummy.position.fromArray(p.p);this.dummy.scale.fromArray(p.s);this.dummy.rotation.set(p.pitch||0,0,0);this.dummy.updateMatrix();
     if(p.shape==='glass')this.shelterGlass?.setX(mesh.count,model.type==='stop'?1:0);
-    if(p.shape==='box'&&!closeAwning&&this.surfaces)
+    if(p.shape==='box'&&!closeAwning&&this.surfaces){
       this.surfaces.tags.setX(mesh.count,finish[p.transitFinish??'plain']);
+      if(this.signSpill)setSignSpill(this.signSpill,mesh.count,p,model.spill?model.signs[0]:undefined,model.spill??0);
+    }
     mesh.setMatrixAt(mesh.count,this.dummy.matrix.premultiply(this.parent.matrix));mesh.setColorAt(mesh.count++,this.color.setHex(p.color));
    }
    for(const s of model.signs){
@@ -593,7 +610,8 @@ export class StreetLifeLayer {
     else this.dummy.scale.fromArray(s.s);
     this.dummy.rotation.set(0,s.yaw,tile?.turned?Math.PI/2:0);this.dummy.updateMatrix();
     this.labels.setMatrixAt(n,this.dummy.matrix.premultiply(this.parent.matrix));
-    power.setX(n,s.poster?1:signPower(open,travel));
+    power.setX(n,s.poster?1:backlight);
+    if(power.itemSize===2)power.setY(n,business&&!s.poster?1:0);
     if(tile)uv.setXYZW(n,...tile.uv);
     else {
      const u=this.posters.u/this.columns,v=this.posters.v/this.rows;
@@ -606,6 +624,7 @@ export class StreetLifeLayer {
       this.dummy.position.x=s.diagramX;this.dummy.updateMatrix();
       this.labels.setMatrixAt(map,this.dummy.matrix.premultiply(this.parent.matrix));
       power.setX(map,1);
+      if(power.itemSize===2)power.setY(map,0);
       uv.setXYZW(map,(left+1.025*width)*u,bottom,.95*width*u,.94*span*v);
      }
     }
@@ -627,6 +646,7 @@ export class StreetLifeLayer {
      this.dummy.position.fromArray(part.p);this.dummy.scale.fromArray(part.s);
      this.dummy.rotation.set(part.pitch||0,0,0);this.dummy.updateMatrix();
      this.surfaces?.tags.setX(boxes.count,finish.plain);
+     if(this.signSpill)setSignSpill(this.signSpill,boxes.count,part,model.signs[0],model.spill??0);
      boxes.setMatrixAt(boxes.count,this.dummy.matrix.premultiply(this.parent.matrix));
      boxes.setColorAt(boxes.count++,this.color.setHex(part.color));
     }
@@ -642,7 +662,8 @@ export class StreetLifeLayer {
   if(this.awning)uploadRetailBatch(this.awning);
   if(this.surface)uploadRetailBatch(this.surface,this.surface.geometry.getAttribute('instanceSurface') as T.InstancedBufferAttribute);
   this.meshes.forEach((mesh,shape)=>{
-    if(shape==='box'&&this.surfaces)uploadRetailBatch(mesh,this.surfaces.tags);
+    if(shape==='box'&&this.surfaces&&this.signSpill)uploadRetailBatch(mesh,this.surfaces.tags,this.signSpill);
+    else if(shape==='box'&&this.surfaces)uploadRetailBatch(mesh,this.surfaces.tags);
     else if(shape==='glass'&&this.shelterGlass)uploadRetailBatch(mesh,this.shelterGlass);
     else uploadRetailBatch(mesh);
   });

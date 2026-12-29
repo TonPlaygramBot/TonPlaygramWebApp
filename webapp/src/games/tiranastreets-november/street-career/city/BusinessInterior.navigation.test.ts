@@ -4,6 +4,8 @@ import { URL as FileURL } from 'node:url';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as T from 'three';
+import { humanoidBones } from '../humanoidRig.mjs';
+import { humanoidPalmPoint } from '../humanoidHands.mjs';
 import { BusinessInterior } from './BusinessInterior';
 import { furnish, trades, tradeWelcome } from './businessFittings';
 import { shopReference } from './localShop';
@@ -352,3 +354,68 @@ it('runs offset wash cycles on shared rigs, swaps in the street car and frees on
   expect(releasePaint).not.toHaveBeenCalled();
   expect(paint.color.getHex()).toBe(0x336699);
 });
+
+it('keeps a clear approach to both lobbies and blocks their distinct luggage furniture', () => {
+  expect(layout('hostel')).not.toEqual(layout('guest_house'));
+  for (const trade of ['hostel', 'guest_house']) {
+    const room = new BusinessRoom(32, vi.fn());
+    furnish(room, mapped(trade), 0.55);
+    expect(room.clear(-2.1, 0.6)).toBe(false); // sofa
+    expect(room.clear(2.05, -0.22)).toBe(false); // locker or suitcase
+    expect(room.clear(1.54, 0.6)).toBe(trade !== 'hostel'); // hostel bench
+    room.dispose();
+  }
+});
+
+it.each(['guest_house', 'hostel'])(
+  'keeps the %s clerk in contact with the stamp and register',
+  async (trade) => {
+    const actor = readFileSync(
+      new FileURL(
+        '../../../../../public/assets/tirana-streets/population/citizen-' +
+          Number(trade === 'hostel') +
+          '.glb',
+        import.meta.url
+      )
+    );
+    const loader = new GLTFLoader().register(() => ({
+      name: 'stub-image',
+      loadTexture: async () => new T.Texture()
+    }));
+    const model = (await loader.parseAsync(Uint8Array.from(actor).buffer, '')).scene;
+    const near = vi.fn();
+    const visit = new BusinessInterior(mapped(trade), 0, () => model, near);
+    const stamp = visit.scene.getObjectByName('Register stamp') as T.Mesh;
+    const release = vi.spyOn(stamp.geometry, 'dispose');
+    expect(stamp.visible).toBe(false);
+    visit.walk(0, 1);
+    for (let i = 0; i < 15; i++) visit.draw(renderer, 1 / 24, false);
+    expect(stamp.visible).toBe(true);
+    const bones = humanoidBones(visit.scene);
+    const ink = stamp.position.clone();
+    const foot = bones.get('rightfoot')!.getWorldPosition(new T.Vector3());
+    const head = bones.get('head')!.quaternion.clone();
+    let error = 0;
+    for (let i = 15; i < 60; i++) {
+      visit.draw(renderer, 1 / 24, false);
+      const handle = stamp.position.clone().add(new T.Vector3(-0.033, 0.086, 0));
+      error = Math.max(error, humanoidPalmPoint(bones, 'right').distanceTo(handle));
+    }
+    expect(error).toBeLessThan(0.018);
+    expect(stamp.position.x - ink.x).toBeGreaterThan(0.2);
+    expect(stamp.position.y).toBeCloseTo(ink.y, 4);
+    expect(humanoidPalmPoint(bones, 'left').y).toBeCloseTo(ink.y + 0.032, 3);
+    expect(near).toHaveBeenCalledWith(true);
+    visit.stop();
+    for (let i = 0; i < 32; i++) visit.draw(renderer, 1 / 24, false);
+    expect(bones.get('head')!.quaternion.angleTo(head)).toBeGreaterThan(0.4);
+    expect(foot.distanceTo(bones.get('rightfoot')!.getWorldPosition(new T.Vector3()))).toBeLessThan(0.001);
+    visit.draw(renderer, 1 / 24, true);
+    render.mockClear();
+    for (let i = 0; i < 24; i++) visit.draw(renderer, 1 / 24, true);
+    expect(render).not.toHaveBeenCalled();
+    visit.dispose();
+    visit.dispose();
+    expect(release).toHaveBeenCalledTimes(1);
+  }
+);

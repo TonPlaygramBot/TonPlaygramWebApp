@@ -1,3 +1,4 @@
+import {doorHours} from './shopHours';
 import {observedAt} from './ReviewedShopFinish';
 import {withVerifiedNeighbourhoodStorefront} from '../tirana-neighbourhood/verifiedStorefrontAnchors.mjs';
 import {automaticBusinessPanel} from '../tirana-city-source/entranceCore.mjs';
@@ -49,11 +50,12 @@ function loadIdentityModel(id:string):Promise<T.Group>{
  * are shared, loaded two at a time and evicted only after their instances leave. */
 export class DimensionalSigns{
  readonly group=new T.Group();readonly errors=new Map<string,string>();
+ private faces=new Map<string,T.MeshStandardMaterial>();
  private sources=new Map<string,T.Group>();private actors=new Map<string,T.Group>();
  private pending=new Set<string>();private retryAt=new Map<string,number>();
  private dead=false;private racingNight=false;private last=-Infinity;private sites:Sign[]=[];
  private near:(p:{x:number;z:number},r:number,n:number)=>Sign[];
- constructor(suppressBigLondon=false){
+ constructor(suppressBigLondon=false,private readonly signBacklight?:(id:string)=>number){
   this.group.name='Tirana:raised-identity-signs';
   const seen=new Set<string>();
   for(const s of [...reviewedRetailSites([...STREET_LIFE.storefronts,...NEIGHBOURHOOD.storefronts]),...BUSINESS_SIGNS.filter(automaticBusinessPanel)] as any[]){
@@ -90,10 +92,14 @@ export class DimensionalSigns{
    // Use measured height as well as width: source cassettes are not exactly 1 m high.
    const source=new T.Group();source.add(scene);scene.position.sub(center);scene.updateMatrix();
    source.userData={width:size.x,height:size.y};
-   if(this.racingNight)lightRetailFace(id,source);
+   if(this.racingNight||this.signBacklight)lightRetailFace(id,source);
    this.sources.set(id,source);this.errors.delete(id);this.retryAt.delete(id);
   }catch(e){if(!this.dead){this.errors.set(id,String(e));this.retryAt.set(id,performance.now()+15000);}}
   finally{this.pending.delete(id);}
+ }
+ private releaseFace(id:string,face:T.MeshStandardMaterial){
+  if(doorHours.has(id))face.dispose();
+  this.faces.delete(id);
  }
  update(time:number,viewer?:{x:number;z:number},battery=false){
   if(!viewer||this.dead||time-this.last<.25&&time>=this.last)return;this.last=time;
@@ -108,8 +114,20 @@ export class DimensionalSigns{
    const root=new T.Group(),model=source.clone(true),scale=Math.min(s.height/source.userData.height,s.width/source.userData.width);
    model.scale.setScalar(scale);model.position.set(0,s.y,s.depth);root.add(model);
    root.position.set(s.x,groundHeight(s.x,s.z),s.z);root.rotation.y=s.yaw;root.name=s.id;root.userData.brand=s.brand;
-   root.traverse(o=>{o.updateMatrix();o.matrixAutoUpdate=false;});
+   root.traverse(o=>{
+    o.updateMatrix();o.matrixAutoUpdate=false;
+    if(this.signBacklight&&o instanceof T.Mesh&&o.material instanceof T.MeshStandardMaterial&&o.material.emissiveMap){
+     // Only a branch with recorded hours needs its own dimmer. Geometry
+     // and artwork stay shared, even between two differently timed shops.
+     if(doorHours.has(s.id))o.material=o.material.clone();
+     this.faces.set(s.id,o.material);
+    }
+   });
    this.group.add(root);this.actors.set(s.id,root);
+  }
+  if(this.signBacklight)for(const [id,face] of this.faces){
+   if(!keep.has(id))this.releaseFace(id,face);
+   else face.emissiveIntensity=this.signBacklight(id);
   }
   for(const [id,source]of this.sources){
    if(this.sources.size<=(battery?14:28))break;
@@ -118,5 +136,6 @@ export class DimensionalSigns{
   this.group.userData.visibleSigns=this.actors.size;this.group.userData.cachedBrands=this.sources.size;
  }
  dispose(){if(this.dead)return;this.dead=true;this.group.removeFromParent();this.group.clear();this.actors.clear();
+  for(const [id,face] of this.faces)this.releaseFace(id,face);
   disposeWeaponResources([...this.sources.values()]);this.sources.clear();this.retryAt.clear();}
 }

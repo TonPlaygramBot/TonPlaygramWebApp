@@ -23,6 +23,7 @@ export type BusinessKind =
   | 'car_wash'
   | 'sports'
   | 'home'
+  | 'lodging'
   | 'clinic'
   | 'finance'
   | 'office';
@@ -48,6 +49,10 @@ export type BusinessDoor = Pick<BusinessSite, 'id' | 'x' | 'z'> & {
   halfWidth?: number;
 };
 export function businessKind(site: BusinessSite): BusinessKind | undefined;
+export function careerWindowPlan(
+  site: BusinessSite & import('./shopWindows.mjs').ShopSite,
+  parts: import('./streetModels.mjs').StreetPart[]
+): WindowPlan | undefined;
 export function businessDoor(
   site: BusinessSite,
   plan: WindowPlan | undefined,
