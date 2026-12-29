@@ -5,14 +5,10 @@ import {humanoidBones,normalizePlayableHuman,solveHumanoidLimb} from '../humanoi
 import {humanoidPalmPoint,solveHumanoidGrip} from '../humanoidHands.mjs';
 
 import {styleBeard} from './MarchWardrobe';
+import {venueMediaRoles} from './marchRoles';
+export {venueMediaRoles};
 
 type Point={x:number;y:number;z:number};
-export const venueMediaRoles=[
-  {id:'media-ergi',name:'Ergi Qoku',height:1.90,citizen:0,dx:-1.22,dz:.24,yaw:.67},
-  {id:'media-norest',name:'Norest Reka',height:1.68,citizen:1,dx:1.22,dz:.23,yaw:-.67},
-  {id:'media-turi',name:'Turi Media',height:1.78,citizen:3,dx:-.34,dz:1.48,yaw:2.86}
-] as const;
-
 // Original blue-and-white supporter patch. No club artwork or photo texture.
 function patch(media:boolean) {
   const canvas=document.createElement('canvas');
@@ -74,7 +70,7 @@ function streetJacket(original:T.BufferGeometry,padded:boolean) {
 
 // Borrow only regular, already licensed city rigs. The appearance and
 // props live on private bones. Never change a shared NPC texture or Turi.
-export function fitCompanion(source:T.Object3D,index:number) {
+export function fitCompanion(source:T.Object3D,index:number,handheld=true) {
   const role=venueMediaRoles[index], model=clone(source);
   const root=normalizePlayableHuman(model,role.height);
   root.name=role.name;
@@ -194,9 +190,13 @@ export function fitCompanion(source:T.Object3D,index:number) {
       new T.MeshStandardMaterial({map,alphaTest:.45,roughness:.8}),
       v(0,role.height*.747,media ? .146:-.223));
   }
-  solveHumanoidLimb(root,bones,'left',v(.29,role.height*.5,.09));
-  solveHumanoidLimb(root,bones,'right',index?v(-.31,norest?1.12:1.19,.38):v(-.28,.94,.13));
-  if(index){
+  // A playable character keeps the original bind pose for the player's
+  // animation rig. Only a companion should carry a permanently fitted phone.
+  if(handheld){
+    solveHumanoidLimb(root,bones,'left',v(.29,role.height*.5,.09));
+    solveHumanoidLimb(root,bones,'right',index?v(-.31,norest?1.12:1.19,.38):v(-.28,.94,.13));
+  }
+  if(index && handheld){
     const hand=bones.get('righthand')!;
     solveHumanoidGrip(root,bones,'right',v(-.31,norest?1.10:1.17,.4),v(0,.32,1),v(1,0,0),1);
     const grip=humanoidPalmPoint(bones,'right');

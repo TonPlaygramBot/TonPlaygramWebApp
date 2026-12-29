@@ -15,12 +15,10 @@ export const GUEST_PAIRS=Object.freeze([
  Object.freeze({id:'venue-guest-2',url:'/assets/tirana-streets/population/venue-guests/ana-duo.glb',bytes:2985932,sha256:'698d818002c256cb9137b601cc7ef51198d3bd7a69f0bd4e9efc118c5c7faa2b',triangles:21989,joints:22,textureMiB:14.667}),
  Object.freeze({id:'venue-guest-4',url:'/assets/tirana-streets/population/venue-guests/arvina-duo.glb',bytes:2846152,sha256:'31b9fb952fd3dd22365c36a03a28ee82b14914a11729d0db93eaefa1e3933a30',triangles:21989,joints:22,textureMiB:14.667})
  ]),
- Object.freeze([ Object.freeze({"id":"venue-guest-13","url":"/assets/tirana-streets/population/venue-guests/llani-duo.glb","bytes":2782388,"sha256":"092d18af502fcc5965c2f897bc40d45f177149ae9d4e86d4ab3e6bc3b4a1be64","triangles":21990,"joints":22,"textureMiB":14.667}),
- Object.freeze({"id":"venue-guest-14","url":"/assets/tirana-streets/population/venue-guests/andi-duo.glb","bytes":2937256,"sha256":"30398b0ce3b46bf40db0217a682269c7640ef0f18ad3f5c769715e2199039e42","triangles":21990,"joints":22,"textureMiB":14.667})
- ]),
- Object.freeze([ Object.freeze({"id":"venue-guest-15","url":"/assets/tirana-streets/population/venue-guests/kristin-duo.glb","bytes":2465692,"sha256":"3df96735196d69ef990bf3e105b79e935f7312388dea584857167a09264a4937","triangles":21990,"joints":22,"textureMiB":14.667}),
- Object.freeze({"id":"venue-guest-16","url":"/assets/tirana-streets/population/venue-guests/armenisa-duo.glb","bytes":3565300,"sha256":"70448c5b7b0a6b7ff2727c20931a8c536516245cf16b8c13d809ed53e14bb6e3","triangles":21987,"joints":22,"textureMiB":14.667})
- ])
+ // Their catalog records already describe the reduced rigs. Share each
+ // character's dimensions and asset validation with Career selection.
+ Object.freeze([VENUE_GUESTS[12],VENUE_GUESTS[13]]),
+ Object.freeze([VENUE_GUESTS[14],VENUE_GUESTS[15]])
 ]);
 export function guestVisit(seed) {
  const solo=guestAtVisit(seed);
@@ -75,7 +73,7 @@ export const PEACEFUL_CAST=Object.freeze([
   },
   {
     "id": "venue-guest-13",
-    "label": "Llani Dogjani · Andi Dogjani"
+    "label": "Llano Dogjani · Andi Dogjani"
   },
   {
     "id": "venue-guest-15",

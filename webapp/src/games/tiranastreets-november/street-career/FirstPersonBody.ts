@@ -172,9 +172,12 @@ export class FirstPersonBody {
     this.royaleGait=undefined;
     this.turiJump=undefined;
     this.turiJumpLoading=false;
-    const useTuriRig=actor.model === 'local-player' && usesTuriLookImpact(actor.group);
+    const canonical=actor.model === 'local-player' && usesTuriLookImpact(actor.group);
+    // Share Turi's measured cadence, stance, jump, fall and recovery with
+    // fitted Career rigs. Finger indices and wrist offsets belong to Turi.
+    const useTuriRig=canonical || (actor.model==='local-player' && !!actor.group.userData.careerCharacter);
     const rigBones=humanoidBones(actor.group);
-    this.bones = useTuriRig ? mapTuriHandAnatomy(rigBones) : rigBones;
+    this.bones = canonical ? mapTuriHandAnatomy(rigBones) : rigBones;
     this.lowPose = useTuriRig ? new TuriLowPose(actor.group,this.bones) : undefined;
     this.momentum = useTuriRig ? new TuriMomentum(this.bones) : undefined;
     this.clipPose.clear();
@@ -190,7 +193,7 @@ export class FirstPersonBody {
     this.legPose = new HumanoidLegPose(actor.group, this.bones);
     this.turiLookImpact = useTuriRig
       ? new TuriLookImpact(actor.group, this.bones) : undefined;
-    this.turiWrists=useTuriRig ? new TuriWristPose(this.bones) : undefined;
+    this.turiWrists=canonical ? new TuriWristPose(this.bones) : undefined;
     this.turiArms=useTuriRig ? new TuriArmTransition(this.bones) : undefined;
     this.stance=useTuriRig ? new TuriStance(actor.group,this.bones) : undefined;
     this.turiVault=useTuriRig ? new TuriVaultPresentation(actor.group,this.bones) : undefined;
@@ -472,7 +475,7 @@ export class FirstPersonBody {
     for(const [bone,pose] of this.clipPose)pose.copy(bone.quaternion);
     const walkWeight=this.turiArms && actor.walk?.enabled && actor.walk.isScheduled()
       ? actor.walk.getEffectiveWeight() : 0;
-    if(walkWeight>0)correctTuriWalkFingers(this.bones,walkWeight);
+    if(walkWeight>0 && this.turiWrists)correctTuriWalkFingers(this.bones,walkWeight);
     if(firstPerson && !car && !craft && !glide && !seated && !down && b.grounded && b.interaction==='free')
       this.turiLookImpact?.posture?.steadyTorso(actor.idle?.getEffectiveWeight()??0);
     // Imported player skins may ship only a static pose: use their own bind

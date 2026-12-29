@@ -18,6 +18,6 @@ export function warmSoloCity({signal, connection, load = loadCityAssetBytes} = {
 
 /** Bytes only. The Career renderer still owns digest verification, parsing,
  * cancellation and the 45-second appearance deadline. */
-export function warmCareerPlayer({signal, connection, load = loadPlayerModelBytes} = {}) {
-  return warm(CAREER_TURI.url, load, signal, connection);
+export function warmCareerPlayer({signal, connection, character = CAREER_TURI, load = loadPlayerModelBytes} = {}) {
+  return warm(character.url, load, signal, connection);
 }

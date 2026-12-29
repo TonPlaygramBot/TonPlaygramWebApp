@@ -81,7 +81,7 @@ export class CareerDistricts {
   private refresh(events:Site[], player:Point, March:typeof CareerMarch) {
     const site=this.site!;
     const battery=this.renderer.quality==='battery';
-    this.guests.roster=careerGuestRoster(events);
+    this.guests.roster=careerGuestRoster(events,this.renderer.careerCharacterId);
     this.renderer.marchGuestIds=this.guests.reserved;
     this.renderer.marchCitizenAssets=this.guests.citizenAssets;
     this.active=this.visit(site,March);

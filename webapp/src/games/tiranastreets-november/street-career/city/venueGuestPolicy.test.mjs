@@ -7,6 +7,8 @@ import {guestAllowed,guestAtVisit,guestAnchor,guestAnchors,guestVisit,GUEST_PAIR
 test('all sixteen exact assets are distinct and fit a one actor budget',()=>{
  assert.equal(VENUE_GUESTS.length,16);
  assert.equal(VENUE_GUESTS.find(a=>a.id==='venue-guest-12').height,1.55);
+ assert.equal(guestAtVisit(12).height,1.85);
+ assert.equal(guestVisit(13)[0].height,1.85);
  assert.equal(new Set(VENUE_GUESTS.map(a=>a.sha256)).size,16);
  for(let i=0;i<VENUE_GUESTS.length;i++){
   const a=guestAtVisit(i),b=fs.readFileSync(new URL('../../../../../public'+a.url,import.meta.url));

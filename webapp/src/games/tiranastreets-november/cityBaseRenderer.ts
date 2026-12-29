@@ -826,6 +826,12 @@ export class CityRenderer {
   }
   protected initialCityVisualsReady():Promise<unknown>|undefined{return undefined;}
   protected loadedAvatarBody?: string;
+  // Only the local Career renderer supplies a verified cast member. The
+  // shared actor, animation mixer and all simulation inputs stay unchanged.
+  protected careerCast?: {
+    asset:Readonly<{id:string; url:string; size:number; sha256:string}>;
+    fit:(scene:THREE.Object3D)=>{root:THREE.Group; clips:THREE.AnimationClip[]};
+  };
   async load(onProgress?: (message: string) => void, careerAppearance = false, personalOutfit?: string, personalBody?: string) {
     if(this.disposed)return;
     const playerAbort = new AbortController();this.playerAbort = playerAbort;
@@ -837,7 +843,8 @@ export class CityRenderer {
     let unattachedCity: THREE.Group | undefined;
     const vehicleSources = new Map<string, ReturnType<GLTFLoader['loadAsync']>>();
     try {
-      const body=avatarBody(personalBody);
+      const cast=this.careerDetail && careerAppearance ? this.careerCast : undefined;
+      const body=cast?.asset ?? avatarBody(personalBody);
       const chosen=careerAppearance?body.url:selectedPlayerUrl();this.playerModel=chosen?'local-player':'character';
       const files = [
         "character",
@@ -864,7 +871,7 @@ export class CityRenderer {
             source = name === 'local-player'
               ? (async()=>{
                   if (careerAppearance) {
-                    const loadBody=async (asset: ReturnType<typeof avatarBody>)=>{
+                    const loadBody=async (asset: typeof body)=>{
                       try {
                         const result=await loadCareerAppearanceWithin({
                           signal:playerAbort.signal,
@@ -923,7 +930,9 @@ export class CityRenderer {
               : name === "motorbike"
                 ? 2.1 / Math.max(size.x, size.z)
                 : 4.25 / size.z;
-          const wrapper = name === 'local-player' ? normalizePlayableHuman(gltf.scene) : new THREE.Group();
+          const fitted = name==='local-player' && cast && this.loadedAvatarBody===cast.asset.id
+            ? cast.fit(gltf.scene) : undefined;
+          const wrapper = fitted?.root ?? (name === 'local-player' ? normalizePlayableHuman(gltf.scene) : new THREE.Group());
           if(name==='local-player')hideAuthoredPlayerWeapon(wrapper);
           if (name !== 'local-player') {
             gltf.scene.position.set(-center.x * scale,-box.min.y * scale,-center.z * scale);
@@ -948,14 +957,14 @@ export class CityRenderer {
           if(!isHuman)prepareCityAssetTextures(wrapper,this.renderer.capabilities.getMaxAnisotropy());
           if (isHuman) {
             const maxAnisotropy = this.renderer.capabilities.getMaxAnisotropy();
-            this.humanMaterialReleases.push(name === 'local-player'
+            this.humanMaterialReleases.push(name === 'local-player' && !fitted
               ? prepareTiranaPortrait(wrapper, {maxAnisotropy, high: this.quality === 'high'})
               : prepareHumanMaterials(wrapper, {maxAnisotropy}));
           }
-          if(name==='local-player')prepareTuriWardrobe(wrapper,personalOutfit?normalizeTuriOutfit(personalOutfit):selectedTuriOutfit());
+          if(name==='local-player' && !fitted)prepareTuriWardrobe(wrapper,personalOutfit?normalizeTuriOutfit(personalOutfit):selectedTuriOutfit());
           this.models.set(name, wrapper);
           if (name === "character") this.animations = gltf.animations;
-          if(name==='local-player')this.playerAnimations=gltf.animations;
+          if(name==='local-player')this.playerAnimations=fitted?.clips ?? gltf.animations;
           onProgress?.(
             name === "local-player" || (name === "character" && !chosen)
               ? "Your character is ready"

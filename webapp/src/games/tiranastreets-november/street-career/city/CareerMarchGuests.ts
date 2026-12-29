@@ -1,11 +1,12 @@
 import * as T from 'three';
 import type { CrowdAgent } from '../../revolucion/crowdSim.mjs';
 import type { District } from '../../revolucion/districtLife.mjs';
+import { marcherBeat } from '../../revolucion/crowdRhythm.mjs';
+import { ensembleYaw, joinWeight } from '../../revolucion/ensemblePose.mjs';
 import { humanoidBones, HumanoidLegPose, solveHumanoidLimb } from '../humanoidRig.mjs';
 import { NeutralVenueGuest } from './NeutralVenueGuest';
-import { fitCompanion } from './VenueMediaGroup';
-import { styleAli, styleReporter } from './MarchWardrobe';
-import { marchCompanions, type GuestRoster, type MarchGuest, type MarchGroup } from './careerGuestRoster';
+import { fitMarchCompanion, marchCompanions, type GuestRoster, type MarchGuest, type MarchGroup } from './careerGuestRoster';
+import { marchHands } from './marchHands.mjs';
 
 export type GuestContext = {
   roster:GuestRoster;
@@ -69,24 +70,31 @@ function bind(root:T.Group,height:number){
     const joint=bones.get(key)!;
     return {joint,rotation:joint.quaternion.clone()};
   });
-  const target=new T.Vector3();
+  const target=new T.Vector3(),grip=new T.Vector3();
+  const phone=['Selfie stick','Phone','Display'].flatMap(name=>root.getObjectByName(name)??[]);
   return (seat:Seat,time:number,calm:boolean)=>{
     for(const {joint,rotation} of rest)joint.quaternion.copy(rotation);
     const {agent:a,frame}=seat;
     const rhythm=calm?0:Math.sin(time*4.9+a.phase);
     const step=(a.gait?.cycle??0)*Math.PI*2;
     const stride=(a.gait?.stride??0)*(calm?.45:1);
-    const takingCover=!!(a.duck || a.scattered || a.eyeSting || a.state==='disperse' || a.state==='react');
+    const takingCover=!!(a.duck || a.scattered || a.eyeSting || a.state==='disperse' || a.state==='react' || a.duel?.stun);
     const helping=a.helper && a.aiding>0;
-    const phone=seat.guest.id==='media-turi' || seat.guest.id==='media-norest';
-    const calling=a.chanting || a.state==='chant';
-    const lean=helping?.34:takingCover?.24:.07*stride;
+    const action=!helping && !takingCover ? a.duel?.action : null;
+    const hands=action ? marchHands(a.duel,calm) : undefined;
+    const weight=action ? joinWeight(action) : 0;
+    const bracing=!action && !!(a.duel?.guard || a.paired || a.state==='contact');
+    const filming=phone.length>0 && !helping && !takingCover && !action && !bracing;
+    for(const prop of phone)prop.visible=filming;
+    const call=marcherBeat(a,time,calm);
+    const lean=helping?.34:takingCover?.24:bracing?.15:.07*stride;
     root.position.set(seat.x,frame.y+a.boardRise,seat.z);
     // City rigs face +Z, while the crowd solver's heading zero is -Z.
-    root.rotation.y=frame.yaw+a.yaw+Math.PI;
+    root.rotation.y=frame.yaw+ensembleYaw(a)+Math.PI;
     root.updateWorldMatrix(true,true);
     chest.rotateX(lean);
-    head.rotateY(calm?0:.16*Math.sin(time*1.61+a.phase));
+    const answer=a.answerAt>=0 && time>=a.answerAt && time-a.answerAt<1.15;
+    head.rotateY(calm?0:answer?a.answerTurn*call:.16*Math.sin(time*1.61+a.phase));
     head.rotateX(helping?.21:takingCover?.16:-.05*rhythm);
     legs.update(step,stride*(3.0+.75*(a.gait?.run??0)));
     for(const side of ['left','right'] as const){
@@ -94,20 +102,26 @@ function bind(root:T.Group,height:number){
       let x=.16,y=.535,z=.08-sign*.12*stride*Math.sin(step);
       if(helping){x=.105;y=.55+.03*rhythm;z=.36;}
       else if(takingCover){x=.107;y=.85+.02*rhythm;z=.20;}
-      else if(phone && side==='right'){x=.18;y=.68+.02*rhythm;z=.225;}
+      else if(bracing){x=.104;y=.78+.06*sign;z=.21;}
+      else if(filming && side==='right'){x=.18;y=.68+.02*rhythm;z=.225;}
       else if(side==='left' && !a.helper){
-        x=.19;y=calling?.93+.065*rhythm:.72+.073*rhythm;z=.20;
+        x=.19;y=.66+call*(.3+.065*rhythm);z=.20;
       }else if(a.helper){y=.65+.04*rhythm;z=.17;}
-      root.localToWorld(target.set(sign*x*height,y*height,z*height));
-      solveHumanoidLimb(root,bones,side,target);
+      target.set(sign*x*height,y*height,z*height);
+      // Hands follow the same windup and release as the simulated projectile.
+      // A +Z-facing guest's right hand moves towards local -X.
+      const palm=hands?.[side];
+      if(palm)target.lerp(grip.set(-palm.right,palm.height,palm.forward),weight);
+      solveHumanoidLimb(root,bones,side,root.localToWorld(target));
     }
-    root.userData.activity=helping?'help':takingCover?'shelter':phone?'film':a.helper?'volunteer':calling?'chant':'march';
+    root.userData.activity=helping?'help':takingCover?'shelter':action?action.kind:bracing?'guard':
+      filming?'film':a.helper?'volunteer':call?'chant':'march';
   };
 }
 
 class Resident {
   private model?:NeutralVenueGuest;
-  private companion?:ReturnType<typeof fitCompanion>;
+  private companion?:ReturnType<typeof fitMarchCompanion>;
   private animate?:ReturnType<typeof bind>;
   private failed=false;
   readonly group=new T.Group();
@@ -128,11 +142,7 @@ class Resident {
       const role=marchCompanions[guest.media],source=context.source(role.citizen);
       if(!source)return false;
       try{
-        this.companion=fitCompanion(source,role.id==='media-ali'?0:guest.media);
-        const {root,owned,props}=this.companion;
-        root.name=role.name;
-        if(role.id==='media-ali')styleAli(root,owned,props);
-        if(role.id==='media-turi')styleReporter(root,owned,props);
+        this.companion=fitMarchCompanion(source,guest.media);
         this.group.add(this.companion.root);
         this.animate=bind(this.companion.root,role.height);
       }catch{this.failed=true;this.dispose();return false;}

@@ -1,4 +1,5 @@
-// User-approved likeness assets; anonymous render-only sport venue guests.
+// Validated player and guest rigs shared by Career Mode and leisure visits.
+/** @type {readonly Readonly<import('./venueGuestPolicy.mjs').VenueGuest & {textureMiB?:number}>[]} */
 export const VENUE_GUESTS=Object.freeze([
   {
     "id": "venue-guest-1",
@@ -99,6 +100,7 @@ export const VENUE_GUESTS=Object.freeze([
   },
   {
     "id": "venue-guest-13",
+    "height": 1.85,
     "url": "/assets/tirana-streets/population/venue-guests/llani-duo.glb",
     "bytes": 2782388,
     "sha256": "092d18af502fcc5965c2f897bc40d45f177149ae9d4e86d4ab3e6bc3b4a1be64",
@@ -133,4 +135,4 @@ export const VENUE_GUESTS=Object.freeze([
     "joints": 22,
     "textureMiB": 14.667
   }
-].map(Object.freeze));
+].map(guest=>Object.freeze(guest)));

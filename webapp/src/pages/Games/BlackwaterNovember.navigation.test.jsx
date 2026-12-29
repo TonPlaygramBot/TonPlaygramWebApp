@@ -9,7 +9,7 @@ const city = vi.hoisted(() => ({
 }));
 vi.mock('../../games/tiranastreets-november/soloCityWarmup.mjs', () => city);
 vi.mock('../../games/blackwater-november/streetCareerEntry', () => ({
-  loadStreetCareer: async () => ({default: ({careerAppearance}) => careerAppearance ? 'Strict Career' : 'Other activity'})
+  loadStreetCareer: async () => ({default: ({careerAppearance,characterId}) => characterId || (careerAppearance ? 'Strict Career' : 'Other activity')})
 }));
 vi.mock('../../games/blackwater-november/unifiedEntry.mjs', () => ({unifiedEntry: () => ({})}));
 vi.mock('../../games/blackwater-november/StoryOpeningVideo', () => ({StoryCareerGate: () => 'Story'}));
@@ -62,3 +62,30 @@ it.each(['?mode=online', '?mode=revolucion', '?mode=royale-local-3d', career+'&s
     expect(city.warmSoloCity).not.toHaveBeenCalled();
   }
 );
+
+it('resolves only local catalog IDs and aborts the old transfer on a change of player', async()=>{
+  await mount(career+'&character=venue-guest-7');
+  expect(host.textContent).toBe('venue-guest-7');
+  const first=city.warmCareerPlayer.mock.calls[0][0];
+  expect(first.character.url).toMatch(/venue-guests\/iris\.glb$/);
+  await act(async()=>navigate(career+'&character=media-ali'));
+  expect(first.signal.aborted).toBe(true);
+  expect(host.textContent).toBe('media-ali');
+  expect(city.warmCareerPlayer.mock.calls[1][0].character.citizen).toBe(2);
+  await act(async()=>navigate(career+'&character=https://example.org/evil.glb'));
+  expect(host.textContent).toBe('Strict Career');
+  expect(city.warmCareerPlayer.mock.calls[2][0].character).toBeUndefined();
+  await act(async()=>navigate('?mode=ai&activity=explore&character=media-ali'));
+  expect(host.textContent).toBe('Other activity');
+  expect(city.warmCareerPlayer).toHaveBeenCalledTimes(3);
+});
+
+it('keeps the same character on a club return without overriding a fresh profile launch',async()=>{
+  await mount(career+'&character=media-ergi');
+  await act(async()=>navigate(career+'&returnVenue=pyramid'));
+  expect(host.textContent).toBe('media-ergi');
+  await act(async()=>navigate(career));
+  expect(host.textContent).toBe('Strict Career');
+  await act(async()=>navigate(career+'&returnVenue=pyramid'));
+  expect(host.textContent).toBe('Strict Career');
+});

@@ -42,6 +42,8 @@ import {poseVehicleDoors,poseVehicleTransfer,sampleVehicleTransfer} from './vehi
 import type { StreetSimulation } from './StreetSimulation.mjs';
 import { DEFAULT_SETTINGS, type StreetSettings } from './settings';
 import { direction3 } from './spatialCore.mjs';
+import {careerCharacter} from './careerCast';
+import {fitCareerCharacter} from './fitCareerCharacter';
 import { CityRenderer } from '../renderer';
 import { WalkingPavement } from '../WalkingPavement';
 import { FREE_ROAM, type State } from '../shared/engine.mjs';
@@ -61,13 +63,24 @@ import {pilotView,angleDifference} from './flightView.mjs';
  * streamed city share one camera, effects budget and rendering lifecycle. */
 export class StreetRenderer extends CityRenderer {
   private engineCrew?:FireEngine;
+  private selectedCharacter?:ReturnType<typeof careerCharacter>;
+  private readonly castIds = new Set<string>();
+  private readonly castBodies = new Set<string>();
+  get careerCharacterId(){return this.selectedCharacter?.id ?? 'turi';}
+  selectCareerCharacter(id:string){
+    if(this.careerDetail)this.selectedCharacter=careerCharacter(id);
+  }
   private privateHead?: Awaited<ReturnType<typeof import('../../shared/avatarScanner/headModel').activePersonalHead>>;
   private releasePrivateHead?: ()=>void;
   private personalActor?: Actor;
   private avatarRendererClosed=false;
   private avatarIdentityChecked=0;
   override async load(onProgress?:(message:string)=>void,careerAppearance=false){
-    if(careerAppearance && this.careerDetail){
+    const selected=careerAppearance && this.careerDetail ? this.selectedCharacter : undefined;
+    if(selected && selected.id!=='turi'){
+      this.careerCast={asset:selected,fit:scene=>fitCareerCharacter(scene,selected)};
+    }
+    if(careerAppearance && this.careerDetail && !selected){
       // The optional local avatar must never delay or block loading the city.
       let expired=false;
       let timeout:ReturnType<typeof setTimeout>|undefined;
@@ -82,7 +95,10 @@ export class StreetRenderer extends CityRenderer {
       clearTimeout(timeout);
       if(this.avatarRendererClosed)return;
     }
-    return super.load(onProgress,careerAppearance,this.privateHead?.outfit,this.privateHead?.body);
+    await super.load(onProgress,careerAppearance,this.privateHead?.outfit,this.privateHead?.body);
+    // If the download failed and the verified default took over, return
+    // that role to the marches rather than reserving an absent player.
+    if(selected && this.loadedAvatarBody!==selected.id)this.selectedCharacter=undefined;
   }
   private applyPrivateHead(actor:Actor,state:State){
     if(!this.privateHead)return;
@@ -664,6 +680,22 @@ export class StreetRenderer extends CityRenderer {
     if(!autoObserve){this.autoNeutralStats.suspend();this.autoNeutralReceipt=null;}
     const autoState=this.autoNeutralPolicy.update({setting:this.qualitySetting,effective:this.quality,solo:state?.mode==='solo',active:autoActive,visible:autoVisible,contextReady:autoContext,targetFps:this.targetFps,
       resolution:this.scene.userData.resolutionScale,memory:autoNav.deviceMemory,cores:autoNav.hardwareConcurrency,saveData:autoNav.connection?.saveData,pair:this.humans.neutralAutoHasPair,preference:this.humans.neutralAutoIdentity},this.autoNeutralReceipt,performance.now());
+    // March sets are streamed in and out. A local player remains unique
+    // even at the court or square, miles away from a loaded protest.
+    const role=state?.mode==='solo'?this.selectedCharacter:undefined;
+    let claimedGuests=this.marchGuestIds, claimedBodies=this.marchCitizenAssets;
+    if(role && role.id!=='turi'){
+      this.castIds.clear();
+      this.castIds.add(role.id);
+      claimedGuests?.forEach(id=>this.castIds.add(id));
+      claimedGuests=this.castIds;
+      if(role.citizen!==undefined){
+        this.castBodies.clear();
+        this.castBodies.add('tirana-citizen-'+role.citizen);
+        claimedBodies?.forEach(id=>this.castBodies.add(id));
+        claimedBodies=this.castBodies;
+      }
+    }
     if (state && p)
       this.humans.update(
         civilians,
@@ -676,7 +708,7 @@ export class StreetRenderer extends CityRenderer {
         state.mode==='solo',
         this.qualitySetting==='high'&&this.quality==='high',autoState,
         this.careerDetail && state.mode==='solo' && !lobby && !replay && !this.royaleInsertion ? this : undefined,
-        state.mode==='solo'?this.marchCitizenAssets:undefined
+        state.mode==='solo'?claimedBodies:undefined
       );
     // The fictional civic cast is a separate, read-only presentation layer
     // inside the existing city square. Never attach likenesses to actors in
@@ -703,7 +735,7 @@ export class StreetRenderer extends CityRenderer {
       }
       const clear=(a:{x:number;y:number;z:number})=>!state.npcs.some(n=>Math.hypot(n.x-a.x,n.z-a.z)<1.4)&&
         !state.traffic.some(c=>Math.hypot(c.x-a.x,c.z-a.z)<2.5)&&Math.hypot(p.x-a.x,p.z-a.z)>.8;
-      this.squareCivicCast?.update(permitted,squareBudget,p,squareSim.world,groundHeight,clear,state.elapsed,!!this.reduceMotion?.matches,this.marchGuestIds);
+      this.squareCivicCast?.update(permitted,squareBudget,p,squareSim.world,groundHeight,clear,state.elapsed,!!this.reduceMotion?.matches,claimedGuests);
     }else if(this.squareCivicCast){
       this.squareCivicCast.dispose();this.squareCivicCast=undefined;
     }
@@ -730,12 +762,12 @@ export class StreetRenderer extends CityRenderer {
         this.scene.add(this.venueGuest.group);
       }
       const anchors=permitted&&sim&&this.venueGuest?guestAnchors(sim.world,groundHeight,this.venueGuest.count,clear):null;
-      const claimed=this.venueGuest?.ids.some(id=>this.marchGuestIds?.has(id));
+      const claimed=this.venueGuest?.ids.some(id=>claimedGuests?.has(id));
       this.venueGuest?.update(permitted&&!claimed,anchors,state?.elapsed||0,!!this.reduceMotion?.matches);
       // Keep the leisure group entirely outside encounters, targets and
       // network state. Each companion needs their own clear patch of paving.
       if(this.venueGuest?.meetsFriends && this.venueGuest.group.visible && sim && state && p &&
-        !venueMediaRoles.some(role=>this.marchGuestIds?.has(role.id))){
+        !venueMediaRoles.some(role=>claimedGuests?.has(role.id))){
         if(!this.mediaGroup){
           this.mediaGroup=new VenueMediaGroup();
           this.scene.add(this.mediaGroup.group);

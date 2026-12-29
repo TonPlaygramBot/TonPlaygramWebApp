@@ -1,11 +1,22 @@
 import * as T from 'three';
-import { headBoneIndices } from './humanoidRig.mjs';
+import { headBoneIndices, humanoidBones } from './humanoidRig.mjs';
 
 /** Rig-specific head masking, without scaling bones or hiding an entire skin.
  * One body + one skeleton supplies BOTH legs and arms. Original full geometry
  * draws only into the shadow map, so there are no doubled arms or body shadows. */
 export function maskHead(root: T.Object3D) {
   const restore: (() => void)[] = [];
+  // A fitted cap or glasses are rigid bone children, outside the weighted
+  // skin mask below. Restore them on the same camera switch as the head.
+  if(root.userData.careerCharacter){
+    const head=humanoidBones(root).get('head');
+    head?.traverse(node=>{
+      if(node instanceof T.Mesh && !(node instanceof T.SkinnedMesh) && node.visible){
+        node.visible=false;
+        restore.push(()=>{node.visible=true;});
+      }
+    });
+  }
   root.traverse(mesh => {
     if (!(mesh instanceof T.SkinnedMesh) || !mesh.visible) return;
     const source: T.BufferGeometry = mesh.geometry;
