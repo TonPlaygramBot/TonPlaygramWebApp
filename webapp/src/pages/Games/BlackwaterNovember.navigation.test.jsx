@@ -36,6 +36,8 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(async () => root.unmount());
+  sessionStorage.clear();
+  localStorage.removeItem('accountId');
   profile.avatarScope.mockReset();
   profile.readAvatar.mockReset();
   vi.clearAllMocks();
@@ -119,4 +121,15 @@ it('keeps the same character on a club return without overriding a fresh profile
   expect(host.textContent).toBe('Strict Career');
   await act(async()=>navigate(career+'&returnVenue=pyramid'));
   expect(host.textContent).toBe('Strict Career');
+});
+
+it('reserves the club return choice for the account that selected it',async()=>{
+  localStorage.setItem('accountId','first');
+  await mount(career+'&character=media-ergi');
+  localStorage.setItem('accountId','second');
+  await act(async()=>navigate(career+'&returnVenue=pyramid'));
+  expect(host.textContent).toBe('Strict Career');
+  localStorage.setItem('accountId','first');
+  await act(async()=>navigate(career+'&returnVenue=rinia'));
+  expect(host.textContent).toBe('media-ergi');
 });

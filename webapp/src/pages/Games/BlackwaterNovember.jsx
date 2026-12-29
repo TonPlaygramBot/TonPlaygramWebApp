@@ -7,6 +7,7 @@ import { TiranaLoading } from '../../games/blackwater-november/TiranaLoading';
 import { GameModeBoundary } from '../../games/shared/GameModeBoundary';
 import { PlayerPicker } from '../../games/tiranastreets-november/PlayerPicker';
 import { careerCharacter } from '../../games/tiranastreets-november/street-career/careerCast';
+import { lastCareerChoice, rememberCareerChoice } from '../../games/tiranastreets-november/street-career/careerChoice';
 import { avatarBody } from '../../games/shared/avatarScanner/bodies';
 import { avatarScope, readAvatar } from '../../games/shared/avatarScanner/storage';
 import { isStrictCareerEntry } from '../../games/tiranastreets-november/street-career/careerAppearanceGate.mjs';
@@ -23,11 +24,10 @@ const RoyaleCity=royaleVsAiEnabled(import.meta.env)?lazy(()=>import('../../games
 
 // A club visit may reload the app. Recover only a whitelisted tab-local
 // appearance on the return leg. A fresh launch keeps the existing profile.
-const returnKey='tirana27:career:return-character';
 function resolveCharacter(search) {
   const params=new URLSearchParams(search);
   if (!params.has('character') && params.has('returnVenue')) {
-    try { return careerCharacter(sessionStorage.getItem(returnKey)); } catch { return undefined; }
+    return lastCareerChoice();
   }
   return careerCharacter(params.get('character'));
 }
@@ -64,10 +64,7 @@ export default function BlackwaterNovember() {
     const options = {signal: controller.signal, connection: navigator.connection};
     void warmSoloCity(options);
     if (careerAppearance) {
-      try {
-        if (character) sessionStorage.setItem(returnKey,character.id);
-        else sessionStorage.removeItem(returnKey);
-      } catch { /* Private storage is optional. */ }
+      rememberCareerChoice(character);
       void warmSelection(options,character);
     }
     return () => controller.abort();
