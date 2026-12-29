@@ -1,0 +1,11 @@
+# Turi: civilian motion-capture retarget gate
+
+Use the [Open Motion Project by ACCAD/The Ohio State University](https://accad.ohio-state.edu/research/motion-lab/mocap-system-and-data) for captured walking, stop/start, and turns. Source is licensed [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Keep source credit, license, changes and original hashes in any shipped adaptation. The [official Male 2 archive](https://accad.ohio-state.edu/sites/accad.osu.edu/files/Male2_bvh.zip) was tested (SHA-256 `f30dc56f8557d4b9f1bd6b8b0c4218c076471de0a9c1a20f3bc4a8b776cc14b1`); the game must not download the full archive.
+
+Shortest pilot: B1 stand-to-walk, B2 walk-to-stand, B3 walk, and B9/B12 left/right turns. A1 relaxed stand can aid reference fitting, but it is animated captured standing, not a neutral bind pose. B1–B3 are 120 Hz and A1/B9/B12 are 30 Hz. Use each recording's time step; original Euler channel order is Z-X-Y. Retain Turi's local finger pose: ACCAD has wrists but no finger chains. Do not copy root displacement into player movement or copy local donor Euler angles.
+
+Run `python webapp/scripts/audit-turi-mocap.py <turi.glb> <extracted-male2-directory>`. The exact live character (Git blob `eab07dc4dfd645757f68c51aa7c5864c5b9ea7d5`) and the six source clips passed the bone-parent, clip/channel and skin influence checks: 22 matched body joints, 66 Turi joints, 104,165 weighted vertices and maximum sum error less than 0.000001. The other joints include fingers and end/helper joints; their existing pose must remain. These are structural checks only.
+
+Before any runtime replacement, fit joint/rest-space axes and sample world-space movement in Blender; fix foot slide, ground penetration and 90° stop/turn seams, keep hips stable and shoulders/elbows natural, then compare rendered front, side and rear at matched travel speed (and on a phone in portret). Preserve Turi's existing head, hands mesh, textures and controller. No new BVH or model changes ship with this audit.
+
+Secondary candidate: [Quaternius Universal Animation Library](https://quaternius.itch.io/universal-animation-library), free Standard pack under CC0, for in-place game-ready loops. The publisher describes authored animation, not captured human movement. Keep it as a fallback if the ACCAD remap is worse than the existing gait.
