@@ -1,0 +1,144 @@
+import * as T from 'three';
+import type { BusinessDoor } from '../../../tirana-street-life/businessDoor.mjs';
+import { BusinessAttendant } from './BusinessAttendant';
+import { BusinessRoom } from './BusinessRoom';
+import { furnish } from './businessFittings';
+
+const clamp = T.MathUtils.clamp;
+
+// Borrow the paused club render slot, not the city's camera or simulation.
+export class BusinessInterior {
+  readonly scene = new T.Scene();
+  readonly camera = new T.PerspectiveCamera(74, 1, 0.035, 16);
+  private size = new T.Vector2();
+  private previousSize = new T.Vector2();
+  private dirty = true;
+  private dead = false;
+  private room: BusinessRoom;
+  private worker: BusinessAttendant;
+  private near = false;
+  private facingClerk = false;
+  private yaw = 0.115;
+  private pitch = -0.13;
+  private strafe = 0;
+  private forward = 0;
+  private keys = new Set<string>();
+
+  constructor(
+    door: BusinessDoor,
+    night: number,
+    source: (index: number) => T.Object3D | undefined,
+    private proximity: (near: boolean) => void
+  ) {
+    let seed = 0;
+    for (const letter of door.id) seed = (Math.imul(seed, 31) + letter.charCodeAt(0)) >>> 0;
+    this.room = new BusinessRoom(seed, () => {
+      this.dirty = true;
+    });
+    this.worker = new BusinessAttendant(source, seed);
+    this.worker.group.position.set(0, 0, -2.28);
+    this.camera.position.set(-0.67, 1.56, 2.8);
+    const light = new T.DirectionalLight(0xffecd4, 1.28 - 0.6 * night);
+    light.position.set(2, 4, 4);
+    const ceiling = new T.HemisphereLight(0xfff4e6, 0xc6b9ac, 1.54);
+    const counter = new T.PointLight(0xffdca0, 5.25, 4, 2);
+    counter.position.set(-0.45, 2.72, -1.15);
+    this.scene.background = new T.Color(0x787473);
+    this.scene.add(this.room.group, this.worker.group, ceiling, light, counter);
+    try {
+      furnish(this.room, door, night);
+    } catch (error) {
+      this.dispose();
+      throw error;
+    }
+  }
+  greet() {
+    this.facingClerk = true;
+  }
+  look(dx: number, dy: number) {
+    this.facingClerk = false;
+    this.yaw -= dx * 0.006;
+    this.pitch = clamp(this.pitch - dy * 0.005, -1.24, 0.94);
+    this.dirty = true;
+  }
+  key(key: string, down: boolean) {
+    if (down) this.keys.add(key);
+    else this.keys.delete(key);
+  }
+  walk(strafe: number, forward: number) {
+    this.strafe = strafe;
+    this.forward = forward;
+  }
+  stop() {
+    this.keys.clear();
+    this.walk(0, 0);
+  }
+  invalidate() {
+    this.dirty = true;
+  }
+  draw(renderer: T.WebGLRenderer, delta: number, reduced: boolean) {
+    if (this.dead) return;
+    const dt = clamp(delta, 0, 0.08);
+    const held = (key: string) => Number(this.keys.has(key));
+    const turn = held('arrowright') - held('arrowleft');
+    if (turn) this.look(turn * dt * 305, 0);
+    const f = this.forward + held('w') + held('arrowup') - held('s') - held('arrowdown');
+    const s = this.strafe + held('d') - held('a');
+    const p = this.camera.position;
+    if (f || s) {
+      this.facingClerk = false;
+      const step = (1.68 * dt) / Math.max(1, Math.hypot(f, s));
+      const c = Math.cos(this.yaw),
+        a = Math.sin(this.yaw);
+      const x = p.x + (c * s - a * f) * step,
+        z = p.z - (c * f + a * s) * step;
+      if (this.room.clear(x, p.z)) {
+        p.x = x;
+        this.dirty = true;
+      }
+      if (this.room.clear(p.x, z)) {
+        p.z = z;
+        this.dirty = true;
+      }
+    }
+    const distance = p.z - this.worker.group.position.z;
+    if (this.facingClerk) {
+      const angle = Math.atan2(p.x, distance) - this.yaw;
+      const deltaYaw = Math.atan2(Math.sin(angle), Math.cos(angle));
+      const weight = reduced ? 1 : 1 - Math.exp(-dt * 12);
+      this.yaw += deltaYaw * weight;
+      this.pitch += (-0.053 - this.pitch) * weight;
+      this.dirty = true;
+      if (reduced || Math.abs(deltaYaw) + Math.abs(this.pitch + 0.053) < 0.002) this.facingClerk = false;
+    }
+    if (this.worker.update(p.x, distance, dt, reduced)) this.dirty = true;
+    const near =
+      this.worker.group.visible &&
+      Math.hypot(p.x, distance) < (this.near ? 3.25 : 2.92) &&
+      Math.cos(this.yaw - Math.atan2(p.x, distance)) > 0.77;
+    if (near !== this.near) {
+      this.near = near;
+      this.proximity(near);
+    }
+    renderer.getDrawingBufferSize(this.size);
+    if (!this.size.x || !this.size.y) return;
+    if (!this.size.equals(this.previousSize)) {
+      this.previousSize.copy(this.size);
+      this.camera.aspect = this.size.x / this.size.y;
+      this.camera.fov = this.camera.aspect < 0.8 ? 85 : 61;
+      this.camera.updateProjectionMatrix();
+      this.dirty = true;
+    }
+    if (!this.dirty) return;
+    this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
+    renderer.render(this.scene, this.camera);
+    this.dirty = false;
+  }
+  dispose() {
+    if (this.dead) return;
+    this.dead = true;
+    this.worker.dispose();
+    this.room.dispose();
+    this.scene.clear();
+  }
+}

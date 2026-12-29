@@ -10,26 +10,68 @@ export const AD_BRANDS=Object.freeze([
 ].map(Object.freeze));
 export const stableHash=s=>{let h=2166136261;for(const c of String(s))h=Math.imul(h^c.charCodeAt(0),16777619);return h>>>0;};
 export function distanceToSegment(p,a,b){const dx=b[0]-a[0],dz=b[1]-a[1],l=dx*dx+dz*dz,t=l?Math.max(0,Math.min(1,((p.x-a[0])*dx+(p.z-a[1])*dz)/l)):0;return Math.hypot(p.x-a[0]-dx*t,p.z-a[1]-dz*t);}
-function validPoint(p){return Array.isArray(p)&&p.length>=2&&p.slice(0,2).every(Number.isFinite);}
+function validPoint(p){return Array.isArray(p)&&Number.isFinite(p[0])&&Number.isFinite(p[1]);}
 export function facadeSites(world,excluded=new Set()){
-  const cells=new Map();for(const r of world.roads||[]){if(!validPoint(r.a)||!validPoint(r.b))continue;const pad=(Number(r.w)||6)/2+22;
-    for(let x=Math.floor((Math.min(r.a[0],r.b[0])-pad)/128);x<=Math.floor((Math.max(r.a[0],r.b[0])+pad)/128);x++)for(let z=Math.floor((Math.min(r.a[1],r.b[1])-pad)/128);z<=Math.floor((Math.max(r.a[1],r.b[1])+pad)/128);z++){const k=`${x},${z}`;if(!cells.has(k))cells.set(k,[]);cells.get(k).push(r);}}
-  const result=[];
+  // Only a small fraction of mapped buildings can receive the decorative kit.
+  // Index those frontages rather than duplicating the city's entire road grid.
+  const cells=new Map(), hosts=[];
+  const cell=v=>Math.floor(v/48);
   for(const b of world.buildings||[]){
-    // Leave named landmarks and authored replacement buildings unchanged.
-    if((excluded.has(String(b.id))||ARTERIAL_FRONTAGE_HOSTS.has(String(b.id))||LOCAL_HOSTS.has(String(b.id))||REVIEWED_MYSLYM_FRONTAGE_HOSTS.has(String(b.id)))||b.name?.trim()||!Array.isArray(b.p)||b.p.length<3||b.p.some(p=>!validPoint(p)))continue;
-    const p=b.p,area=p.reduce((a,v,i)=>{const q=p[(i+1)%p.length];return a+v[0]*q[1]-q[0]*v[1];},0);if(Math.abs(area)<1)continue;
-    const h=Number(b.h);if(!Number.isFinite(h)||h<6)continue;
+    const id=String(b.id);
+    if(excluded.has(id)||ARTERIAL_FRONTAGE_HOSTS.has(id)||LOCAL_HOSTS.has(id)||REVIEWED_MYSLYM_FRONTAGE_HOSTS.has(id)||b.name?.trim())continue;
+    const p=b.p,h=Number(b.h);
+    if(!Number.isFinite(h)||h<6||!Array.isArray(p)||p.length<3||!p.every(validPoint))continue;
+    const area=p.reduce((a,v,i)=>{const q=p[(i+1)%p.length];return a+v[0]*q[1]-q[0]*v[1];},0);
+    if(Math.abs(area)<1)continue;
+    const host={id,h,edges:[]};
+    hosts.push(host);
+    for(let i=0;i<p.length;i++){
+      const a=p[i],q=p[(i+1)%p.length],dx=q[0]-a[0],dz=q[1]-a[1],length=Math.hypot(dx,dz);
+      if(length<5)continue;
+      const x=(a[0]+q[0])/2,z=(a[1]+q[1])/2;
+      const nx=(area>0?dz:-dz)/length,nz=(area>0?-dx:dx)/length;
+      let row=cells.get(cell(x));
+      if(!row)cells.set(cell(x),row=new Map());
+      let list=row.get(cell(z));
+      if(!list)row.set(cell(z),list=[]);
+      const edge={x,z,nx,nz,length,distance:Infinity};
+      list.push(edge);host.edges.push(edge);
+    }
+  }
+  if(!cells.size)return [];
+  for(const r of world.roads||[]){
+    const {a,b}=r;
+    if(!validPoint(a)||!validPoint(b))continue;
+    const minX=Math.min(a[0],b[0])-22,maxX=Math.max(a[0],b[0])+22;
+    const minZ=Math.min(a[1],b[1])-22,maxZ=Math.max(a[1],b[1])+22;
+    for(let x=cell(minX);x<=cell(maxX);x++){
+      const row=cells.get(x);
+      if(!row)continue;
+      for(let z=cell(minZ);z<=cell(maxZ);z++){
+        const list=row.get(z);
+        if(!list)continue;
+        for(const mid of list){
+          if(mid.x<minX||mid.x>maxX||mid.z<minZ||mid.z>maxZ)continue;
+          const d=distanceToSegment(mid,a,b);
+          if(d>22||d>=mid.distance||d<=(Number(r.w)||0)/2+.3)continue;
+          const out=distanceToSegment({x:mid.x+mid.nx,z:mid.z+mid.nz},a,b);
+          if(out<d)mid.distance=d;
+        }
+      }
+    }
+  }
+  const result=[];
+  for(const host of hosts){
+    const {id,h}=host;
     let best;
-    for(let i=0;i<p.length;i++){const a=p[i],q=p[(i+1)%p.length],dx=q[0]-a[0],dz=q[1]-a[1],length=Math.hypot(dx,dz);if(length<5)continue;
-      const mid={x:(a[0]+q[0])/2,z:(a[1]+q[1])/2},nx=(area>0?dz:-dz)/length,nz=(area>0?-dx:dx)/length;
-      const roads=cells.get(`${Math.floor(mid.x/128)},${Math.floor(mid.z/128)}`)||[];
-      let distance=Infinity;for(const r of roads){const d=distanceToSegment(mid,r.a,r.b),out=distanceToSegment({x:mid.x+nx,z:mid.z+nz},r.a,r.b);if(out<d&&d>(Number(r.w)||0)/2+.3)distance=Math.min(distance,d);}
+    for(const {x,z,nx,nz,length,distance} of host.edges){
       if(distance>22)continue;
-      const candidate={id:String(b.id),x:mid.x+nx*.045,z:mid.z+nz*.045,yaw:Math.atan2(nx||0,nz||0),width:Math.min(5.5,length-.8),height:h,distance,variant:stableHash(b.id)%AD_BRANDS.length};
+      const candidate={id,x:x+nx*.045,z:z+nz*.045,yaw:Math.atan2(nx||0,nz||0),width:Math.min(5.5,length-.8),height:h,distance,variant:stableHash(id)%AD_BRANDS.length};
       if(!best||distance<best.distance-1e-8||Math.abs(distance-best.distance)<=1e-8&&(candidate.x<best.x||candidate.x===best.x&&candidate.z<best.z))best=candidate;
-    }if(best)result.push(best);
-  }return result.sort((a,b)=>a.id.localeCompare(b.id));
+    }
+    if(best)result.push(best);
+  }
+  return result.sort((a,b)=>a.id.localeCompare(b.id));
 }
 /** Grid query avoids a world-wide sort each frame; chosen slots have a hard cap. */
 export function createSiteIndex(sites,cellSize=128){

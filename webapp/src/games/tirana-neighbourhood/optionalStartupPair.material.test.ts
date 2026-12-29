@@ -1,9 +1,13 @@
+// @vitest-environment jsdom
 import {afterEach,expect,it,vi} from 'vitest';
 import * as T from 'three';
 import {CITY_FACADE_ATLAS,CITY_FACADE_RESPONSE,ORDINARY_PLASTER_COLOR,ORDINARY_PLASTER_RESPONSE,installFacadePhotomaterials} from './facadePhotomaterials';
 
-const deferred=()=>{let resolve!:(value:T.Texture)=>void;
- const promise=new Promise<T.Texture>(a=>{resolve=a;});return {promise,resolve};};
+// The fallback pair is accepted only at its true dimensions, even when
+// higher-detail packs are unavailable. This fixture makes no image requests.
+const plasterMap=()=>new T.Texture(new Image(1024,512));
+const deferred=()=>{let resolve!:(value:T.Texture<HTMLImageElement>)=>void;
+ const promise=new Promise<T.Texture<HTMLImageElement>>(a=>{resolve=a;});return {promise,resolve};};
 function uniforms(material:T.MeshStandardMaterial){
  const shader={uniforms:{},vertexShader:'#include <common>\n#include <uv_vertex>',fragmentShader:'#include <common>\n#include <map_fragment>\n#include <roughnessmap_fragment>\n#include <normal_fragment_maps>'};
  material.onBeforeCompile(shader as any,{} as any);return shader.uniforms as Record<string,{value:unknown}>;
@@ -11,7 +15,7 @@ function uniforms(material:T.MeshStandardMaterial){
 afterEach(()=>{vi.restoreAllMocks();vi.useRealTimers();});
 
 it('actual material installer retains old readiness and rejects a late new map after startup timeout',async()=>{
- vi.useFakeTimers();const oldColor=new T.Texture(),oldResponse=new T.Texture(),color=new T.Texture(),normal=new T.Texture();
+ vi.useFakeTimers();const oldColor=new T.Texture<HTMLImageElement>(),oldResponse=new T.Texture<HTMLImageElement>(),color=plasterMap(),normal=plasterMap();
  const dColor=vi.fn(),dNormal=vi.fn();color.addEventListener('dispose',dColor);normal.addEventListener('dispose',dNormal);
  const late=deferred();
  vi.spyOn(T.TextureLoader.prototype,'loadAsync').mockImplementation(url=>{
@@ -34,7 +38,7 @@ it('actual material installer retains old readiness and rejects a late new map a
 });
 
 it('actual material installer commits a completed pair before gate readiness and disposes on exit',async()=>{
- vi.useFakeTimers();const oldColor=new T.Texture(),oldResponse=new T.Texture(),color=new T.Texture(),normal=new T.Texture();
+ vi.useFakeTimers();const oldColor=new T.Texture<HTMLImageElement>(),oldResponse=new T.Texture<HTMLImageElement>(),color=plasterMap(),normal=plasterMap();
  const dColor=vi.fn(),dNormal=vi.fn();color.addEventListener('dispose',dColor);normal.addEventListener('dispose',dNormal);
  const a=deferred(),b=deferred();
  vi.spyOn(T.TextureLoader.prototype,'loadAsync').mockImplementation(url=>{

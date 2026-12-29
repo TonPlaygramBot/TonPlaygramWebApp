@@ -12,7 +12,7 @@ type Props = {game: StreetCareerRuntime; march: March};
 type Command = 'action' | 'guard';
 type Contact = PointerEvent<HTMLButtonElement>;
 
-export function MarchBanner({game, march, hall}: Props & {hall?:{name:string;enter:()=>void}}) {
+export function MarchBanner({game, march, hall}: Props & {hall?:{name:string;enter:()=>void;shop?:boolean}}) {
   const [failed, setFailed] = useState(false);
   const {joined, name, loading, canJoin, phase, target, targetDistance} = march;
   const title = phase === 'gathering' ? 'Gathering' : phase === 'recovery' ? 'Recovery' : 'Revolucion';
@@ -31,8 +31,8 @@ export function MarchBanner({game, march, hall}: Props & {hall?:{name:string;ent
       {joined && <progress aria-label="Rally progress" max={1} value={march.progress ?? 0}/>}
     </div>
     {!joined && hall &&
-      <button type="button" aria-label={"Enter "+hall.name} {...menuClickAction(hall.enter)}>
-        <LayoutGrid size={15} aria-hidden="true"/>Club
+      <button type="button" aria-label={(hall.shop?"Hyr · ":"Enter ")+hall.name} title={hall.name} {...menuClickAction(hall.enter)}>
+        <LayoutGrid size={15} aria-hidden="true"/>{hall.shop?'Hyr':'Club'}
       </button>}
     {joined && !march.escorted && target && !march.near &&
       <button type="button" aria-label="Route to rally point" {...menuClickAction(()=>game.setDestination(target))}>

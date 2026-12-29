@@ -1,3 +1,4 @@
+import {doorDistance} from '../tirana-street-life/businessDoor.mjs';
 import type {StreetGlassWeather} from '../tirana-neighbourhood/upperFacade';
 import {reviewedRetailSites} from '../tirana-street-life/reviewedRetailSites.mjs';
 import {LanaBanks,LANA_TREES,seatBankTrees} from '../tirana-environment/LanaBanks';
@@ -106,6 +107,11 @@ export class WorldEnhancements extends ExistingEnhancements {
   readonly kavajaRacks:KavajaRackLayer;
   readonly urbanLife:UrbanLifeLayer;
   readonly streetLife: StreetLifeLayer;
+  nearbyBusiness(player:{x:number;z:number}){
+    const bakery=this.tabakeve.bakeryEntrance;
+    if(bakery&&Number.isFinite(doorDistance(bakery,player)))return bakery;
+    return this.neighbourhood.nearestBusiness(player,this.streetLife.nearestBusiness(player));
+  }
   readonly matureTrees: MatureTreeLayer;
   readonly neighbourhood: NeighbourhoodLayer;
   readonly cityCompletion: CityCompletionLayer;

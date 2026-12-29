@@ -1,3 +1,4 @@
+import type {BusinessDoor} from '../tirana-street-life/businessDoor.mjs';
 import type {StreetGlassWeather} from './upperFacade';
 import {fitMarketCounter} from './ShopCounters';
 import {uploadRetailBatch} from '../tirana-street-life/retailBatches';
@@ -40,6 +41,7 @@ export class NeighbourhoodLayer {
  private districtSites:ReturnType<typeof districtTwoSites>;
  private district?:T.Group;
  private labels:StreetLifeLayer;
+ nearestBusiness(p:{x:number;z:number},best?:BusinessDoor){return this.labels.nearestBusiness(p,best);}
  private covers?:ShopAwnings;
  private loader=new GLTFLoader();
  private near:(p:{x:number;z:number},r:number,n:number)=>Site[];
