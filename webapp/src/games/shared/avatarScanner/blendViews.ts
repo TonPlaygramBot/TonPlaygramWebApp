@@ -1,3 +1,4 @@
+import type {Outline} from './outline'
 import { oval, sheet, type Point, type RearFit, type Surface } from './portrait'
 import topology from './topology'
 const {base,faces}=topology
@@ -95,14 +96,24 @@ function balance(dst:P[], src:P[], target:Uint8ClampedArray, pixels:Uint8Clamped
  })
 }
 
-function project(view:SideView, dst:P[], size:number, target:Uint8ClampedArray, detail:number) {
+function project(view:SideView, dst:P[], size:number, target:Uint8ClampedArray, detail:number,frame?:Outline) {
  const side=crop(view)
  if(!side)return 0
  const {points:src,w,h,pixels}=side
  const faceHeight=dist(src[152],src[10]), scale=faceHeight/dist(dst[152],dst[10])
  const sign=Math.sign(view.yaw), visible=visibility(src,w,h,faceHeight)
  const offset=balance(dst,src,target,pixels,size,w,h,sign)
- const weights=src.map((_,i)=>mask(i,sign))
+ // Only lift the feathered cheek edge where the near view has foreground
+ // on both sides of the oval. Otherwise keep the wall-safe frontal padding.
+ const flank=src.map((_,i)=>{
+  const [x,y]=base[i]
+  if(!frame||-sign*x<4.6)return 0
+  const p=view.points[i],px=p.x*frame.w,py=p.y*frame.h
+  const margin=Math.max(3,faceHeight*frame.h/view.image.height*.022)
+  if(!frame.sample(px,py)||!frame.sample(px-sign*margin,py))return 0
+  return smooth(4.6,6.2,-sign*x)*smooth(-8.8,-6,y)*(1-smooth(5,7,y))
+ })
+ const weights=src.map((_,i)=>Math.max(mask(i,sign),flank[i]))
  const quality=(.56+.44*smooth(.3,1,faceHeight/detail))*(.62+.38*smooth(10,32,Math.abs(view.yaw)))
  let contributed=0
  for(let i=0;i<faces.length;i+=3) {
@@ -119,7 +130,10 @@ function project(view:SideView, dst:P[], size:number, target:Uint8ClampedArray, 
   const j11=(W.y-U.y)*(B.x-A.x)-(V.y-U.y)*(C.x-A.x)
   const condition=2*d*sd/(j00*j00+j01*j01+j10*j10+j11*j11)
   const expansion=sd/(d*scale*scale)
-  const confidence=quality*smooth(.075,.34,condition)*smooth(.16,.68,expansion)*(1-smooth(8,23,expansion))
+  const support=Math.min(flank[a],flank[b],flank[c])
+  const confidence=quality*smooth(.16,.68,expansion)*mix(
+   smooth(.075,.34,condition)*(1-smooth(8,23,expansion)),
+   smooth(.01,.09,condition)*(1-smooth(36,64,expansion)),support)
   if(!(confidence>.001))continue
   const l=Math.max(0,Math.ceil(Math.min(A.x,B.x,C.x))),r=Math.min(size-1,Math.max(A.x,B.x,C.x))
   const t=Math.max(0,Math.ceil(Math.min(A.y,B.y,C.y))),bottom=Math.min(size-1,Math.max(A.y,B.y,C.y))
@@ -138,13 +152,16 @@ function project(view:SideView, dst:P[], size:number, target:Uint8ClampedArray, 
    for(let ch=0;ch<3;ch++){
     const id=k+ch
     const sample=mix(mix(pixels[id],pixels[id+4],tx),mix(pixels[id+line],pixels[id+line+4],tx),ty)
-    const delta=sample+offset[a][ch]*f+offset[b][ch]*u+offset[c][ch]*v-target[j+ch]
+    const delta=sample+(offset[a][ch]*f+offset[b][ch]*u+offset[c][ch]*v)*(1-.85*support)-target[j+ch]
     if(ch===0)red=delta
     else if(ch===1)green=delta
     else blue=delta
    }
    // De-emphasize severe local mismatches such as a strand of hair.
-   const weight=alpha*(1-.92*smooth(76*76,148*148,(red*red+green*green+blue*blue)/3))
+   // At the masked rim the frontal colour is deliberately faded to skin.
+   // A dark sideburn or beard can legitimately differ from that prior.
+   const lateral=flank[a]*f+flank[b]*u+flank[c]*v
+   const weight=alpha*(1-(.92-.87*lateral)*smooth(76*76,148*148,(red*red+green*green+blue*blue)/3))
    target[j]+=red*weight;target[j+1]+=green*weight;target[j+2]+=blue*weight
    contributed+=weight
   }
@@ -154,7 +171,7 @@ function project(view:SideView, dst:P[], size:number, target:Uint8ClampedArray, 
 
 /** Map lateral photographs into the front atlas in place. Return effective
  * overlay fractions by nose direction on screen, normalized over the face. */
-export function blendViews(surface:Surface,front:Point[],sides:SideView[]){
+export function blendViews(surface:Surface,front:Point[],sides:SideView[],frames?:Map<HTMLCanvasElement,Outline>){
  const contribution={left:0,right:0}
  if(!sides.length||front.length<468)return contribution
  const canvas=surface.face.image as HTMLCanvasElement,size=canvas.width
@@ -170,7 +187,7 @@ export function blendViews(surface:Surface,front:Point[],sides:SideView[]){
   if(view.points.length<468 || !Number.isFinite(view.yaw)||!view.yaw)continue
   const key=view.yaw<0?'left':'right'
   if(contribution[key])continue
-  contribution[key]=project(view,dst,size,img.data,surface.detail)/coverage
+  contribution[key]=project(view,dst,size,img.data,surface.detail,frames?.get(view.image))/coverage
  }
  if(!contribution.left&&!contribution.right)return contribution
  // Match the scalp junction to the newly blended cheek tones without

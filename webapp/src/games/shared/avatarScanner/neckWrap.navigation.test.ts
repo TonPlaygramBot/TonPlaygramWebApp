@@ -3,7 +3,7 @@ import {expect,test} from 'vitest'
 import {Vector3} from 'three'
 import type {RegisteredView} from './headVolume'
 import type {NeckFit} from './outline'
-import {wrapNeck} from './neckWrap'
+import {neckSetbackFactor,wrapNeck} from './neckWrap'
 
 type RGB = [number,number,number]
 const skin:RGB=[170,120,94]
@@ -16,21 +16,23 @@ const pixel=(wrap:number[],row:number,col:number)=>{
 // Synthetic orthographic frames. The eye line may be cropped and scaled
 // differently in every photo. Paint receives millimetres in the image plane.
 function view(yaw:number,paint:(x:number,down:number)=>RGB|undefined,
- {depth=55,x=150,y=94,sx=1,sy=1,jaw=0}={}):RegisteredView{
+ {depth=55,x=150,y=94,sx=1,sy=1,jaw=0,setback=0,roll=0}={}):RegisteredView{
  const angle=yaw*Math.PI/180,s=Math.sin(angle),c=Math.cos(angle)
+ const tilt=roll*Math.PI/180,a=Math.cos(tilt),b=Math.sin(tilt)
  const w=410,h=458
- const cx=x+17*s*sx,radius=sx*Math.hypot(55*c,depth*s)
- const inside=(px:number,py:number)=>Math.abs(px-cx)<=radius&&py>=0&&py<h
+ const cx=(py:number)=>x+((17+setback)*s+b*(py-y)/sy)*sx/a
+ const radius=sx*Math.hypot(55*c,depth*s)/a
+ const inside=(px:number,py:number)=>Math.abs(px-cx(py))<=radius&&py>=0&&py<h
  const lo=new Float32Array(h).fill(w),hi=new Float32Array(h)
  // Face pixels can be identical to skin. A colour test alone cannot
  // distinguish them from the neck in the top rows.
  for(let j=0;j<y+jaw*sy;j++){lo[j]=0;hi[j]=w}
  return {
-  u:new Vector3(c,0,-s),v:new Vector3(0,1,0),w:new Vector3(s,0,c),
+  u:new Vector3(c*a,-b,-s*a),v:new Vector3(c*b,a,-s*b),w:new Vector3(s,0,c),
   x,y,sx,sy,face:yaw===180?undefined:[lo,hi],
   frame:{w,h,inside,
-   span:(px,py)=>inside(px,py)?{l:cx-radius,r:cx+radius,width:2*radius}:undefined,
-   sample:(px,py)=>inside(px,py)?paint((px-cx)/sx,(py-y)/sy):undefined
+   span:(px,py)=>inside(px,py)?{l:cx(py)-radius,r:cx(py)+radius,width:2*radius}:undefined,
+   sample:(px,py)=>inside(px,py)?paint((px-cx(py))*a/sx,(py-y)/sy):undefined
   }
  }
 }
@@ -80,6 +82,35 @@ test('both oblique silhouettes strengthen the depth fit, clipped or clothed edge
  const uncertain=wrapNeck(fit,[clipped,covered],skin)!
  expect(uncertain.views).toBe(1)
  expect(uncertain.depth).toBeCloseTo(1,6)
+})
+
+test('rolled side photos separate mid-neck position from depth without moving the sockets',()=>{
+ const left=view(34,()=>skin,{setback:7,depth:60,sx:1.6,sy:1.1,roll:17})
+ const right=view(-42,()=>skin,{setback:7,depth:60,sx:1.2,sy:1.45,roll:-19,x:220})
+ const pair=wrapNeck(fit,[left,right],skin)!
+ expect(pair.setback).toBeCloseTo(7,5)
+ expect(pair.depth).toBeCloseTo(1+.66*5/55,5)
+ expect([-153,-110,-95,-82,-46].map(neckSetbackFactor)).toEqual([0,1,1,1,0])
+ expect(wrapNeck(fit,[left],skin)!.setback).toBe(0)
+ expect(wrapNeck(fit,[left,left],skin)!.setback).toBe(0)
+ const unmatched=wrapNeck(fit,[left,view(-39,()=>skin)],skin)!
+ expect(unmatched.setback).toBeCloseTo(0,5)
+ expect(unmatched.depth).toBeCloseTo(1+.66*2.5/55,5)
+})
+
+test('the two exposed edges register distinct side details when the beard hides the far edges',()=>{
+ const left=view(35,x=>x>40?[211,150,113]:skin,{setback:16,sx:1.45})
+ const right=view(-35,x=>x< -40?[130,96,73]:skin,{setback:16,sy:1.3})
+ left.face![0].fill(0);left.face![1].fill(left.x)
+ right.face![0].fill(right.x);right.face![1].fill(right.frame.w)
+ const {wrap,setback,depth}=wrapNeck(fit,[left,right],skin)!
+ expect(setback).toBeGreaterThan(3)
+ expect(setback).toBeLessThanOrEqual(6.4)
+ expect(depth).toBeLessThan(1.06)
+ expect(pixel(wrap,5,12)[0]).toBeGreaterThan(190)
+ expect(pixel(wrap,5,36)[0]).toBeLessThan(150)
+ expect(pixel(wrap,5,0)).toEqual(skin)
+ expect(pixel(wrap,5,24)).toEqual(skin)
 })
 
 test('occluded jaw and shirt use the original top and bottom bands, never the opposite side',()=>{

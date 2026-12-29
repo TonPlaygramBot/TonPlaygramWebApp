@@ -2,6 +2,7 @@ import {ear,type EarFits} from './earFit'
 import * as T from 'three'
 import {columns,rows,oval,type CrownFit,type NeckFit} from './outline'
 import topology from './topology'
+import {neckSetbackFactor} from './neckWrap'
 import type {Shell} from './headVolume'
 export type Point={x:number,y:number,z:number}
 export type Hair='photo'|'crop'|'short'|'bare'
@@ -20,7 +21,7 @@ export function sheet(w:number,h:number) {
 function texture(c:HTMLCanvasElement){
  const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;t.userData.mimeType='image/jpeg';return t
 }
-export function makeSurface(input:HTMLCanvasElement,p:Point[],aligned?:T.Vector3[]):Surface{
+export function makeSurface(input:HTMLCanvasElement,p:Point[],aligned?:T.Vector3[],profiles=false):Surface{
  if(p.length<468)throw Error('No face found. Use a clear front portrait.')
  const W=input.width,H=input.height
  const raw=p.slice(0,468).map(a=>V(a.x*W,a.y*H,a.z*W))
@@ -95,8 +96,8 @@ export function makeSurface(input:HTMLCanvasElement,p:Point[],aligned?:T.Vector3
  // of actual depth. Keep the eyes, nose, mouth and chin in their original UVs.
  for(let i=0;i<pts.length;i++){
   const {x,y,z}=pts[i]
-  const padding=Math.min(.048,Math.max(0,Math.min(uv[i*2],1-uv[i*2])-.009))
-  const t=(1-fade(0,38,z))*fade(47,66,Math.abs(x))*(1-fade(40,64,Math.abs(y)))
+  const padding=Math.min(profiles ? .065 : .048,Math.max(0,Math.min(uv[i*2],1-uv[i*2])-.009))
+  const t=(1-fade(0,38,z))*fade(47,66,Math.abs(x))*(1-fade(profiles?64:40,profiles?95:64,Math.abs(y)))
   uv[i*2]+=Math.sign(x)*padding*t
  }
  ctx.putImageData(img,0,0)
@@ -230,11 +231,16 @@ function skull(s:Surface,style:Hair,hair:string){
  // faces out. Match their normals only along the covered nape, never
  // along the facial rim or the underside of the chin.
  const wrap=shell?s.neck?.wrap:undefined
+ const setback=wrap?s.neck?.setback??0:0
+ // Continue the nape around each side, without brightening the beard or
+ // changing the centre of the back. Use the same band for light and colour.
+ const sideJoin=(x:number,y:number,z:number)=>setback?
+  fade(33,51,Math.abs(x))*fade(40,74,-y)*fade(1,20,-z)*(1-fade(38,62,-z)):0
  if(wrap)for(let i=C+1;i<R*(C+1);i++){
   const x=pos[3*i],y=pos[3*i+1],z=pos[3*i+2]
-  const mix=fade(24,72,-y)*fade(8,49,-z)
+  const mix=Math.max(fade(24,72,-y)*fade(8,49,-z),sideJoin(x,y,z))
   if(!mix)continue
-  other.set(x,0,z+17).normalize()
+  other.set(x,0,z+17+setback*neckSetbackFactor(y)).normalize()
   along.fromBufferAttribute(normal,i).lerp(other,mix).normalize()
   normal.setXYZ(i,along.x,along.y,along.z)
  }
@@ -285,8 +291,8 @@ function skull(s:Surface,style:Hair,hair:string){
    const z=lerp(lerp(pos[3*p00+2],pos[3*p10+2],fx),lerp(pos[3*p01+2],pos[3*p11+2],fx),fy)
    // Continue the measured cylindrical neck texture up to the
    // hairline. Both meshes sample the same periodic angle at the join.
-   const join=wrap?fade(17,70,-f)*fade(7,44,-z)*fade(.03,.22,v):0
-   const theta=join?(Math.atan2(lateral,z+17)*24/Math.PI+48)%48:0
+   const join=wrap?Math.max(fade(17,70,-f)*fade(7,44,-z),sideJoin(lateral,f,z))*fade(.03,.22,v):0
+   const theta=join?(Math.atan2(lateral,z+17+setback*neckSetbackFactor(f))*24/Math.PI+48)%48:0
    const band=clamp((-46-f)/107)*11
    const neckRow=Math.min(10,Math.floor(band)),column=Math.floor(theta)
    const left=3*(neckRow*48+column),right=3*(neckRow*48+(column+1)%48)

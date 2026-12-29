@@ -147,7 +147,7 @@ for (const body of AVATAR_BODIES) test(body.label + ' replaces only its own face
   expect(v.getX(108)).toBeGreaterThan(basePosition.getX(108))
   next.detach()
   expect(next.group.getObjectByName('NeckJoin')).toBeUndefined()
-  mm.userData.neckFit = { ...bands, wrap, depth: .92 }
+  mm.userData.neckFit = { ...bands, wrap, depth: .92, setback: 6 }
   const fitted = attachAvatarHead(actor, head, options)!
   const g = (fitted.group.getObjectByName('NeckJoin') as T.Mesh).geometry
   const p = g.getAttribute('position')
@@ -163,3 +163,23 @@ for (const body of AVATAR_BODIES) test(body.label + ' replaces only its own face
   expect(safe.geometry.getAttribute('color')).toBeUndefined()
   invalid.detach()
 }, 60000)
+
+test('side measurements shift only the exposed neck, never its sockets or width',()=>{
+ const {head,mm}=scannedHead()
+ const sample=(setback?:number)=>{
+  mm.userData.neckFit={...bands,wrap,depth:1.08,setback}
+  const release=previewNeck(head)!
+  const p=(head.getObjectByName('NeckJoin') as T.Mesh).geometry.getAttribute('position')
+  release()
+  return p
+ }
+ const base=sample(),shifted=sample(7)
+ for(let i=0;i<base.count;i++){
+  expect(shifted.getX(i)).toBe(base.getX(i))
+  expect(shifted.getY(i)).toBe(base.getY(i))
+  expect(Math.abs(shifted.getZ(i)-base.getZ(i))).toBeLessThan(.00701)
+  if(i<48||i>=base.count-48)expect(shifted.getZ(i)).toBe(base.getZ(i))
+ }
+ expect(shifted.getZ(6*48+12)).toBeCloseTo(base.getZ(6*48+12)-.007,6)
+ for(const invalid of [NaN,Infinity,-1,99])expect(sample(invalid).array).toEqual(base.array)
+})

@@ -85,7 +85,11 @@ try{
   if(direction==='Left'||direction==='Right'){
    const label=await preset.innerText()
    if(mode==='front')assert.doesNotMatch(label,/°/)
-   else assert.match(label,/\d+°/)
+   else {
+    // studio-fixture.tsx shoots both sides 34° from the frontal camera.
+    const angle=label.match(/(\d+)°/)
+    assert.ok(angle&&Math.abs(Number(angle[1])-34)<=2,'Unexpected scan angle: '+label)
+   }
    sideLabels.set(direction,label)
    console.log('Angle',label)
   }

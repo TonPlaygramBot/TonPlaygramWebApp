@@ -181,11 +181,27 @@ export function ear(side:number,skin:number[],width:number,fits?:EarFits){
   positions.push(side*x,centerY+height*v*.5,-11-a*.82+z*.57)
   const shade=back ? .77 : .90+.07*helix+.074*fold-.23*bowl-.31*canal-.13*upper*hill((r-.72)/.11,0)
   sample.copy(pigment)
-  if(fit&&!back){
+  if(fit&&!back&&!fit.oblique){
    const i=clamp(Math.floor((u*.5+.5)*cols),0,cols-1)
    const j=clamp(Math.floor((.5-v*.5)*rows),0,rows-1)
    const k=(j*cols+i)*4,t=fit.tones
-   if(t[k+3])sample.lerp(patch.setRGB(t[k]/255,t[k+1]/255,t[k+2]/255).convertSRGBToLinear(),fit.oblique ? .35 : .24)
+   if(t[k+3])sample.lerp(patch.setRGB(t[k]/255,t[k+1]/255,t[k+2]/255).convertSRGBToLinear(),.24)
+  }else if(fit&&!back){
+   // Sample the measured bowl continuously. Ignore absent taps instead
+   // of stamping hard-edged colour cells around the helix.
+   const x=clamp((u*.5+.5)*cols-.5,0,cols-1),y=clamp((.5-v*.5)*rows-.5,0,rows-1)
+   const i=Math.min(cols-2,Math.floor(x)),j=Math.min(rows-2,Math.floor(y))
+   let weight=0,red=0,green=0,blue=0
+   const t=fit.tones
+   for(let a=i;a<=i+1;a++)for(let b=j;b<=j+1;b++){
+    const k=4*(b*cols+a)
+    const w=(1-Math.abs(x-a))*(1-Math.abs(y-b))*t[k+3]/255
+    weight+=w;red+=t[k]*w;green+=t[k+1]*w;blue+=t[k+2]*w
+   }
+   if(weight){
+    patch.setRGB(red/(weight*255),green/(weight*255),blue/(weight*255)).convertSRGBToLinear()
+    sample.lerp(patch,weight*.65)
+   }
   }
   // The neck adapter reads vertex zero as the unmodified inner-ear tone.
   if(positions.length===3)colors.push(.62*pigment.r,.62*.91*pigment.g,.62*.91*pigment.b)

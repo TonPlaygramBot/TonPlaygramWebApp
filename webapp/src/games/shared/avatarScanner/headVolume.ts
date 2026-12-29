@@ -7,7 +7,7 @@ import type { Measured } from './multiView'
 const {clamp,lerp,smoothstep}=MathUtils
 type Grid=ReturnType<typeof scalpGrid>
 export type RegisteredView={frame:Outline, u:Vector3,v:Vector3,w:Vector3, x:number,y:number, sx:number,sy:number,
-  face?:[Float32Array,Float32Array]}
+  face?:[Float32Array,Float32Array],rim?:{x:number,y:number}[]}
 type View=RegisteredView
 export type Plane={axis:Vector3,limit:number}
 export type Shell={pos:number[],paint:Uint8ClampedArray,views:number,error:number[]}
@@ -29,7 +29,7 @@ function camera(view:Measured,frame:Outline):View{
   }
  }
  return {frame,u,v,w,x:(origin.x-center.dot(u)*s)*kx,y:(center.dot(v)*s-origin.y)*ky,
-  sx:s*kx,sy:s*ky,face:[lo,hi]}
+  sx:s*kx,sy:s*ky,face:[lo,hi],rim:oval.map(i=>({x:view.points[i].x*frame.w,y:view.points[i].y*frame.h}))}
 }
 
 // There are no facial landmarks behind the head. Register that silhouette
@@ -138,6 +138,32 @@ export function fitShell({C,R,pos}:Pick<Grid,'C'|'R'|'pos'>,observations:Plane[]
  return {pos:best,error:[initial,last]}
 }
 
+// Register the visible sideburn and jaw strip to the actual near-side
+// landmarks. A global weak-perspective fit can miss the ear by several
+// pixels. Project *displacements* from the measured rim instead. Stop
+// just in front of the cartilage, which has its own mesh and colour.
+function sideStrip(grid:Grid,pos:number[],views:View[]){
+ const {C}=grid
+ const left=views.find(v=>v.rim&&v.w.x>.27)
+ const right=views.find(v=>v.rim&&v.w.x<-.27)
+ const origin=new Vector3(),next=new Vector3()
+ return Array.from({length:1024},(_,i)=>{
+  const u=i*36/1023,k=Math.floor(u),h=Math.min(u,36-u)
+  const view=u<18?left:right
+  if(!view?.rim||h<=3||h>=15)return
+  const a=view.rim[k],b=view.rim[k+1],frac=u-k
+  const col=i*C/1023,lo=Math.floor(col)*3
+  origin.fromArray(pos,lo).lerp(next.fromArray(pos,lo+3),col%1)
+  const dx=lerp(a.x,b.x,frac)-view.sx*origin.dot(view.u)-view.x
+  const dy=lerp(a.y,b.y,frac)+view.sy*origin.dot(view.v)-view.y
+  const residual=Math.hypot(dx/view.sx,dy/view.sy)
+  const weight=smoothstep(h,3,5)*(1-smoothstep(h,13,15))*(1-smoothstep(residual,8,18))
+  if(!weight)return
+  const ear=smoothstep(h,5,7)*(1-smoothstep(h,10,12))
+  return {view,dx,dy,weight,limit:lerp(.28,.083,ear)}
+ })
+}
+
 // Bake camera-facing samples onto the fitted UV grid while the masks exist.
 // Nothing here runs in the game's render loop. The raw frames are discarded.
 function projectHair(grid:Grid,pos:number[],views:View[]){
@@ -147,6 +173,7 @@ function projectHair(grid:Grid,pos:number[],views:View[]){
  // into the colour atlas, especially where two camera projections meet.
  const du=new Vector3(),dv=new Vector3(),normal=new Vector3(),p=new Vector3()
  const normals=new Float32Array(pos.length)
+ const strip=sideStrip(grid,pos,views)
  const stride=3*(C+1)
  for(let r=0;r<=R;r++)for(let c=0;c<=C;c++){
   const k=r*stride+3*c
@@ -154,12 +181,13 @@ function projectHair(grid:Grid,pos:number[],views:View[]){
   dv.fromArray(pos,r===R?k:k+stride).sub(p.fromArray(pos,r===0?k:k-stride))
   normal.crossVectors(du,dv).normalize().toArray(normals,k)
  }
- for(let j=1;j<h-1;j++){
+ for(let j=0;j<h-1;j++){
   const v=j/(h-1),row=v*R,r=Math.floor(row),fy=row-r
   for(let i=0;i<w;i++){
    const a=i*C/(w-1),c=Math.min(C-1,Math.floor(a)),fx=a-c
    const k=3*(r*(C+1)+c),b=k+3*(C+1)
-   if(Math.max(pos[k+1],pos[k+4],pos[b+1],pos[b+4])< -96)continue
+   const side=strip[i]
+   if(!side&&Math.max(pos[k+1],pos[k+4],pos[b+1],pos[b+4])< -96)continue
    for(let n=0;n<3;n++){
     const l=pos[k+n],m=pos[k+n+3],o=pos[b+n],q=pos[b+n+3]
     p.setComponent(n,lerp(lerp(l,m,fx),lerp(o,q,fx),fy))
@@ -171,7 +199,18 @@ function projectHair(grid:Grid,pos:number[],views:View[]){
    // through the underside of the jaw or onto the portrait seam.
    const rear=smoothstep(-p.z,10,64)
    const blend=smoothstep(p.y,-60-36*rear,-26-31*rear)*smoothstep(v,.012,.088)
-   if(!blend)continue
+   const off=4*(j*w+i)
+   if(side&&v<side.limit){
+    const {view,dx,dy,weight,limit}=side
+    const fade=1-smoothstep(v,limit*.45,limit)
+    const x=view.x+view.sx*p.dot(view.u)+dx*fade,y=view.y-view.sy*p.dot(view.v)+dy*fade
+    const sample=view.frame.sample(x,y)
+    if(sample){
+     paint[off]=sample[0];paint[off+1]=sample[1];paint[off+2]=sample[2]
+     paint[off+3]=232*weight*fade
+    }
+   }
+   if(!blend||paint[off+3]>=228)continue
    let red=0,green=0,blue=0,sum=0
    for(const view of views){
     const incidence=normal.dot(view.w)
@@ -194,9 +233,14 @@ function projectHair(grid:Grid,pos:number[],views:View[]){
     red+=color[0]*weight;green+=color[1]*weight;blue+=color[2]*weight;sum+=weight
    }
    if(!sum)continue
-   const off=4*(j*w+i)
-   paint[off]=red/sum;paint[off+1]=green/sum;paint[off+2]=blue/sum
-   paint[off+3]=blend*249*smoothstep(sum,0,.46)
+   const alpha=blend*249*smoothstep(sum,0,.46)*(1-paint[off+3]/255)
+   const total=paint[off+3]+alpha
+   if(total>0){
+    paint[off]=lerp(paint[off],red/sum,alpha/total)
+    paint[off+1]=lerp(paint[off+1],green/sum,alpha/total)
+    paint[off+2]=lerp(paint[off+2],blue/sum,alpha/total)
+    paint[off+3]=total
+   }
   }
  }
  return paint

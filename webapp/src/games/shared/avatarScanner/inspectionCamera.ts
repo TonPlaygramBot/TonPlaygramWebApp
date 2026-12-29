@@ -7,8 +7,24 @@ export type PhotoRotations=Partial<Record<'Left'|'Right',number[]>>
 // The measured camera projects each point onto u and v. Rotate the preview
 // copy into those axes, leaving the orbit camera upright for subsequent drag.
 // Only four rotation components per side are needed, even for a tilted shot.
-export function photoRotation({u,v,w}:{u:Vector3,v:Vector3,w:Vector3}){
+type Axes={u:Vector3,v:Vector3,w:Vector3}
+export function photoRotation({u,v,w}:Axes){
  return new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(u,v,w)).invert().normalize().toArray()
+}
+
+// The inspector displays Front at zero. Measure each turn relative to that
+// same frame. Both solves share a subject-specific bias (e.g. an asymmetric
+// nose), while the depth-refined fit can slightly compress oblique angles.
+// Keep the actual camera axes for projecting textures onto the mesh.
+export function profileRotation(side:Axes,front:Axes,initial:Axes,reference:Axes){
+ const pose=(axes:Axes)=>new Quaternion().fromArray(photoRotation(axes))
+ const fitted=pose(side),turn=fitted.clone().multiply(pose(front).invert())
+ const prior=pose(initial).multiply(pose(reference).invert())
+ if(turn.angleTo(prior)<MathUtils.degToRad(8))turn.slerp(prior,.5)
+ const axis=new Vector3(0,0,1).applyQuaternion(turn.clone().invert())
+ // A distinctly tilted or off-centre front should not override the measured profile.
+ if(turn.angleTo(fitted)>MathUtils.degToRad(8)||axis.z<=.12||axis.x*side.w.x<=0)return fitted.toArray()
+ return turn.normalize().toArray()
 }
 
 export function saveDirections(head:Group,rotations?:PhotoRotations){

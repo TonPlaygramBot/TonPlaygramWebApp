@@ -1,7 +1,7 @@
 // @vitest-environment node
 import {expect,test} from 'vitest'
 import {Box3,BoxGeometry,Euler,Group,MathUtils,Mesh,Vector3} from 'three'
-import {directions,photoRotation,readDirections,saveDirections} from './inspectionCamera'
+import {directions,photoRotation,profileRotation,readDirections,saveDirections} from './inspectionCamera'
 import {headScene} from './headViews'
 import {fitCamera} from './multiView'
 import topology from './topology'
@@ -16,7 +16,7 @@ function sample(yaw:number,pitch:number,roll:number){
   return new Vector3(245+1.86*projected.x,-297+1.86*projected.y,0)
  })
  const pose=fitCamera(shape,pixels)
- return {rotation:photoRotation(pose),pixels,shape}
+ return {rotation:photoRotation(pose),pixels,shape,pose}
 }
 
 function fixture(){
@@ -69,4 +69,21 @@ test('single-view, old and invalid scans keep the four cardinal directions',()=>
   expect(axis.distanceTo(new Vector3(...expected[index]))).toBeLessThan(1e-6)
  })
  stage.dispose()
+})
+
+test('profile turns are relative to Front and keep asymmetric angles and roll',()=>{
+ const front=sample(4,0,0).pose
+ const left=sample(-24,0,5).pose,right=sample(49,0,-3).pose
+ const head=fixture()
+ saveDirections(head,{
+  Left:profileRotation(left,front,left,front),
+  Right:profileRotation(right,front,right,front)
+ })
+ const views=readDirections(head)
+ expect(views.Left!.degrees).toBe(28)
+ expect(views.Right!.degrees).toBe(45)
+ const axis=new Vector3(0,1,0).applyQuaternion(views.Left!.rotation)
+ expect(axis.x).toBeCloseTo(-Math.sin(MathUtils.degToRad(5)),6)
+ const tilted=sample(11,13,4).pose
+ expect(profileRotation(left,tilted,left,tilted)).toEqual(photoRotation(left))
 })

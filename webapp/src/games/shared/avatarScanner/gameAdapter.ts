@@ -2,6 +2,7 @@ import {
   Box3, BufferGeometry, Color, Float32BufferAttribute, Group, MathUtils,
   Matrix4, Mesh, MeshStandardMaterial, Vector3
 } from 'three'
+import { neckSetbackFactor } from './neckWrap'
 import type { NeckFit } from './outline'
 import type { Object3D, SkinnedMesh } from 'three'
 
@@ -120,6 +121,8 @@ function collarFor(avatar: Group, center: Vector3, scale: number, rows: HeadProf
     fit.wrap.findIndex(v => !Number.isFinite(v) || v < 0 || v > 255) === -1 ? fit.wrap : null
   const depth = wrap && typeof fit?.depth === 'number' && fit.depth >= .84 && fit.depth <= 1.16
     ? fit.depth : null
+  const setback = depth && typeof fit?.setback === 'number' && fit.setback >= 0 && fit.setback <= 8
+    ? fit.setback : 0
   // Keep every authored ring, especially the narrow shoulder overlap on Turi.
   const rings = wrap ? rows.flatMap((row,j) => j === rows.length-1 ? [row] : [row,
     ...[1/3,2/3].map(t => row.map((v,k) => MathUtils.lerp(v, rows[j+1][k], t)))
@@ -138,6 +141,9 @@ function collarFor(avatar: Group, center: Vector3, scale: number, rows: HeadProf
       const t = i * Math.PI * 2 / sides
       const c = Math.cos(t)
       const localHeight = (y - slope*c - center.y*1000)/scale
+      // Keep the bind-pose attachment rings fixed. Offset the exposed
+      // rings in scanned head millimetres, independent of body scale.
+      const shift = setback * neckSetbackFactor(localHeight) * MathUtils.smoothstep(Math.min(f,1-f),0,.32)
       let nape = 0
       if (tone) {
         let shade = .85
@@ -151,8 +157,11 @@ function collarFor(avatar: Group, center: Vector3, scale: number, rows: HeadProf
           below.fromArray(wrap,offset+sides*3).multiplyScalar(1/255).convertSRGBToLinear()
           col.lerp(below,v-row)
           shade = .05 + .32*MathUtils.smoothstep(c,-.2,.86)
+          // Extend the under-jaw shadow over the exposed flanks. Fade at
+          // the front and nape, where the original colour bands are locked.
+          if (setback) shade += .18*(1-MathUtils.smoothstep(Math.abs(c),.16,.92))
           // Round the rear transition into the skull, leaving both sockets fixed.
-          if (j && j < rings.length-1) nape = 10*MathUtils.smoothstep(-c,.1,1) *
+          if (j && j < rings.length-1) nape = (10-shift*.8)*MathUtils.smoothstep(-c,.1,1) *
             MathUtils.smoothstep(localHeight,-117,-70)*(1-MathUtils.smoothstep(localHeight,-70,-46))
         } else {
           const visible = .5 + .5*c*(fit?.rear ? -1 : 1)
@@ -163,7 +172,7 @@ function collarFor(avatar: Group, center: Vector3, scale: number, rows: HeadProf
       }
       pos.push((rx * radius * .001 * Math.sin(t) - center.x) / scale,
         localHeight * .001,
-        ((z + rz * depthScale * c - nape) * .001 - center.z) / scale)
+        ((z + rz * depthScale * c - nape) * .001 - center.z) / scale - shift*.001)
       const a = j * sides + i, b = j * sides + (i + 1) % sides
       if (j) indices.push(a - sides, b - sides, a, b - sides, b, a)
     }

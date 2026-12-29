@@ -20,37 +20,80 @@ function read(view:RegisteredView,x:number,y:number,skin:number[]){
  return p
 }
 
-// The near edge of an oblique view is usually clear of the chin. Invert
-// that support radius of an ellipse, discarding ill-conditioned projections
-// and rows where the silhouette runs into a shoulder or a raised collar.
-function depthFromProfiles(views:RegisteredView[],width:number,skin:number[]){
- const samples:number[]=[]
- for(const v of views){
-  if(!v.face||Math.abs(v.u.z)<.4||Math.abs(v.u.y)>.22)continue
-  const estimates:number[]=[]
-  for(let j=0;j<15;j++){
-   const h=-96-j*2
-   const cx=v.x+v.sx*(v.u.y*h-17*v.u.z)
-   const y=v.y-v.sy*(v.v.y*h-17*v.v.z)
-   const span=v.frame.span(cx,y)
-   if(!span)continue
-   const sign=Math.sign(v.w.x),edge=sign>0?span.r:span.l
-   if(!read(v,edge-sign*5*v.sx,y,skin))continue
-   const radius=(edge-cx)/v.sx
-   const d=Math.sqrt(radius**2-(55*width*v.u.x)**2)/Math.abs(v.u.z)
-   if(d>35&&d<78)estimates.push(d/55)
+// Shift the mid-neck only. Keep the two ends inside the skull and collar.
+export function neckSetbackFactor(y:number){
+ return smoothstep(y,-153,-110)*(1-smoothstep(y,-82,-46))
+}
+
+function widthAt(fit:NeckFit,y:number){
+ const t=clamp((-y-82)/29,0,2),k=Math.min(1,Math.floor(t))
+ return lerp(fit.contour[k],fit.contour[k+1],t-k)
+}
+
+// A horizontal image row cuts a rolled neck obliquely. Eliminate height
+// from the two projection equations to get its actual X and Z supports.
+function profile(v:RegisteredView,fit:NeckFit,skin:number[]){
+ if(!v.face||Math.abs(v.w.x)<.32||v.v.y<.75)return
+ const sign=Math.sign(v.w.x),ux=v.w.z/v.v.y,uz=Math.abs(v.w.x)/v.v.y
+ const edges:{rx:number,edge:number}[]=[],centers:number[]=[]
+ for(let h=-82;h>=-110;h-=2){
+  const cx=v.x+v.sx*(v.u.y*h-17*v.u.z)
+  const y=v.y-v.sy*(v.v.y*h-17*v.v.z)
+  const span=v.frame.span(cx,y)
+  if(!span)continue
+  const near=sign>0?span.r:span.l,far=sign>0?span.l:span.r
+  if(!read(v,near-sign*5*v.sx,y,skin))continue
+  const edge=sign*(near-cx)/v.sx,rx=55*widthAt(fit,h)*ux
+  if(edge<Math.hypot(rx,35*uz)||edge>Math.hypot(rx,78*uz)+16*uz)continue
+  edges.push({rx,edge})
+  if(read(v,far+sign*5*v.sx,y,skin)){
+   centers.push(sign*((near+far)/2-cx)/(v.sx*uz))
   }
-  if(estimates.length>=5)samples.push(median(estimates))
  }
- const prior=Math.sqrt(width)
- return samples.length?clamp(lerp(prior,median(samples),samples.length>1?.66:.35),.84,1.16):prior
+ if(edges.length<5)return
+ // With the chin obscuring the far edge, only infer the displacement
+ // that even the largest allowed neck depth cannot explain.
+ const center=centers.length>=5?median(centers):undefined
+ const shift=center??median(edges.map(({rx,edge})=>(edge-Math.hypot(rx,55*1.16*uz))/uz))
+ return {sign,uz,edges,shift,center}
+}
+
+function fitProfiles(views:RegisteredView[],fit:NeckFit,skin:number[]){
+ const profiles=views.map(v=>profile(v,fit,skin))
+ // A single off-centre or tilted photo must not move the whole neck.
+ const left=profiles.find(p=>p?.sign===1),right=profiles.find(p=>p?.sign===-1)
+ const displacement=left&&right?clamp(Math.min(left.shift,right.shift),0,16):0
+ // With only one edge, depth and position are ambiguous. Keep the
+ // complete observation for projection but temper its effect on both
+ // radii and the centreline between the two fixed attachment rings.
+ const confidence=profiles.some(p=>p&&p.center===undefined)?.4:1
+ const setback=Math.min(8,confidence*displacement)
+ const samples:number[]=[]
+ for(const p of profiles){
+  if(!p)continue
+  const center=p.center??displacement
+  const estimates=p.edges.map(({rx,edge})=>Math.sqrt((edge-center*p.uz)**2-rx**2)/p.uz)
+   .filter(d=>d>35&&d<78)
+  if(estimates.length>=5)samples.push(median(estimates)/55)
+ }
+ const prior=Math.sqrt(fit.width)
+ const measured=samples.length?samples.reduce((a,b)=>a+b,0)/samples.length:prior
+ const depth=clamp(lerp(prior,measured,confidence*(samples.length>1?.66:.35)),.84,1.16)
+ // Register each exposed side to its own edge. Do not store camera
+ // corrections in the model or let one photo offset the other.
+ const offsets=profiles.map(p=>{
+  if(!p)return 0
+  const residual=p.edges.map(({rx,edge})=>edge-setback*p.uz-Math.hypot(rx,55*depth*p.uz))
+  return p.sign*clamp(median(residual),-10,10)
+ })
+ return {depth,setback,offsets}
 }
 
 // All projections are in the same eye-relative coordinates as the skull.
 // Only the small cylindrical colour field goes into the saved model. The
 // input canvases, masks and camera transforms stay local to reconstruction.
 export function wrapNeck(fit:NeckFit,views:RegisteredView[],skin:number[]){
- const depth=depthFromProfiles(views,fit.width,skin)
+ const {depth,setback,offsets}=fitProfiles(views,fit,skin)
  const raw=new Float32Array(rows*cols*4)
  const evidence=views.map(()=>new Float32Array(raw.length))
  const counts=views.map(()=>0)
@@ -59,13 +102,13 @@ export function wrapNeck(fit:NeckFit,views:RegisteredView[],skin:number[]){
   const a=2*Math.PI*i/cols,s=Math.sin(a),c=Math.cos(a)
   for(let j=0;j<rows;j++){
    const y=-46-107*j/(rows-1),offset=(j*cols+i)*4
-   const t=clamp((-y-82)/29,0,2),k=Math.min(1,Math.floor(t))
-   const width=lerp(fit.contour[k],fit.contour[k+1],t-k)
-   p.set(55*width*s,y,-17+55*depth*c)
+   const width=widthAt(fit,y),factor=neckSetbackFactor(y)
+   p.set(55*width*s,y,-17-setback*factor+55*depth*c)
    for(let n=0;n<views.length;n++){
     const v=views[n],facing=v.w.x*s+v.w.z*c
     if(facing<=.18)continue
-    const x=v.x+v.sx*p.dot(v.u),py=v.y-v.sy*p.dot(v.v)
+    const shift=offsets[n]*factor*smoothstep(s*Math.sign(v.w.x),0,.8)
+    const x=v.x+v.sx*(p.dot(v.u)+shift),py=v.y-v.sy*p.dot(v.v)
     const weight=smoothstep(facing,.18,.9)**2
     let hits=0
     for(const dy of [-2,0,2])for(const dx of [-2,0,2]){
@@ -102,5 +145,5 @@ export function wrapNeck(fit:NeckFit,views:RegisteredView[],skin:number[]){
    wrap.push(Math.round((sums[ch]+tone*3)/(sums[3]+3)))
   }
  }
- return {wrap,depth,views:useful}
+ return {wrap,depth,setback,views:useful}
 }

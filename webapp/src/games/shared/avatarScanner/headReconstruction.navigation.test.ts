@@ -251,3 +251,34 @@ test('samples the nape below the eyes without mapping the transparent wall or lo
   expect(paint.some((v,i)=>i%4===1&&v===255)).toBe(false)
  }finally{s.face.dispose()}
 },30000)
+
+test('each jaw strip follows its own oblique image up to the ear without projecting the wall',()=>{
+ const flank=(angle:number,index:number,color:number[])=>{
+  const view=photo(angle,index)
+  const portrait=portraitWithOutline().image as unknown as Canvas
+  const sign=angle<0?1:-1
+  view.image=new Canvas((x,y)=>{
+   const rgb=portrait.color(x,y)
+   if(rgb[1]===255)return rgb
+   return sign*(x-192)>30&&y>165&&y<278?color:rgb
+  }) as unknown as HTMLCanvasElement
+  return view
+ }
+ const left=[75,31,25,255],right=[25,31,75,255]
+ const input=reconstruct([flank(-35,1,left),portraitWithOutline(),flank(40,2,right)])
+ try{
+  const {paint}=input.shell!
+  const pixel=(meridian:number,v:number)=>{
+   const at=4*(Math.round(meridian/36*1023)+Math.round(v*511)*1024)
+   return Array.from(paint.slice(at,at+4))
+  }
+  for(const [k,color] of [[10,left],[26,right]] as const){
+   const near=pixel(k,.016)
+   expect(near.slice(0,3)).toEqual(color.slice(0,3))
+   expect(near[3]).toBeGreaterThan(150)
+   expect(pixel(k,.17)[3]).toBe(0)
+  }
+  expect(pixel(18,.015)[3]).toBe(0)
+  expect(paint.some((v,i)=>i%4===1&&v===255)).toBe(false)
+ }finally{input.face.dispose()}
+},30000)

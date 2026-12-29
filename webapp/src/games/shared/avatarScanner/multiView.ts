@@ -6,7 +6,7 @@ import {mapHead} from './headVolume'
 import {scanOutline,type Outline} from './outline'
 import {neutralPose} from './neutralPose'
 import {blendViews,fitRear} from './blendViews'
-import {photoRotation,type PhotoRotations} from './inspectionCamera'
+import {profileRotation,type PhotoRotations} from './inspectionCamera'
 export type Photo={image:HTMLCanvasElement,points:Point[],index:number}
 export type ScanSummary={angles:number[],pixels:number[],blend:{left:number,right:number},depthChange:number,rear?:boolean,rotations?:PhotoRotations}
 export type MultiSurface=Surface & {scan?:ScanSummary}
@@ -157,15 +157,12 @@ export function reconstruct(pictures:Photo[],progress:(value:string)=>void=()=>{
  const front=triple?.front??measure(pictures[0])
  if(Math.abs(front.yaw)>12)throw Error('Look straight at the camera for the front view.')
  const aligned=neutralPose(front.points,front.image.width,front.image.height,front.camera)
- const s:MultiSurface=makeSurface(front.image,front.points,aligned)
+ const s:MultiSurface=makeSurface(front.image,front.points,aligned,!!triple)
  try{
   if(triple){
    const {left,right}=triple
    const depthChange=refineDepth(s.points,[left,right])
-   progress('Blending details from all three face views…')
-   const blend=blendViews(s,front.points,[left,right])
-   if(!(blend.left>.001&&blend.right>.001))throw Error('One side is too hard to see. Turn about 35° and keep both eyes visible.')
-   s.scan={angles:[left,front,right].map(i=>Math.round(i.yaw)),pixels:[left.pixels,front.pixels,right.pixels],blend,depthChange}
+   s.scan={angles:[left,front,right].map(i=>Math.round(i.yaw)),pixels:[left.pixels,front.pixels,right.pixels],blend:{left:0,right:0},depthChange}
   }else{
    progress('Estimating profiles from the front portrait…')
    // No invented camera observations or triangulation from duplicate views.
@@ -180,21 +177,30 @@ export function reconstruct(pictures:Photo[],progress:(value:string)=>void=()=>{
   s.ears=scanEars(front,s.skin,triple)
   const frames=new Map<HTMLCanvasElement,Outline>()
   Object.assign(s,scanOutline(front,s.skin,rear,triple,frames,s.rear?.registration))
+  if(triple){
+   const {left,right}=triple
+   progress('Blending details from all three face views…')
+   const blend=blendViews(s,front.points,[left,right],frames)
+   if(!(blend.left>.001&&blend.right>.001))throw Error('One side is too hard to see. Turn about 35° and keep both eyes visible.')
+   s.scan.blend=blend
+  }
   const fitOutline=s.crown||s.rear||s.neck
   if(fitOutline||triple){
    if(fitOutline)progress('Mapping the shape and texture of your head…')
    const views=triple?[front,triple.left,triple.right]:[front]
    const calibrated:Measured[]=[]
+   let reference=front.camera
    for(const view of views){
     // Refit to the assembled face. Even without a usable hair silhouette,
     // both photographed directions are still available for inspection.
     let camera:Pose|undefined
     try{camera=fitCamera(s.points,view.observations)}catch{ /* keep the validated input pose */ }
     if(camera)calibrated.push({...view,camera})
+    if(view===front&&camera&&camera.error<=11)reference=camera
     if(triple&&view!==front){
      const pose=camera&&camera.yaw*view.yaw>0&&camera.error<=11?camera:view.camera
      const rotations:PhotoRotations=s.scan.rotations??={}
-     rotations[view===triple.left?'Left':'Right']=photoRotation(pose)
+     rotations[view===triple.left?'Left':'Right']=profileRotation(pose,reference,view.camera,front.camera)
     }
    }
    if(fitOutline)s.shell=mapHead(s,calibrated,frames,rear)
