@@ -379,6 +379,7 @@ export class KartRenderer {
   private cameraTarget = new T.Vector3();
   private lookTarget = new T.Vector3();
   private resetPresentation() {
+    this.contacts?.breakWaterHistory();
     this.roadExposure.reset();
     this.presentation.resetWindow();
     this.frames = 0;

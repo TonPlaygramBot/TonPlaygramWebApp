@@ -19,9 +19,29 @@ export function fittedAxles(wheels:T.Object3D[]) {
     return {
       x:point?.x??(index%2===0?.63:-.63), z:point?.z??(index<2?.6:-.6),
       contact:{x:0,y:0,z:0,side:index%2===0?1:-1,depth:0},
+      dryFrame:-1, dryPoint:new T.Vector3(),
       previous:new T.Vector3(), marking:false, liveSegment:-1
     };
   });
+}
+
+// At 108 km/h a tyre covers a metre per 30 Hz frame. Probe between
+// dry endpoints only, using the same clipped film as the road shader.
+// Aim for 18 cm spacing (about one tyre width), capped at five extra
+// samples. Avoid short moves and corrections across a gap or height step.
+function sampleCrossing(from:T.Vector3,point:TyrePatch,water:(x:number,z:number)=>number){
+  const dx=point.x-from.x,dy=point.y-from.y,dz=point.z-from.z;
+  const squared=dx*dx+dz*dz;
+  if(squared<=.36*.36 || squared>2.5*2.5 || Math.abs(dy)>=.7)return;
+  const steps=Math.min(6,Math.ceil(Math.sqrt(squared)/.18));
+  for(let i=1;i<steps;i++){
+    const t=i/steps,x=from.x+dx*t,z=from.z+dz*t;
+    const depth=racingContactDepth(water(x,z));
+    if(depth>point.depth){
+      point.x=x;point.y=from.y+dy*t;point.z=z;point.depth=depth;
+      if(depth===1)break;
+    }
+  }
 }
 
 export function contactMap() {
@@ -100,7 +120,12 @@ export class KartGround {
     this.shade.renderOrder=1;
   }
 
+  private frame=0;
+  // Invalidate even a pause/resume between paints, without visiting every rig.
+  breakWaterHistory(){this.frame++;}
+
   begin() {
+    this.frame++;
     this.patches.clear();
     this.shade.count=0;
     if(this.brakeSpill)this.brakeSpill.count=0;
@@ -131,8 +156,8 @@ export class KartGround {
     const slip=down && traceEnabled ? racingTyreSlip(r) : 0;
     // The camera looks towards +Z. Store right (-X), then left (+X).
     // Reverse uses the opposite trailing axle without adding a second spray.
+    const rear=r.speed<0?0:2;
     if(down && Math.abs(r.speed)>=4){
-      const rear=r.speed<0?0:2;
       this.patches.set(r.id,[axles[rear+1].contact,axles[rear].contact]);
     }
     const [fl,fr,rl,rr]=motion.wheelTravel;
@@ -165,6 +190,8 @@ export class KartGround {
         spill.setMatrixAt(spill.count++,m.matrix);
       }
     }
+    const water=down && jump<=.02 ? this.sampleWater : undefined;
+    const sweep=water && traceEnabled && Math.abs(r.speed)>=6;
     for(let i=0;i<4;i++){
       const patch=axles[i];
       if(!slip)patch.marking=false;
@@ -173,9 +200,14 @@ export class KartGround {
       const py=road+motion.wheelTravel[i]-Math.sin(motion.deckPitch)*patch.z;
       const point=patch.contact;
       point.x=px;point.y=py;point.z=pz;
-      // Sample each fitted tyre once. Elevated ramp decks are above the film.
-      point.depth=down&&this.sampleWater&&!(jump>.02)
-        ? racingContactDepth(this.sampleWater(px,pz)) : 0;
+      point.depth=water?racingContactDepth(water(px,pz)):0;
+      if(sweep && (i===rear || i===rear+1) && !point.depth){
+        if(patch.dryFrame===this.frame-1)sampleCrossing(patch.dryPoint,point,water);
+        // The shared FX/audio point may now be inside the puddle. Always
+        // start the next sweep at the true tyre position, not at that hit.
+        patch.dryPoint.set(px,py,pz);
+        patch.dryFrame=this.frame;
+      }
       const steering=i===0?motion.leftSteer:i===1?motion.rightSteer:0;
       if(!lowDetail)this.shadow(px,py,pz,yaw+steering,pitch,roll,.43,.53);
       if(i<2 || !slip)continue;
