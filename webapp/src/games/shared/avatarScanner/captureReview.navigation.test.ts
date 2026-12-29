@@ -57,3 +57,21 @@ test('missing neck outline prompts a front or rear retake without blaming untest
  }
  expect(captureReview({})).toBeUndefined()
 })
+
+test('reports the sampled ear independently of cheek coverage and the input order',()=>{
+ const pose={...scan,blend:{left:.14,right:.12}}
+ const ear={height:62,centerY:-20,flare:14,lobe:.5,breadth:30,setback:10,
+  tones:new Uint8ClampedArray(),oblique:false,outline:[]}
+ const left={...ear,oblique:true,detail:new Uint8Array(64*96*4)}
+ const review=captureReview({scan:pose,ears:{left,right:ear}},1)!
+ expect(review.Left.source).toBe('Panel 4')
+ expect(review.Left.detail).toContain('Ear texture sampled')
+ expect(review.Left.retake).toBeUndefined()
+ expect(review.Right.source).toBe('Panel 3')
+ expect(review.Right.detail).toContain('Ear from front')
+ expect(review.Right.retake).toContain('tip to lobe')
+ const missing=captureReview({scan:pose,ears:{left}})!
+ expect(missing.Right.detail).toContain('Ear estimated')
+ expect(missing.Right.retake).toContain('front and side')
+ expect(JSON.stringify(review)).not.toContain('tones')
+})
