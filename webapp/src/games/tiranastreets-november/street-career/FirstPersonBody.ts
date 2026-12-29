@@ -254,11 +254,20 @@ export class FirstPersonBody {
   // Some Career skeletons have their hips up to 20 cm ahead of or behind
   // their shoulders. Pivot the rider on the seat until both palms can reach,
   // without lengthening a limb or changing a vehicle or camera socket.
-  private seatRider(root:T.Group,seat:T.Vector3,left:T.Vector3,right:T.Vector3,minPitch:number) {
+  private seatRider(root:T.Group,seat:T.Vector3,left:T.Vector3,right:T.Vector3,minPitch:number,steering=false) {
     const hips=this.bones.get('hips');
     if(!hips)return;
     const local=(bone:T.Bone,out:T.Vector3)=>root.worldToLocal(bone.getWorldPosition(out));
     const pivot=local(hips,this.carryPalm);
+    // Some fitted thighs attach more than 30 cm behind the hips. Leaning
+    // the pelvis to turn the wheel would pull both feet out of the footwell.
+    // Move the pivot and its world target together, keeping the seat fixed.
+    const torso=steering ? this.bones.get('spine')??hips : hips;
+    if(torso!==hips){
+      const spine=local(torso,this.shoulderLine);
+      seat.add(v.subVectors(spine,pivot).applyQuaternion(root.quaternion));
+      pivot.copy(spine);
+    }
     let lean=minPitch;
     for(const side of ['left','right'] as const){
       const arm=this.bones.get(side+'arm'),forearm=this.bones.get(side+'forearm'),hand=this.bones.get(side+'hand');
@@ -276,14 +285,15 @@ export class FirstPersonBody {
       const angle=Math.atan2(goal.z,goal.y)-Math.atan2(start.z,start.y);
       lean=Math.max(lean,angle-Math.acos(T.MathUtils.clamp(cosine,-1,1)));
     }
-    lean=Math.min(lean,1);
+    // The shorter spine-to-shoulder lever needs more rotation at full lock.
+    lean=Math.min(lean,torso===hips?1:1.35);
     root.position.copy(seat).sub(pivot.applyQuaternion(root.quaternion));
     const pitch=(part:T.Bone|undefined,angle:number)=>{
       if(!part?.parent)return;
       const axis=v.set(1,0,0).applyQuaternion(root.quaternion).applyQuaternion(part.parent.getWorldQuaternion(q).invert()).normalize();
       part.quaternion.premultiply(q.setFromAxisAngle(axis,angle));
     };
-    pitch(hips,lean);
+    pitch(torso,lean);
     pitch(this.bones.get('neck'),-lean*.86);
   }
   private loadWeapon(id: string, model: string, priority=false) {
@@ -784,12 +794,20 @@ export class FirstPersonBody {
       const contact=steeringWheelContacts(car);
       left.set(contact.left.x,contact.left.y,contact.left.z);
       r.set(contact.right.x,contact.right.y,contact.right.z);
-      if(rider)this.seatRider(root,new T.Vector3(seat.x,seat.y,seat.z),left,r,.08);
+      const fittedDriver=rider && !!root.userData.careerCharacter;
+      if(rider)this.seatRider(root,new T.Vector3(seat.x,seat.y,seat.z),left,r,.08,fittedDriver);
       else if(hips){root.updateWorldMatrix(true,true);root.position.sub(hips.getWorldPosition(new T.Vector3()).sub(new T.Vector3(seat.x,seat.y,seat.z)));}
       for(const side of ['left','right'] as const){
         set(side+'upleg',0);set(side+'leg',0);set(side+'foot',0);
-        const pedal=carPoint(car,side==='left'?anchors.leftPedal:anchors.rightPedal);
-        armPose(root,this.bones,side,new T.Vector3(pedal.x,pedal.y,pedal.z),true);
+      }
+      const leftPedal=this.contactPalm.copy(carPoint(car,anchors.leftPedal));
+      const rightPedal=this.contactScratch.copy(carPoint(car,anchors.rightPedal));
+      if(fittedDriver && this.lowPose){
+        set('lefttoebase',0);set('righttoebase',0);
+        this.lowPose.drive(leftPedal,rightPedal);
+      }else{
+        armPose(root,this.bones,'left',leftPedal,true);
+        armPose(root,this.bones,'right',rightPedal,true);
       }
     } else root.up.set(0,1,0);
     const weaponRotation = new T.Quaternion().setFromEuler(new T.Euler(

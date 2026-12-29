@@ -1,5 +1,6 @@
 import {BufferGeometry,Color,DataTexture,Float32BufferAttribute,LinearFilter,LinearMipmapLinearFilter,SRGBColorSpace,MathUtils,Mesh,MeshStandardMaterial,Vector3} from 'three'
 import type {Calibrated,Photo} from './multiView'
+import {wallGradient} from './wallGradient'
 
 const {lerp,clamp,smoothstep}=MathUtils
 type RGB=[number,number,number]
@@ -26,10 +27,10 @@ function frame(photo:Photo){
  ctx.drawImage(image,0,0,w,h)
  const rgba=ctx.getImageData(0,0,w,h).data
  canvas.width=canvas.height=1
- return {points,w,h,rgba,sx:image.width/w,sy:image.height/h}
+ return {points,w,h,rgba,gradient:wallGradient(rgba,w,h),sx:image.width/w,sy:image.height/h}
 }
 type Frame=NonNullable<ReturnType<typeof frame>>
-function trace({points,w,h,rgba,sx,sy}:Frame,sign:number,skin:number[]){
+function trace({points,w,h,rgba,sx,sy,gradient}:Frame,sign:number,skin:number[]){
  const position=(i:number)=>({x:points[i].x*w,y:points[i].y*h})
  const p=position(10),q=position(152)
  const px=Math.hypot(p.x-q.x,p.y-q.y)/178
@@ -38,19 +39,20 @@ function trace({points,w,h,rgba,sx,sy}:Frame,sign:number,skin:number[]){
  const y0=rail[2].y
  const eye=(position(sign>0?263:33).y-y0)/px
  if(rail[2].x<8*px||w-rail[2].x<8*px)return
- const color=(x:number,y:number):RGB=>{
-  const k=4*(w*Math.round(y)+Math.round(x))
-  return [rgba[k],rgba[k+1],rgba[k+2]]
- }
- const border=Array.from({length:21},(_,i)=>color(sign>0?w-3:2,y0+px*(-34+i*4)))
- const wall=[0,1,2].map(c=>median(border.map(rgb=>rgb[c])))
- const noise=median(border.map(rgb=>difference(rgb,wall)))
- if(noise>24||difference(wall,skin)<38)return
+ const border=Array.from({length:21},(_,i)=>4*(w*Math.round(y0+px*(-34+i*4))+(sign>0?w-3:2)))
+ // Transparent RGB is arbitrary. Trust only the alpha outline on that
+ // side, even if the encoder stored the ear colour in transparent pixels.
+ const cutout=border.every(k=>rgba[k+3]<48)
+ const wall=[0,1,2].map(c=>median(border.map(k=>rgba[k+c])))
+ const noise=gradient?.noise??median(border.map(k=>difference([rgba[k],rgba[k+1],rgba[k+2]],wall)))
+ if(!cutout&&(noise>24||difference(gradient?.at(rail[2].x,y0)??wall,skin)<38))return
  const cutoff=Math.max(22,noise*2.3+8)
  const raw=(x:number,y:number)=>{
-  if(x<1||x>w-2||y<1||y>h-2||rgba[4*(w*Math.round(y)+Math.round(x))+3]<225)return
-  const rgb=color(x,y)
-  if(difference(wall,rgb)>cutoff)return rgb
+  if(x<1||x>w-2||y<1||y>h-2)return
+  const u=Math.round(x),v=Math.round(y),k=4*(w*v+u)
+  if(rgba[k+3]<225)return
+  const rgb:RGB=[rgba[k],rgba[k+1],rgba[k+2]]
+  if(cutout||(gradient?gradient.distanceSq(u,v,k)>cutoff**2:difference(wall,rgb)>cutoff))return rgb
  }
  function section(offset:number){
   const y=y0+offset*px
@@ -127,7 +129,12 @@ function registeredRim(view:Trace,angled:Trace,sign:number,top:number,bottom:num
   const xs=points.filter(p=>Math.abs(p.t-i/(fit.outline.length-1))<.07).map(p=>p.x)
   return xs.length>=3?median(xs):undefined
  })
- return {setback:depth-.4*fit.breadth,widths}
+ // The frontal and turned silhouettes generally touch different points
+ // on the curled rim. Keep the second support line, not just one depth
+ // at the crown. Subtract the common vertical term at each horizontal cut.
+ const axisX=a.u.x,axisZ=-sign*a.u.z
+ const profile=axisZ>.3?points.map(p=>({t:p.t,edge:p.x*axisX+p.depth*axisZ})):[]
+ return {setback:depth-.4*fit.breadth,widths,profile,axisX,axisZ}
 }
 
 type SidePhoto=Photo & {yaw?:number}
@@ -260,7 +267,7 @@ function earDetail(view:Trace,skin:number[],top:number,bottom:number,breadth:num
 // Fit a smooth lateral envelope to the actual pinna, from crest to lobe.
 // The cut through the skin stays embedded. Only the exposed bowl and rim
 // can move and both faces of the closed mesh receive the same correction.
-function fitOutline(positions:number[],side:number,fit:EarFit,width:number){
+function fitOutline(positions:number[],indices:number[],side:number,fit:EarFit,width:number){
  const {centerY,height,outline,flare}=fit,last=outline.length-1
  const envelope=outline.map(()=>-Infinity)
  const band=(y:number)=>clamp((.5+(centerY-y)/height)*last,0,last)
@@ -281,6 +288,41 @@ function fitOutline(positions:number[],side:number,fit:EarFit,width:number){
   const t=band(positions[i+1]),j=Math.min(last-1,Math.floor(t))
   const exposure=smoothstep(positions[i]*side-width,-5,7)
   positions[i]+=side*exposure*lerp(adjustment[j],adjustment[j+1],t-j)
+ }
+ if(!fit.registered?.profile?.length)return
+ // Intersect the deformed mesh with each measurement band. One pass
+ // over ascending edges suffices because the surface is closed.
+ const {profile,axisX,axisZ}=fit.registered
+ if(!Number.isFinite(axisX)||!Number.isFinite(axisZ)||axisZ<=.3)return
+ const project=(i:number)=>side*positions[i]*axisX-positions[i+2]*axisZ
+ envelope.fill(-Infinity)
+ for(let k=0;k<indices.length;k++){
+  const a=indices[k]*3,b=indices[k%3===2?k-2:k+1]*3
+  const low=band(positions[a+1]),high=band(positions[b+1])
+  for(let i=Math.ceil(low);i<high;i++){
+   envelope[i]=Math.max(envelope[i],lerp(project(a),project(b),(i-low)/(high-low)))
+  }
+ }
+ // The two end bands are tips, with no stable cross section. Extend
+ // the nearest valid support so the displacement can fade out smoothly.
+ envelope[0]=envelope[1];envelope[last]=envelope[last-1]
+ if(!envelope.every(Number.isFinite))return
+ const at=(t:number,values:number[])=>{
+  const i=Math.min(last-1,Math.floor(t))
+  return lerp(values[i],values[i+1],t-i)
+ }
+ const residual=outline.map((_,i)=>{
+  const offsets=profile.filter(p=>Number.isFinite(p.edge)&&p.t*last>=1&&p.t*last<last-1&&Math.abs(p.t*last-i)<.85)
+   .map(p=>(p.edge-at(p.t*last,envelope))/axisZ)
+  return offsets.length>=3?clamp(median(offsets),-4,4):0
+ })
+ // Limit local distortion. Both surfaces receive the same correction,
+ // fading to zero at the temple and at unmeasured ends of the ear.
+ const shift=residual.map((d,i)=>i===0||i===last?0:.6*d+.2*(residual[i-1]+residual[i+1]))
+ for(let i=0;i<positions.length;i+=3){
+  const t=band(positions[i+1])
+  const exposure=smoothstep(project(i)-at(t,envelope),-17,-4)
+  positions[i+2]-=exposure*at(t,shift)
  }
 }
 
@@ -407,7 +449,7 @@ export function ear(side:number,skin:number[],width:number,fits?:EarFits,scalp?:
  point(0,0,0,true)
  for(let i=0;i<count;i++)indices.push(end,previous+i,previous+(i+1)%count)
  if(side<0)indices.reverse()
- if(fit)fitOutline(positions,side,fit,width)
+ if(fit)fitOutline(positions,indices,side,fit,width)
  const geometry=new BufferGeometry()
  geometry.setAttribute('position',new Float32BufferAttribute(positions,3))
  geometry.setAttribute('color',new Float32BufferAttribute(colors,3))

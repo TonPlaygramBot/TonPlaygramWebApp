@@ -3,6 +3,7 @@ import {MathUtils} from 'three'
 import type {RearRegistration} from './portrait'
 import type {Photo} from './multiView'
 import {matchPhotoBody} from './photoBody'
+import {wallGradient} from './wallGradient'
 
 export const oval=[10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109]
 
@@ -37,12 +38,16 @@ function outline(image:HTMLCanvasElement){
   }
  }
  const transparent=median(alpha)<48
- const bg=medianRGB(edge),noise=transparent?0:median(edge.map(p=>distance(bg,p)))
+ const gradient=transparent?undefined:wallGradient(data,w,h)
+ const bg=medianRGB(edge),noise=transparent?0:gradient?.noise??median(edge.map(p=>distance(bg,p)))
  if(noise>31)return
  const cutoff=Math.max(24,2.6*noise+9)**2
  const mask=new Uint8Array(w*h)
- for(let i=0,j=0;i<mask.length;i++,j+=4){
-  if(data[j+3]>225&&(transparent||(data[j]-bg[0])**2+(data[j+1]-bg[1])**2+(data[j+2]-bg[2])**2>cutoff))mask[i]=1
+ for(let y=0,i=0;y<h;y++)for(let x=0;x<w;x++,i++){
+  const j=4*i
+  if(data[j+3]<=225)continue
+  if(transparent||(gradient?gradient.distanceSq(x,y,j):
+   (data[j]-bg[0])**2+(data[j+1]-bg[1])**2+(data[j+2]-bg[2])**2)>cutoff)mask[i]=1
  }
  const inside=(x:number,y:number)=>x>=1&&x<w-1&&y>=1&&y<h-1&&mask[Math.floor(y)*w+Math.floor(x)]===1
  const sample=(x:number,y:number)=>{

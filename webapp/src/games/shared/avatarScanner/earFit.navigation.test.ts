@@ -60,6 +60,24 @@ test('fits each visible ear independently and samples only the near oblique view
  expect(result.left!.tones.byteLength).toBeLessThan(2048)
 })
 
+test('transparent RGB and a sloping wall do not leak into asymmetric ear contours',()=>{
+ const reference=scanEars(photo(18,12),skin)
+ for(const alpha of [0,255]){
+  const front=photo(18,12),image=front.image as unknown as Canvas
+  for(let y=0;y<image.height;y++)for(let x=0;x<image.width;x++){
+   const k=(y*image.width+x)*4
+   if(y>=18&&image.pixels[k+1]!==255)continue
+   const v=110+x*.42
+   image.pixels.set(alpha?[v,v+3,v+5,255]:[...skin,0],k)
+  }
+  const fit=scanEars(front,skin)
+  for(const side of ['left','right'] as const){
+   expect(fit[side]?.outline).toEqual(reference[side]!.outline)
+   expect(fit[side]?.tones).toEqual(reference[side]!.tones)
+  }
+ }
+})
+
 test('ignores a missing or cropped outline without copying the opposite side',()=>{
  expect(scanEars(photo(0,14),skin).left).toBeUndefined()
  expect(scanEars(photo(0,14),skin).right).toBeDefined()
@@ -153,6 +171,67 @@ test('a change in the registered near camera corrects depth without shifting the
  }finally{
   for(const mesh of [first,second]){mesh.geometry.dispose();mesh.material.map?.dispose();mesh.material.dispose()}
  }
+})
+
+test('a local near-view indentation changes only the corresponding depth band, leaving frontal width intact',()=>{
+ const front=calibrated(photo(17,17),'front',0)
+ const left=calibrated(photo(35,17),'left',-35,10)
+ const right=calibrated(photo(17,35),'right',35,-10)
+ const scan=()=>scanEars(front,skin,{left,right},[front,left,right])
+ const a=scan()
+ // Narrow the lower arc by two pixels, leaving the upper crest alone.
+ const im=left.image as unknown as Canvas
+ for(let y=170;y<182;y++){
+  let x=im.width-1
+  while(x>0&&im.pixels[4*(y*im.width+x)+1]===255)x--
+  for(let j=0;j<2;j++)im.pixels.set([0,255,0,255],4*(y*im.width+x-j))
+ }
+ const b=scan()
+ expect(b.right).toEqual(a.right)
+ expect(earSetback(a.left,0)).toBe(earSetback(b.left,0))
+ const before=ear(1,skin,75,a,undefined,0),after=ear(1,skin,75,b,undefined,0)
+ try{
+  const extent=(mesh:typeof before,y:number)=>{
+   const p=mesh.geometry.getAttribute('position')
+   let outer=-Infinity
+   for(let i=0;i<p.count;i++)if(Math.abs(p.getY(i)-y)<1.55){
+    outer=Math.max(outer,new Vector3().fromBufferAttribute(p,i).dot(left.camera.u))
+   }
+   return outer
+  }
+  expect(extent(before,-10)).toBeCloseTo(extent(after,-10),5)
+  expect(extent(before,-30)-extent(after,-30)).toBeCloseTo(2,0)
+  const p=before.geometry.getAttribute('position'),q=after.geometry.getAttribute('position')
+  let lateralDrift=0
+  for(let i=0;i<p.count;i++){
+   lateralDrift=Math.max(lateralDrift,Math.abs(p.getX(i)-q.getX(i)),Math.abs(p.getY(i)-q.getY(i)))
+  }
+  expect(lateralDrift).toBe(0)
+  expect(Array.from(q.array).every(Number.isFinite)).toBe(true)
+ }finally{
+  for(const mesh of [before,after]){mesh.geometry.dispose();mesh.material.map?.dispose();mesh.material.dispose()}
+ }
+})
+
+test('missing bands and nonfinite profile samples preserve a finite frontal fit',()=>{
+ const front=calibrated(photo(17,17),'front',0)
+ const left=calibrated(photo(35,17),'left',-35,10)
+ const right=calibrated(photo(17,35),'right',35,-10)
+ const fits=scanEars(front,skin,{left,right},[front,left,right])
+ const rim=fits.left!.registered!,profile=rim.profile
+ const positions=()=>{
+  const mesh=ear(1,skin,75,fits)
+  try{return Array.from(mesh.geometry.getAttribute('position').array)}
+  finally{mesh.geometry.dispose();mesh.material.map?.dispose();mesh.material.dispose()}
+ }
+ rim.profile=[]
+ const baseline=positions()
+ expect(baseline.every(Number.isFinite)).toBe(true)
+ rim.profile=profile.map((p,i)=>({...p,edge:i%2?NaN:Infinity}))
+ expect(positions()).toEqual(baseline)
+ rim.profile=profile
+ rim.axisZ=NaN
+ expect(positions()).toEqual(baseline)
 })
 
 test('missing, unreliable and nearly parallel poses retain the independent oblique fit',()=>{

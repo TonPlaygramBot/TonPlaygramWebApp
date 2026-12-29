@@ -1,4 +1,5 @@
 import type {Outline} from './outline'
+import {wallGradient} from './wallGradient'
 import { oval, sheet, type Point, type RearFit, type Surface } from './portrait'
 import topology from './topology'
 const {base,faces}=topology
@@ -272,11 +273,15 @@ export function fitRear(image:HTMLCanvasElement):RearFit{
  // A cutout's transparent RGB channels are undefined. In particular, dark
  // or black hair must not be classified as background by its red channel.
  const distance=(p:number)=>alpha<48?data[p+3]:Math.hypot(data[p]-red,data[p+1]-green,data[p+2]-blue)
- const noise=median(border.map(distance))
+ const gradient=alpha<48?undefined:wallGradient(data,w,h)
+ const noise=gradient?.noise??median(border.map(distance))
  if(noise>50)throw Error(retry)
  const threshold=Math.max(26,noise*2.1+12)
  const mask=new Uint8Array(w*h)
- for(let i=0;i<mask.length;i++)if(data[4*i+3]>220&&distance(i*4)>threshold)mask[i]=1
+ for(let y=0,i=0;y<h;y++)for(let x=0;x<w;x++,i++){
+  if(data[4*i+3]<=220)continue
+  if(gradient?gradient.distanceSq(x,y,4*i)>threshold**2:distance(4*i)>threshold)mask[i]=1
+ }
 
  // Find the horizontal span containing the optical center. Small gaps
  // within hair are OK for locating the contour, never for texture sampling.
