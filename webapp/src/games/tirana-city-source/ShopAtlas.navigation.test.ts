@@ -18,6 +18,28 @@ for(const [name,world] of [['Tirana 27',WORLD],['Racing',racing]] as const){
   expect(search('farmaci elbasanit').some(p=>p.name==='Daja')).toBe(true);
   expect(search('kafe don bosko').some(p=>p.name==='Golden Day')).toBe(true);
   expect(search('Otium')[0].name).toBe('Otium');
+  // Search both complete names and the familiar Albanian service terms.
+  const water = data.byId.get('retail:node/10960664798');
+  const languages = data.byId.get('retail:node/6808361633');
+  expect(water).toMatchObject({name:'Ujësjellës Kanalizime Tiranë Sh.a.',group:'Services',
+    street:'Rruga Mine Peza',x:-396.928,z:-314.259});
+  expect(languages).toMatchObject({name:'Qendra E Gjuheve Te Huaja Naty',group:'Services',
+    street:'Rruga Mihal Grameno',x:1271.756,z:419.713});
+  expect(search('ukt mine peza').map(p=>p.id)).toContain(water!.id);
+  expect(search('kurs gjuhe mihal grameno').map(p=>p.id)).toContain(languages!.id);
+  expect(search('ukt').filter(p=>p.group==='Services').length).toBeGreaterThan(1);
+  // Do not collapse branches, create a substitute street or rename mapped records.
+  expect(data.shops.filter(p=>p.name===water!.name).map(p=>p.id)).toEqual(expect.arrayContaining([
+    'retail:node/10960664798','retail:node/11094223638','retail:node/11147220718',
+    'retail:node/6968607521','retail:node/11793823965','retail:node/11168305093','retail:node/11129846664'
+  ]));
+  expect(data.byId.get('retail:node/11094223638')?.street).toBeUndefined();
+  expect(data.byId.get('retail:node/8088943519')).toMatchObject({
+    name:'European Course Center',group:'Services',street:'Rruga e Durrësit'
+  });
+  expect(withShopSearch([{id:'node/10960664798',name:water!.name,x:-396,z:-314}],data)
+    .filter(p=>p.id==='node/10960664798'||p.id===water!.id)).toEqual([water]);
+
   const visible=new Set(data.shops.map(p=>p.retail));
   expect(observedShops.filter(p=>!visible.has(p.id))).toEqual([]);
   expect(data.shops.length).toBeGreaterThanOrEqual(3000);
