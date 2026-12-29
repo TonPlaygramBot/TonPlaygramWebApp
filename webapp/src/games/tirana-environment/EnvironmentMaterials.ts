@@ -58,6 +58,7 @@ export class EnvironmentMaterials {
   private materials = new Set<T.MeshStandardMaterial>();
   private cache = new Map<string,ReturnType<typeof surfaceCopy>>();
   private dead = false;
+  private asphaltFallbacks:T.DataTexture[]=[];
   private finishes = new Map<T.MeshStandardMaterial, {cancel():void}>();
   // Enable finishOnlyWhenReady when scenery may draw during a cold start.
   // That keeps the authored tints and procedural grass until the maps arrive.
@@ -83,6 +84,52 @@ export class EnvironmentMaterials {
    * without changing how other meshes using this same scan are tiled. */
   applyGrain(material:T.MeshStandardMaterial,asset:string,repeat:number) {
     this.bind(material,asset,false,surfaceSlots.slice(1),repeat);
+  }
+
+  /** The race ribbon and surrounding city ship the same 1K scans. Share
+   * their decoded sources, keeping each owner's filtering and lifetime.
+   * Always bind all slots before the first draw. A late JPEG replaces a
+   * sampler, never the dimensions of an already allocated WebGL texture. */
+  bindAsphalt(
+    bind:(key:SurfaceSlot, texture:T.Texture, index:number, loaded:boolean)=>void,
+    raceAnisotropy?:number
+  ){
+    if(!this.loadTextures || this.dead)return;
+    const racing=raceAnisotropy!==undefined;
+    surfaceSlots.forEach(([suffix,key],index)=>{
+      const read=(folder:'tirana-streets'|'kart-royale')=>{
+        const url='/assets/'+folder+'/asphalt-'+suffix+'.jpg';
+        let view=this.cache.get(url);
+        if(!view){
+          view=surfaceCopy(url,key);
+          if(racing)view.texture.anisotropy=Math.min(8,raceAnisotropy);
+          this.cache.set(url,view);
+        }
+        const {entry,texture}=view;
+        const publish=()=>{
+          if(this.dead)return;
+          if(!entry.failed && entry.source.image)bind(key,texture,index,true);
+          else if(racing && folder==='tirana-streets')read('kart-royale');
+        };
+        if(!entry.failed && entry.source.image){publish();return;}
+        if(folder==='tirana-streets'){
+          const grey=racing?(index===0?93:237):255;
+          const pixel=new T.DataTexture(new Uint8Array(index===1?[128,128,255,255]:[grey,grey,grey,255]),1,1);
+          pixel.colorSpace=texture.colorSpace;
+          pixel.wrapS=pixel.wrapT=T.RepeatWrapping;
+          pixel.needsUpdate=true;
+          this.asphaltFallbacks.push(pixel);
+          bind(key,pixel,index,false);
+        }
+        if(entry.failed)publish();
+        else {
+          let pending=entry.settledBindings.get(texture);
+          if(!pending)entry.settledBindings.set(texture,pending=new Set());
+          pending.add(publish);
+        }
+      };
+      read('tirana-streets');
+    });
   }
 
   private bind(material:T.MeshStandardMaterial,asset:string,legacy:boolean,slots:readonly (typeof surfaceSlots[number])[],repeat=1){
@@ -129,6 +176,8 @@ export class EnvironmentMaterials {
   dispose() {
     if (this.dead) return;
     this.dead = true;
+    for(const pixel of this.asphaltFallbacks)pixel.dispose();
+    this.asphaltFallbacks.length=0;
     for(const finish of this.finishes.values())finish.cancel();
     this.finishes.clear();
     for(const {url,entry,texture} of this.cache.values()){

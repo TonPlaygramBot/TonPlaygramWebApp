@@ -1,3 +1,4 @@
+import {EnvironmentMaterials} from '../tirana-environment/EnvironmentMaterials';
 import {RaceHeadlights} from './RaceHeadlights';
 import {trackSurface} from './tyreBarrierCore.mjs';
 import { loadLocalRivals } from '../shared/localRivals.mjs';
@@ -316,7 +317,9 @@ export class KartRenderer {
   private reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
     .matches;
   private textures = new Set<T.Texture>();
+  private readonly roadTextures = new EnvironmentMaterials();
   private roadMaps: T.Texture[] = [];
+  private raceAsphalt?: T.MeshStandardMaterial;
   private rigs = new WeakMap<T.Object3D, KartRig>();
   private cityAt = 0;
   private contacts?: KartGround;
@@ -473,7 +476,7 @@ export class KartRenderer {
   async load(initialKart = this.kartId) {
     this.kartId = normalizeKart(initialKart);
     const { signal } = this.loading;
-    const loader = new GLTFLoader(), textures = new T.TextureLoader();
+    const loader = new GLTFLoader();
     // Show the selected paint and chassis first, even on a slow connection.
     // The two drivers and fitted rigs supply the cockpit views themselves.
     this.requestDetail(this.kartId);
@@ -482,26 +485,12 @@ export class KartRenderer {
       loadRaceModel(loader,'/assets/kart-royale/karts/race-driver-lod.glb',signal),
       ...raceRigLoads(loader,KARTS.map(k => k.id),signal)
     ];
-    // Keep all PBR inputs bound from the first draw. TextureLoader replaces
-    // each neutral texel in-place, even if the grid is already on screen.
-    // Late or missing road detail never holds up the race or recompiles it.
-    const fallback = ['#5d5d5d','#8080ff','#ededed'];
-    this.roadMaps = ['diff','nor_gl','rough'].map((name,i) => {
-      const sample = document.createElement('canvas');
-      sample.width = sample.height = 1;
-      const ctx = sample.getContext('2d')!;
-      ctx.fillStyle = fallback[i];
-      ctx.fillRect(0,0,1,1);
-      const texture: T.Texture<HTMLCanvasElement | HTMLImageElement> =
-        textures.load('/assets/kart-royale/asphalt-' + name + '.jpg');
-      texture.image = sample;
-      texture.wrapS = texture.wrapT = T.RepeatWrapping;
-      texture.anisotropy = Math.min(8,this.renderer.capabilities.getMaxAnisotropy());
-      if (i === 0) texture.colorSpace = T.SRGBColorSpace;
-      texture.needsUpdate = true;
-      this.textures.add(texture);
-      return texture;
-    });
+    if(!this.roadMaps.length){
+      this.roadTextures.bindAsphalt((key,texture,index)=>{
+        this.roadMaps[index]=texture;
+        if(this.raceAsphalt)this.raceAsphalt[key]=texture;
+      },this.renderer.capabilities.getMaxAnisotropy());
+    }
     const models = await Promise.allSettled(assets);
     if (this.disposed || models.some(r => r.status === 'rejected')) {
       for (const r of models) {
@@ -925,6 +914,7 @@ export class KartRenderer {
   private createWorld(track: Track, cupTheme?: string) {
     const nightLighting = this.nightBoulevard || cupTheme === 'Night';
     const weather = cupTheme ? (cupTheme === 'Rain' ? 'rain' : 'dry') : this.roadWeather;
+    this.raceAsphalt=undefined;
     this.startGate=undefined;
     this.wetRoad=undefined;
     this.lamps=undefined;
@@ -957,6 +947,7 @@ export class KartRenderer {
     const geo = createRaceSurfaceGeometry(track);
     if(!track.terrainMode)refineSurface(geo,8);
     const surface = new T.Mesh(geo, new T.MeshStandardMaterial({color:surfaceColor(track),map:this.roadMaps[0],normalMap:this.roadMaps[1],roughnessMap:this.roadMaps[2],roughness:URBAN_ASPHALT.roughness,metalness:URBAN_ASPHALT.metalness,normalScale:new T.Vector2().setScalar(URBAN_ASPHALT.normalStrength)}));
+    this.raceAsphalt=surface.material;
     surface.name = 'Rounded closed-event race surface'; surface.receiveShadow = true;
     if(useRainRoad(weather,{network:this.network,freeDriving:!!this.freeDriving,surface:track.surface}))
       this.wetRoad=attachRaceRainRoad(surface.material,track);
@@ -2249,6 +2240,8 @@ export class KartRenderer {
     this.driverModels.forEach((model) => this.release(model, true));
     this.kartModels.forEach((model) => this.release(model, true));
     this.kartLowModels.forEach((model) => this.release(model, true));
+    this.raceAsphalt=undefined;
+    this.roadTextures.dispose();
     this.textures.forEach((t) => t.dispose());
     this.textures.clear();
     this.environment?.dispose();

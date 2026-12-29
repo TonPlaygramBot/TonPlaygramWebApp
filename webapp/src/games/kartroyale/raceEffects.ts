@@ -1,6 +1,7 @@
 import type {RaceHeadlights} from './RaceHeadlights';
 import * as T from 'three';
 import type { ContactMap } from './raceWetContact.mjs';
+import { publishRaceInstances } from './RaceItemEffects';
 import { TyreSmoke } from './tyreSmoke';
 import type { Racer } from './simulation.mjs';
 const MAX = 192;
@@ -61,11 +62,7 @@ export class RaceEffects {
       }
     }
     this.sparks.count=n;
-    this.sparks.visible=n>0;
-    if(n>0){
-      this.sparks.instanceMatrix.needsUpdate=true;
-      if(this.sparks.instanceColor)this.sparks.instanceColor.needsUpdate=true;
-    }
+    publishRaceInstances(this.sparks);
   }
   clear(){this.impacts.clear();this.sparks.count=0;this.sparks.visible=false;this.smoke.clear();}
   dispose(){this.group.removeFromParent();this.smoke.dispose();this.sparks.geometry.dispose();(this.sparks.material as T.Material).dispose();this.sparks.dispose();}

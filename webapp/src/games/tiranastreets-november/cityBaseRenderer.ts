@@ -6,6 +6,7 @@ import {bllokuCubeCladding} from './bllokuCubeCladding';
 import {upperWindowCentres} from '../tirana-city-source/centralStoreys.mjs';
 import {weatherPaint} from '../tirana-street-detail/StreetDetailLayer';
 import {coversCrossing} from '../tirana-street-detail/sharedRoadDetails.mjs';
+import {roadDashGeometry, type RoadDash} from '../tirana-street-detail/roadDashGeometry';
 import {CityRelief} from '../tirana-east/CityRelief';
 import {facadeFinish,installUpperGlass,paneCode} from '../tirana-neighbourhood/upperFacade';
 import {facadeTextureUV,facadeTextureVariant} from '../tirana-environment/buildingSurfaceUV.mjs';
@@ -297,23 +298,6 @@ export class CityRenderer {
     this.scene.add(mesh);
     return mesh;
   }
-  private strip(a: number[], b: number[], w: number, y: number, bridge=false) {
-    const dx = b[0] - a[0],
-      dz = b[1] - a[1],
-      length = Math.hypot(dx, dz);
-    const g = new THREE.PlaneGeometry(w, length + 0.2);
-    g.rotateX(-Math.PI / 2);
-    g.rotateY(Math.atan2(dx, dz));
-    g.translate((a[0] + b[0]) / 2, y, (a[1] + b[1]) / 2);
-    const positions = g.getAttribute("position"),
-      uv = g.getAttribute("uv");
-    for (let i = 0; i < positions.count; i++)
-      if(this.careerDetail) {
-        // Distance from each edge in metres. Bridge paint retains its own finish.
-        uv.setXY(i, bridge ? -1 : (uv.getX(i)-.5)*w, (uv.getY(i)-.5)*(length+.2));
-      }else uv.setXY(i, positions.getX(i) / 8, positions.getZ(i) / 8);
-    return g;
-  }
   private merged(
     geos: THREE.BufferGeometry[],
     mat: THREE.Material,
@@ -342,7 +326,7 @@ export class CityRenderer {
       }
     const white = this.material(0xe9e3c7);
     if(this.careerDetail)weatherPaint(white,'dash',true);
-    const paintGeo: THREE.BufferGeometry[] = [];
+    const markings: RoadDash[] = [];
     for (const r of WORLD.roads) {
       if(r.neighbourhood || r.tunnel)continue;
       const len = Math.hypot(r.a[0] - r.b[0], r.a[1] - r.b[1]);
@@ -354,11 +338,16 @@ export class CityRenderer {
             const n = Math.min(d + 3, len),
               a = r.a.map((v, i) => v + ((r.b[i] - v) * d) / len),
               b = r.a.map((v, i) => v + ((r.b[i] - v) * n) / len);
-            if (r.bridge || !coversCrossing(a,b,.13,.2)) paintGeo.push(this.strip(a, b, 0.13, 0.18, !!r.bridge));
+            if (r.bridge || !coversCrossing(a,b,.13,.2)) markings.push({a,b,bridge:!!r.bridge});
           }
       }
     }
-    this.merged(paintGeo, white);
+    const geometry = roadDashGeometry(markings, this.careerDetail ? 'career' : 'city');
+    if (geometry) {
+      const mesh = new THREE.Mesh(geometry, white);
+      mesh.receiveShadow = true;
+      this.scene.add(mesh);
+    }
     for(const water of WORLD.water)if(Array.isArray(water))this.polygon(water,0,0x507f83,.075);
     // Source DEM mountains are owned by WorldEnhancements.
   }

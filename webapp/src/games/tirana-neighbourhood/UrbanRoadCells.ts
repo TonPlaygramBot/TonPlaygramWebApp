@@ -686,7 +686,6 @@ export class UrbanRoadCells {
  private asphalt=new T.MeshStandardMaterial({color:0x777b78,roughness:URBAN_ASPHALT.roughness,metalness:URBAN_ASPHALT.metalness});
  get aerialLightingSurface(){return this.asphalt;}
  private pavement=new T.MeshStandardMaterial({color:0xb5afa3,roughness:.92});
- private textures=new Set<T.Texture>();
  constructor(loadTextures=true,private readonly reviewStreetFinish=false,
    private readonly plazaContact?:ReturnType<typeof squarePathContact>,private readonly careerDetail=false){
   this.reviewedBridgePaving=reviewedBridgePavingFor(WORLD.roads,reviewStreetFinish);
@@ -710,12 +709,10 @@ export class UrbanRoadCells {
   }
   this.districts=[...districts.values()];
   this.group.userData={ready:false,pendingDistricts:0,loadedDistricts:0,radius:SURFACE_RADIUS};
-  if(loadTextures)for(const [file,key] of [['diff','map'],['nor_gl','normalMap'],['rough','roughnessMap']] as const){
-   new T.TextureLoader().load('/assets/tirana-streets/asphalt-'+file+'.jpg',t=>{
-    if(this.dead){t.dispose();return;}t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=key==='map'?8:key==='normalMap'?4:2;if(key==='map')t.colorSpace=T.SRGBColorSpace;
-    this.textures.add(t);this.asphalt[key]=t;settlePathAsphaltScan(this.pathAsphaltScan,key,t);this.asphalt.needsUpdate=true;
+  if(loadTextures)this.materials.bindAsphalt((key,texture,_index,loaded)=>{
+   this.asphalt[key]=texture;
+   if(loaded)settlePathAsphaltScan(this.pathAsphaltScan,key,texture);
   });
-  }
  }
  private driveStyle(r:Road,style:number){
   const finish=asphaltFinish(r,style,this.reviewStreetFinish),bands=streetWearBands(r,style);
@@ -1040,5 +1037,5 @@ export class UrbanRoadCells {
    ready:loadedDistricts===this.selectedDistricts.size,radius:SURFACE_RADIUS};
  }
  private release(c:Cell){this.treeSoil?.evict(c.key);c.root?.traverse(o=>{if(o instanceof T.Mesh)o.geometry.dispose();});c.root?.removeFromParent();c.root=undefined;c.paving=undefined;this.cache.delete(c);}
- dispose(){if(this.dead)return;this.dead=true;this.closeRange.value=0;this.pathAsphaltScan.ready.value=0;this.pathAsphaltScan.map.value=this.pathAsphaltScan.normalMap.value=this.pathAsphaltScan.roughnessMap.value=null;this.treeSoil?.dispose();this.treeSoil=undefined;this.pavingPanels=undefined;this.releaseOpening();this.districtJobs.dispose();this.jobs.dispose();this.slopes=undefined;this.materials.dispose();for(const d of this.districtCache)this.releaseDistrict(d);this.districts=[];this.selectedDistricts.clear();for(const c of this.cache)this.release(c);this.textures.forEach(t=>t.dispose());this.asphalt.dispose();this.pavement.dispose();this.group.clear();this.group.removeFromParent();}
+ dispose(){if(this.dead)return;this.dead=true;this.closeRange.value=0;this.pathAsphaltScan.ready.value=0;this.pathAsphaltScan.map.value=this.pathAsphaltScan.normalMap.value=this.pathAsphaltScan.roughnessMap.value=null;this.treeSoil?.dispose();this.treeSoil=undefined;this.pavingPanels=undefined;this.releaseOpening();this.districtJobs.dispose();this.jobs.dispose();this.slopes=undefined;this.materials.dispose();for(const d of this.districtCache)this.releaseDistrict(d);this.districts=[];this.selectedDistricts.clear();for(const c of this.cache)this.release(c);this.asphalt.dispose();this.pavement.dispose();this.group.clear();this.group.removeFromParent();}
 }

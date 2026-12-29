@@ -141,3 +141,75 @@ it('shares scan data while retaining the authored square colour, its repeat and 
   expect(bridge.normalMap?.image).toBeInstanceOf(Image);
   world.dispose();stone.dispose();map.dispose();
 });
+
+it('shares cold and warm asphalt scans between the race ribbon and the streamed city',()=>{
+  const queue=delayedImages(),track=new EnvironmentMaterials(),city=new EnvironmentMaterials();
+  const ribbon=new T.MeshStandardMaterial(),road=new T.MeshStandardMaterial();
+  const samples:T.Texture[]=[],loaded:string[]=[];
+  track.bindAsphalt((key,t,i)=>{samples[i]=t;ribbon[key]=t;},8);
+  city.bindAsphalt((key,t,_i,ready)=>{road[key]=t;if(ready)loaded.push(key);});
+  expect(queue).toHaveLength(3);
+  const second=vi.fn();
+  city.bindAsphalt(second);
+  expect(samples).toHaveLength(3);
+  const temporary=[...samples];
+  const freed=vi.fn();
+  for(const pixel of temporary){
+    expect(pixel).toBeInstanceOf(T.DataTexture);
+    pixel.addEventListener('dispose',freed);
+  }
+  expect(road.map?.image).toMatchObject({width:1});
+  expect(road.normalMap?.image).toMatchObject({width:1});
+  expect(road.roughnessMap?.image).toMatchObject({width:1});
+  expect(loaded).toEqual([]);
+  for(const i of [2,0,1])queue[i].finish();
+  expect(loaded).toEqual(['roughnessMap','map','normalMap']);
+  const keys=['map','normalMap','roughnessMap'] as const;
+  keys.forEach((key,i)=>{
+    expect(second).toHaveBeenCalledWith(key,road[key],i,true);
+    expect(samples[i]).toBe(ribbon[key]);
+    expect(samples[i]).not.toBe(temporary[i]);
+    expect(temporary[i].image).toMatchObject({width:1});
+    expect(road[key]).not.toBe(samples[i]);
+    expect(road[key]?.source).toBe(samples[i].source);
+    expect(road[key]?.image).toMatchObject({width:2});
+    expect(road[key]?.anisotropy).toBe([8,4,2][i]);
+    expect(samples[i].anisotropy).toBe(8);
+    expect(samples[i].colorSpace).toBe(i===0?T.SRGBColorSpace:T.NoColorSpace);
+  });
+  expect(road.version).toBe(0);
+  expect(ribbon.version).toBe(0);
+  city.dispose();
+  const next=new EnvironmentMaterials(),warm=vi.fn();
+  next.bindAsphalt(warm);
+  expect(warm).toHaveBeenCalledTimes(3);
+  expect(warm.mock.calls.every(([,t,i,ready])=>ready&&t.source===samples[i].source)).toBe(true);
+  expect(queue).toHaveLength(3);
+  track.dispose();track.dispose();next.dispose();
+  expect(freed).toHaveBeenCalledTimes(3);
+  ribbon.dispose();road.dispose();
+});
+
+it('recovers one failed scan on the track and drops pending callbacks on scene exit',()=>{
+  const queue=delayedImages(),track=new EnvironmentMaterials(),city=new EnvironmentMaterials();
+  const update=vi.fn(),street=vi.fn();
+  track.bindAsphalt(update,2);
+  city.bindAsphalt(street);
+  queue[1].fail();
+  expect(queue).toHaveLength(4);
+  expect(queue[3].url).toBe('/assets/kart-royale/asphalt-nor_gl.jpg');
+  expect(update).toHaveBeenCalledTimes(3);
+  city.dispose();
+  queue[3].finish();
+  expect(update).toHaveBeenLastCalledWith('normalMap',expect.objectContaining({anisotropy:2}),1,true);
+  queue[0].finish();
+  track.dispose();
+  queue[2].fail();
+  expect(queue).toHaveLength(4);
+  expect(update).toHaveBeenCalledTimes(5);
+  expect(street).toHaveBeenCalledTimes(3);
+  const untextured=new EnvironmentMaterials(false);
+  untextured.bindAsphalt(street);
+  expect(street).toHaveBeenCalledTimes(3);
+  untextured.dispose();
+});

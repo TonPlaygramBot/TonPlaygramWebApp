@@ -1,5 +1,6 @@
 import {upperWindowCentres} from '../tirana-city-source/centralStoreys.mjs';
 import {coversCrossing} from '../tirana-street-detail/sharedRoadDetails.mjs';
+import {roadDashGeometry, type RoadDash} from '../tirana-street-detail/roadDashGeometry';
 import {facadeFinish,installUpperGlass,paneCode} from '../tirana-neighbourhood/upperFacade';
 import {cityFacadeCharacter} from '../tirana-neighbourhood/districtFacadeCharacter.mjs';
 import {windowBayDimensions} from '../tirana-neighbourhood/wallWindows.mjs';
@@ -28,7 +29,7 @@ import {FUEL_CANOPY_IDS} from '../tirana-street-life/fuelCollision.mjs';
 import { LANDMARK_REPLACED_IDS } from '../tirana-city-source/landmarkCatalog.mjs';
 import { WORLD } from './shared/world.mjs';
 import { buildingProfile, polygonContains } from './shared/architecture.mjs';
-import { onCarriageway, SIGNALS } from './shared/streetLayout.mjs';
+import { onCarriageway, signalsNear } from './shared/streetLayout.mjs';
 import { StreetVisuals } from './streetVisuals';
 import { LandscapeVisuals } from './landscapeVisuals';
 import { NativeLandmarkLayer } from '../tirana-landmarks/NativeLandmarkLayer';
@@ -133,21 +134,6 @@ export class FpsCity {
     }
     return geo;
   }
-  private strip(a: number[], b: number[], w: number, y: number) {
-    const dx = b[0] - a[0], dz = b[1] - a[1];
-    const geo = new T.PlaneGeometry(w, Math.hypot(dx, dz) + .1);
-    geo.rotateX(-Math.PI / 2); geo.rotateY(Math.atan2(dx, dz));
-    geo.translate((a[0] + b[0]) / 2, y, (a[1] + b[1]) / 2);
-    const p = geo.getAttribute('position'), uv = geo.getAttribute('uv');
-    for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / 6, p.getZ(i) / 6);
-    return geo;
-  }
-  private merge(parts: T.BufferGeometry[], material: T.Material, parent: T.Object3D = this.group) {
-    if (!parts.length) return;
-    const geo = mergeGeometries(parts, false);
-    parts.forEach(g => g.dispose());
-    if (geo) return this.mesh(geo, material, parent);
-  }
   private instance(x: number, y: number, z: number, w: number, h: number, d: number,
     material: T.Material, yaw = 0, detail = true, bayCode = 0) {
     const cx = Math.floor(x / 100) * 100 + 50, cz = Math.floor(z / 100) * 100 + 50;
@@ -182,7 +168,7 @@ export class FpsCity {
         if(geometry) this.mesh(geometry,material);
       }
     }
-    const paint = this.material(0xe5e2d4), markings: T.BufferGeometry[] = [];
+    const paint = this.material(0xe5e2d4), markings: RoadDash[] = [];
     for (const r of WORLD.roads) {
       if(r.neighbourhood || r.tunnel)continue;
       const dx = r.b[0] - r.a[0], dz = r.b[1] - r.a[1], length = Math.hypot(dx, dz);
@@ -193,13 +179,14 @@ export class FpsCity {
       if (r.w >= 6) for (let d = 4; d < length - 4; d += 7) {
         const x = r.a[0] + dx * d / length, z = r.a[1] + dz * d / length;
         // Keep paint out of intersections and pedestrian crossing approaches.
-        if (SIGNALS.some(s => Math.hypot(s.x - x, s.z - z) < 7)) continue;
+        if (signalsNear(x, z).some(s => Math.hypot(s.x - x, s.z - z) < 7)) continue;
         const a=[x,z],b=[x + dx * 2.5 / length, z + dz * 2.5 / length];
-        if (r.bridge || !coversCrossing(a,b,.12,.1)) markings.push(this.strip(a,b,.12,.102));
+        if (r.bridge || !coversCrossing(a,b,.12,.1)) markings.push({a,b});
       }
     }
     this.group.add(this.fallbackPavements);
-    this.merge(markings, paint);
+    const geometry = roadDashGeometry(markings, 'racing');
+    if (geometry) this.mesh(geometry, paint);
     // Small ornamental pools remain at their original datum. Landscape owns all waterways.
     for(const water of WORLD.water) if(Array.isArray(water)) this.mesh(this.polygon(water,0,.075),this.material(0x557a70));
 

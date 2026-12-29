@@ -43,3 +43,10 @@ test('city glazing and asphalt are dielectric; the two active routes reuse the c
   const setup=readFileSync(new URL('../webapp/src/games/tirana-environment/UrbanLighting.ts',import.meta.url),'utf8');
   assert.match(setup,/length:8/);assert.match(setup,/length:2/);assert.match(setup,/battery\?2:8/);
  });
+
+test('race fallback images match the city asphalt scans shared on the primary path',()=>{
+  for(const channel of ['diff','nor_gl','rough']){
+    const scan=folder=>readFileSync(new URL('../webapp/public/assets/'+folder+'/asphalt-'+channel+'.jpg',import.meta.url));
+    assert.ok(scan('tirana-streets').equals(scan('kart-royale')),channel);
+  }
+});
