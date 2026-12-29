@@ -37,7 +37,7 @@ export class BusinessInterior {
     });
     this.worker = new BusinessAttendant(source, seed);
     this.worker.group.position.set(0, 0, -2.28);
-    this.camera.position.set(-0.67, 1.56, 2.8);
+    this.camera.position.set(0.58, 1.56, 2.8);
     const light = new T.DirectionalLight(0xffecd4, 1.28 - 0.6 * night);
     light.position.set(2, 4, 4);
     const ceiling = new T.HemisphereLight(0xfff4e6, 0xc6b9ac, 1.54);

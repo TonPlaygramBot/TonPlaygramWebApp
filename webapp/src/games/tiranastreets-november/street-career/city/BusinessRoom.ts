@@ -2,7 +2,8 @@ import * as T from 'three';
 
 // All coordinates in metres. The floor plan and walking limits share the same
 // furniture footprints. None of these meshes participate in street collisions.
-type Shape = 'stone' | 'box' | 'wood' | 'wall' | 'round' | 'glow' | 'metal' | 'fruit' | 'ring' | 'glass' | 'shade';
+type Shape =
+  'stone' | 'box' | 'wood' | 'wall' | 'round' | 'glow' | 'metal' | 'fruit' | 'ring' | 'glass' | 'shade';
 type Item = { matrix: T.Matrix4; color: number };
 export class BusinessRoom {
   readonly group = new T.Group();
@@ -92,30 +93,44 @@ export class BusinessRoom {
     );
   }
   sign(label: string, x: number, y: number, z: number, width: number, height: number, bakery = false) {
+    this.panel(x, y, z, width, height, 128, (ctx) => {
+      ctx.fillStyle = '#162125';
+      ctx.fillRect(0, 0, 768, 128);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#fff0c6';
+      ctx.font = 'bold 74px system-ui, sans-serif';
+      if (bakery) {
+        ctx.fillStyle = '#050816';
+        ctx.fillRect(0, 0, 768, 128);
+        ctx.fillStyle = '#ffb534';
+        for (let i = 0; i < 3; i++)
+          for (let j = 0; j < 3; j++) ctx.fillRect(30 + 19 * i, 22 + 28 * j, 17, 26);
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = '#e4f5ff';
+        ctx.strokeText(label, 424, 64, 622);
+        ctx.fillStyle = '#3874c8';
+        ctx.fillText(label, 424, 64, 622);
+      } else ctx.fillText(label, 384, 63, 718);
+      ctx.fillStyle = '#bc9766';
+      ctx.fillRect(12, 118, 744, 3);
+    });
+  }
+  panel(
+    x: number,
+    y: number,
+    z: number,
+    width: number,
+    height: number,
+    pixelsHigh: number,
+    paint: (ctx: CanvasRenderingContext2D) => void
+  ) {
     const canvas = document.createElement('canvas');
     canvas.width = 768;
-    canvas.height = 128;
+    canvas.height = pixelsHigh;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    ctx.fillStyle = '#162125';
-    ctx.fillRect(0, 0, 768, 128);
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#fff0c6';
-    ctx.font = 'bold 74px system-ui, sans-serif';
-    if (bakery) {
-      ctx.fillStyle = '#050816';
-      ctx.fillRect(0, 0, 768, 128);
-      ctx.fillStyle = '#ffb534';
-      for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) ctx.fillRect(30 + 19 * i, 22 + 28 * j, 17, 26);
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = '#e4f5ff';
-      ctx.strokeText(label, 424, 64, 622);
-      ctx.fillStyle = '#3874c8';
-      ctx.fillText(label, 424, 64, 622);
-    } else ctx.fillText(label, 384, 63, 718);
-    ctx.fillStyle = '#bc9766';
-    ctx.fillRect(12, 118, 744, 3);
+    paint(ctx);
     const t = new T.CanvasTexture(canvas);
     t.colorSpace = T.SRGBColorSpace;
     this.textures.add(t);
@@ -143,7 +158,10 @@ export class BusinessRoom {
         geometry = new T.BoxGeometry();
         material = new T.MeshBasicMaterial({ toneMapped: false });
       } else {
-        if (shape === 'round') geometry = new T.CylinderGeometry(0.5, 0.5, 1, 12);
+        // Only the top of the inset tile is exposed. Grout is the solid
+        // floor underneath. Keep its original height, UVs and footprint.
+        if (shape === 'stone') geometry = new T.PlaneGeometry().rotateX(-Math.PI / 2).translate(0, 0.5, 0);
+        else if (shape === 'round') geometry = new T.CylinderGeometry(0.5, 0.5, 1, 12);
         else if (shape === 'fruit') geometry = new T.SphereGeometry(0.5, 8, 5);
         else if (shape === 'ring') geometry = new T.TorusGeometry(0.4, 0.1, 5, 20);
         else geometry = new T.BoxGeometry();
@@ -173,8 +191,24 @@ export class BusinessRoom {
           finish.roughness = 0.49;
         }
         if (shape === 'wood') this.texture(finish, '/assets/arena/woodfloor070-color-512.jpg', 1);
-        if (shape === 'wall')
-          this.texture(finish, '/assets/tirana-streets/materials/storefront-plastered-wall-nor_gl.webp', 3, true);
+        if (shape === 'wall') {
+          this.texture(
+            finish,
+            '/assets/tirana-streets/materials/storefront-plastered-wall-nor_gl.webp',
+            3,
+            true
+          );
+        }
+        // Bake a modest lower-edge falloff into the shared unit meshes.
+        // Three multiplies these weights by each instance's material tint.
+        if (shape === 'wall' || shape === 'wood' || shape === 'box') {
+          const p = geometry.getAttribute('position');
+          const rgb = new Uint8Array(p.count * 3);
+          for (let i = 0; i < p.count; i++)
+            rgb.fill(p.getY(i) < 0 ? (shape === 'wall' ? 167 : 206) : 255, i * 3, i * 3 + 3);
+          geometry.setAttribute('color', new T.BufferAttribute(rgb, 3, true));
+          finish.vertexColors = true;
+        }
         material = finish;
       }
       const mesh = new T.InstancedMesh(geometry, material, items.length);
