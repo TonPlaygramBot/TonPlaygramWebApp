@@ -28,7 +28,7 @@ export function reviewBusinesses() {
   return { summary, list };
 }
 
-// Uses ordinary Maps URLs only on deliberate user clicks. Search results
+// Uses ordinary Maps and Trustpilot URLs only on deliberate user clicks. Search results
 // remain in Maps. Results are neither read nor used to train or build assets.
 export function reviewPage({ list, summary }) {
   const rows = JSON.stringify(list).replaceAll('<', '\\u003c');
@@ -44,12 +44,19 @@ a{text-decoration:none;color:#075544}article a:last-child{background:#125649;col
 <p>Arkivi përmban ${list.length} regjistrime, prej të cilave ${summary.candidates} janë kandidate për hyrje në lojë.
 Një biznes mund të ketë disa regjistrime. Emrat, vendndodhjet dhe oraret mund të kenë ndryshuar.</p>
 <p>Hap kërkimin në Google Maps për të kontrolluar emrin dhe degën. Lidhja është një kërkim, pa konfirmim nga Google. Për një vend të ri përdor kërkimin e lirë sipas rrugës ose llojit të aktivitetit.</p>
+<p>Trustpilot mund të tregojë vetëm profilin e kompanisë. Kontrollo adresën para se ta lidhësh me një degë. Kërkimi sipas emrit nuk konfirmon as degën, as fotot e ambientit.</p>
 </header><nav><input type="search" id="q" aria-label="Kërko" placeholder="Emri, rruga, aktiviteti ose ID"><select id="status" aria-label="Gjendja"><option value="">Të gjitha</option></select><a id="search" target="_blank" rel="noopener noreferrer">Kërko në Google Maps</a></nav>
 <section><strong id="stat" aria-live="polite"></strong><div><button id="prev">Mbrapa</button> <button id="next">Më tej</button></div></section>
 <main></main><footer><small>Burimi · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> · ODbL 1.0 dhe përzgjedhjet e projektit. Ambientet janë interpretime 3D. Lista nuk përmban foto apo të dhëna të marra nga Google Maps.</small></footer>
 <script>
 const rows=${rows};
 const labels={entrance:'Hyrje e mundshme',front:'Fasadë për kontroll',poi:'Pikë e hartës për kontroll',sign:'Tabelë për kontroll'};
+// The company pages below were read on 2026-12-29. No branch imagery was confirmed.
+const companies=new Map([
+ ['commercial-frontage/node/6841201390',['Neptun','www.neptun.al']],
+ ['way/1174006990',['One','one.al']],
+ ['node/10629990706',['Tours Albania & Balkans','www.tours-albania.com','Kontakti publik përmend Luigj Gurakuqin. Kontrollo vendndodhjen e degës.']]
+]);
 const byId=id=>document.getElementById(id), q=byId('q'), filter=byId('status'), main=document.querySelector('main');
 for(const [key,val] of Object.entries(labels))filter.add(new Option(val,key));
 const fold=v=>v.toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'');
@@ -68,7 +75,11 @@ function show(){
   const row=add(main,'article',''), info=add(row,'div','');
   add(info,'b',name||'Pa emër');add(info,'div',[street,trade].filter(Boolean).join(' · '));
   add(info,'small',[labels[group],hours?'orar në lojë':'',id].filter(Boolean).join(' · '));
+  const company=companies.get(id);
+  if(company?.[0]===name && company[2])add(info,'small',company[2]);
   if(osm)add(row,'a','OSM',osm);
+  if(company?.[0]===name)add(row,'a','Trustpilot · kompani','https://www.trustpilot.com/review/'+company[1]);
+  else if(name)add(row,'a','Kërko në Trustpilot','https://www.trustpilot.com/search?query='+encodeURIComponent(name+' Tirana'));
   if(name||street)add(row,'a','Google Maps',maps([name,street].filter(Boolean).join(', ')));
  }
 }

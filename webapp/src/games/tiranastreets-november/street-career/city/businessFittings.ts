@@ -30,6 +30,16 @@ export const trades: Record<BusinessKind, [string, string]> = {
   office: ['Zyrë', 'Mirë se erdhe! Mund të ulesh në pritje.']
 };
 
+(''); // A trade identifies a service, never the layout of an individual branch.
+export function tradeWelcome(door: BusinessDoor): [string, string] {
+  if (door.trade === 'optician') return ['Optikë', 'Shiko skeletet në stendë. Cila formë të pëlqen?'];
+  if (door.trade === 'travel_agency' || door.trade === 'office_travel_agent')
+    return ['Agjenci udhëtimi', 'Po planifikon një udhëtim? Broshurat i gjen mbi banak.'];
+  if (door.trade === 'mobile_phone' || door.trade === 'telecommunication')
+    return ['Telefoni', 'Mund t’i krahasosh telefonat mbi banak.'];
+  return trades[door.kind];
+}
+
 const ink = 0x263036,
   brass = 0xc59954,
   light = 0xffe0a4,
@@ -40,6 +50,9 @@ const halfPi = Math.PI / 2;
 
 export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
   const { kind } = door;
+  const optics = door.trade === 'optician';
+  const travel = door.trade === 'travel_agency' || door.trade === 'office_travel_agent';
+  const phones = door.trade === 'mobile_phone' || door.trade === 'telecommunication';
   const bakery = door.id === 'user-byrektore-unit2';
   const food = ['cafe', 'bar', 'dining', 'bakery', 'gelato'].includes(kind);
   const display = ['bakery', 'deli', 'gelato'].includes(kind);
@@ -97,7 +110,7 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
   box(0x815538, 0, 1.49, -3.24, 3.08, 2.98, 0.1);
   for (let i = -13; i <= 13; i++) box(0x4d291d, i * 0.11, 1.48, -3.18, 0.014, 2.96, 0.018);
   box(ink, 0, 2.21, -3.12, 2.74, 0.52, 0.1);
-  r.sign(bakery ? 'BYREKTORE' : door.name || trades[kind][0], 0, 2.21, -3.064, 2.68, 0.46, bakery);
+  r.sign(bakery ? 'BYREKTORE' : door.name || tradeWelcome(door)[0], 0, 2.21, -3.064, 2.68, 0.46, bakery);
   lamp(0, 1.94, -3.12, 2.52, 0.042);
   if (bakery) {
     // Louvered wall unit, dark right-hand tiled reveal, terracotta threshold.
@@ -200,6 +213,47 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
       part('ring', ivory, x + 0.06, 1.19, -1.37, 0.054, 0.054, 0.055);
       part('glow', light, x, 1.52, -1.24, 0.072, 0.024, 0.01);
     }
+  } else if (optics) {
+    // Two staggered trays with separate temples, rims and bridges.
+    for (let j = 0; j < 3; j++) {
+      const z = -1.29 - j * 0.17,
+        y = 1.088 + j * 0.107;
+      box(ink, -1.28, (1.045 + y) / 2, z, 1.65, y - 1.045, 0.164);
+      for (let i = 0; i < 6; i++) {
+        const x = -1.945 + i * 0.265,
+          c = i % 2 ? brass : 0x9e7151;
+        box(c, x, y + 0.046, z + 0.054, 0.036, 0.007, 0.008);
+        for (const dir of [-1, 1]) {
+          part('ring', c, x + 0.047 * dir, y + 0.044, z + 0.054, 0.076, 0.062, 0.032);
+          box(c, x + 0.083 * dir, y + 0.035, z, 0.008, 0.01, 0.126, -0.29);
+        }
+      }
+    }
+  } else if (travel) {
+    // A travel desk with a tilted globe and tiered brochure rail.
+    round(ink, -1.77, 1.072, -1.48, 0.264, 0.05);
+    round(brass, -1.77, 1.178, -1.48, 0.035, 0.192);
+    part('fruit', 0x51889d, -1.77, 1.371, -1.48, 0.416, 0.416, 0.416);
+    part('ring', brass, -1.77, 1.371, -1.48, 0.56, 0.56, 0.108, 0, 0.85, 0.31);
+    for (let i = 0; i < 2; i++) {
+      const y = 1.077 + 0.11 * i,
+        z = -1.345 - i * 0.136;
+      box(ink, -0.929, (y + 1.045) / 2, z, 0.795, y - 1.045, 0.127);
+      for (let j = 0; j < 4; j++) {
+        const x = -1.211 + j * 0.188;
+        box(pick(), x, y + 0.141, z, 0.163, 0.28, 0.029, -0.19);
+        box(ivory, x, y + 0.204, z + 0.006, 0.123, 0.026, 0.008, -0.19);
+      }
+    }
+  } else if (phones) {
+    box(ivory, -1.28, 1.082, -1.45, 1.56, 0.069, 0.346);
+    for (let i = 0; i < 5; i++) {
+      const x = -1.85 + i * 0.285;
+      box(ink, x, 1.142, -1.45, 0.121, 0.05, 0.127);
+      box(ink, x, 1.247, -1.45, 0.119, 0.221, 0.024, -0.29);
+      part('glow', pick(), x, 1.247, -1.436, 0.105, 0.197, 0.006, -0.29);
+      box(ink, x, 1.341, -1.463, 0.036, 0.014, 0.009, -0.29);
+    }
   } else if (kind === 'pharmacy') {
     for (const [w, h] of [
       [0.57, 0.18],
@@ -226,6 +280,28 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
             box(ivory, side * 2.035 + j * 0.155, y + 0.135, -2.955, 0.084, 0.081, 0.01);
           }
         }
+    }
+    if (travel || optics) {
+      const frame = travel ? 0x365456 : 0x99b4bd;
+      for (const dz of [-0.38, 0.82, 2.02]) {
+        box(ink, side * 2.654, 1.932, dz, 0.076, 1.1, 0.918);
+        box(frame, side * 2.602, 1.932, dz, 0.038, 0.998, 0.828);
+        if (optics) {
+          for (const dy of [-0.284, 0, 0.284]) lamp(side * 2.574, 1.93 + dy, dz, 0.024, 0.742);
+        } else {
+          part('fruit', light, side * 2.566, 2.155, dz - 0.112, 0.021, 0.227, 0.227);
+          for (let i = 0; i < 4; i++)
+            box(
+              pick(),
+              side * (2.56 - i * 0.012),
+              1.674,
+              dz - 0.247 + i * 0.161,
+              0.01,
+              0.166 + r.random() * 0.323,
+              0.169
+            );
+        }
+      }
     }
     if (food || service || kind === 'barber') {
       for (const z of [0, 1.715]) {

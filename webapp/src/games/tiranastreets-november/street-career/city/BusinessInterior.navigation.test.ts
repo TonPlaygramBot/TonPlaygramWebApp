@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import * as T from 'three';
 import { BusinessInterior } from './BusinessInterior';
-import { trades } from './businessFittings';
+import { trades, tradeWelcome } from './businessFittings';
 import type { BusinessDoor, BusinessKind } from '../../../tirana-street-life/businessDoor.mjs';
 
 const door = (kind: BusinessKind): BusinessDoor => ({
@@ -111,4 +111,39 @@ it('skips unchanged draws and cleans up instance buffers and late texture respon
   expect(a).toHaveBeenCalledTimes(1);
   expect(b).toHaveBeenCalledTimes(1);
   expect(release).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  ['clinic', 'optician', 'Optikë'],
+  ['office', 'travel_agency', 'Agjenci udhëtimi'],
+  ['office', 'office_travel_agent', 'Agjenci udhëtimi'],
+  ['tech', 'mobile_phone', 'Telefoni'],
+  ['tech', 'telecommunication', 'Telefoni']
+] as const)('fits extra counter details for %s / %s on the same footprint', (kind, trade, title) => {
+  const site = { ...door(kind), trade };
+  expect(tradeWelcome(site)[0]).toBe(title);
+  function stats(s: BusinessDoor) {
+    const room = new BusinessInterior(s, 0.5, () => undefined, vi.fn());
+    let boxes = 0,
+      tris = 0,
+      calls = 0;
+    room.scene.traverse((o) => {
+      if (o instanceof T.InstancedMesh) {
+        if (o.name === 'shop-box') boxes = o.count;
+        tris += (o.count * o.geometry.index!.count) / 3;
+        calls++;
+      }
+    });
+    room.walk(0, 1);
+    for (let j = 0; j < 45; j++) room.draw(renderer, 0.08, true);
+    const z = room.camera.position.z;
+    room.dispose();
+    return { boxes, tris, calls, z };
+  }
+  const a = stats(door(kind)),
+    b = stats(site);
+  expect(b.boxes).toBeGreaterThan(a.boxes);
+  expect(b.tris).toBeLessThan(28000);
+  expect(b.calls).toBeLessThanOrEqual(10);
+  expect(b.z).toBe(a.z);
 });

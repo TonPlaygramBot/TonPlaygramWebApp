@@ -3,7 +3,7 @@ import { ArrowLeft, Move, MessageCircle, Navigation } from 'lucide-react';
 import type { BusinessDoor } from '../../../tirana-street-life/businessDoor.mjs';
 import type { StreetCareerRuntime } from '../StreetCareerRuntime';
 import { BusinessInterior } from './BusinessInterior';
-import { trades } from './businessFittings';
+import { tradeWelcome } from './businessFittings';
 import { CITY_VENUES } from './venues.mjs';
 import './businessVisit.css';
 
@@ -19,7 +19,7 @@ export default function BusinessVisit({ door, game, onClose }: Props) {
   const [near, setNear] = useState(false);
   const [talk, setTalk] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [title, greeting] = trades[door.kind];
+  const [title, greeting] = tradeWelcome(door);
   // A local recommendation can use the existing street GPS. Never replace
   // a live destination or start a game or purchase on the player's behalf.
   const venue = useMemo(() => {
