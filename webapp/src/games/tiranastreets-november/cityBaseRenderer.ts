@@ -5,6 +5,7 @@ import {BLLOKU_FRONTAGE_PALETTE,installBllokuFrontage,markBllokuFrontage} from '
 import {bllokuCubeCladding} from './bllokuCubeCladding';
 import {upperWindowCentres} from '../tirana-city-source/centralStoreys.mjs';
 import {weatherPaint} from '../tirana-street-detail/StreetDetailLayer';
+import {trimBankDash} from '../tirana-street-detail/KavajeBankCrossing';
 import {coversCrossing} from '../tirana-street-detail/sharedRoadDetails.mjs';
 import {roadDashGeometry, type RoadDash} from '../tirana-street-detail/roadDashGeometry';
 import {CityRelief} from '../tirana-east/CityRelief';
@@ -192,7 +193,7 @@ export class CityRenderer {
     this.centralReliefQuality.careerDetail=careerDetail;
     this.urbanRoads=new UrbanRoadCells(true,true,squarePathContact(WORLD),careerDetail);
     this.root = root;
-    this.referenceFacades = new ReferenceFacades(undefined,undefined,{careerDetail,civicWeather:this.streetGlassWeather,financeFinish:true,etcCurtainFinish:true,etcDowntownGlassFinish:true,operaPorticoFinish:true,mondialLighting:true,internationalHotel:true,commercialGlassFinish:true});
+    this.referenceFacades = new ReferenceFacades(undefined,undefined,{careerDetail,bankPortico:careerDetail,civicWeather:this.streetGlassWeather,financeFinish:true,etcCurtainFinish:true,etcDowntownGlassFinish:true,operaPorticoFinish:true,mondialLighting:true,internationalHotel:true,commercialGlassFinish:true});
     this.renderer = createWebGLRenderer();
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -338,6 +339,7 @@ export class CityRenderer {
             const n = Math.min(d + 3, len),
               a = r.a.map((v, i) => v + ((r.b[i] - v) * d) / len),
               b = r.a.map((v, i) => v + ((r.b[i] - v) * n) / len);
+            if (this.careerDetail && d === 1 && !r.bridge) trimBankDash(r,a,b);
             if (r.bridge || !coversCrossing(a,b,.13,.2)) markings.push({a,b,bridge:!!r.bridge});
           }
       }
