@@ -1,0 +1,195 @@
+import { oval, type Point, type Surface } from './portrait'
+import topology from './topology'
+const {base,faces}=topology
+
+export type SideView = {image: HTMLCanvasElement, points: Point[], yaw: number}
+type P = {x: number, y: number, z: number}
+const clamp = (x:number, lo:number, hi:number) => Math.max(lo, Math.min(x,hi))
+function smooth(lo:number, hi:number, x:number) {
+ const v = clamp((x-lo)/(hi-lo),0,1)
+ return v*v*(3-2*v)
+}
+const area = (a:P,b:P,c:P) => (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x)
+const dist = (a:P,b:P) => Math.hypot(a.x-b.x,a.y-b.y)
+const border = new Set(oval)
+const mix = (a:number,b:number,f:number) => a+(b-a)*f
+
+// Scale-invariant geometric support on the visible side. Keep the original
+// eyes, brows and lips, which can move between shots even with the same pose.
+function mask(i:number, sign:number){
+ const [x,y] = base[i], flank = -x*sign
+ if (border.has(i)) return 0
+ const eye = 1-smooth(1.7,2.7,Math.hypot((flank-3.4)*.82, (y-3.18)*1.35))
+ const mouth = 1-smooth(2.8,4.25,Math.hypot(flank, (y+4.35)*1.55))
+ return smooth(1.55,5.8,flank)*(1-eye)*(1-mouth)
+}
+
+// A coarse visibility pass rejects surface fragments hidden behind the nose
+// or another part of the face. Smaller landmark z is nearer the camera.
+function visibility(pts:P[],w:number,h:number,faceHeight:number) {
+ const k = Math.min(1,320/Math.max(w,h)), W=Math.ceil(k*w), H=Math.ceil(k*h)
+ const z = new Float32Array(W*H).fill(Infinity)
+ const scaled = pts.map(p=>({x:p.x*k,y:p.y*k,z:p.z}))
+ for(let i=0;i<faces.length;i+=3){
+  const a=scaled[faces[i]], b=scaled[faces[i+1]], c=scaled[faces[i+2]], d=area(a,b,c)
+  if(d>=-.01)continue
+  const x0=Math.max(0,Math.ceil(Math.min(a.x,b.x,c.x))), x1=Math.min(W-1,Math.max(a.x,b.x,c.x))
+  const y0=Math.max(0,Math.ceil(Math.min(a.y,b.y,c.y))), y1=Math.min(H-1,Math.max(a.y,b.y,c.y))
+  for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
+   const u=((x-a.x)*(c.y-a.y)-(y-a.y)*(c.x-a.x))/d
+   const v=((y-a.y)*(b.x-a.x)-(x-a.x)*(b.y-a.y))/d
+   if(u<0 || v<0 || u+v>1)continue
+   const j=y*W+x
+   z[j]=Math.min(z[j],a.z+u*(b.z-a.z)+v*(c.z-a.z))
+  }
+ }
+ return (x:number,y:number,depth:number)=>{
+  const nearest=z[Math.min(H-1,Math.round(y*k))*W+Math.min(W-1,Math.round(x*k))]
+  return 1-smooth(.015,.04,(depth-nearest)/faceHeight)
+ }
+}
+
+function crop(view:SideView) {
+ const {image,points}=view
+ const raw=points.slice(0,468).map(p=>({x:p.x*image.width-.5,y:p.y*image.height-.5,z:p.z*image.width}))
+ const xs=raw.map(p=>p.x),ys=raw.map(p=>p.y)
+ const x=Math.max(0,Math.floor(Math.min(...xs))-1),y=Math.max(0,Math.floor(Math.min(...ys))-1)
+ const w=Math.min(image.width,Math.ceil(Math.max(...xs))+2)-x
+ const h=Math.min(image.height,Math.ceil(Math.max(...ys))+2)-y
+ if(w<3||h<3)return null
+ return {
+  points:raw.map(p=>({x:p.x-x,y:p.y-y,z:p.z})),w,h,
+  pixels:image.getContext('2d',{willReadFrequently:true})!.getImageData(x,y,w,h).data,
+ }
+}
+
+// Estimate a smoothly varying correction field from corresponding skin
+// patches. Restrict it to low frequencies so pores and stubble survive.
+function balance(dst:P[], src:P[], target:Uint8ClampedArray, pixels:Uint8ClampedArray,
+                 size:number,w:number,h:number,sign:number) {
+ const samples:{x:number,y:number,delta:number[]}[]=[]
+ function neighborhood(img:Uint8ClampedArray,p:P,W:number,H:number,max:number){
+  const rgb=[0,0,0], step=Math.max(1,Math.round(max*.005))
+  for(let j=-2;j<=2;j++)for(let k=-2;k<=2;k++){
+   const i=(clamp(Math.round(p.y)+j*step,0,H-1)*W+clamp(Math.round(p.x)+k*step,0,W-1))*4
+   for(let c=0;c<3;c++)rgb[c]+=img[i+c]/25
+  }
+  return rgb
+ }
+ for(let i=0;i<468;i++){
+  if(mask(i,sign)<.22)continue
+  const a=neighborhood(target,dst[i],size,size,size), b=neighborhood(pixels,src[i],w,h,h)
+  const delta=a.map((v,c)=>v-b[c])
+  if(delta.every(v=>Math.abs(v)<95))samples.push({x:dst[i].x,y:dst[i].y,delta})
+ }
+ const radius2=(size*.128)**2
+ return dst.map(p=>{
+  let sum=.002
+  const rgb=[0,0,0]
+  for(const q of samples){
+   const f=Math.exp(-((p.x-q.x)**2+(p.y-q.y)**2)/radius2)
+   sum+=f
+   for(let c=0;c<3;c++)rgb[c]+=f*q.delta[c]
+  }
+  return rgb.map(v=>clamp(.88*v/sum,-49,49))
+ })
+}
+
+function project(view:SideView, dst:P[], size:number, target:Uint8ClampedArray, detail:number) {
+ const side=crop(view)
+ if(!side)return 0
+ const {points:src,w,h,pixels}=side
+ const faceHeight=dist(src[152],src[10]), scale=faceHeight/dist(dst[152],dst[10])
+ const sign=Math.sign(view.yaw), visible=visibility(src,w,h,faceHeight)
+ const offset=balance(dst,src,target,pixels,size,w,h,sign)
+ const weights=src.map((_,i)=>mask(i,sign))
+ const quality=(.56+.44*smooth(.3,1,faceHeight/detail))*(.62+.38*smooth(10,32,Math.abs(view.yaw)))
+ let contributed=0
+ for(let i=0;i<faces.length;i+=3) {
+  const a=faces[i],b=faces[i+1],c=faces[i+2]
+  if(weights[a]+weights[b]+weights[c]===0)continue
+  const A=dst[a],B=dst[b],C=dst[c],d=area(A,B,C)
+  const U=src[a],V=src[b],W=src[c],sd=area(U,V,W)
+  if(d>=-.25||sd>=-.25)continue
+  // Reject folded or highly stretched triangles using the singular-value
+  // ratio of the source UV Jacobian and normalized projected area.
+  const j00=(V.x-U.x)*(C.y-A.y)-(W.x-U.x)*(B.y-A.y)
+  const j01=(W.x-U.x)*(B.x-A.x)-(V.x-U.x)*(C.x-A.x)
+  const j10=(V.y-U.y)*(C.y-A.y)-(W.y-U.y)*(B.y-A.y)
+  const j11=(W.y-U.y)*(B.x-A.x)-(V.y-U.y)*(C.x-A.x)
+  const condition=2*d*sd/(j00*j00+j01*j01+j10*j10+j11*j11)
+  const expansion=sd/(d*scale*scale)
+  const confidence=quality*smooth(.075,.34,condition)*smooth(.16,.68,expansion)*(1-smooth(8,23,expansion))
+  if(!(confidence>.001))continue
+  const l=Math.max(0,Math.ceil(Math.min(A.x,B.x,C.x))),r=Math.min(size-1,Math.max(A.x,B.x,C.x))
+  const t=Math.max(0,Math.ceil(Math.min(A.y,B.y,C.y))),bottom=Math.min(size-1,Math.max(A.y,B.y,C.y))
+  for(let y=t;y<=bottom;y++)for(let x=l;x<=r;x++){
+   const u=((x-A.x)*(C.y-A.y)-(y-A.y)*(C.x-A.x))/d
+   const v=((y-A.y)*(B.x-A.x)-(x-A.x)*(B.y-A.y))/d, f=1-u-v
+   if(u<0||v<0||f<0)continue
+   const sx=U.x*f+V.x*u+W.x*v,sy=U.y*f+V.y*u+W.y*v
+   if(sx<0||sy<0||sx>=w-1||sy>=h-1)continue
+   const alpha=(weights[a]*f+weights[b]*u+weights[c]*v)*confidence*.9*visible(sx,sy,U.z*f+V.z*u+W.z*v)
+   if(alpha<.001)continue
+   const xx=Math.floor(sx),yy=Math.floor(sy),tx=sx-xx,ty=sy-yy,k=(yy*w+xx)*4,j=(y*size+x)*4
+   if(pixels[k+3]<230)continue
+   const line=w*4
+   let red=0,green=0,blue=0
+   for(let ch=0;ch<3;ch++){
+    const id=k+ch
+    const sample=mix(mix(pixels[id],pixels[id+4],tx),mix(pixels[id+line],pixels[id+line+4],tx),ty)
+    const delta=sample+offset[a][ch]*f+offset[b][ch]*u+offset[c][ch]*v-target[j+ch]
+    if(ch===0)red=delta
+    else if(ch===1)green=delta
+    else blue=delta
+   }
+   // De-emphasize severe local mismatches such as a strand of hair.
+   const weight=alpha*(1-.92*smooth(76*76,148*148,(red*red+green*green+blue*blue)/3))
+   target[j]+=red*weight;target[j+1]+=green*weight;target[j+2]+=blue*weight
+   contributed+=weight
+  }
+ }
+ return contributed
+}
+
+/** Map lateral photographs into the front atlas in place. Return effective
+ * overlay fractions by nose direction on screen, normalized over the face. */
+export function blendViews(surface:Surface,front:Point[],sides:SideView[]){
+ const contribution={left:0,right:0}
+ if(!sides.length||front.length<468)return contribution
+ const canvas=surface.face.image as HTMLCanvasElement,size=canvas.width
+ const ctx=canvas.getContext('2d',{willReadFrequently:true})!
+ const img=ctx.getImageData(0,0,size,size)
+ const dst=front.slice(0,468).map((p,i)=>({x:surface.uv[2*i]*size-.5,y:(1-surface.uv[2*i+1])*size-.5,z:p.z}))
+ const coverage=Math.abs(oval.reduce((acc,i,k)=>{
+  const a=dst[i],b=dst[oval[(k+1)%oval.length]]
+  return acc+a.x*b.y-b.x*a.y
+ },0))*.5
+ if(coverage<1)return contribution
+ for(const view of sides) {
+  if(view.points.length<468 || !Number.isFinite(view.yaw)||!view.yaw)continue
+  const key=view.yaw<0?'left':'right'
+  if(contribution[key])continue
+  contribution[key]=project(view,dst,size,img.data,surface.detail)/coverage
+ }
+ if(!contribution.left&&!contribution.right)return contribution
+ // Match the scalp junction to the newly blended cheek tones without
+ // sampling outside the fitted oval or retaining the original photos.
+ for(let k=0;k<oval.length;k++){
+  const i=oval[k], n=Math.min(k,oval.length-k)
+  if(n<4||n>15)continue
+  if(!(k>18?contribution.right:contribution.left))continue
+  const a=dst[i],b=dst[1]
+  const x=Math.round(mix(a.x,b.x,.101)),y=Math.round(mix(a.y,b.y,.101)),step=Math.max(1,Math.round(size*.004))
+  for(let ch=0;ch<3;ch++) {
+   let mean=0
+   for(let j=-2;j<=2;j++)for(let t=-2;t<=2;t++){
+    mean+=img.data[((y+j*step)*size+x+t*step)*4+ch]/25
+   }
+   surface.rim[k][ch]=mix(surface.rim[k][ch],mean,.17)
+  }
+ }
+ ctx.putImageData(img,0,0)
+ surface.face.needsUpdate=true
+ return contribution
+}

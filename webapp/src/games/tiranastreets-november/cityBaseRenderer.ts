@@ -37,7 +37,7 @@ import {prepareModelWheels,prepareLegacyWheels,collectRollingWheels,rollWheels,t
 import {prepareVehicleMaterials} from './vehicleMaterials';
 import {CAREER_TURI,loadCareerAppearanceWithin} from './street-career/careerAppearanceGate.mjs';
 import {ORIGINAL_TURI_URL,selectedPlayerUrl} from './playerCatalog.mjs';
-import {prepareTuriWardrobe,selectedTuriOutfit} from './turiWardrobe.mjs';
+import {prepareTuriWardrobe,normalizeTuriOutfit,selectedTuriOutfit} from './turiWardrobe.mjs';
 import {HumanModelLoader} from './HumanModelLoader';
 import {loadPlayerModelBytes,discardPlayerModelBytes} from './playerModelBytes.mjs';
 import {prepareHumanMaterials} from './street-career/humanMaterials.mjs';
@@ -101,6 +101,7 @@ const tmp = new THREE.Object3D();
 const smoothAngle = (a: number, b: number, t: number) =>
   a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
 export type Actor = {
+  personalAvatarMount?: import('../shared/avatarScanner/gameAdapter').AvatarMount;
   group: THREE.Group;
   mixer?: THREE.AnimationMixer;
   idle?: THREE.AnimationAction;
@@ -822,7 +823,7 @@ export class CityRenderer {
     this.collectionFleet.update([...state.cars,...state.traffic],viewer,0);
   }
   protected initialCityVisualsReady():Promise<unknown>|undefined{return undefined;}
-  async load(onProgress?: (message: string) => void, careerAppearance = false) {
+  async load(onProgress?: (message: string) => void, careerAppearance = false, personalOutfit?: string) {
     if(this.disposed)return;
     const playerAbort = new AbortController();this.playerAbort = playerAbort;
     const loader = new CityAssetLoader(playerAbort.signal);loader.configure(this.renderer);
@@ -936,7 +937,7 @@ export class CityRenderer {
               ? prepareTiranaPortrait(wrapper, {maxAnisotropy, high: this.quality === 'high'})
               : prepareHumanMaterials(wrapper, {maxAnisotropy}));
           }
-          if(name==='local-player')prepareTuriWardrobe(wrapper,selectedTuriOutfit());
+          if(name==='local-player')prepareTuriWardrobe(wrapper,personalOutfit?normalizeTuriOutfit(personalOutfit):selectedTuriOutfit());
           this.models.set(name, wrapper);
           if (name === "character") this.animations = gltf.animations;
           if(name==='local-player')this.playerAnimations=gltf.animations;
@@ -1029,6 +1030,7 @@ export class CityRenderer {
     if (existing && existing.model === model && (existing.group.children.length || !this.models.has(model))) return existing;
     if (existing) {
       existing.civilianAppearance?.dispose();
+      existing.personalAvatarMount?.detach();
       existing.mixer?.stopAllAction();
       existing.mixer?.uncacheRoot(existing.group);
       const skeletons = new Set<THREE.Skeleton>();
@@ -1386,6 +1388,7 @@ export class CityRenderer {
         a.group.visible = false;
         if (this.clock - (a.group.userData.lastSeen || 0) > 5) {
           a.civilianAppearance?.dispose();
+          a.personalAvatarMount?.detach();
           a.mixer?.stopAllAction();
           a.mixer?.uncacheRoot(a.group);
           a.group.removeFromParent();
@@ -1619,7 +1622,7 @@ export class CityRenderer {
     this.driverInterior.dispose();this.urbanRoads.dispose();
     this.atmosphere.dispose();this.landscape.dispose();this.surfaceMaterials.dispose();
     this.observer.disconnect();
-    for (const a of this.actors.values()){a.civilianAppearance?.dispose();a.mixer?.stopAllAction();}
+    for (const a of this.actors.values()){a.personalAvatarMount?.detach();a.civilianAppearance?.dispose();a.mixer?.stopAllAction();}
     this.civilianRegistrations.clear();
     this.humanMaterialReleases.forEach(release=>release(this.scene));this.humanMaterialReleases.length=0;
     // Instanced GPU buffers are separate from the shared GLB geometry/materials.
