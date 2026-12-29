@@ -105,7 +105,7 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0, f
       tension: scale(tension + (random() - .5) * 18), resolve: 70 + random() * 30,
       state: /** @type {CrowdState} */ ('idle'), stateTime: 0,
       ...volunteerState(), ...regroupState(), ...rescueState(), passing:passingState(),
-      frontRow: /** @type {number | undefined} */ (undefined), part: '',
+      frontRow: /** @type {number | undefined} */ (undefined), part: '', pole:0,
       scattered:false, returning:false, scatter:0, pauseStep:0, returnDelay:0,
       shield: 0, wet: 0, distress: 0, balance: 100, touching: false,
       danger: 10, neighbours: 0, cooldown: 0, impact: 0, slipping: false,
@@ -207,8 +207,9 @@ function decide(a, frame, distance2, dt, free) {
   const called = distance2 < 4.8 ** 2 && action && !police;
   const sway = Math.sin(time * .7 + a.phase);
   const retreating = a.lightStep && a.lightStep.end > time;
+  const onDuty=a.unit==='fnsh' && frame.blockers?.session?.config?.career && !a.fallingBack;
   a.dispersing = a.retreating || a.relocating || retreating || !!a.duel?.withdraw || a.held || a.starBreak > 0 ||
-    (a.scattered ? a.scatter>.1 : event === 'disperse') || a.resolve < 24 || a.stamina < (a.dispersing ? 36 : 12);
+    (a.scattered ? a.scatter>.1 : event === 'disperse' && !onDuty) || a.resolve < 24 || a.stamina < (a.dispersing ? 36 : 12);
   // Pressure travels across neighbouring slots. Only a small part of the
   // front of each crowd steps forward at once. The rest leave a gap, even
   // after the first arcade turn and while the shared destination moves.
@@ -295,6 +296,14 @@ function decide(a, frame, distance2, dt, free) {
     }
   }
   a.attendingBay=!!attended;
+  // The leading side fills the space vacated by the retreating rank.
+  // Keep lateral posts and all normal path and contact constraints.
+  const advance=frame.blockers?.session?.crowd.line?.advance;
+  if (advance===a.side && !a.dispersing && !a.helper && !a.held && !a.paired && !a.injury &&
+      !a.eyeSting && !a.relocating && !a.fallingBack && !a.joining && !a.attendingBay) {
+    if (police && a.unit==='fnsh') a.goal.z=clamp(focus.z+3.5-a.postDepth,-69.7,2.8);
+    if (!police) a.goal.z=clamp(focus.z-4.5+a.depth,-69.7,2.8);
+  }
   // Steer away from the vehicle envelope before contact. A returning
   // tanker gives walkers time to clear its parking space during the last
   // part of the refill, without reactivating the collider prematurely.
@@ -873,7 +882,7 @@ export function stepCrowd(crowd, frame, dt) {
     a.touching = a.startled = false;
     // The passage runs outside the street grid. Neither project a person
     // back onto the kerb nor insert an out-of-range cell into the row above.
-    if (a.mounted || a.inTransit || a.boarding || a.rescue) {
+    if (a.mounted || a.inTransit || a.boarding || a.rescue || a.pole) {
       a.cell=next[a.id]=-1;
       a.playerTouch=false;
       a.neighbours=a.impact=0;
@@ -916,7 +925,7 @@ export function stepCrowd(crowd, frame, dt) {
     heads[a.cell] = a.id;
   }
   for (const a of agents) {
-    if (a.mounted || a.inTransit || a.boarding || a.rescue) {
+    if (a.mounted || a.inTransit || a.boarding || a.rescue || a.pole) {
       if (a.motion) stepOfficerMotion(a,frame.blockers?.contact,dt,frame.player);
       metrics.tension+=a.tension;
       metrics.meanMorale+=a.morale;

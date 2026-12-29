@@ -11,10 +11,12 @@ export const responseRange = 5.8;
 const square = (a,b) => (a.x-b.x)**2+(a.z-b.z)**2;
 const watching = s => {
   const u=s.session, v=s.duel.player;
+  const line=u?.config?.career && !u.crowd.line?.recallPatrols &&
+    u.crowd.agents[s.contact.ownerId>=0 ? s.contact.ownerId : s.contact.approachId]?.unit==='fnsh';
   return u?.mode==='free' && !s.tour?.walking && !s.outcome && !s.contact.respite &&
-    !s.contact.alertRest && !u.dash && !v.dash && !v.fall && !v.stun && v.health>0 &&
-    !(s.slip.age>=0 && s.slip.age<1.1) && u.director.event!=='calm' &&
-    u.director.event!=='disperse' && u.camera.kind!=='spectator' && u.camera.kind!=='overview';
+    !s.contact.alertRest && !u.field?.player.rescue && !u.dash && !v.dash && !v.fall && !v.stun && v.health>0 &&
+    !(s.slip.age>=0 && s.slip.age<1.1) && (line || u.director.event!=='calm' &&
+    u.director.event!=='disperse') && u.camera.kind!=='spectator' && u.camera.kind!=='overview';
 };
 
 function ready(s,a) {
@@ -104,17 +106,20 @@ export function observeContact(s,dt) {
 
 function support(s,lead,ux,uz,side) {
   const p=s.player, c=s.contact;
+  const close=s.session.config.career && lead.unit==='fnsh';
   // Aim for a fixed spot off the lead's shoulder. No moving target or
   // second pressure source. Leave the way back out of the gathering clear.
-  const x=p.x+1.6*ux+side*1.8*uz, z=p.z+1.6*uz-side*1.8*ux;
+  const depth=close ? .52 : 1.6, width=close ? 1.14 : 1.8;
+  const x=p.x+depth*ux+side*width*uz, z=p.z+depth*uz-side*width*ux;
   const goal={x,z,y:(p.level??0)+.5};
   let id=-1, best=responseRange**2;
   nearbyActors(s.session.crowd,p,responseRange,a=>{
     const distance=square(a,goal);
-    if (a===lead || distance>=best || distance<.55**2 || square(a,p)<2.3**2 ||
-        ((a.x-p.x)*uz-(a.z-p.z)*ux)*side<=0 || !ready(s,a) ||
+    if (a===lead || distance>=best || c.responders.some(r=>r.id===a.id) ||
+        (close ? a.unit!=='fnsh' : distance<.55**2 || square(a,p)<2.3**2 ||
+         ((a.x-p.x)*uz-(a.z-p.z)*ux)*side<=0 || !facesContact(-a.yaw,a,p)) || !ready(s,a) ||
         a.duel.brain?.challenge || a.duel.brain?.target!=null ||
-        !facesContact(-a.yaw,a,p) || !openContact(s,a,lead) ||
+        !openContact(s,a,lead) ||
         sweep(s,{x:a.x,z:a.z,y:goal.y},goal,.33,null)) return;
     best=distance;
     id=a.id;
@@ -128,7 +133,8 @@ export function stepResponse(s,dt) {
   const c=s.contact, group=c.responders, agents=s.session.crowd.agents;
   const id=c.approachId>=0 ? c.approachId : c.ownerId;
   if (c.observedBy!==id) c.observedBy=-1;
-  if (id<0 || (c.ownerId>=0 && c.phase!=='warn') || !watching(s)) {
+  const close=s.session.config.career && agents[id]?.unit==='fnsh';
+  if (id<0 || (c.ownerId>=0 && c.phase!=='warn' && !close) || !watching(s)) {
     group.length=0;
     return;
   }
@@ -145,8 +151,8 @@ export function stepResponse(s,dt) {
   group[0].z=p.z+.98*uz;
   for (let i=group.length-1;i>0;i--) {
     const slot=group[i], a=agents[slot.id];
-    if (!ready(s,a) || !openContact(s,a,lead) || square(slot,p)<2**2 ||
-        square(a,p)<2**2) group.splice(i,1);
+    if (!ready(s,a) || !openContact(s,a,lead) || !close && (square(slot,p)<2**2 ||
+        square(a,p)<2**2)) group.splice(i,1);
     else slot.delay=Math.max(0,slot.delay-dt);
   }
 }

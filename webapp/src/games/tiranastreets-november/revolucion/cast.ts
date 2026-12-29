@@ -278,6 +278,7 @@ export async function loadCrowd(signal: AbortSignal) {
       const wave = role === 'marcher' && seed % 6 === 0;
       const sign = role === 'marcher' && seed % 6 === 2 ? signs[Math.floor(seed/6) % 2].clone() : null;
       const mast = wave ? pole.clone() : null;
+      let handle: THREE.Mesh | undefined;
       const banner = wave ? new THREE.Mesh(flagCloth(),fabric) : null;
       const wrist = bones.get('righthand')!;
       const rest = wrist.quaternion.clone();
@@ -313,7 +314,7 @@ export async function loadCrowd(signal: AbortSignal) {
 
       let last = -1, lastId = -1, wasCaring = false, wasIdle = false, wasHidden = false;
       function animate(time: number, stride: number, rally: number, cheerAge = -1, risk = 0, hideProp = false, aid = 0, eyes = 0, hurt = 0,
-                       cycle?: number, sprint = 0, person?: {id:number, phase:number}) {
+                       cycle?: number, sprint = 0, person?: {id:number, phase:number, pole?:number}) {
         extra.restore();
         if (!group.visible) return;
         // Keep breathing, arm choice and gesture timing with this person
@@ -322,15 +323,23 @@ export async function loadCrowd(signal: AbortSignal) {
         const offset = person?.phase ?? seed*2.41;
         const stopped = risk > .3;
         const caring = aid > 0 || eyes > 0 || hurt > 0;
+        const assist = person?.pole ?? 0;
+        if (assist && !handle) {
+          handle = pole.clone();
+          handle.name = 'Marcher · wooden handle';
+          handle.scale.y=.73;
+          frame.add(handle);
+        }
+        if (handle) handle.visible=!!assist;
         if (wasCaring !== caring) last=-1;
         wasCaring=caring;
-        if (caring) hideProp = true;
+        if (caring || assist) hideProp = true;
         if (sign) sign.visible = !stopped && !hideProp;
         if (mast) mast.visible = !stopped && !hideProp;
         const cheering = !caring && !stopped && role === 'marcher' && !mast && !sign && cheerAge >= 0 && cheerAge < cheerDuration;
         const wasCheering = !!prop?.visible;
         // Background spectators only need a low-frequency idle update.
-        const resting = !cheering && !wasCheering && !stride && !caring && !stopped && rally < .15;
+        const resting = !assist && !cheering && !wasCheering && !stride && !caring && !stopped && rally < .15;
         if (resting && wasIdle && lastId===id && wasHidden===hideProp && time >= last && time - last < .1) return;
         lastId=id;
         wasHidden=hideProp;
@@ -359,7 +368,11 @@ export async function loadCrowd(signal: AbortSignal) {
         for (const arm of arms) {
           const {side,direction,upper,lower,a,b} = arm;
           let amount = 1;
-          if (eyes && direction > 0) {
+          if (assist && direction>0) {
+            const swing=THREE.MathUtils.smoothstep(assist,.33,1);
+            point.set(.33-.18*swing,1.25+.2*Math.sin(assist*Math.PI),-.24-.33*swing);
+          }
+          else if (eyes && direction > 0) {
             amount = eyes;
             point.set(.07,1.59,-.287);
           }
@@ -412,6 +425,12 @@ export async function loadCrowd(signal: AbortSignal) {
           frame.worldToLocal(wrist.localToWorld(prop.position.set(0,.125,0)));
           prop.rotation.z = -.095 + .035 * Math.sin(cheerAge * Math.PI * 2 + offset);
           prop.scale.setScalar(raise);
+        }
+        if (handle?.visible) {
+          const swing=THREE.MathUtils.smoothstep(assist,.33,1);
+          handle.rotation.set(-.33-1.23*swing,.12*swing,-.19*(1-swing),'YXZ');
+          handle.position.set(0,.47,0).applyQuaternion(handle.quaternion)
+            .add(frame.worldToLocal(wrist.localToWorld(point.set(0,.132,0))));
         }
         if (mast?.visible && banner) {
           mast.rotation.z = .045*cheer;

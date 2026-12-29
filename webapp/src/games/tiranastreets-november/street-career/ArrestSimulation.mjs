@@ -6,7 +6,7 @@ import {exitPoint} from './vehicleCore.mjs';
 import {cancelActions,MOTOR} from './playerCore.mjs';
 import {steerNPC} from '../shared/npcNavigation.mjs';
 import {nearestAvailableUnit} from '../shared/policeDispatch.mjs';
-import {trafficLanePoints,vehicleSeparation,trafficDecision} from '../shared/trafficSimulation.mjs';
+import {citySpatialGrids,trafficLanePoints,vehicleSeparation,trafficDecision} from '../shared/trafficSimulation.mjs';
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 const station=WORLD.buildings.find(b=>String(b.id)==='361451879');
 const centre=station?{x:station.p.reduce((n,p)=>n+p[0],0)/station.p.length,z:station.p.reduce((n,p)=>n+p[1],0)/station.p.length}:{x:-320,z:365};
@@ -27,7 +27,7 @@ export function gamePrecinctFor(p){
   return safe?{x:safe.x,z:safe.z,name:'Rajoni i policisë',buildingId:POLICE_STATION.buildingId}:POLICE_STATION;
 }
 const CUSTODY_LIMIT=24, RESIST_LIMIT=4;
-const notices={pursuit:'Policia po të ndjek · Ndalo!',spray:'Spërkatje me piper',down:'Arrestuar · Qëndro ulur',backup:'Përforcimet po vijnë',escort:'Drejt furgonit të policisë',transport:'Po të çojnë në rajon'};
+const notices={pursuit:'Policia po të ndjek · Ndalo!',spray:'Spërkatje me piper',down:'Po të vendosin prangat',backup:'Përforcimet po vijnë',escort:'Drejt mjetit të policisë',transport:'Po të çojnë në rajon'};
 /** Fictional non-lethal custody sequence, owned by the fixed simulation clock. */
 export class ArrestSimulation {
   constructor(sim){this.sim=sim;this.van=null;this.path=[];this.pathIndex=0;this.escort=null;}
@@ -35,6 +35,15 @@ export class ArrestSimulation {
   get resisting(){return this.current?.phase==='spray';}
   get locked(){return !!this.current&&!['pursuit','spray'].includes(this.current.phase);}
   get movementLocked(){return this.locked;}
+  protectInCrowd(supported){
+    const sim=this.sim,p=sim.player;
+    if(!supported || !sim.streetKitOnly || this.locked || p.carId || p.aircraftId ||
+       p.health<=0 || !sim.body.grounded || (!p.wanted&&!this.current))return;
+    // Only the outside pursuit disengages. The district still controls its own arrests.
+    if(this.current)this.release('Turma të ndihmoi të largohesh');
+    p.wanted=0;
+    sim.hooks.life.pursuit?.withdraw(p);
+  }
   provoke(officer,kind){
     if(!['police','soldier','military'].includes(officer.kind)||officer.health<=0||this.current)return false;
     const p=this.sim.player;
@@ -63,6 +72,8 @@ export class ArrestSimulation {
     if(phase==='spray')sim.body.sprint=sprint;
     else {p.input=emptyInput();c.destination=gamePrecinctFor(p);c.committedAt=sim.state.elapsed;}
     this.phase(phase);
+    // Travel runs concurrently with handcuffing, never during the resistance window.
+    if(phase==='down'&&sim.streetKitOnly&&!this.van)this.dispatch();
   }
   resistHit(target){
     if(!this.resisting||target?.id!==this.current.officerId)return false;
@@ -108,32 +119,52 @@ export class ArrestSimulation {
   }
   dispatch(){
     const sim=this.sim,p=sim.player;
-    const chosen=nearestAvailableUnit(sim.state.units.filter(u=>u.custodyCapable),p,{nearestNode,route},0);
+    if(this.van)return true;
+    const staffed=new Set();
+    if(sim.streetKitOnly)for(const n of sim.state.npcs)
+      if(n.unit && n.health>0 && !n.deployed && !n.custody)staffed.add(n.unit);
+    const fleet=sim.state.units.filter(u=>sim.streetKitOnly ?
+      (u.custodyCapable || u.forceVehicle==='shqiponja_compact'||u.forceVehicle==='police_van') &&
+      staffed.has(u.id) && !u.custody && !u.target && !u.regroup : u.custodyCapable);
+    // Only a marked car or van can transport a passenger. Use existing crews.
+    const chosen=nearestAvailableUnit(fleet,p,{nearestNode,route,custody:sim.streetKitOnly},0);
     if(!chosen)return false;
     this.van=chosen.unit;
     Object.assign(this.van,{driver:'custody',duty:'custody',target:null,responding:true,custody:true});
-    for(const n of sim.state.npcs.filter(n=>n.unit===this.van.id))n.custody=true;
+    this.crew=sim.state.npcs.filter(n=>n.unit===this.van.id&&n.health>0);
+    for(const n of this.crew)n.custody=true;
     this.path=trafficLanePoints(chosen.route);this.pathIndex=0;
     while(this.path[this.pathIndex]&&distance(this.van,this.path[this.pathIndex])<3)this.pathIndex++;
-    this.arrivalLimit=Math.min(180,Math.max(45,chosen.cost/5+30));return true;
+    this.arrivalLimit=sim.streetKitOnly?10:16;return true;
   }
 
   drive(dt){
-    const van=this.van,goal=this.path[this.pathIndex];if(!van||!goal){if(van)van.speed=0;return true;}
+    const van=this.van,goal=this.path[this.pathIndex];
+    if(!van)return false;
+    if(!goal){
+      van.speed=van.vx=van.vz=0;
+      return !this.sim.streetKitOnly || this.current?.phase==='transport' ||
+        (distance(van,this.sim.player)<12 && this.sim.hooks.life.clear(van,this.sim.player,[],van.id));
+    }
+    if(this.sim.streetKitOnly && this.current?.phase!=='transport' &&
+        distance(van,this.sim.player)<6 && this.sim.hooks.life.clear(van,this.sim.player,[],van.id)){
+      van.speed=van.vx=van.vz=0;return true;
+    }
     const d=distance(van,goal),dx=goal.x-van.x,dz=goal.z-van.z;
-    van.heading=Math.atan2(-dx,-dz);van.cruise=9;
-    const decision=trafficDecision(van,this.sim.cars().filter(c=>distance(c,van)<45),this.sim.state.npcs.filter(n=>!n.custody&&distance(n,van)<25),this.sim.state.elapsed);
-    van.speed=Math.max(0,(van.speed||0)+Math.max(-6*dt,Math.min(2.4*dt,decision.target-(van.speed||0))));
+    van.heading=Math.atan2(-dx,-dz);van.cruise=this.sim.streetKitOnly?13:9;
+    const grid=citySpatialGrids(this.sim.state),cars=grid.vehicles.near(van.x,van.z,45);
+    const decision=trafficDecision(van,cars,grid.people.near(van.x,van.z,25).filter(n=>!n.custody),this.sim.state.elapsed);
+    van.speed=Math.max(0,(van.speed||0)+Math.max(-6*dt,Math.min((this.sim.streetKitOnly?3.8:2.4)*dt,decision.target-(van.speed||0))));
     const travel=Math.min(d,van.speed*dt,Math.max(0,decision.gap));
     // Respect traffic ahead instead of driving the backup van through a stopped car.
     const proposed={...van,heading:Math.atan2(-dx,-dz),x:van.x+(d?dx/d*travel:0),z:van.z+(d?dz/d*travel:0)};
-    const blocked=this.sim.cars().some(c=>c!==van&&distance(c,van)<18&&vehicleSeparation(proposed,c));
+    const blocked=cars.some(c=>c!==van&&distance(c,van)<18&&vehicleSeparation(proposed,c));
     if(blocked){van.speed=0;return false;}
     van.heading=Math.atan2(-dx,-dz);van.speed=travel/Math.max(dt,.001);
     if(d){van.vx=dx/d*van.speed;van.vz=dz/d*van.speed;van.x+=dx/d*travel;van.z+=dz/d*travel;}
-    for(const n of this.sim.state.npcs.filter(n=>n.custody&&n.unit===van.id&&!n.deployed))Object.assign(n,{x:van.x,z:van.z,heading:van.heading,speed:van.speed,motion:'drive'});
+    for(const n of this.crew)if(!n.deployed&&n.health>0)Object.assign(n,{x:van.x,z:van.z,heading:van.heading,speed:van.speed,motion:'drive'});
     if(d<=travel+.05)this.pathIndex++;
-    return this.pathIndex>=this.path.length;
+    return this.pathIndex>=this.path.length && (!this.sim.streetKitOnly || this.current?.phase==='transport');
   }
   backupOfficers(){
     if(!this.van)return;
@@ -155,7 +186,7 @@ export class ArrestSimulation {
     delete p.arrest;sim.body.interaction='free';sim.body.notice=message;sim.body.eye=MOTOR.eye;
     if(this.van)Object.assign(this.van,{driver:'npc',duty:'returning',target:null,responding:false,custody:false,regroup:true,path:[],pathIndex:0,nextRoute:0});
     for(const n of sim.state.npcs)if(n.custody)n.custody=false;
-    this.van=null;this.escort=null;
+    this.van=null;this.crew=[];this.escort=null;this.boarding=null;
   }
   step(dt){
     const sim=this.sim,p=sim.player,c=this.current;if(!c)return;
@@ -163,7 +194,7 @@ export class ArrestSimulation {
     if(p.health<=0||p.failed){this.release('');return;}
     // Visual travel is best effort. Committed custody cannot trap controls
     // forever behind a stalled van, missing route, or blocked doorway.
-    if(this.locked&&(this.van?.destroyed||now-(c.committedAt??c.at)>=CUSTODY_LIMIT)){this.complete();return;}
+    if(this.locked&&(this.van?.destroyed||this.van?.burning||now-(c.committedAt??c.at)>=CUSTODY_LIMIT)){this.complete();return;}
     if(c.phase==='pursuit'){
       if(now-c.started>35&&!sim.state.npcs.some(n=>['police','soldier'].includes(n.kind)&&n.health>0&&distance(n,p)<45&&sim.hooks.life.clear(n,p)))this.release('Ai u largua nga ndjekja');
       return;
@@ -178,14 +209,16 @@ export class ArrestSimulation {
     p.speed=0;p.wanted=Math.max(p.wanted,65);p.input=emptyInput();sim.body.interaction='custody';
     const eye=c.phase==='down'||c.phase==='backup'?.91:c.phase==='transport'?1.05:1.58;
     sim.body.eye+=(eye-sim.body.eye)*(1-Math.exp(-dt*8));
+    if(c.phase==='down'&&this.van)this.drive(dt);
     if(c.phase==='down'&&t>1.6){if(this.dispatch())this.phase('backup');else this.complete();}
     else if(c.phase==='backup'){
-      if(this.drive(dt)&&t>1.5){this.boarding=exitPoint(sim.state,this.van,sim.world);if(!this.boarding){this.complete();return;}this.backupOfficers();this.phase('escort');}
+      if(this.drive(dt)&&t>(sim.streetKitOnly ? .35 : 1.5)){this.boarding=exitPoint(sim.state,this.van,sim.world);if(!this.boarding){this.complete();return;}this.backupOfficers();this.phase('escort');}
       else if(t>this.arrivalLimit)this.complete();
     }else if(c.phase==='escort'&&this.van){
       const van=this.van,target=this.boarding;
-      const goal=steerNPC(p,target,(a,b)=>sim.world.clear({...a,y:sim.body.y+1},{...b,y:sim.body.y+1},sim.cars()),now);
-      const d=distance(p,goal),step=Math.min(d,dt*1.6),q={x:p.x,y:sim.body.y,z:p.z};
+      const cars=citySpatialGrids(sim.state).vehicles.near(p.x,p.z,distance(p,target)+16);
+      const goal=steerNPC(p,target,(a,b)=>sim.world.clear({...a,y:sim.body.y+1},{...b,y:sim.body.y+1},cars),now);
+      const d=distance(p,goal),step=Math.min(d,dt*1.95),q={x:p.x,y:sim.body.y,z:p.z};
       if(d)sim.world.move(q,(goal.x-p.x)/d*step,(goal.z-p.z)/d*step,sim.body.height,0);
       const vx=(q.x-p.x)/Math.max(dt,.001),vz=(q.z-p.z)/Math.max(dt,.001);
       p.x=q.x;p.z=q.z;sim.body.y=q.y;p.speed=Math.hypot(vx,vz);
@@ -199,7 +232,10 @@ export class ArrestSimulation {
       if(distance(p,target)<.65){
         this.path=trafficLanePoints(route(nearestNode(van.x,van.z),nearestNode(c.destination.x,c.destination.z)));this.pathIndex=0;
         if(!this.path.length){this.complete();return;}
-        if(this.escort)Object.assign(this.escort,{unit:van.id,squadId:van.squadId,seat:2,custody:true});
+        if(this.escort){
+          Object.assign(this.escort,{unit:van.id,squadId:van.squadId,seat:2,custody:true});
+          if(!this.crew.includes(this.escort))this.crew.push(this.escort);
+        }
         for(const n of sim.state.npcs.filter(n=>n.unit===van.id))Object.assign(n,{deployed:false,motion:'drive'});
         this.phase('transport');
       }

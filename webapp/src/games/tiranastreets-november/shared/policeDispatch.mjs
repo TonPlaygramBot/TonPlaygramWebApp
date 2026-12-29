@@ -120,11 +120,14 @@ export function initPoliceDispatch(state,env) {
 /** Rank by traversable road distance, so a closer car behind a barrier loses. */
 export function nearestAvailableUnit(units,target,env,wanted=stars(target)) {
   let best=null;
-  const candidates=units.filter(u=>available(u)&&(!u.custodyCapable||wanted===0)&&level(u.role)<=Math.max(1,wanted))
+  const candidates=units.filter(u=>available(u)&&(!u.custodyCapable||wanted===0)&&(level(u.role)<=Math.max(1,wanted)||(env.custody&&wanted===0&&u.forceVehicle==='shqiponja_compact')))
     .sort((a,b)=>distance(a,target)-distance(b,target)).slice(0,12);
   if(!candidates.length)return null;
   const targetNode=env.nearestNode(target.x,target.z);
   for(const unit of candidates){
+    // Every custody route ends at the same road node. Its straight-line
+    // lower bound can reject a remote unit before another graph search.
+    if(env.custody && best && distance(unit,best.route.at(-1))>=best.cost)continue;
     const route=env.route(env.nearestNode(unit.x,unit.z),targetNode);
     if(!route.length)continue;
     let cost=distance(unit,route[0]);for(let i=1;i<route.length;i++)cost+=distance(route[i-1],route[i]);

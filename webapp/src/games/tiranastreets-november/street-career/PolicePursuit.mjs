@@ -21,6 +21,16 @@ export class PolicePursuit {
     this.sighted=new Set();
     this.tracking=new WeakSet();
   }
+  withdraw(p){
+    this.report=null;
+    this.tracking=new WeakSet();
+    this.sighted.clear();
+    this.fallback={...point(p),until:this.sim.state.elapsed+5};
+    for(const u of this.sim.state.units)if(u.target===p.id&&!u.custody){
+      Object.assign(u,{target:null,duty:'returning',responding:false,regroup:true,path:[],nextRoute:0,pursuitRole:null});
+      stopPatrol(u);
+    }
+  }
   observe(p,env,grids){
     this.grids=grids;
     this.sighted.clear();
@@ -160,6 +170,12 @@ export class PolicePursuit {
   officer(n,u,dt,env){
     if(u&&this.crew(n,u,dt,env))return true;
     const p=this.sim.player,now=this.sim.state.elapsed;
+    const back=this.fallback;
+    if(back && now<back.until && !p.wanted && distance(n,back)<14 && !u){
+      const k=17/Math.max(.1,distance(n,back));
+      this.move(n,{x:back.x+(n.x-back.x)*k,z:back.z+(n.z-back.z)*k},3.2,dt,env);
+      return true;
+    }
     if(!this.report||!p.wanted||p.health<=0||p.failed||p.finished)return false;
     if(p.arrest&&p.arrest.phase!=='pursuit')return false;
     const visible=this.sighted.has(n.id);

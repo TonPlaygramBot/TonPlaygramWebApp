@@ -546,12 +546,15 @@ function crowdAttempt(s, dt) {
 
 // All three groups share one visible approach on a tense street. Before
 // that point, an elevated local mood only shortens the continuous push
-// needed to invite a warning. Passing by or standing still is insufficient.
+// needed to invite a warning. In Career the host already moved the player,
+// so crossing the FNSH line must work even with zero local velocity.
 function alertOwner(s,dt,previous) {
   const u = s.session, c = s.contact, p = s.player;
   const tense = tenseScene(u);
-  if (u.mode !== 'free' || c.alertRest || c.replyId >= 0 || (!tense && c.observedBy<0 && !u.crowd.metrics.pressure) ||
-      u.director.event === 'calm' || u.director.event === 'disperse' ||
+  const career = u.config.career && !u.crowd.line?.recallPatrols;
+  if (u.mode !== 'free' || c.alertRest || c.replyId >= 0 || u.field?.player.rescue ||
+      (!career && !tense && c.observedBy<0 && !u.crowd.metrics.pressure) ||
+      !career && (u.director.event === 'calm' || u.director.event === 'disperse') ||
       u.camera.kind === 'spectator' || u.camera.kind === 'overview' || u.dash ||
       unavailable(s.duel.player) || s.slip.age >= 0 && s.slip.age < 1.1) return -1;
   if (s.duel.engaged && u.crowd.agents.some(a => a.duel.brain?.playerRest > 0)) return -1;
@@ -559,28 +562,29 @@ function alertOwner(s,dt,previous) {
   // distress until the original close-range test passes on a later tick.
   const approachRange = c.observedBy>=0 ? responseRange : 3, warningRange = 1.45;
   let best = warningRange ** 2, id = -1, candidate = -1, nearest = approachRange ** 2;
-  nearbyActors(u.crowd,p,tense || c.observedBy>=0 ? approachRange : warningRange,a => {
+  nearbyActors(u.crowd,p,career || tense || c.observedBy>=0 ? approachRange : warningRange,a => {
     if (a.faction !== 'police' || a.id===c.attendingId || a.fallingBack || a.extinguishing || unavailableOfficer(a) ||
         c.responders.some(r=>!r.lead && r.id===a.id)) return;
     const v = a.duel, b = v.brain;
     const witnessed = c.observedBy===a.id;
-    const pressedIn = a.playerPress >= (u.tension >= 60 && a.tension >= 60 ? .28 : .42);
-    if ((!tense && !witnessed && a.playerPress<.14) || a.paired || a.stamina < 22 || v.rejoin > 0 ||
-        v.action || v.reach || b?.rest || !witnessed && b?.challenge || b?.ward?.active ||
-        b?.target != null && b.target !== -1) return;
     const d = (p.x-a.x)**2 + (p.z-a.z)**2;
+    const close = career && a.unit==='fnsh' && d<=2.55**2 && !a.slipping && !a.distress;
+    const pressedIn = close || a.playerPress >= (u.tension >= 60 && a.tension >= 60 ? .28 : .42);
+    if ((!close && !tense && !witnessed && a.playerPress<.14) || a.paired || a.stamina < 22 || v.rejoin > 0 ||
+        v.action || v.reach || b?.rest || !close && !witnessed && b?.challenge || b?.ward?.active ||
+        b?.target != null && b.target !== -1) return;
     // Reserve the original walker if still eligible. A closer neighbour
     // entering actual warning range has priority over a distant approach.
     const priority = a.id === previous ? -1 : d;
     if (d >= warningRange ** 2 || !pressedIn && !tense && !witnessed) {
       if (id >= 0 || priority > nearest ||
-          !facesContact(-a.yaw,a,p) || !validPair(s,a,p,approachRange)) return;
+          !close && !facesContact(-a.yaw,a,p) || !validPair(s,a,p,approachRange)) return;
       candidate = a.id;
       nearest = priority;
       return;
     }
     if (!u.crowd.metrics.pressure || priority >= best ||
-        !facesContact(-a.yaw,a,p) || !validPair(s,a,p)) return;
+        !close && !facesContact(-a.yaw,a,p) || !validPair(s,a,p)) return;
     best = priority;
     id = a.id;
     c.pressedIn = pressedIn;
@@ -629,15 +633,18 @@ function attempt(s,dt) {
   c.replyTime = 0;
   if (c.attendingId === id) clearPair(s);
   a.duel.reach = 0;
+  const quiet=(u.director.event === 'calm' || u.director.event === 'disperse') &&
+    !(u.config.career && a.unit==='fnsh' && !u.crowd.line?.recallPatrols);
   const interrupted = a.id !== id || u.camera.kind === 'spectator' || a.duel.action ||
     c.baton.age >= 0 && (c.baton.ownerId !== id || u.camera.kind === 'overview' ||
-      u.director.event === 'calm' || u.director.event === 'disperse' ||
+      quiet ||
       a.duel.reaction || a.duel.panelHit || a.slipping || a.distress || s.slip.age >= 0 && s.slip.age < 1.1) ||
-    c.alert && (u.camera.kind === 'overview' || u.director.event === 'calm' || u.director.event === 'disperse' ||
+    c.alert && (u.camera.kind === 'overview' || quiet ||
       !c.pressedIn && c.observedBy!==id && !tenseScene(u) || a.paired || a.held) ||
     unavailable(s.duel.player) || u.dash || !validPair(s,a,s.player);
   if (interrupted) return releasePlayer(c);
-  if (reply === id || c.observedBy === id || c.contested && pushed === id && u.push) c.baton.assault = true;
+  if (reply === id || c.observedBy === id || c.contested && pushed === id && u.push ||
+      u.config.career && a.unit==='fnsh') c.baton.assault = true;
   if (reply === id || c.ownerId === id && pushed === id && u.push) c.contested = true;
   c.braced = !!(u.guard && s.stamina > 5 && !s.stagger && !s.duel.player.action &&
     facesContact(u.camera.yaw,s.player,a));

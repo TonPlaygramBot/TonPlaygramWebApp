@@ -14,6 +14,7 @@ import { arcadeGrip, inkGesture, novaFrame } from '../../revolucion/arcadeGrip.m
 import { createResponse, strideScale } from '../../revolucion/playerResponse.mjs';
 import { leaveCustody } from '../../revolucion/custody.mjs';
 import { resetLiveContact } from '../../revolucion/contact.mjs';
+import { takedownFall } from '../../revolucion/batonSequence.mjs';
 import { resetObstacles } from '../../revolucion/streetObstacles.mjs';
 import { ringRadius } from '../../revolucion/rallyGuide.mjs';
 import { groundHeight } from '../../../tirana-east/terrainCore.mjs';
@@ -40,6 +41,7 @@ export class CareerMarch {
     });
     this.joined = false;
     this.escortBlocked = 0;
+    this.splashX = this.splashZ = 0;
     /** @type {import('../../revolucion/arcade.mjs').Kit} */
     this.kit = 'chalk';
     this.pending = 0;
@@ -180,6 +182,18 @@ export class CareerMarch {
     return inDistrictFrame(this.ambient, host);
   }
 
+  inCrowd(position) {
+    if (this.event.phase!=='riot') return false;
+    const p=toLocal(this.event.district,position);
+    let count=0;
+    for (const a of this.state.session.crowd.agents) {
+      if (a.side<0 || a.hidden || a.visible===false || a.inTransit || a.boarding || a.held ||
+          a.rescue || a.knockedOut || a.duel.health<=0 || a.duel.fall || a.slipAge>=0) continue;
+      if ((a.x-p.x)**2+(a.z-p.z)**2<=6.5**2 && ++count>=3) return true;
+    }
+    return false;
+  }
+
   // A passer-by can see the real crowd without triggering contact or scoring.
   observe(dt, position, driving, distant = false) {
     this.pending += dt;
@@ -216,11 +230,38 @@ export class CareerMarch {
       speed:pose.stride*2.52,impact:pose.impact,duck:pose.duck,rise:pose.rise,
       door:this.boarding ? toWorld(this.event.district,this.state.player) : undefined};
   }
+  get fall() {
+    const s=this.state;
+    return Math.max(s.duel.player.fall,takedownFall(s.contact.baton),
+      s.slip.age>=0 ? 1.3-s.slip.age : 0);
+  }
   get pace() {
     if (this.escorted) return 0;
     const s=this.state, p=s.duel.player;
-    if (p.fall || p.stun || s.session.field.player.rescue) return 0;
+    if (this.fall || p.stun || s.session.field.player.rescue) return 0;
     return strideScale(s) * (s.stagger ? .28 : this.guard ? .47 : p.action ? .52 : this.action ? .72 : 1);
+  }
+
+  // Only add the encounter impulse. The regular walk has already run and
+  // CareerDistricts.collide sweeps the result through the host world.
+  impactMotion(dt) {
+    const {player:p,contact:{baton:b},session,slip}=this.state;
+    if (this.escorted || session.field.player.rescue) return;
+    if (slip.age>=0 && slip.age<.55) {
+      const travel=dt*Math.exp(-6*slip.age);
+      p.x+=this.splashX*travel;
+      p.z+=this.splashZ*travel;
+    }
+    if (b.age<0 || !b.count) return;
+    const age=b.age-b.wind-b.active*.5;
+    if (age<0 || age>=.2) return;
+    const lead=session.crowd.agents[b.ownerId];
+    const dx=p.x-lead.x,dz=p.z-lead.z,d=Math.hypot(dx,dz);
+    if (!d) return;
+    const shift=dt*1.65*(1-age/.2);
+    const distance=b.count===2 ? -Math.min(shift,Math.max(0,d-.85)) : Math.min(shift,Math.max(0,1.17-d));
+    p.x+=dx*distance/d;
+    p.z+=dz*distance/d;
   }
 
   // The district borrows only stationary, unoccupied Career cars. Keep
@@ -259,6 +300,11 @@ export class CareerMarch {
     u.holdOpening = !u.rounds;
     step(s,{x:motion.x,y:motion.y,sprint:motion.fast,action:this.action || this.tap,
       actionTap:this.tap,guard:this.guard,resistHeld:this.guard},dt,true);
+    if (s.slip.age===0) {
+      this.splashX=s.player.vx;
+      this.splashZ=s.player.vz;
+    }
+    this.impactMotion(dt);
     // Keep the transfer interactive until the door closes. If an escort
     // loses contact, custody releases the player in place, without a loss.
     const ended=s.outcome==='arrested' && (!this.escorted || u.inCustody || this.escortBlocked>1.25);
@@ -323,7 +369,7 @@ export class CareerMarch {
       return {right:{right:.095,height:1.04+lift,forward:.29},
         left:{right:-.095,height:1.06+lift,forward:.29},open:true};
     }
-    if (!this.joined || v.guard || v.fall || this.state.session.field.player.rescue) return;
+    if (!this.joined || v.guard || this.fall || this.state.session.field.player.rescue) return;
     const kind = v.action?.kind ?? v.selected;
     const right = arcadeGrip(v);
     let left;

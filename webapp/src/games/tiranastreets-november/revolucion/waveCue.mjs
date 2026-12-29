@@ -22,7 +22,7 @@ function exposed(s,t,p) {
 
 function eligible(a) {
   return a.side>0 && !a.helper && !a.held && !a.paired && !a.hidden && a.visible!==false &&
-    !a.evac && !a.knockedOut && !a.immune && a.slipAge<0 && !a.duel?.fall;
+    !a.boarding && !a.rescue && !a.evac && !a.knockedOut && !a.immune && a.slipAge<0 && !a.duel?.fall;
 }
 
 // Capture one road position. Neither the stream nor the warning follows
@@ -32,7 +32,7 @@ export function nearbyWave(s) {
       s.previousTruck && s.nextEffect-s.elapsed>interval-8 || s.contact.risk || s.contact.respite ||
       s.session.crowd.line?.time || ['calm','disperse'].includes(s.session.director.event) ||
       s.hazards.some(h=>h.type==='water')) return;
-  let best, limit=waveRange**2;
+  let best, limit=waveRange**2, priority=0;
   // The front bays can reach the meeting point. Let Turi stop for a
   // call there without the truck choosing him solely for standing still.
   // This never cancels a warning or changes who can be hit by the water.
@@ -40,17 +40,33 @@ export function nearbyWave(s) {
   const atCall=!s.tour?.contest?.zones[s.tour.district].owner && !u.pushTime && !s.duel.player.action &&
     (u.calling || u.guide || Math.hypot(p.vx,p.vz)<.5) &&
     Math.hypot(p.x-u.target.x,p.z-u.target.z)<=ringRadius;
-  function consider(t,p) {
+  const career=u.config.career;
+  const available=s.slip.age<0 && !s.duel.player.fall && !u.field.player.rescue && !u.field.player.immune;
+  function consider(t,p,rank) {
     const d=(p.x-t.x)**2+(p.z-t.z)**2;
-    if (d>limit || !exposed(s,t,p)) return;
+    if (d>waveRange**2 || rank<priority || rank===priority && d>limit || !exposed(s,t,p)) return;
+    priority=rank;
     limit=d;
     best={truck:t,x:p.x,z:p.z};
   }
+  const action=s.duel.player.action;
+  const playerThreat=!career ? 0 : u.crowd.metrics.pushed || recentIncident(s) ? 2 :
+    u.pushTime || action && action.kind!=='bloom' ? 1 : 0;
   for (const t of s.trucks) {
     if (!readyTruck(t)) continue;
-    if (!atCall && s.slip.age<0 && !s.duel.player.fall && !s.session.field.player.immune) consider(t,s.player);
+    // Read the short list of resolved hits once per truck. Its author may
+    // already have lowered their arm, or be behind a closer bystander.
+    if (career) for (const e of s.duel.effects) {
+      if (e.age<0 || e.age>=.65 || e.kind==='bloom' || (e.result!=='hit' && e.result!=='blocked') ||
+          u.crowd.agents[e.target]?.faction!=='police') continue;
+      const actor=e.author===-1 ? p : u.crowd.agents[e.author];
+      if (actor===p ? available : actor && eligible(actor)) consider(t,actor,2);
+    }
+    if ((!atCall || playerThreat) && available) consider(t,p,playerThreat);
+    if (priority===2) continue;
     for (const a of s.session.crowd.agents) {
-      if ((a.duel?.action || a.surge>0 || a.closing && a.challenge) && eligible(a)) consider(t,a);
+      if ((a.duel?.action || a.surge>0 || a.closing && a.challenge) && eligible(a))
+        consider(t,a,career && a.duel?.action && a.duel.action.kind!=='bloom' ? 1 : 0);
     }
   }
   return best;

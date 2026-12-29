@@ -1,6 +1,10 @@
 import { contactResponse } from './playerResponse.mjs';
 
 export const batonLimit = 3;
+const impactAt = b => b.wind + .5*b.active;
+export function takedownFall(b) {
+  return b.count===batonLimit && b.age>=0 ? Math.max(0,1.3-(b.age-impactAt(b))) : 0;
+}
 
 // This is also the pose clock for the existing officer rig. It never enters
 // the arcade action queue, which would apply a second impact to the player.
@@ -29,7 +33,7 @@ export function stepBaton(s, officer, dt) {
     b.age = 0;
     return 'swing';
   }
-  const impact = b.wind + .5*b.active;
+  const impact = impactAt(b);
   const before = b.age;
   b.age += dt;
   if (before < impact-1e-9 && b.age >= impact-1e-9) {
@@ -40,11 +44,16 @@ export function stepBaton(s, officer, dt) {
     contactResponse(s.feedback,dx,dz,c.braced);
     if (c.braced) return 'block';
     b.count++;
+    if (s.session.config.career) {
+      s.stagger=Math.max(s.stagger,b.count===batonLimit ? 1.3 : .2);
+      s.events.push('hit');
+    }
     s.events.push('clashBeat');
   }
   // Finish the visible follow-through before the ordinary arrest pose.
   // Each contact gives feedback, never another stun or health deduction.
-  const duration = b.wind+b.active+b.follow+b.recovery;
+  const duration = s.session.config.career && b.count===batonLimit ? impact+1.3 :
+    b.wind+b.active+b.follow+b.recovery;
   if (b.age >= duration-1e-9) {
     if (b.count >= batonLimit) {
       b.age = -1;

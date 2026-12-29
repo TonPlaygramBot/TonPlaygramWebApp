@@ -198,7 +198,8 @@ function notify(s, event, text = '') {
 function pressure(s, dt) {
   const aim=dt>0 && nearbyWave(s);
   const reactive=dt>0 && nextWave(s);
-  if (!s.duel.practice && (aim || reactive || s.elapsed >= s.nextEffect)) {
+  // Career only opens a jet at an exposed target within the truck's reach.
+  if (!s.duel.practice && (aim || !s.session?.config.career && (reactive || s.elapsed >= s.nextEffect))) {
     const list = s.chapter.pressure;
     const type = s.session ? 'water' : list[s.sequence++ % list.length];
     const p = s.player;

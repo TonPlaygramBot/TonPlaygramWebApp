@@ -702,7 +702,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         contact?.baton?.ownerId===a.id && contact.baton.age>=0);
       const priority = a.boarding ? .025 : striking ? .08 : a.evac || a.knockedOut || a.limping ? .07 : a.helper ? .065 : a.receiving || a.together ? .12 :
         a.injury || a.eyeSting ? .24 : a.frontRow===0 ? .25 : a.frontRow!=null ? .68 : 1;
-      pose.distance = spraying ? -2.5 : a.custodyPose ? -2 : !travelling && a.extinguishing ? -1.5 :
+      pose.distance = spraying ? -2.5 : a.custodyPose || a.pole ? -2 : !travelling && a.extinguishing ? -1.5 :
         pose.beacon ? -1 : !farView && !travelling && a.duel?.flareCue ? -.5 : Math.min(distance,eye) *
         Math.min(priority,involved ? .18 : performing ? .34 : pose.slot ? .72 : 1);
       // The atlas cannot plant a single boot or link two shoulders.
@@ -888,7 +888,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       // turn a sign carrier into a flag bearer on a camera change.
       const socket = 'seed' in actor ? actor.seed%6 : -1;
       const wrongProp = s.mode==='free' && (socket===0 && a.part!=='flag' || socket===2 && a.part!=='sign');
-      const hideProp = wrongProp || !!a.helper || a.scattered || engaged ||
+      const hideProp = !!a.pole || wrongProp || !!a.helper || a.scattered || engaged ||
         (first ? ahead < 2.8 && side < 1.9 : follow && ahead < 1.5 && side < 1.9);
       const between = follow && ahead < -.1 && ahead > -boom && side < .56 &&
         1.1 - ahead*(camera.position.y-1.1)/boom < 1.96;
@@ -896,7 +896,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       const atLens = first && ahead > 0 && ahead < (ally ? 1.97 : .91) && side < .51;
       const interval = pose.distance < 25 ? 0 : pose.distance < 64 ? 1/30 : 1/15;
       const volunteer = 'seed' in actor && actor.outfit?.volunteer;
-      const sample = sampleRig(entry,dt,interval,engaged || fall || flinch || (!volunteer && entry.hideProp !== hideProp));
+      const sample = sampleRig(entry,dt,interval,a.pole || engaged || fall || flinch || (!volunteer && entry.hideProp !== hideProp));
       if (volunteer) {
         const visit=a.patient===-1 ? field?.player : live?.[a.patient];
         const rinsing=!!visit?.eyeSting && visit.help>0 && visit.assigned===a.id && !visit.rescue;

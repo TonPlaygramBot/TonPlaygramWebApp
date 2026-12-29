@@ -69,15 +69,34 @@ function occupied(p,m) {
 
 function available(a,s) {
   return !a.hidden && a.visible!==false && !a.helper && !a.evac && !a.knockedOut && !a.limping &&
-    !a.held && !a.paired && !a.shuttlePath && !a.rescue && !a.boarding && !a.injury &&
+    !a.pole && !a.held && !a.paired && !a.shuttlePath && !a.rescue && !a.boarding && !a.injury &&
     !a.extinguishing && !a.receiving && !a.custodyPose && !a.duel?.withdraw && !a.duel?.fall &&
     !a.duel?.action && !a.duel?.reach && !a.divert && a.id!==s.contact.ownerId &&
     a.id!==s.contact.approachId && !s.contact.responders.some(r=>r.id===a.id);
 }
 
+// Run out of the open end of the street and split onto opposite verges.
+// Use a connected approach when the graph continues past this assembly.
+function exitRoute(from,a,n) {
+  const side=Math.sign(a.x) || (n%2 ? 1 : -1);
+  const start={x:side*(3.4+n*.45),z:3};
+  let end={x:start.x,z:26+n*3};
+  for (let i=0;i<districts.length;i++) {
+    if (i===from) continue;
+    const next=road(from,i).points[1];
+    if (!next) continue;
+    const p=toLocal(from,next);
+    if (p.z<12) continue;
+    const ratio=Math.min(1,(30+n*3)/Math.hypot(p.x,p.z));
+    end={x:p.x*ratio+start.x,z:p.z*ratio};
+    break;
+  }
+  return [toWorld(from,start),toWorld(from,end)];
+}
+
 export class DistrictFlow {
   /** @type {{x:number,y:number,z:number,pose:import('../../revolucion/crowdSim.mjs').CrowdAgent,
-   * points:{x:number,z:number}[],dest:number,police:boolean,slot:number,delay:number,yaw:number,
+   * points:{x:number,z:number}[],dest:number,police:boolean,dispersing:boolean,slot:number,delay:number,yaw:number,
    * age:number,arrived:boolean,stuck:number,closest:number,speed:number}[]} */
   walkers=[];
   /** @type {{district:number,phase:string}[]} */
@@ -87,12 +106,15 @@ export class DistrictFlow {
   // jobs, and the remaining officers hold the rear rather than charging back.
   depart(m) {
     const s=m.state, {line,agents}=s.session.crowd;
-    if (!line.recallPatrols || line.departed || this.walkers.length>=capacity) return;
-    line.departed=true;
+    const dispersing=!line.recallPatrols && line.advance<0 && !line.dispersed &&
+      (m.owner==='police' || line.regroup>0 && line.regroup<4.5);
+    if ((!line.recallPatrols && !dispersing) || line.departed || this.walkers.length>=capacity) return;
+    if (dispersing) line.dispersed=true;
+    else line.departed=true;
     const from=m.event.district, next=nextGathering(from,this.events);
     const gate=closestGate(from,s.session.director.focus);
     const destination=districts[next].short;
-    line.notice='FNSH → '+gate.name+' · Turma → '+destination;
+    line.notice=dispersing ? 'FNSH advances · Crowd dispersing' : 'FNSH → '+gate.name+' · Turma → '+destination;
     const slots=[0,0];
     const guards=this.walkers.filter(w=>w.police && w.dest===gate.district).length;
     // A healthy shield bearer leads. Never send an injured actor to
@@ -100,25 +122,24 @@ export class DistrictFlow {
     const ordered=agents.slice().sort((a,b)=>Number(b.unit==='fnsh')-Number(a.unit==='fnsh'));
     for (const a of ordered) {
       const police=a.side<0,index=police?0:1;
-      if (slots[index]>=groupSize || this.walkers.length>=capacity || !available(a,s) ||
+      if (dispersing && police || slots[index]>=groupSize || this.walkers.length>=capacity || !available(a,s) ||
           (police ? !a.fallingBack || a.duel.health<=48 || a.condition?.load>=.24 :
             a.supportFor>=0 || a.aiding || a.patient>=0)) continue;
       const n=slots[index]++;
-      const dest=police?gate.district:next;
-      const route=police?gate.points:routePreview(from,a,next,false).points;
+      const dest=dispersing ? from : police?gate.district:next;
+      const points=dispersing ? exitRoute(from,a,n) : police ? gate.points.slice(1,-1) :
+        routePreview(from,a,next,false).points.slice(1);
       const post=guards+n;
       // Fill from the centre out. A second detail takes the next row.
-      const end=toWorld(dest,police ? {
+      if (!dispersing) points.push(toWorld(dest,police ? {
         x:[-.52,.52,-1.56,1.56,-2.6,2.6][post%groupSize],
         z:-gate.depth+1.2*Math.floor(post/groupSize)
-      } : {x:(n%3-1)*1.65+3.2,z:-6-1.8*Math.floor(n/3)});
-      const points=route.slice(1,police?-1:undefined);
-      points.push(end);
+      } : {x:(n%3-1)*1.65+3.2,z:-6-1.8*Math.floor(n/3)}));
       const start=toWorld(from,a);
       // Retain one lightweight pose per walker. Never hold the source
       // session or its colliders after a calendar/streaming handoff.
       const pose={...a,hidden:false,visible:true,motion:undefined,gait:undefined,boardRise:0,duck:0};
-      this.walkers.push({...start,pose,points,dest,police,slot:0,delay:n*.19,
+      this.walkers.push({...start,pose,points,dest,police,dispersing,slot:0,delay:n*.19,
         yaw:a.yaw+districts[from].yaw,age:0,arrived:false,closest:Infinity,stuck:0,speed:0});
       a.hidden=true;
       a.visible=false;
@@ -146,7 +167,7 @@ export class DistrictFlow {
       }
       if (w.arrived || w.age<w.delay) continue;
       if (w.age>600) { w.speed=0; continue; }
-      const dest=active?.event.district===w.dest?active:nearby.find(m=>m.event.district===w.dest);
+      const dest=w.dispersing ? undefined : active?.event.district===w.dest?active:nearby.find(m=>m.event.district===w.dest);
       const goal=w.points[w.slot];
       const last=w.slot===w.points.length-1;
       const remaining=gap(w,goal);
@@ -180,7 +201,7 @@ export class DistrictFlow {
         continue;
       }
       const bearing=Math.atan2(goal.x-w.x,goal.z-w.z);
-      const speed=w.police?3.3:2.85;
+      const speed=w.dispersing ? 4.2 : w.police?3.3:2.85;
       const distance=Math.min(remaining,speed*delta);
       let moving=false;
       for (const angle of steer) {
