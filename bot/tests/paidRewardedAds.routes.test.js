@@ -39,14 +39,13 @@ test('server-only flow, cap, idempotent credit, report and disabled switch (mock
   if(update.$pull){assert.ok(update.$pull.paidAdAttempts.createdAt.$lt instanceof Date);return {modifiedCount:0};}
   const match=filter.paidAdAttempts.$elemMatch,receipt=user.paidAdAttempts.find(x=>x.id===match.id&&x.status===match.status);
   assert.equal(match.status,'pending');assert.ok(match.createdAt.$gte instanceof Date);
-  assert.equal(filter['transactions.transactionId'].$ne,'paid-ad-'+match.id);
   if(!receipt)return {modifiedCount:0};
   receipt.status=update.$set['paidAdAttempts.$.status'];
   if(update.$inc){
    assert.equal(update.$inc.minedTPC,receipt.reward);
    user.minedTPC+=update.$inc.minedTPC;
    receipt.estimatedUnits=update.$set['paidAdAttempts.$.estimatedUnits'];
-   user.transactions.push(update.$push.transactions);
+   assert.equal(update.$push,undefined,'verified pending ad must not enter spendable wallet transaction history');
   }
   return {modifiedCount:1};
  });
@@ -79,8 +78,7 @@ test('server-only flow, cap, idempotent credit, report and disabled switch (mock
  assert.equal((await callback(id,{secret:'wrong'})).status,403);
  assert.equal(user.minedTPC,0);
  const repeated=await Promise.all(Array.from({length:8},()=>callback(id)));
- assert.ok(repeated.every(r=>r.status===200));assert.equal(user.minedTPC,50);assert.equal(user.transactions.length,1);
- assert.equal(user.transactions[0].transactionId,'paid-ad-'+id);
+ assert.ok(repeated.every(r=>r.status===200));assert.equal(user.minedTPC,50);assert.equal(user.transactions.length,0);
  assert.equal((await callback(next.find(r=>r.status===200).data.ymid,{reward_event_type:'non_valued',estimated_price:''})).status,200);
  const report=await fetch(base+'/report',{headers:{Authorization:'Bearer '+REPORT}});
  assert.equal(report.status,200);const summary=await report.json();assert.equal(summary.credited,1);assert.equal(summary.rejected,1);assert.equal(summary.pending,1);assert.equal(summary.estimatedUSD,.0015);assert.equal(summary.settled,false);

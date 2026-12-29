@@ -35,7 +35,7 @@ router.post('/watch', async (req, res) => {
     { upsert: true, new: true, setDefaultsOnInsert: true }
   );
   ensureTransactionArray(user);
-  user.minedTPC += video.reward;
+  user.$inc('minedTPC', video.reward);
   user.transactions.push({
     amount: video.reward,
     type: 'watch',

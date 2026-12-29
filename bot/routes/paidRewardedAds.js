@@ -81,17 +81,17 @@ router.get('/postback',async(req,res)=>{
   if(!attempt||attempt.status!=='pending'||attempt.zone!==config.zone||attempt.subZone!==config.subZone||now-attempt.createdAt>CLAIM_WINDOW_MS)return res.sendStatus(200);
   if(!Number.isSafeInteger(attempt.reward)||attempt.reward<1||attempt.reward>50)return res.sendStatus(400);
   const filter={_id:owner._id,isBanned:{$ne:true},paidAdAttempts:{$elemMatch:{id:result.id,status:'pending',
-    createdAt:{$gte:new Date(now-CLAIM_WINDOW_MS)}}},'transactions.transactionId':{$ne:'paid-ad-'+result.id}};
+    createdAt:{$gte:new Date(now-CLAIM_WINDOW_MS)}}}};
   if(!result.valued){
    await User.updateOne(filter,{$set:{'paidAdAttempts.$.status':'not_paid','paidAdAttempts.$.resolvedAt':now}});
    return res.sendStatus(200);
   }
-  // One atomic write contains the receipt, wallet history and pending Earn balance. Replayed
-  // impression or click callbacks and concurrent requests cannot pay twice.
+  // Atomic receipt and pending credit; the shared wallet transaction history is
+  // written only by the atomic claim. Its legacy balance resolver counts pending
+  // transaction entries, so writing an ad pending transaction here could expose
+  // the amount as spendable prematurely.
   await User.updateOne(filter,{$inc:{minedTPC:attempt.reward},
-   $set:{'paidAdAttempts.$.status':'credited','paidAdAttempts.$.resolvedAt':now,'paidAdAttempts.$.estimatedUnits':result.estimatedUnits},
-   $push:{transactions:{transactionId:'paid-ad-'+result.id,amount:attempt.reward,type:'ad',token:'TPG',status:'pending',
-      date:now,detail:'Verified sponsored ad (internal TPG)'}}});
+   $set:{'paidAdAttempts.$.status':'credited','paidAdAttempts.$.resolvedAt':now,'paidAdAttempts.$.estimatedUnits':result.estimatedUnits}});
   return res.sendStatus(200);
  }catch{return res.sendStatus(503);}
 });

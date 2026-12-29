@@ -123,7 +123,7 @@ router.patch('/admin/:id/verify', async (req, res) => {
         { upsert: true, new: true, setDefaultsOnInsert: true }
       );
       ensureTransactionArray(user);
-      user.minedTPC += task.rewardTPC;
+      user.$inc('minedTPC', task.rewardTPC);
       user.transactions.push({
         amount: task.rewardTPC,
         type: 'influencer',

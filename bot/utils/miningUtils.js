@@ -8,69 +8,82 @@ export function getMiningReward(activeMiners) {
   return 250;
 }
 
-import { ensureTransactionArray } from './userUtils.js';
+// Keep callers' existing hydrated user instance synchronized without turning
+// a current database snapshot into dirty fields to be written back later.
+function adopt(user, current) {
+  if (current) user.init(current.toObject());
+  return current;
+}
 
 export async function updateMiningRewards(user) {
-  ensureTransactionArray(user);
-  if (user.isMining && user.lastMineAt) {
-    const diffMs = Date.now() - user.lastMineAt.getTime();
-    if (diffMs >= MINING_SESSION_MS) {
-      user.isMining = false;
-      user.lastMineAt = null;
-      user.minedTPC = 0;
-      const baseRate = 1;
-      const activeMiners = await User.countDocuments({ isMining: true });
-      const miningMultiplier = getMiningReward(activeMiners);
-      let storeRate = 0;
-      if (user.storeMiningRate && user.storeMiningExpiresAt) {
-        if (user.storeMiningExpiresAt > new Date()) {
-          storeRate = user.storeMiningRate;
-        } else {
-          user.storeMiningRate = 0;
-          user.storeMiningExpiresAt = null;
-        }
-      }
-      const totalRate = baseRate + (user.bonusMiningRate || 0) + storeRate;
-      const reward = totalRate * miningMultiplier;
-      user.balance += reward;
-      user.transactions.push({
-        amount: reward,
-        type: 'mining',
-        status: 'delivered',
-        date: new Date()
-      });
-    }
+  if (!user.isMining || !user.lastMineAt) return;
+  const now = new Date();
+  if (now - user.lastMineAt < MINING_SESSION_MS) return;
+  const activeMiners = await User.countDocuments({ isMining: true });
+  const set = { isMining: false, lastMineAt: null };
+  let storeRate = 0;
+  if (user.storeMiningRate && user.storeMiningExpiresAt) {
+    if (user.storeMiningExpiresAt > now) storeRate = user.storeMiningRate;
+    else Object.assign(set, { storeMiningRate: 0, storeMiningExpiresAt: null });
   }
+  const reward = (1 + (user.bonusMiningRate || 0) + storeRate) * getMiningReward(activeMiners);
+  // Claim the mining session exactly once. In particular never reset minedTPC:
+  // that field represents independent pending task and paid-ad rewards.
+  const updated = await User.findOneAndUpdate(
+    { _id: user._id, isMining: true, lastMineAt: user.lastMineAt },
+    {
+      $set: set,
+      $inc: { balance: reward },
+      $push: { transactions: { amount: reward, type: 'mining', status: 'delivered', date: now } }
+    }, { new: true }
+  );
+  adopt(user, updated || await User.findById(user._id));
 }
 
 export async function startMining(user) {
-  ensureTransactionArray(user);
-  user.isMining = true;
-  user.lastMineAt = new Date();
-  await user.save();
+  const updated = await User.findOneAndUpdate(
+    { _id: user._id, isMining: { $ne: true } },
+    { $set: { isMining: true, lastMineAt: new Date() } }, { new: true }
+  );
+  adopt(user, updated || await User.findById(user._id));
 }
 
 export async function stopMining(user) {
-  ensureTransactionArray(user);
+  const session = user.lastMineAt;
   await updateMiningRewards(user);
-  user.isMining = false;
-  await user.save();
+  // Do not stop a different session that started concurrently.
+  const updated = await User.findOneAndUpdate(
+    { _id: user._id, isMining: true, lastMineAt: session },
+    { $set: { isMining: false } }, { new: true }
+  );
+  adopt(user, updated || await User.findById(user._id));
 }
 
 export async function claimRewards(user) {
-  ensureTransactionArray(user);
   await updateMiningRewards(user);
-  const amount = user.minedTPC;
-  user.minedTPC = 0;
-  user.balance += amount;
-  if (amount > 0) {
-    user.transactions.push({
-      amount,
-      type: 'claim',
-      status: 'delivered',
-      date: new Date()
-    });
+  // Read the pending value fresh and use a guarded atomic transfer. A paid
+  // callback arriving between the read and update makes the guard retry.
+  // A concurrent claim can never spend the same pending amount twice.
+  for (let i = 0; i < 12; i++) {
+    const current = await User.findById(user._id);
+    if (!current) throw new Error('Account unavailable');
+    const amount = Number(current.minedTPC || 0);
+    if (!Number.isFinite(amount) || amount < 0) throw new Error('Invalid pending amount');
+    if (amount === 0) {
+      adopt(user, current);
+      return 0;
+    }
+    const updated = await User.findOneAndUpdate(
+      { _id: user._id, minedTPC: amount },
+      {
+        $inc: { minedTPC: -amount, balance: amount },
+        $push: { transactions: { amount, type: 'claim', status: 'delivered', date: new Date() } }
+      }, { new: true }
+    );
+    if (updated) {
+      adopt(user, updated);
+      return amount;
+    }
   }
-  await user.save();
-  return amount;
+  throw new Error('Pending rewards changed; retry claim');
 }
