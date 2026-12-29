@@ -4,7 +4,7 @@ import type {Photo} from './multiView'
 const {lerp,clamp,smoothstep}=MathUtils
 type RGB=[number,number,number]
 type EarFit={
- height:number,centerY:number,flare:number,lobe:number,breadth:number,
+ height:number,centerY:number,flare:number,lobe:number,breadth:number,setback:number,
  tones:Uint8ClampedArray,oblique:boolean
 }
 export type EarFits={left?:EarFit,right?:EarFit}
@@ -87,7 +87,8 @@ function peak(view:Trace){
  return {widest,level}
 }
 
-function fit(front:Frame,skin:number[],sign:number,side?:Photo):EarFit|undefined{
+type SidePhoto=Photo & {yaw?:number}
+function fit(front:Frame,skin:number[],sign:number,side?:SidePhoto):EarFit|undefined{
  const view=trace(front,sign,skin)
  if(!view)return
  const {widest,level}=peak(view)
@@ -129,11 +130,20 @@ function fit(front:Frame,skin:number[],sign:number,side?:Photo):EarFit|undefined
  }
  if(visible<cols*rows*.38)return
  const oblique=profile>cols*rows*.42
- return {height,centerY,flare:clamp(widest,10,21),lobe,
-  breadth:oblique?clamp(29+(projected-31)*.38,26,35):29,tones,oblique}
+ const breadth=oblique?clamp(29+(projected-31)*.38,26,35):29
+ // The front gives the lateral prominence. Subtract its foreshortened
+ // component from the turned outline to recover the helix's depth behind
+ // the cheek. Subtract the crest-to-centre distance along the tilted ear.
+ const yaw=-sign*(side?.yaw??0)*Math.PI/180
+ let setback=11
+ if(oblique&&yaw>.37&&yaw<1.13){
+  const crest=(projected-widest*Math.cos(yaw))/Math.sin(yaw)
+  if(crest>7&&crest<62)setback=clamp(lerp(11,crest-.41*breadth,.65),8,25)
+ }
+ return {height,centerY,flare:clamp(widest,10,21),lobe,breadth,setback,tones,oblique}
 }
 
-export function scanEars(front:Photo,skin:number[],sides?:{left:Photo,right:Photo}):EarFits{
+export function scanEars(front:Photo,skin:number[],sides?:{left:SidePhoto,right:SidePhoto}):EarFits{
  const face=frame(front)
  return face?{left:fit(face,skin,1,sides?.left),right:fit(face,skin,-1,sides?.right)}:{}
 }
@@ -154,10 +164,28 @@ const contour=rim.flatMap((p,i)=>{
  return [p,p.map((x,k)=>(9*(x+at(1)[k])-at(-1)[k]-at(2)[k])/16)]
 })
 const spine=[.97,.89,.68,.44,.22]
-export function ear(side:number,skin:number[],width:number,fits?:EarFits){
+export function ear(side:number,skin:number[],width:number,fits?:EarFits,scalp?:BufferGeometry){
  const fit=side>0?fits?.left:fits?.right
  const height=fit?.height??60,centerY=fit?.centerY??-24
  const breadth=fit?.breadth??29,flare=fit?.flare??15
+ // The photographed crest can sit behind the widest part of the temple.
+ // Anchor the bowl just outside the fitted skull at this depth and adjust
+ // its tilt so the posterior rim retains its frontal prominence.
+ const setback=fit?.setback??11
+ const base=width+3+(flare-15)*.44
+ let lift=0
+ if(fit?.oblique&&scalp){
+  const p=scalp.getAttribute('position')
+  let closest=Infinity
+  for(let i=0;i<p.count;i++){
+   if(side*p.getX(i)<0)continue
+   const d=(p.getY(i)-centerY)**2+(p.getZ(i)+setback)**2
+   if(d>=closest)continue
+   closest=d
+   lift=clamp(side*p.getX(i)+4.5-base,0,4)
+  }
+ }
+ const tilt=.57-lift/(breadth*.5+4),along=Math.sqrt(1-tilt*tilt)
  const pigment=new Color(skin[0]/255,skin[1]/255,skin[2]/255).convertSRGBToLinear()
  const positions:number[]=[],colors:number[]=[],indices:number[]=[]
  const count=contour.length
@@ -177,8 +205,8 @@ export function ear(side:number,skin:number[],width:number,fits?:EarFits){
   const rimRound=Math.sqrt(Math.max(0,1-r**4))
   const z=back?-8*rimRound:(1.2+fold*3.3+helix*5-bowl*2.8-canal*1.1)*rimRound
   const a=u*breadth*.5*lobe+v*4.3
-  const x=width+3+(flare-15)*.44+a*.57+z*.82
-  positions.push(side*x,centerY+height*v*.5,-11-a*.82+z*.57)
+  const x=base+lift+a*tilt+z*along
+  positions.push(side*x,centerY+height*v*.5,-setback-a*along+z*tilt)
   const shade=back ? .77 : .90+.07*helix+.074*fold-.23*bowl-.31*canal-.13*upper*hill((r-.72)/.11,0)
   sample.copy(pigment)
   if(fit&&!back&&!fit.oblique){

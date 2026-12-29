@@ -59,7 +59,7 @@ function crop(view:SideView) {
  const h=Math.min(image.height,Math.ceil(Math.max(...ys))+2)-y
  if(w<3||h<3)return null
  return {
-  points:raw.map(p=>({x:p.x-x,y:p.y-y,z:p.z})),w,h,
+  points:raw.map(p=>({x:p.x-x,y:p.y-y,z:p.z})),w,h,x,y,
   pixels:image.getContext('2d',{willReadFrequently:true})!.getImageData(x,y,w,h).data,
  }
 }
@@ -67,7 +67,7 @@ function crop(view:SideView) {
 // Estimate a smoothly varying correction field from corresponding skin
 // patches. Restrict it to low frequencies so pores and stubble survive.
 function balance(dst:P[], src:P[], target:Uint8ClampedArray, pixels:Uint8ClampedArray,
-                 size:number,w:number,h:number,sign:number) {
+                 size:number,w:number,h:number,sign:number,foreground:(x:number,y:number)=>boolean) {
  const samples:{x:number,y:number,delta:number[]}[]=[]
  function neighborhood(img:Uint8ClampedArray,p:P,W:number,H:number,max:number){
   const rgb=[0,0,0], step=Math.max(1,Math.round(max*.005))
@@ -78,7 +78,7 @@ function balance(dst:P[], src:P[], target:Uint8ClampedArray, pixels:Uint8Clamped
   return rgb
  }
  for(let i=0;i<468;i++){
-  if(mask(i,sign)<.22)continue
+  if(mask(i,sign)<.22||!foreground(src[i].x,src[i].y))continue
   const a=neighborhood(target,dst[i],size,size,size), b=neighborhood(pixels,src[i],w,h,h)
   const delta=a.map((v,c)=>v-b[c])
   if(delta.every(v=>Math.abs(v)<95))samples.push({x:dst[i].x,y:dst[i].y,delta})
@@ -102,7 +102,15 @@ function project(view:SideView, dst:P[], size:number, target:Uint8ClampedArray, 
  const {points:src,w,h,pixels}=side
  const faceHeight=dist(src[152],src[10]), scale=faceHeight/dist(dst[152],dst[10])
  const sign=Math.sign(view.yaw), visible=visibility(src,w,h,faceHeight)
- const offset=balance(dst,src,target,pixels,size,w,h,sign)
+ // The landmarks and the mask have independent crops and resolutions.
+ // Check the projected texel itself, including holes *inside* an otherwise
+ // usable triangle. A uniform image supplies no silhouette information.
+ const scaleX=(frame?.w??0)/view.image.width,scaleY=(frame?.h??0)/view.image.height
+ const masked=frame&&[1,50,280,116,345,151,205,425].filter(i=>
+  frame.inside(view.points[i].x*frame.w,view.points[i].y*frame.h)).length>=3
+ const foreground=(x:number,y:number)=>!masked||
+  !!frame.sample((x+side.x+.5)*scaleX,(y+side.y+.5)*scaleY)
+ const offset=balance(dst,src,target,pixels,size,w,h,sign,foreground)
  // Only lift the feathered cheek edge where the near view has foreground
  // on both sides of the oval. Otherwise keep the wall-safe frontal padding.
  const flank=src.map((_,i)=>{
@@ -130,11 +138,10 @@ function project(view:SideView, dst:P[], size:number, target:Uint8ClampedArray, 
   const j11=(W.y-U.y)*(B.x-A.x)-(V.y-U.y)*(C.x-A.x)
   const condition=2*d*sd/(j00*j00+j01*j01+j10*j10+j11*j11)
   const expansion=sd/(d*scale*scale)
-  const support=Math.min(flank[a],flank[b],flank[c])
-  const confidence=quality*smooth(.16,.68,expansion)*mix(
-   smooth(.075,.34,condition)*(1-smooth(8,23,expansion)),
-   smooth(.01,.09,condition)*(1-smooth(36,64,expansion)),support)
-  if(!(confidence>.001))continue
+  const confidence=quality*smooth(.16,.68,expansion)
+  const inner=smooth(.075,.34,condition)*(1-smooth(8,23,expansion))
+  const outer=smooth(.01,.09,condition)*(1-smooth(36,64,expansion))
+  if(!(confidence*outer>.001))continue
   const l=Math.max(0,Math.ceil(Math.min(A.x,B.x,C.x))),r=Math.min(size-1,Math.max(A.x,B.x,C.x))
   const t=Math.max(0,Math.ceil(Math.min(A.y,B.y,C.y))),bottom=Math.min(size-1,Math.max(A.y,B.y,C.y))
   for(let y=t;y<=bottom;y++)for(let x=l;x<=r;x++){
@@ -142,17 +149,21 @@ function project(view:SideView, dst:P[], size:number, target:Uint8ClampedArray, 
    const v=((y-A.y)*(B.x-A.x)-(x-A.x)*(B.y-A.y))/d, f=1-u-v
    if(u<0||v<0||f<0)continue
    const sx=U.x*f+V.x*u+W.x*v,sy=U.y*f+V.y*u+W.y*v
-   if(sx<0||sy<0||sx>=w-1||sy>=h-1)continue
-   const alpha=(weights[a]*f+weights[b]*u+weights[c]*v)*confidence*.9*visible(sx,sy,U.z*f+V.z*u+W.z*v)
+   if(sx<0||sy<0||sx>=w-1||sy>=h-1||!foreground(sx,sy))continue
+   // Interpolate support per fragment. A single unsupported corner must
+   // not produce a triangular patch of frontal shading at the temple.
+   const lateral=flank[a]*f+flank[b]*u+flank[c]*v
+   const alpha=(weights[a]*f+weights[b]*u+weights[c]*v)*confidence*mix(inner,outer,lateral)*
+    mix(.9,.98,lateral)*visible(sx,sy,U.z*f+V.z*u+W.z*v)
    if(alpha<.001)continue
    const xx=Math.floor(sx),yy=Math.floor(sy),tx=sx-xx,ty=sy-yy,k=(yy*w+xx)*4,j=(y*size+x)*4
-   if(pixels[k+3]<230)continue
    const line=w*4
+   if(pixels[k+3]<230||pixels[k+7]<230||pixels[k+line+3]<230||pixels[k+line+7]<230)continue
    let red=0,green=0,blue=0
    for(let ch=0;ch<3;ch++){
     const id=k+ch
     const sample=mix(mix(pixels[id],pixels[id+4],tx),mix(pixels[id+line],pixels[id+line+4],tx),ty)
-    const delta=sample+(offset[a][ch]*f+offset[b][ch]*u+offset[c][ch]*v)*(1-.85*support)-target[j+ch]
+    const delta=sample+(offset[a][ch]*f+offset[b][ch]*u+offset[c][ch]*v)*(1-.85*lateral)-target[j+ch]
     if(ch===0)red=delta
     else if(ch===1)green=delta
     else blue=delta
@@ -160,13 +171,32 @@ function project(view:SideView, dst:P[], size:number, target:Uint8ClampedArray, 
    // De-emphasize severe local mismatches such as a strand of hair.
    // At the masked rim the frontal colour is deliberately faded to skin.
    // A dark sideburn or beard can legitimately differ from that prior.
-   const lateral=flank[a]*f+flank[b]*u+flank[c]*v
    const weight=alpha*(1-(.92-.87*lateral)*smooth(76*76,148*148,(red*red+green*green+blue*blue)/3))
    target[j]+=red*weight;target[j+1]+=green*weight;target[j+2]+=blue*weight
    contributed+=weight
   }
  }
  return contributed
+}
+
+// Texture filtering can cross the facial oval at a grazing angle. Continue
+// the final measured cheek a few texels into the unused atlas border so
+// mipmaps do not introduce a skin-coloured stripe through the sideburn.
+function padCheek(a:P,b:P,size:number,data:Uint8ClampedArray){
+ const dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy)
+ if(len<1)return
+ const nx=dy/len,ny=-dx/len,margin=Math.ceil(size*.012)
+ for(let s=0;s<=len;s+=.5){
+  const x=a.x+dx*s/len,y=a.y+dy*s/len
+  const sx=clamp(Math.round(x-nx*1.5),0,size-1),sy=clamp(Math.round(y-ny*1.5),0,size-1)
+  const src=4*(sy*size+sx)
+  for(let d=.5;d<margin;d+=.5){
+   const i=Math.round(x+nx*d),j=Math.round(y+ny*d)
+   if(i<0||i>=size||j<0||j>=size)break
+   const target=4*(j*size+i)
+   for(let ch=0;ch<3;ch++)data[target+ch]=data[src+ch]
+  }
+ }
 }
 
 /** Map lateral photographs into the front atlas in place. Return effective
@@ -197,13 +227,15 @@ export function blendViews(surface:Surface,front:Point[],sides:SideView[],frames
   if(n<4||n>15)continue
   if(!(k>18?contribution.right:contribution.left))continue
   const a=dst[i],b=dst[1]
-  const x=Math.round(mix(a.x,b.x,.101)),y=Math.round(mix(a.y,b.y,.101)),step=Math.max(1,Math.round(size*.004))
+  const segment=Math.min(k,35-k)
+  if(segment>=4&&segment<15)padCheek(a,dst[oval[k+1]],size,img.data)
+  const x=Math.round(mix(a.x,b.x,.034)),y=Math.round(mix(a.y,b.y,.034)),step=Math.max(1,Math.round(size*.003))
   for(let ch=0;ch<3;ch++) {
    let mean=0
    for(let j=-2;j<=2;j++)for(let t=-2;t<=2;t++){
     mean+=img.data[((y+j*step)*size+x+t*step)*4+ch]/25
    }
-   surface.rim[k][ch]=mix(surface.rim[k][ch],mean,.17)
+   surface.rim[k][ch]=mix(surface.rim[k][ch],mean,.52)
   }
  }
  ctx.putImageData(img,0,0)

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import {afterEach,beforeEach,expect,test,vi} from 'vitest'
-import {Color,Vector3} from 'three'
+import {BufferGeometry,Color,Float32BufferAttribute,Vector3} from 'three'
 import {ear,scanEars} from './earFit'
 import type {Photo} from './multiView'
 
@@ -95,4 +95,25 @@ test('mirrored closed auricles preserve the ear tint used by the body collar',()
    expect(new Set(edges.values())).toEqual(new Set([2]))
   }finally{g.dispose();mesh.material.dispose()}
  }
+})
+
+test('the near camera resolves ear depth independently without changing frontal prominence',()=>{
+ const front=photo(17,17)
+ const turned=scanEars(front,skin,{left:{...photo(39,17),yaw:-37},right:{...photo(17,28),yaw:40}})
+ const baseline=scanEars(front,skin)
+ expect(turned.left!.setback).toBeGreaterThan(turned.right!.setback+5)
+ expect(turned.left!.setback).toBeLessThanOrEqual(25)
+ expect(turned.left!.flare).toBe(baseline.left!.flare)
+ expect(baseline.left!.setback).toBe(11)
+ // The fitted bowl must emerge through the lateral skull, with the
+ // rear still embedded. Include a matching point on the opposite side.
+ const scalp=new BufferGeometry(),{centerY,setback}=turned.left!
+ scalp.setAttribute('position',new Float32BufferAttribute([-70,centerY,-setback,80,centerY,-setback],3))
+ const mesh=ear(1,skin,75,turned,scalp)
+ try{
+  const p=mesh.geometry.getAttribute('position')
+  expect(p.getZ(0)).toBeLessThan(-18)
+  expect(p.getX(0)).toBeGreaterThan(80)
+  expect(p.getX(p.count-1)).toBeLessThan(80)
+ }finally{mesh.geometry.dispose();mesh.material.dispose();scalp.dispose()}
 })

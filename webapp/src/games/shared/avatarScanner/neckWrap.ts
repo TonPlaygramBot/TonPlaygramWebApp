@@ -6,6 +6,35 @@ const {smoothstep,clamp,lerp}=MathUtils
 const rows=12,cols=48
 const median=(values:number[])=>values.sort((a,b)=>a-b)[values.length>>1]
 
+// One texel per ~1.1 mm on the measured cylinder. The 122,880-character
+// RGB8 field leaves room for the mesh metadata within the 200k GLB limit.
+const width=320,height=96
+export function decodeNeckAtlas(encoded?:string){
+ if(typeof encoded!=='string'||encoded.length!==width*height*4)return
+ let rgb:string
+ try{rgb=atob(encoded)}catch{return}
+ if(rgb.length!==width*height*3)return
+ const data=new Uint8Array(width*height*4)
+ for(let i=0,j=0;i<rgb.length;i+=3,j+=4){
+  data[j]=rgb.charCodeAt(i);data[j+1]=rgb.charCodeAt(i+1);data[j+2]=rgb.charCodeAt(i+2);data[j+3]=255
+ }
+ return {data,width,height}
+}
+
+// Both the skull and the wearable collar meet this periodic field at
+// the same eye-relative height. Turn zero is +Z, one quarter is +X.
+export function sampleNeck(wrap:number[],atlas:ReturnType<typeof decodeNeckAtlas>,turn:number,v:number,rgb:number[]){
+ const W=atlas?.width??cols,H=atlas?.height??rows,stride=atlas?4:3,src=atlas?.data??wrap
+ const x=(turn-Math.floor(turn))*W%W,y=clamp(v,0,1)*(H-1)
+ const i=Math.floor(x),j=Math.min(H-2,Math.floor(y))
+ const a=(j*W+i)*stride,b=(j*W+(i+1)%W)*stride,step=W*stride
+ for(let ch=0;ch<3;ch++){
+  const top=lerp(src[a+ch],src[b+ch],x-i)
+  const below=lerp(src[a+step+ch],src[b+step+ch],x-i)
+  rgb[ch]=lerp(top,below,y-j)
+ }
+}
+
 // Reject the jaw and keep the sampled foreground close to exposed skin, even
 // when looking through the same pixel from the other side of the neck.
 function read(view:RegisteredView,x:number,y:number,skin:number[]){
@@ -122,11 +151,71 @@ function fitProfiles(views:RegisteredView[],fit:NeckFit,skin:number[]){
  return {depth,setback,offsets,depthContour}
 }
 
-// All projections are in the same eye-relative coordinates as the skull.
-// Only the small cylindrical colour field goes into the saved model. The
-// input canvases, masks and camera transforms stay local to reconstruction.
+// Bilinear sampling in the mask's pixel-centre coordinates. A fragment
+// beside a jaw, transparent cutout or collar needs four valid taps.
+function sampleSkin(view:RegisteredView,x:number,y:number,skin:number[],out:number[]){
+ const i=Math.floor(x-.5),j=Math.floor(y-.5),u=x-.5-i,v=y-.5-j
+ const a=read(view,i,j,skin),b=read(view,i+1,j,skin)
+ if(!a||!b)return false
+ const c=read(view,i,j+1,skin),d=read(view,i+1,j+1,skin)
+ if(!c||!d)return false
+ for(let k=0;k<3;k++)out[k]=lerp(lerp(a[k],b[k],u),lerp(c[k],d[k],u),v)
+ return true
+}
+
+// Bake calibrated photo detail at texel resolution before the masks are
+// released. Use the lower-frequency fit only where visibility drops off.
+function bakeAtlas(fit:NeckFit,profile:ReturnType<typeof fitProfiles>,views:RegisteredView[],
+                   counts:number[],skin:number[],wrap:number[]){
+ const {depth,setback,offsets,depthContour}=profile
+ const pixels=new Uint8ClampedArray(width*height*3),p=new Vector3()
+ const sample=[0,0,0],coarse=[0,0,0]
+ for(let j=0;j<height;j++){
+  const v=j/(height-1),y=-46-107*v,factor=neckSetbackFactor(y)
+  const rx=55*widthAt(fit,y),rz=55*neckDepthAt(depthContour,depth,y)
+  for(let i=0;i<width;i++){
+   const u=i/width,a=u*2*Math.PI,s=Math.sin(a),c=Math.cos(a)
+   p.set(rx*s,y,-17-setback*factor+rz*c)
+   let r=0,g=0,b=0,total=0,coverage=0
+   for(let n=0;n<views.length;n++){
+    if(counts[n]<6)continue
+    const view=views[n],facing=view.w.x*s+view.w.z*c
+    if(facing<=.12)continue
+    const shift=offsets[n]*factor*smoothstep(s*Math.sign(view.w.x),0,.8)
+    const x=view.x+view.sx*(p.dot(view.u)+shift),py=view.y-view.sy*p.dot(view.v)
+    if(!sampleSkin(view,x,py,skin,sample))continue
+    // A 30° turn sees the side at 0.5 incidence. Preserve that sample
+    // fully when it is the only view and use incidence to resolve overlap.
+    // Feather the lower edge before an antialiased collar reaches the bake.
+    let visible=smoothstep(facing,.12,.47)
+    if(y< -115){
+     let edge=0
+     if(read(view,x,py+3*view.sy,skin))edge=read(view,x,py+6*view.sy,skin)?1:.55
+     visible*=lerp(1,edge,smoothstep(-y,115,127))
+    }
+    const weight=visible*facing*facing
+    coverage+=visible
+    r+=weight*sample[0];g+=weight*sample[1];b+=weight*sample[2];total+=weight
+   }
+   sampleNeck(wrap,undefined,u,v,coarse)
+   // Ear lobes pass a skin colour test. Taper detail only in their
+   // footprint so the separately modelled ear casts a single shadow.
+   const ear=smoothstep(Math.abs(s),.74,.96)*(1-smoothstep(-y,52,82))
+   const k=(j*width+i)*3,detail=total?(1-ear)*Math.min(1,coverage)/total:0
+   pixels[k]=coarse[0]+(r-total*coarse[0])*detail
+   pixels[k+1]=coarse[1]+(g-total*coarse[1])*detail
+   pixels[k+2]=coarse[2]+(b-total*coarse[2])*detail
+  }
+ }
+ let bytes=''
+ for(let i=0;i<pixels.length;i+=4096)bytes+=String.fromCharCode(...pixels.subarray(i,i+4096))
+ return btoa(bytes)
+}
+
+// The input canvases, masks and camera transforms stay local to reconstruction.
 export function wrapNeck(fit:NeckFit,views:RegisteredView[],skin:number[]){
- const {depth,setback,offsets,depthContour}=fitProfiles(views,fit,skin)
+ const profile=fitProfiles(views,fit,skin)
+ const {depth,setback,offsets,depthContour}=profile
  const raw=new Float32Array(rows*cols*4)
  const evidence=views.map(()=>new Float32Array(raw.length))
  const counts=views.map(()=>0)
@@ -151,7 +240,8 @@ export function wrapNeck(fit:NeckFit,views:RegisteredView[],skin:number[]){
      evidence[n][offset+3]+=weight
      hits++
     }
-    if(hits>=5&&weight>.06)counts[n]++
+    if(hits<5)evidence[n].fill(0,offset,offset+4)
+    else if(weight>.06)counts[n]++
    }
   }
  }
@@ -178,5 +268,6 @@ export function wrapNeck(fit:NeckFit,views:RegisteredView[],skin:number[]){
    wrap.push(Math.round((sums[ch]+tone*3)/(sums[3]+3)))
   }
  }
- return {wrap,depth,setback,views:useful,...(depthContour?{depthContour}:{})}
+ const atlas=bakeAtlas(fit,profile,views,counts,skin,wrap)
+ return {wrap,atlas,depth,setback,views:useful,...(depthContour?{depthContour}:{})}
 }

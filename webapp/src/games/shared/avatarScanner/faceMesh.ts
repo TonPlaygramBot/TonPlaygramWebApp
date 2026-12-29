@@ -1,0 +1,85 @@
+import {BufferGeometry, Float32BufferAttribute, MathUtils, Vector3} from 'three'
+import {oval} from './outline'
+import topology from './topology'
+
+// Use the same subdivision at the face boundary and on the scalp. Keep
+// landmark indices stable for the camera fit and the portrait UV atlas.
+export const rimSegments=4
+type Edge={a:number,b:number,id:number,bound:number,uses:number}
+
+function subdivide(points:Vector3[],uv:number[],triangles:number[],rim:number[]){
+ const count=points.length,edges=new Map<number,Edge>()
+ const normals=points.map(()=>new Vector3())
+ const ab=new Vector3(),ac=new Vector3(),normal=new Vector3()
+ const key=(a:number,b:number)=>Math.min(a,b)*count+Math.max(a,b)
+ function add(a:number,b:number,bound:number){
+  const id=key(a,b),edge=edges.get(id)
+  if(edge){
+   edge.uses++
+   edge.bound=Math.min(edge.bound,bound)
+  }else edges.set(id,{a,b,id:count+edges.size,bound,uses:1})
+ }
+ for(let i=0;i<triangles.length;i+=3){
+  const a=triangles[i],b=triangles[i+1],c=triangles[i+2]
+  ab.subVectors(points[b],points[a]);ac.subVectors(points[c],points[a])
+  normal.crossVectors(ab,ac)
+  normals[a].add(normal);normals[b].add(normal);normals[c].add(normal)
+  // Cap relief relative to the shortest altitude of either incident
+  // triangle. Even the skinny eyelid and lip triangles keep their winding.
+  const longest=Math.max(ab.length(),ac.length(),points[b].distanceTo(points[c]))
+  const bound=Math.min(1.5,.1*normal.length()/(longest||1))
+  add(a,b,bound);add(b,c,bound);add(c,a,bound)
+ }
+ for(const n of normals)n.normalize()
+ // Cubic Hermite midpoint in Z. Each tangent predicts the change in depth
+ // along the edge. Dampen near-grazing tangents instead of dividing by zero.
+ const slope=(n:Vector3)=>-n.dot(ab)*n.z/(n.z*n.z+.05)
+ for(const {a,b,id,bound,uses} of edges.values()){
+  const p=points[a].clone().lerp(points[b],.5)
+  if(uses===2){
+   ab.subVectors(points[b],points[a])
+   p.z+=MathUtils.clamp((slope(normals[a])-slope(normals[b]))/8,-bound,bound)
+  }
+  points[id]=p
+  uv.push((uv[2*a]+uv[2*b])*.5,(uv[2*a+1]+uv[2*b+1])*.5)
+ }
+ const mid=(a:number,b:number)=>edges.get(key(a,b))!.id
+ const refined:number[]=[]
+ for(let i=0;i<triangles.length;i+=3){
+  const a=triangles[i],b=triangles[i+1],c=triangles[i+2]
+  const x=mid(a,b),y=mid(b,c),z=mid(c,a)
+  refined.push(a,x,z,x,b,y,z,y,c,x,y,z)
+ }
+ return {triangles:refined,rim:rim.flatMap((a,i)=>[a,mid(a,rim[(i+1)%rim.length])])}
+}
+
+export function faceMesh(landmarks:Vector3[],atlas:number[]){
+ const points=landmarks.slice(),uv=atlas.slice()
+ let triangles=topology.faces,rim=oval
+ for(let n=1;n<rimSegments;n*=2){
+  const next=subdivide(points,uv,triangles,rim)
+  triangles=next.triangles;rim=next.rim
+ }
+ const geometry=new BufferGeometry()
+ geometry.setAttribute('position',new Float32BufferAttribute(points.flatMap(p=>p.toArray()),3))
+ geometry.setAttribute('uv',new Float32BufferAttribute(uv,2))
+ geometry.setIndex(triangles)
+ geometry.computeVertexNormals()
+ return {geometry,rim}
+}
+
+// The two meshes have different materials and UVs. Weld only their shading,
+// including the extra scalp vertex at the UV seam.
+export function joinRim(face:ReturnType<typeof faceMesh>,scalp:BufferGeometry){
+ const f=face.geometry.getAttribute('normal'),s=scalp.getAttribute('normal')
+ const a=new Vector3(),b=new Vector3(),end=face.rim.length
+ for(let i=0;i<end;i++){
+  const j=face.rim[i]
+  a.fromBufferAttribute(s,i)
+  if(i===0)a.add(b.fromBufferAttribute(s,end)).normalize()
+  a.add(b.fromBufferAttribute(f,j)).normalize()
+  f.setXYZ(j,a.x,a.y,a.z)
+  s.setXYZ(i,a.x,a.y,a.z)
+ }
+ s.setXYZ(end,s.getX(0),s.getY(0),s.getZ(0))
+}

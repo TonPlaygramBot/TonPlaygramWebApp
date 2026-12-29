@@ -1,8 +1,9 @@
 import {
-  Box3, BufferGeometry, Color, Float32BufferAttribute, Group, MathUtils,
-  Matrix4, Mesh, MeshStandardMaterial, SkinnedMesh, Uint16BufferAttribute, Vector3
+  Box3, BufferGeometry, Color, DataTexture, Float32BufferAttribute, Group, LinearFilter,
+  LinearMipmapLinearFilter, MathUtils, Matrix4, Mesh, MeshStandardMaterial, RepeatWrapping,
+  SkinnedMesh, SRGBColorSpace, Uint16BufferAttribute, Vector3
 } from 'three'
-import { neckDepthAt, neckSetbackFactor } from './neckWrap'
+import { decodeNeckAtlas, neckDepthAt, neckSetbackFactor } from './neckWrap'
 import type { NeckFit } from './outline'
 import type { Object3D } from 'three'
 
@@ -135,6 +136,11 @@ function collarFor(avatar: Group, center: Vector3, scale: number,
   // the indexed seam interpolate the last sector back to the first.
   const wrap = observed && Array.isArray(fit.wrap) && fit.wrap.length === 12*sides*3 &&
     fit.wrap.findIndex(v => !Number.isFinite(v) || v < 0 || v > 255) === -1 ? fit.wrap : null
+  const atlas = wrap && decodeNeckAtlas(fit?.atlas)
+  // Duplicate only the UV seam. The two vertices have the same position,
+  // normal and joint weights but interpolate within their own sector.
+  const stride = atlas ? sides + 1 : sides
+  const uv: number[] = []
   const depth = wrap && typeof fit?.depth === 'number' && fit.depth >= .84 && fit.depth <= 1.16
     ? fit.depth : null
   const setback = depth && typeof fit?.setback === 'number' && fit.setback >= 0 && fit.setback <= 8
@@ -154,8 +160,8 @@ function collarFor(avatar: Group, center: Vector3, scale: number,
     const taper = Math.sin(Math.PI*f)
     const radius = 1 + (width-1)*taper
     const tone = bands && bands[lower].clone().lerp(bands[lower-1],fraction)
-    for (let i = 0; i < sides; i++) {
-      const t = i * Math.PI * 2 / sides
+    for (let i = 0; i < stride; i++) {
+      const t = (i % sides) * Math.PI * 2 / sides
       const c = Math.cos(t)
       const localHeight = (y - slope*c - center.y*1000)/scale
       // A sloping ring crosses the profile at different heights front and back.
@@ -170,12 +176,17 @@ function collarFor(avatar: Group, center: Vector3, scale: number,
         if (wrap) {
           // Sample in head space, 46–153 mm below the eye line, so scan
           // landmarks stay at the same height on different rigs.
-          const v = MathUtils.clamp((-46-localHeight)/107, 0, 1)*11
-          const row = Math.min(10, Math.floor(v))
-          const offset = (row*sides+i)*3
-          col.fromArray(wrap,offset).multiplyScalar(1/255).convertSRGBToLinear()
-          below.fromArray(wrap,offset+sides*3).multiplyScalar(1/255).convertSRGBToLinear()
-          col.lerp(below,v-row)
+          const v = MathUtils.clamp((-46-localHeight)/107, 0, 1)
+          if (atlas) {
+            uv.push(i/sides + .5/atlas.width, (.5 + v*(atlas.height-1))/atlas.height)
+            col.setRGB(1,1,1)
+          } else {
+            const row = Math.min(10, Math.floor(v*11))
+            const offset = (row*sides+i)*3
+            col.fromArray(wrap,offset).multiplyScalar(1/255).convertSRGBToLinear()
+            below.fromArray(wrap,offset+sides*3).multiplyScalar(1/255).convertSRGBToLinear()
+            col.lerp(below,v*11-row)
+          }
           shade = .05 + .32*MathUtils.smoothstep(c,-.2,.86)
           // Extend the under-jaw shadow over the exposed flanks. Fade at
           // the front and nape, where the original colour bands are locked.
@@ -198,8 +209,8 @@ function collarFor(avatar: Group, center: Vector3, scale: number,
         joints.push(h - 2, h - 1, h, 0)
         weights.push(Math.max(0, 1 - neck - head), neck, head, 0)
       }
-      const a = j * sides + i, b = j * sides + (i + 1) % sides
-      if (j) indices.push(a - sides, b - sides, a, b - sides, b, a)
+      const a = j * stride + i, b = j * stride + (i + 1) % stride
+      if (j && i < sides) indices.push(a - stride, b - stride, a, b - stride, b, a)
     }
   }
   const g = new BufferGeometry()
@@ -207,7 +218,25 @@ function collarFor(avatar: Group, center: Vector3, scale: number,
   g.setIndex(indices)
   g.computeVertexNormals()
   if (bands) g.setAttribute('color', new Float32BufferAttribute(colors, 3))
-  const material = new MeshStandardMaterial({ color: bands ? 0xffffff : skin, vertexColors: !!bands, roughness: .91 })
+  let map: DataTexture | null = null
+  if (atlas) {
+    const normals = g.getAttribute('normal'), sum = new Vector3(), other = new Vector3()
+    for (let a = 0; a < normals.count; a += stride) {
+      sum.fromBufferAttribute(normals, a).add(other.fromBufferAttribute(normals, a+sides)).normalize()
+      normals.setXYZ(a, sum.x, sum.y, sum.z)
+      normals.setXYZ(a+sides, sum.x, sum.y, sum.z)
+    }
+    g.setAttribute('uv', new Float32BufferAttribute(uv, 2))
+    map = new DataTexture(atlas.data, atlas.width, atlas.height)
+    map.colorSpace = SRGBColorSpace
+    map.wrapS = RepeatWrapping
+    map.generateMipmaps = true
+    map.minFilter = LinearMipmapLinearFilter
+    map.magFilter = LinearFilter
+    map.anisotropy = 4
+    map.needsUpdate = true
+  }
+  const material = new MeshStandardMaterial({ map, color: bands ? 0xffffff : skin, vertexColors: !!bands, roughness: .91 })
   const join = binding ? new SkinnedMesh(g, material) : new Mesh(g, material)
   if (binding && join instanceof SkinnedMesh) {
     g.setAttribute('skinIndex', new Uint16BufferAttribute(joints, 4))
@@ -220,6 +249,7 @@ function collarFor(avatar: Group, center: Vector3, scale: number,
   return () => {
     join.removeFromParent()
     g.dispose()
+    map?.dispose()
     join.material.dispose()
   }
 }

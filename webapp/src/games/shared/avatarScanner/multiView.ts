@@ -10,7 +10,7 @@ import {profileRotation,type PhotoRotations} from './inspectionCamera'
 export type Photo={image:HTMLCanvasElement,points:Point[],index:number}
 export type ScanSummary={angles:number[],pixels:number[],blend:{left:number,right:number},depthChange:number,rear?:boolean,rotations?:PhotoRotations}
 export type MultiSurface=Surface & {scan?:ScanSummary}
-const {clamp,radToDeg}=MathUtils
+const {clamp,radToDeg,smoothstep,lerp}=MathUtils
 const template=topology.base.map(([x,y,z])=>new Vector3(x*10,(y-2.66)*10,(z+2.43)*10))
 const neighbors=Array.from({length:468},()=>new Set<number>())
 for(let t=0;t<topology.faces.length;t+=3){
@@ -125,29 +125,37 @@ export function refineDepth(shape:Vector3[],sides:Measured[]){
   if(cams[j].error>11||Math.abs(cams[j].yaw)<14||cams[j].yaw*sides[j].yaw<=0)
    throw Error('View '+(sides[j].index+1)+' does not align with the front. Keep the same expression and turn about 35°.')
  }
- let delta=shape.map((p,i)=>{
-  // Regularized least squares in object space. Ignore the far silhouette.
-  let top=0,bottom=.125
+ const evidence=shape.map((p,i)=>{
+  let top=0,bottom=0,profile=0
   for(let j=0;j<2;j++){
    const cam=cams[j],incidence=normal[i].dot(cam.w)
-   const vis=clamp((incidence-.02)/.58,0,1)
-   const measured=sides[j].observations[i]
-   const res=sub(measured,project(cam,p)).divideScalar(cam.s)
-   const weight=vis*Math.min(1,5/Math.max(res.length(),.001))
+   if(incidence<=.02)continue
+   const res=sub(sides[j].observations[i],project(cam,p)).divideScalar(cam.s)
    const a=cam.u.z,b=cam.v.z
+   // A change in depth can only move this point parallel to (a,b).
+   // Disagreement across that axis indicates landmark drift or expression.
+   const across=Math.abs(b*res.x-a*res.y)/Math.hypot(a,b)
+   const support=clamp((incidence-.02)/.58,0,1)*(1-smoothstep(across,2,8))
+    *(1-smoothstep(res.length(),9,18))
+   const weight=support*Math.min(1,5/Math.max(res.length(),.001))
    top+=weight*(a*res.x+b*res.y)
    bottom+=weight*(a*a+b*b)
+   // Let only the near camera strengthen an individual temple, cheek or
+   // jaw measurement. Leave the eyes and central features at prior strength.
+   profile=Math.max(profile,support*smoothstep(Math.sign(p.x)*cam.w.x,.22,.5)*smoothstep(Math.abs(p.x),36,61))
   }
-  const amount=rim.has(i)?.42:1
-  return clamp(top/bottom,-10,10)*amount
+  const prior=lerp(.125,.032,profile)
+  const amount=rim.has(i)?lerp(.42,.95,profile):1
+  const raw=clamp(top/(bottom+prior),-10,10)*amount
+  const smooth=lerp(anchors.has(i)?.44:.66,.34,profile)
+  return {raw,smooth}
  })
  // Regularize displacements on the graph, retaining measured eye, nose and lip detail.
- const raw=delta.slice()
- for(let iteration=0;iteration<5;iteration++)delta=delta.map((d,i)=>{
+ let delta=evidence.map(e=>e.raw)
+ for(let iteration=0;iteration<5;iteration++)delta=evidence.map(({raw,smooth},i)=>{
   let average=0
   for(const n of neighbors[i])average+=delta[n]
-  const a=anchors.has(i)?.44:.66
-  return raw[i]*(1-a)+a*average/Math.max(1,neighbors[i].size)
+  return lerp(raw,average/Math.max(1,neighbors[i].size),smooth)
  })
  for(let i=0;i<shape.length;i++)shape[i].z+=delta[i]
  return Math.sqrt(delta.reduce((a,b)=>a+b*b,0)/delta.length)

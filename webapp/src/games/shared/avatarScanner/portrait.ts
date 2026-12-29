@@ -2,7 +2,8 @@ import {ear,type EarFits} from './earFit'
 import * as T from 'three'
 import {columns,rows,oval,type CrownFit,type NeckFit} from './outline'
 import topology from './topology'
-import {neckSetbackFactor} from './neckWrap'
+import {faceMesh,joinRim,rimSegments} from './faceMesh'
+import {decodeNeckAtlas,neckSetbackFactor,sampleNeck} from './neckWrap'
 import type {Shell} from './headVolume'
 export type Point={x:number,y:number,z:number}
 export type Hair='photo'|'crop'|'short'|'bare'
@@ -20,6 +21,39 @@ export function sheet(w:number,h:number) {
 }
 function texture(c:HTMLCanvasElement){
  const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;t.userData.mimeType='image/jpeg';return t
+}
+
+// Stretch the actual projected texels with the cheek UVs. The shift is
+// horizontal, so one immutable scanline suffices even for a 2048px atlas.
+function unwrapCheeks(pixels:Uint8ClampedArray,size:number,uv:number[],shift:number[]){
+ const x=shift.map((_,i)=>uv[i*2]*size-.5),y=shift.map((_,i)=>(1-uv[i*2+1])*size-.5)
+ const rows=Array.from({length:size},()=>[] as number[])
+ const {faces}=topology
+ for(let k=0;k<faces.length;k+=3){
+  const a=faces[k],b=faces[k+1],c=faces[k+2]
+  if(!shift[a]&&!shift[b]&&!shift[c])continue
+  const bottom=Math.min(size-1,Math.max(y[a],y[b],y[c]))
+  for(let j=Math.max(0,Math.ceil(Math.min(y[a],y[b],y[c])));j<=bottom;j++)rows[j].push(k)
+ }
+ const line=new Uint8ClampedArray(size*4)
+ rows.forEach((triangles,j)=>{
+  if(!triangles.length)return
+  const offset=j*size*4
+  line.set(pixels.subarray(offset,offset+line.length))
+  for(const k of triangles){
+   const a=faces[k],b=faces[k+1],c=faces[k+2]
+   const dx=x[b]-x[a],dy=y[b]-y[a],ex=x[c]-x[a],ey=y[c]-y[a],d=dx*ey-ex*dy
+   if(d>=-.01)continue
+   const end=Math.min(size-1,Math.max(x[a],x[b],x[c]))
+   for(let i=Math.max(0,Math.ceil(Math.min(x[a],x[b],x[c])));i<=end;i++){
+    const u=((i-x[a])*ey-(j-y[a])*ex)/d,v=((j-y[a])*dx-(i-x[a])*dy)/d
+    if(u<0||v<0||u+v>1)continue
+    const sx=clamp(i-size*(shift[a]*(1-u-v)+shift[b]*u+shift[c]*v),0,size-1)
+    const left=Math.min(size-2,Math.floor(sx))
+    for(let ch=0;ch<3;ch++)pixels[offset+4*i+ch]=lerp(line[4*left+ch],line[4*left+4+ch],sx-left)
+   }
+  }
+ })
 }
 export function makeSurface(input:HTMLCanvasElement,p:Point[],aligned?:T.Vector3[],profiles=false):Surface{
  if(p.length<468)throw Error('No face found. Use a clear front portrait.')
@@ -94,12 +128,14 @@ export function makeSurface(input:HTMLCanvasElement,p:Point[],aligned?:T.Vector3
  // Unwrap foreshortened cheeks into free atlas space. In projection the
  // ear-side vertices may be less than one texel apart despite centimetres
  // of actual depth. Keep the eyes, nose, mouth and chin in their original UVs.
- for(let i=0;i<pts.length;i++){
-  const {x,y,z}=pts[i]
+ const shift=pts.map(({x,y,z},i)=>{
   const padding=Math.min(profiles ? .065 : .048,Math.max(0,Math.min(uv[i*2],1-uv[i*2])-.009))
   const t=(1-fade(0,38,z))*fade(47,66,Math.abs(x))*(1-fade(profiles?64:40,profiles?95:64,Math.abs(y)))
-  uv[i*2]+=Math.sign(x)*padding*t
- }
+  const dx=Math.sign(x)*padding*t
+  uv[i*2]+=dx
+  return dx
+ })
+ unwrapCheeks(src,N,uv,shift)
  ctx.putImageData(img,0,0)
  return {face:texture(c),points:pts,uv,rim,skin,detail:Math.round(Math.min(ww,hh))}
 }
@@ -112,30 +148,6 @@ function geo(pos:number[],uv:number[],idx:number[]){
 function surfaceMesh(g:T.BufferGeometry,map:T.Texture,name:string){
  const m=new T.Mesh(g,new T.MeshStandardMaterial({map,roughness:.87,side:T.DoubleSide}))
  m.name=name;return m
-}
-function smooth(pts:T.Vector3[],uv:number[],tri:number[]){
- // Smooth the depth between landmarks while preserving the exact projected photo coordinates.
- const edges=new Map<string,number[]>(),out:number[]=[]
- for(let t=0;t<tri.length;t+=3){
-  for(let i=0;i<3;i++){
-   let a=tri[t+i],b=tri[t+(i+1)%3],c=tri[t+(i+2)%3]
-   const key=Math.min(a,b)+'-'+Math.max(a,b)
-   if(!edges.has(key))edges.set(key,[a,b,pts.length+edges.size])
-   edges.get(key)!.push(c)
-  }
- }
- for(const [a,b,i,c,d] of edges.values()){
-  const P=pts[a].clone().lerp(pts[b],.5)
-  if(d!==undefined)P.z=lerp(P.z,(pts[c].z+pts[d].z)/2,.105)
-  pts[i]=P
-  uv.push((uv[2*a]+uv[2*b])*.5,(uv[2*a+1]+uv[2*b+1])*.5)
- }
- const mid=(a:number,b:number)=>edges.get(Math.min(a,b)+'-'+Math.max(a,b))![2]
- for(let t=0;t<tri.length;t+=3){
-  const a=tri[t],b=tri[t+1],c=tri[t+2],x=mid(a,b),y=mid(b,c),z=mid(c,a)
-  out.push(a,x,z,x,b,y,z,y,c,x,y,z)
- }
- return geo(pts.flatMap(p=>p.toArray()),uv,out)
 }
 export function scalpGrid(s:Surface,style:Hair){
  const {points,rear}=s
@@ -189,18 +201,19 @@ export function scalpGrid(s:Surface,style:Hair){
   }
   return fade(edge-.025,edge+.014,v)*fade(-82,-67,y)
  }
- const C=144,R=50,pos:number[]=[],uv:number[]=[],id:number[]=[]
- const grid=(u:number,v:number)=>{
-  const index=Math.floor(u)%36,t=u%1
-  const q=curves[index].getPoint(v).lerp(curves[(index+1)%36].getPoint(v),t)
-  if(v>.001){
-   const soft=curves[(index+35)%36].getPoint(v).lerp(curves[(index+2)%36].getPoint(v),.5)
-   q.lerp(soft,fade(0,.14,v)*.025)
-  }
-  return q
- }
+ const C=oval.length*rimSegments,R=50,pos:number[]=[],uv:number[]=[],id:number[]=[]
+ // Sample each meridian once per row. A periodic cubic B-spline rounds
+ // the joins across the temples, fading to the exact linear portrait edge.
+ const ring=curves.map(()=>V(0,0,0)),soft=V(0,0,0),q=V(0,0,0)
  for(let j=0;j<=R;j++)for(let i=0;i<=C;i++){
-  const u=i*36/C,v=j/R,q=grid(u,v)
+  const u=i/rimSegments,v=j/R,k=Math.floor(u)%ring.length,t=u%1
+  if(i===0)curves.forEach((curve,n)=>curve.getPoint(v,ring[n]))
+  const a=ring[(k+ring.length-1)%ring.length],b=ring[k],c=ring[(k+1)%ring.length],d=ring[(k+2)%ring.length]
+  q.copy(b).lerp(c,t)
+  const f=1-t
+  soft.copy(a).multiplyScalar(f**3/6).addScaledVector(b,(4-6*t*t+3*t**3)/6)
+   .addScaledVector(c,(4-6*f*f+3*f**3)/6).addScaledVector(d,t**3/6)
+  q.lerp(soft,fade(0,.14,v)*fade(34,60,Math.abs(q.x)))
   const thickness=hairAt(u,v,q.y)*(crown?3:style==='short'?6:.95)
   // Keep relief continuous where meridians converge at the back.
   const tuft=Math.sin(q.x*.34+q.y*.073)*Math.sin(q.z*.16-q.y*.08)
@@ -230,11 +243,13 @@ function skull(s:Surface,style:Hair,hair:string){
  // The scalp curves under the skull, while the separate neck socket
  // faces out. Match their normals only along the covered nape, never
  // along the facial rim or the underside of the chin.
- const wrap=shell?s.neck?.wrap:undefined
+ const wrap=style==='photo'?s.neck?.wrap:undefined
+ const atlas=wrap?decodeNeckAtlas(s.neck?.atlas):undefined
+ const collar=[0,0,0]
  const setback=wrap?s.neck?.setback??0:0
  // Continue the nape around each side, without brightening the beard or
  // changing the centre of the back. Use the same band for light and colour.
- const sideJoin=(x:number,y:number,z:number)=>setback?
+ const sideJoin=(x:number,y:number,z:number)=>atlas||setback?
   fade(33,51,Math.abs(x))*fade(40,74,-y)*fade(1,20,-z)*(1-fade(38,62,-z)):0
  if(wrap)for(let i=C+1;i<R*(C+1);i++){
   const x=pos[3*i],y=pos[3*i+1],z=pos[3*i+2]
@@ -292,10 +307,10 @@ function skull(s:Surface,style:Hair,hair:string){
    // Continue the measured cylindrical neck texture up to the
    // hairline. Both meshes sample the same periodic angle at the join.
    const join=wrap?Math.max(fade(17,70,-f)*fade(7,44,-z),sideJoin(lateral,f,z))*fade(.03,.22,v):0
-   const theta=join?(Math.atan2(lateral,z+17+setback*neckSetbackFactor(f))*24/Math.PI+48)%48:0
-   const band=clamp((-46-f)/107)*11
-   const neckRow=Math.min(10,Math.floor(band)),column=Math.floor(theta)
-   const left=3*(neckRow*48+column),right=3*(neckRow*48+(column+1)%48)
+   if(wrap&&join){
+    const turn=Math.atan2(lateral,z+17+setback*neckSetbackFactor(f))/(2*Math.PI)
+    sampleNeck(wrap,atlas,turn,(-46-f)/107,collar)
+   }
    if(rear&&tint&&v>.22){
     weight=fade(30,87,-z/depth)*(crown ? .82 : .15+.62*hairMix)*(1-.6*earBand)
     const reg=rear.registration
@@ -321,11 +336,7 @@ function skull(s:Surface,style:Hair,hair:string){
      const at=4*(i+w*j)
      tone=lerp(tone,shell.paint[at+t],shell.paint[at+3]/255)
     }
-    if(wrap&&join){
-     const top=lerp(wrap[left+t],wrap[right+t],theta-column)
-     const bottom=lerp(wrap[left+t+144],wrap[right+t+144],theta-column)
-     tone=lerp(tone,lerp(top,bottom,band-neckRow)*.97+rand*7,join)
-    }
+    if(join)tone=lerp(tone,collar[t]*.97+(atlas?0:rand*7),join)
     pixels.data[(j*w+i)*4+t]=tone
    }
    pixels.data[(j*w+i)*4+3]=255
@@ -337,21 +348,12 @@ function skull(s:Surface,style:Hair,hair:string){
 export function createHead(s:Surface,hair:Hair,hue:string){
  const root=new T.Group();root.name='TPG_Head'
  const mm=new T.Group();mm.name='HeadGeometry';mm.scale.setScalar(.001);root.add(mm)
- const face=surfaceMesh(smooth(s.points.slice(),s.uv.slice(),topology.faces),s.face,'Portrait')
+ const portrait=faceMesh(s.points,s.uv)
+ const face=surfaceMesh(portrait.geometry,s.face,'Portrait')
  const back=skull(s,hair,hue)
- const fn=face.geometry.getAttribute('normal'),bn=back.geometry.getAttribute('normal')
- const normal=V(0,0,0)
- for(let i=0;i<144;i++){
-  const f=i%144/4,q=Math.floor(f)
-  const read=(index:number)=>V(0,0,0).fromBufferAttribute(fn,oval[index%36])
-  const mix=(index:number)=>read(index).add(V(0,0,0).fromBufferAttribute(bn,(index%36)*4)).normalize()
-  normal.copy(mix(q)).lerp(mix(q+1),f%1).normalize()
-  if(i%4===0)fn.setXYZ(oval[q],normal.x,normal.y,normal.z)
-  bn.setXYZ(i,normal.x,normal.y,normal.z)
- }
- bn.setXYZ(144,bn.getX(0),bn.getY(0),bn.getZ(0))
+ joinRim(portrait,back.geometry)
  if(s.neck)mm.userData.neckFit=s.neck
  mm.add(face,back)
- for(const side of [-1,1])mm.add(ear(side,s.skin,Math.abs(s.points[side<0?234:454].x),s.ears))
+ for(const side of [-1,1])mm.add(ear(side,s.skin,Math.abs(s.points[side<0?234:454].x),s.ears,back.geometry))
  return root
 }

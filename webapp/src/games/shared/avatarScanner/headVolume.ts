@@ -216,7 +216,7 @@ export function fitNape(grid:SkullGrid,views:View[]){
 // landmarks. A global weak-perspective fit can miss the ear by several
 // pixels. Project *displacements* from the measured rim instead. Stop
 // just in front of the cartilage, which has its own mesh and colour.
-function sideStrip(grid:Grid,pos:number[],views:View[]){
+function sideStrip(grid:Grid,pos:number[],views:View[],ears:Surface['ears']){
  const {C}=grid
  const left=views.find(v=>v.rim&&v.w.x>.27)
  const right=views.find(v=>v.rim&&v.w.x<-.27)
@@ -234,20 +234,33 @@ function sideStrip(grid:Grid,pos:number[],views:View[]){
   const weight=smoothstep(h,3,5)*(1-smoothstep(h,13,15))*(1-smoothstep(residual,8,18))
   if(!weight)return
   const ear=smoothstep(h,5,7)*(1-smoothstep(h,10,12))
-  return {view,dx,dy,weight,limit:lerp(.28,.083,ear)}
+  const fit=u<18?ears?.left:ears?.right
+  // Stop at the front of this ear, accounting for its fitted setback.
+  // Keep a narrow margin for an uncertain or hidden ear.
+  let stop=.083
+  if(fit?.oblique&&ear){
+   const front=-fit.setback+.41*fit.breadth
+   const stride=3*(C+1)
+   for(let row=1;row<=grid.R*.32;row++){
+    const at=row*stride+lo+2
+    if(lerp(pos[at],pos[at+3],col%1)<front)break
+    stop=Math.max(stop,row/grid.R)
+   }
+  }
+  return {view,dx,dy,weight,limit:lerp(.28,stop,ear),chin:view.rim[18].y-6*view.sy}
  })
 }
 
 // Bake camera-facing samples onto the fitted UV grid while the masks exist.
 // Nothing here runs in the game's render loop. The raw frames are discarded.
-function projectHair(grid:Grid,pos:number[],views:View[]){
+function projectHair(grid:Grid,pos:number[],views:View[],ears:Surface['ears']){
  const {C,R}=grid
  const w=1024,h=512,paint=new Uint8ClampedArray(w*h*4)
  // Blend by smooth grid normals. Per-triangle normals stamp angular patches
  // into the colour atlas, especially where two camera projections meet.
  const du=new Vector3(),dv=new Vector3(),normal=new Vector3(),p=new Vector3()
  const normals=new Float32Array(pos.length)
- const strip=sideStrip(grid,pos,views)
+ const strip=sideStrip(grid,pos,views,ears)
  const stride=3*(C+1)
  for(let r=0;r<=R;r++)for(let c=0;c<=C;c++){
   const k=r*stride+3*c
@@ -274,11 +287,11 @@ function projectHair(grid:Grid,pos:number[],views:View[]){
    const rear=smoothstep(-p.z,10,64)
    const blend=smoothstep(p.y,-60-36*rear,-26-31*rear)*smoothstep(v,.012,.088)
    const off=4*(j*w+i)
-   if(side&&v<side.limit){
+   if(side&&v<side.limit&&p.y> -105){
     const {view,dx,dy,weight,limit}=side
     const fade=1-smoothstep(v,limit*.45,limit)
     const x=view.x+view.sx*p.dot(view.u)+dx*fade,y=view.y-view.sy*p.dot(view.v)+dy*fade
-    const sample=view.frame.sample(x,y)
+    const sample=y<side.chin?view.frame.sample(x,y):undefined
     if(sample){
      paint[off]=sample[0];paint[off+1]=sample[1];paint[off+2]=sample[2]
      paint[off+3]=232*weight*fade
@@ -289,22 +302,43 @@ function projectHair(grid:Grid,pos:number[],views:View[]){
    for(const view of views){
     const incidence=normal.dot(view.w)
     if(incidence<=.10)continue
-    // The physical ears are rendered separately. Under the ear only
-    // accept a back view, never a copy of the photographed ear.
-    const temple=view.face?smoothstep(p.y,-2,17):1-smoothstep(Math.abs(p.x),64,79)*(1-smoothstep(p.y,-1,18))
-    if(!temple)continue
-    const x=view.x+view.sx*p.dot(view.u),y=view.y-view.sy*p.dot(view.v)
+    // Continue the temple down to the top of the measured ear. In the
+    // rear photo the helix overlaps the skull outline. Feather in the
+    // adjacent hair just inside that outline instead of duplicating it.
+    const ear=p.x>0?ears?.left:ears?.right
+    const top=ear?.oblique?clamp(ear.centerY+ear.height*.5+9,4,14):2
+    const temple=smoothstep(p.y,top-2,top+11)
+    const lateral=(1-temple)*smoothstep(Math.abs(p.x),60,77)
+    const behind=view.face?0:lateral*smoothstep(-p.z,24,55)
+    const clear=view.face?temple:1-lateral+behind
+    if(!clear)continue
+    const insetX=view.face?0:smoothstep(Math.abs(p.x),49,74)*8*(1-smoothstep(p.y,2,30))
+    const x=view.x+view.sx*(p.dot(view.u)+Math.sign(p.x)*insetX),y=view.y-view.sy*p.dot(view.v)
     const row=Math.floor(y)
     // Feather the edges of each camera's contribution in model units.
     const gap=view.face?Math.max(view.face[0][row]-x,x-view.face[1][row]):Infinity
     if(!(gap>3))continue
     const color=view.frame.sample(x,y)
     if(!color)continue
+    // At grazing incidence, a single rear texel would be magnified into a
+    // streak across the mastoid. Filter a small foreground-only footprint.
+    const filter=behind*(1-smoothstep(incidence,.38,.76))
+    let r=color[0],g=color[1],b=color[2]
+    if(filter>.02){
+     let count=1
+     for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++){
+      if(!i&&!j)continue
+      const tap=view.frame.sample(x+i*view.sx*1.9,y+j*view.sy*1.9)
+      if(!tap)continue
+      r+=tap[0];g+=tap[1];b+=tap[2];count++
+     }
+     r=lerp(color[0],r/count,filter);g=lerp(color[1],g/count,filter);b=lerp(color[2],b/count,filter)
+    }
     const margin=Math.max(3,5*view.sx)
     const inside=view.frame.inside
     const inset=inside(x-margin,y)&&inside(x+margin,y)&&inside(x,y-margin)&&inside(x,y+margin)
-    const weight=temple*smoothstep(incidence,.10,.82)*smoothstep(gap,3,3+12*view.sx)*(inset?1:.13)
-    red+=color[0]*weight;green+=color[1]*weight;blue+=color[2]*weight;sum+=weight
+    const weight=clear*smoothstep(incidence,.10,.82-.29*behind)*smoothstep(gap,3,3+12*view.sx)*(inset?1:.13)
+    red+=r*weight;green+=g*weight;blue+=b*weight;sum+=weight
    }
    if(!sum)continue
    const alpha=blend*249*smoothstep(sum,0,.46)*(1-paint[off+3]/255)
@@ -343,5 +377,5 @@ export function mapHead(surface:Surface,photos:Measured[],frames:Map<HTMLCanvasE
  const fit=fitShell(grid,planes)
  if(!fit)return
  const pos=fitNape({...grid,pos:fit.pos},views)
- return {...fit,pos,views:views.length,paint:projectHair(grid,pos,views)}
+ return {...fit,pos,views:views.length,paint:projectHair(grid,pos,views,surface.ears)}
 }

@@ -7,7 +7,7 @@ export const oval=[10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,37
 
 type RGB = [number,number,number]
 export type NeckFit = {width:number, contour:number[], rgb:RGB[], rear:boolean,
- wrap?:number[], depth?:number, depthContour?:number[], setback?:number, views?:number}
+ wrap?:number[], atlas?:string, depth?:number, depthContour?:number[], setback?:number, views?:number}
 export type CrownFit = {rise:number, rgb:RGB, strip:Uint8ClampedArray}
 export const columns=512, rows=112
 const {clamp,lerp}=MathUtils
