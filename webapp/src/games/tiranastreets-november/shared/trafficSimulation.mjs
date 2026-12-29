@@ -1,3 +1,4 @@
+import {cellKey, queryKey} from './spatialKeys.mjs';
 import {byRoadStart} from './roadOrder.mjs';
 import {cityFleet} from '../../tirana-city-source/trafficFleet.mjs';
 import {trafficDiversions,openExits,diversionDistance} from './trafficDiversions.mjs';
@@ -18,7 +19,6 @@ import { CITY_POPULATION } from './cityPopulation.mjs';
 import { signalsNear, signalPhase, amberSecondsRemaining, onCarriageway } from './streetLayout.mjs';
 import {actorVelocity, civilianDriver, crossingConflict, crossingPadding, DRIVER_SIDE_MARGIN, followingSpeed} from './trafficAwareness.mjs';
 const turn=a=>Math.atan2(Math.sin(a),Math.cos(a));
-const cellKey=(x,z)=>x>=-32768&&x<32768&&z>=-32768&&z<32768?x*65536+z:`${x},${z}`;
 const key=(x,z)=>cellKey(Math.floor(x/32),Math.floor(z/32));
 export class TrafficGrid {
   cells=new Map();
@@ -51,7 +51,8 @@ export class TrafficGrid {
   }
   near(x,z,r=48){
     r+=this.padding;
-    const minX=Math.floor((x-r)/32),maxX=Math.floor((x+r)/32),minZ=Math.floor((z-r)/32),maxZ=Math.floor((z+r)/32),query=`${minX}:${maxX}:${minZ}:${maxZ}`;
+    const minX=Math.floor((x-r)/32),maxX=Math.floor((x+r)/32),minZ=Math.floor((z-r)/32),maxZ=Math.floor((z+r)/32);
+    const query=queryKey(minX,maxX,minZ,maxZ);
     const cached=this.queries.get(query);if(cached)return cached;
     const result=this.queryPool.pop()||[];for(let ix=minX;ix<=maxX;ix++)for(let iz=minZ;iz<=maxZ;iz++){const c=this.cells.get(cellKey(ix,iz));if(c)for(const a of c)result.push(a);}
     this.queries.set(query,result);return result;
@@ -249,8 +250,9 @@ function canClearAmber(speed,frontGap,remaining){
 }
 export function redSignalGap(car,time,civilianAmber=false){
   const fx=-Math.sin(car.heading),fz=-Math.cos(car.heading),length=vehicleSize(car).length;
-  let gap=Infinity;const seen=new Set();
+  let gap=Infinity,seen;
   for(let ahead=0;ahead<=48;ahead+=16)for(const s of signalsNear(car.x+fx*ahead,car.z+fz*ahead)){
+    seen??=new Set();
     if(seen.has(s.id))continue;seen.add(s.id);const phase=signalPhase(s,time);if(phase==='green')continue;
     const ux=Math.sin(s.yaw),uz=Math.cos(s.yaw);if(fx*ux+fz*uz>-.72)continue;
     const dx=car.x-s.x,dz=car.z-s.z,forward=dx*ux+dz*uz,lateral=Math.abs(dx*uz-dz*ux);
@@ -270,16 +272,20 @@ export function trafficDecision(car,vehicles,pedestrians,time,civilianAmber=fals
   let gap=redSignalGap(car,time,civilianAmber),reason=Number.isFinite(gap)?'signal':'',leaderSpeed=0;
   const roundabout=roundaboutGap(car,time);if(roundabout<gap){gap=roundabout;reason='traffic-officer';}
   let stopGap=gap;
-  for(const o of vehicles){if(o.id===car.id)continue;const dx=o.x-car.x,dz=o.z-car.z,f=dx*fx+dz*fz,side=Math.abs(dx*fz-dz*fx),other=vehicleSize(o);
-    const angle=car.heading-o.heading;
-    const lateral=(Math.abs(Math.cos(angle))*other.width+Math.abs(Math.sin(angle))*other.length)/2;
-    const longitudinal=(Math.abs(Math.cos(angle))*other.length+Math.abs(Math.sin(angle))*other.width)/2;
+  for(const o of vehicles){
+    if(o.id===car.id)continue;
+    const dx=o.x-car.x,dz=o.z-car.z,f=dx*fx+dz*fz;
+    if(!(f>0))continue;
+    const side=Math.abs(dx*fz-dz*fx),other=vehicleSize(o);
+    const angle=car.heading-o.heading,cos=Math.cos(angle),sin=Math.abs(Math.sin(angle));
+    const lateral=(Math.abs(cos)*other.width+sin*other.length)/2;
+    const longitudinal=(Math.abs(cos)*other.length+sin*other.width)/2;
     const inLane=side<shape.width/2+lateral+.15;
-    if(f>0&&(inLane||crossingConflict(car,o,shape.width/2+lateral+.2,shape.length/2+longitudinal+1.2))){
+    if(inLane||crossingConflict(car,o,shape.width/2+lateral+.2,shape.length/2+longitudinal+1.2)){
       const d=f-shape.length/2-longitudinal-1.2;
       if(d<gap||(anticipateStops&&d<stopGap)){
         const velocity=actorVelocity(o);
-        const forward=inLane&&Math.cos(angle)>.8?Math.max(0,velocity.x*fx+velocity.z*fz):0;
+        const forward=inLane&&cos>.8?Math.max(0,velocity.x*fx+velocity.z*fz):0;
         if(forward<.1)stopGap=Math.min(stopGap,d);
         if(d<gap){gap=d;reason='vehicle';leaderSpeed=forward;}
       }
