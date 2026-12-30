@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from 'react'
-import {ACESFilmicToneMapping, DoubleSide, MeshBasicMaterial, MeshStandardMaterial, Vector2, WebGLRenderer, type Group,type Mesh} from 'three'
+import {ACESFilmicToneMapping, DoubleSide, MeshBasicMaterial, MeshStandardMaterial, Vector2, WebGLRenderer, type Group} from 'three'
 import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js'
 import {releasePreviewResources} from './headModel'
 import {headScene} from './headViews'
@@ -11,6 +11,7 @@ import {createVoiceManager} from '../characterFace/voiceManager'
 import VoicePreview,{type VoicePreviewApi} from './VoicePreview'
 import ExpressionEvidencePanel from './ExpressionEvidencePanel'
 import OralReferencePanel from './OralReferencePanel'
+import {facialTargetMeshes} from './oralAnatomy'
 
 const modes=['Photo','Shape','Mesh'] as const
 type Mode=typeof modes[number]
@@ -78,11 +79,10 @@ export default function HeadInspector({head,capture}:{head:Group,capture?:Captur
   const speechRig=createFacialRig(stage.pivot),audio=new Audio()
   const voice=createVoiceManager(audio,speechRig)
   let speechFrame=0,voiceClosed=false,voiceGeneration=0
-  const measuredSurfaces=['Portrait','OralCavity'].map(name=>stage.pivot.getObjectByName(name) as Mesh|undefined).filter((m):m is Mesh=>!!m?.isMesh)
   let measuredTarget:string|null=null
   const clearMeasured=()=>{
    if(!measuredTarget)return
-   for(const m of measuredSurfaces){const i=m.morphTargetDictionary?.[measuredTarget];if(i!==undefined&&m.morphTargetInfluences)m.morphTargetInfluences[i]=0}
+   for(const m of facialTargetMeshes(stage.pivot,measuredTarget)){const i=m.morphTargetDictionary?.[measuredTarget];if(i!==undefined&&m.morphTargetInfluences)m.morphTargetInfluences[i]=0}
    measuredTarget=null
   }
   const stopVoice=()=>{voiceGeneration++;if(speechFrame)cancelAnimationFrame(speechFrame);speechFrame=0;voice.stop();draw()}
@@ -143,8 +143,8 @@ export default function HeadInspector({head,capture}:{head:Group,capture?:Captur
    express:(e,strength)=>{clearMeasured();if(e!=='Neutral')stopVoice();face?.set(e,strength);draw()},
    measure:(target,strength)=>{
     stopVoice();clearMeasured();face?.set('Neutral',0)
-    if(!Number.isFinite(strength)||strength<0||strength>1||!measuredSurfaces.length||
-      measuredSurfaces.some(m=>m.morphTargetDictionary?.[target]===undefined||!m.morphTargetInfluences))return
+    const measuredSurfaces=facialTargetMeshes(stage.pivot,target)
+    if(!Number.isFinite(strength)||strength<0||strength>1||!measuredSurfaces.length)return
     for(const m of measuredSurfaces){const i=m.morphTargetDictionary![target];m.morphTargetInfluences![i]=strength}
     measuredTarget=target;draw()
    },

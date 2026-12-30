@@ -30,6 +30,15 @@ export function openNeckSocket(head:Group){
   if(i<48||i>=96||j<2||j>=38)faces.push(...expected)
  }
  const pos=Array.from(p.array),tex=Array.from(uv.array),normals=Array.from(n.array)
+ // A jaw-rigged scalp carries actor-local relative morphs. Subdivide
+ // those displacements with exactly the same barycentric interpolation
+ // as positions, preserving the head/scalp and collar socket seams.
+ const sourceMorphs=source.morphAttributes.position??[]
+ const dictionary={...scalp.morphTargetDictionary}
+ const names=sourceMorphs.map((a,i)=>Object.entries(dictionary).find(([,j])=>j===i)?.[0]??a.name)
+ if(sourceMorphs.length&&(!source.morphTargetsRelative||sourceMorphs.some((a,i)=>a.itemSize!==3||a.count!==p.count||!names[i])))return
+ const morphs=sourceMorphs.map(a=>Array.from(a.array))
+ const weights=scalp.morphTargetInfluences?.slice()??[]
  const corners=[[72,2],[48,2],[48,20],[48,38],[72,38],[96,38],[96,20],[96,2],[72,2]]
  function perimeter(i:number){
   const k=Math.floor(i/6),[x,y]=corners[k],[u,v]=corners[k+1]
@@ -46,7 +55,7 @@ export function openNeckSocket(head:Group){
   const s=x-col,t=y-row
   // Use the very same interpolation for the original photo-baked normals,
   // including the blended light under the ear and around the nape.
-  for(const field of [pos,normals])for(let k=0;k<3;k++){
+  for(const field of [pos,normals,...morphs])for(let k=0;k<3;k++){
    const j=3*a+k,b=j+3*stride
    field.push(s+t<=1?(1-s-t)*field[j]+s*field[j+3]+t*field[b]:
     (s+t-1)*field[b+3]+(1-t)*field[j+3]+(1-s)*field[b])
@@ -92,8 +101,10 @@ export function openNeckSocket(head:Group){
  g.setAttribute('normal',new Float32BufferAttribute(normals,3))
  g.setIndex(faces)
  g.normalizeNormals()
- scalp.geometry=g
- return {scalp,start,ring,dispose(){scalp.geometry=source;g.dispose()}}
+ if(morphs.length){g.morphAttributes.position=morphs.map((a,i)=>{const t=new Float32BufferAttribute(a,3);t.name=names[i];return t});g.morphTargetsRelative=true}
+ const restoreWeights=()=>{scalp.updateMorphTargets();if(sourceMorphs.length)scalp.morphTargetDictionary={...dictionary};if(scalp.morphTargetInfluences)for(let i=0;i<weights.length;i++)scalp.morphTargetInfluences[i]=weights[i]}
+ scalp.geometry=g;restoreWeights()
+ return {scalp,start,ring,dispose(){scalp.geometry=source;restoreWeights();g.dispose()}}
 }
 
 export function weldNeckNormals(socket:NonNullable<ReturnType<typeof openNeckSocket>>,neck:BufferGeometry,stride:number){
