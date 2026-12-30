@@ -95,6 +95,7 @@ export type Mission = {
   stops: (Point & { name: string })[];
 };
 export type NPC = Point & {
+  exitStep?:{x:number;z:number;at:number};
   royaleVisualSettleAt?:number; royaleHitBy?:string|null; reserve?:number;
   avatarId?:string;
   defenseAttackerId?:string|null;defenseUntil?:number;defenseStartedAt?:number;nextCounterAt?:number;punchedAt?:number;

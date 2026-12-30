@@ -1,6 +1,6 @@
 // @vitest-environment node
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
-import {SharedHumans} from './SharedHumans';
+import {SharedHumans,doorStepWeight} from './SharedHumans';
 
 vi.mock('../livingVisuals',()=>({LivingVisuals:class{dispose(){}}}));
 vi.mock('../HumanModelLoader',()=>({HumanModelLoader:class{dispose(){}}}));
@@ -111,4 +111,20 @@ it('preserves the original fixed deadline outside Career',async()=>{
   layer.venueCitizen(2);
   expect(transfers[0].aborted).toBe(true);
   expect(transfers).toHaveLength(1);
+});
+
+it('steps clear of the door once, independent of display refresh or late loading',()=>{
+  for(const hz of [30,60,90,120]){
+    let offset=doorStepWeight(7,7);
+    expect(offset).toBe(1);
+    for(let frame=1;frame<hz;frame++){
+      const next=doorStepWeight(7,7+frame/hz);
+      expect(next).toBeLessThanOrEqual(offset);
+      expect(next).toBeGreaterThanOrEqual(0);
+      offset=next;
+    }
+    expect(offset).toBe(0);
+  }
+  expect(doorStepWeight(7,7.14)).toBeCloseTo(.5);
+  expect(doorStepWeight(7,70)).toBe(0);
 });

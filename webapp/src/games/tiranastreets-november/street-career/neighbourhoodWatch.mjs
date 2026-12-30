@@ -51,6 +51,14 @@ export function watchOnDuty(state,n){
   return !!w?.roles.has(n);
 }
 
+// The crowd's playable edge is narrower than the duty margin for patrols.
+// Use every active road closure, including ones whose cast is still loading.
+export const MARCH_BOUNDARY = 40;
+export function inActiveProtest(state,p) {
+  const watch=watches.get(state);
+  return !!watch && state.missionId==='free-roam' && !away(watch.streets,p,MARCH_BOUNDARY);
+}
+
 export function quietStreet(state,p) {
   const w=watches.get(state);
   return !!w && state.missionId==='free-roam' && away(w.streets,p);

@@ -94,7 +94,7 @@ export function entryPoint(state, car, world, side) {
   return accessibleLanding(state, car, world, sillPoint(car, door), carPoint(car, door));
 }
 
-export function exitPoint(state, car, world) {
+export function exitPoint(state, car, world, accept) {
   const halfWidth = vehicleSize(car).width / 2;
   for (const door of doorAnchors(car)) {
     const sill = sillPoint(car, door);
@@ -102,11 +102,25 @@ export function exitPoint(state, car, world) {
     for (const offset of [0, .75, -.75]) {
       const point = carPoint(car, { x, y: 0, z: door.z + offset });
       const landing = accessibleLanding(state, car, world, sill, point);
-      if (landing) return landing;
+      if (landing && (!accept || accept(landing))) return landing;
     }
   }
   return null;
 }
+// An empty vehicle must stop receiving traffic AI commands. Keep its object
+// and collision shape in the city even if entry is cancelled or interrupted.
+export function releaseTrafficCar(state, car) {
+  const index=state.traffic.indexOf(car);
+  if(index<0 && !state.cars.includes(car))return false;
+  if(index>=0)state.traffic.splice(index,1);
+  if(!state.cars.includes(car))state.cars.push(car);
+  car.npcDriver=false;
+  car.driver=null;
+  car.speed=car.vx=car.vz=car.yawRate=car.steering=car.steerAngle=0;
+  car.braking=true;
+  return true;
+}
+
 export function takeVehicle(state, p, car) {
   // One object, one simulation list and one driver. Commit only after validation.
   if (

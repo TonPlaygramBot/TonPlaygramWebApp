@@ -1,6 +1,6 @@
 import {Group, Mesh, MeshStandardMaterial, Object3D, Vector3} from 'three';
 import {reach} from '../shared/seatedRig';
-import {CIVILIAN_VEHICLE_MODELS, COLLECTION_BY_ID} from './shared/vehicleCollection.mjs';
+import {roadVehicleFor} from './shared/vehicleCollection.mjs';
 
 // Only nearby ordinary Career drivers use this. Vehicle and driver groups
 // are siblings. Align after the mixer and seated pose, using the interpolated
@@ -27,7 +27,7 @@ function sit(driver: Group, hips: Object3D) {
 }
 
 export function seatRoadDriver(driver: Group, vehicle: Group, template: string) {
-  const asset = COLLECTION_BY_ID.get(CIVILIAN_VEHICLE_MODELS[template]);
+  const asset = roadVehicleFor({model:template});
   const body = vehicle.children[0];
   if (!asset || !body) return false;
   let hips = pelvis.get(driver);

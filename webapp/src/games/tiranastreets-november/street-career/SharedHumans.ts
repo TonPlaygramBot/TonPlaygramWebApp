@@ -33,6 +33,13 @@ function disposeResources(root:T.Object3D) {
   root.traverse(o=>{if(o instanceof T.SkinnedMesh)skeletons.add(o.skeleton);if(o instanceof T.Mesh||o instanceof T.Sprite){if(o instanceof T.Mesh)geometries.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:[o.material]){materials.add(m);for(const t of Object.values(m))if(t instanceof T.Texture)textures.add(t);}}});
   skeletons.forEach(s=>s.dispose());geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());textures.forEach(t=>t.dispose());
 }
+// Sample against simulation time so a delayed model never replays the exit.
+// The existing foot phase follows the visible displacement from the door.
+export function doorStepWeight(start:number, time:number) {
+  const t=Math.max(0,Math.min(1,(time-start)/.28));
+  return 1-t*t*(3-2*t);
+}
+
 /** Reuses the actual Chess catalog plus the already bundled game humans.
  * Skeletons are private; original PBR geometry/textures are shared per source. */
 export class SharedHumans {
@@ -445,7 +452,12 @@ export class SharedHumans {
       const previousX=a.root.position.x,previousZ=a.root.position.z;
       const discontinuity=first||elapsed>.25||Math.hypot(n.x-previousX,n.z-previousZ)>12;
       const alpha=discontinuity||elapsed<=0?1:1-Math.exp(-elapsed*18);
-      a.root.position.x+=(n.x-a.root.position.x)*alpha;a.root.position.z+=(n.z-a.root.position.z)*alpha;
+      let targetX=n.x,targetZ=n.z;
+      if(n.exitStep && n.health>0 && !this.calm?.matches){
+        const weight=doorStepWeight(n.exitStep.at,time);
+        targetX+=n.exitStep.x*weight;targetZ+=n.exitStep.z*weight;
+      }
+      a.root.position.x+=(targetX-a.root.position.x)*alpha;a.root.position.z+=(targetZ-a.root.position.z)*alpha;
       // Animate the displacement actually shown, including stops at obstacles.
       // A teleport/resume is placement, never a half-second sprint animation.
       const travelled=Math.hypot(a.root.position.x-previousX,a.root.position.z-previousZ);

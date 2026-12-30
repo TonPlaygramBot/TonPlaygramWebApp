@@ -128,8 +128,9 @@ export class CombatSimulation {
     const distance=p=>(p.x-viewer.x)**2+(p.z-viewer.z)**2;
     return sources.sort((a,b)=>distance(a)-distance(b));
   }
-  impact(hit, amount = 32, explosive = false) {
+  impact(hit, amount = 32, explosive = false, muzzle) {
     const car = this.sim.cars().find(c => c.id === hit.objectId);
+    if (car && !explosive && hit.kind==='car')this.sim.driverEncounters?.hit(car,hit.point,muzzle,amount);
     if (car) this.damageVehicle(car, amount, this.sim.player, explosive ? 'explosive' : 'bullet');
     if (!explosive) return;
     this.emit('blast', hit.point, { radius: 11 });

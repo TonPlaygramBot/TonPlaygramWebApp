@@ -1,7 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createState, emptyInput, FREE_ROAM, stepState} from '../shared/engine.mjs';
-import {STARTER_WEAPON} from '../shared/weapons.mjs';
+import {createState, emptyInput, FREE_ROAM, MISSIONS, stepState, interact} from '../shared/engine.mjs';
+import {STARTER_WEAPON,WEAPONS,WEAPON_BY_ID} from '../shared/weapons.mjs';
+import {ROYALE_DEFAULT_LOADOUT, ROYALE_LOADOUT_CHOICES} from '../battle-royale/royaleStarter.mjs';
+import {applyCityTraffic,openCityEvents} from './city/events.mjs';
+import {updateWatch} from './neighbourhoodWatch.mjs';
+import {assignCareerSlot,careerGear,startCareerLoadout} from './careerLoadout.mjs';
+import {createCampaign} from './campaignCore.mjs';
 import {StreetWorld} from './spatialCore.mjs';
 import {StreetSimulation} from './StreetSimulation.mjs';
 import {CareerKitSimulation} from './city/careerKitSimulation.mjs';
@@ -21,7 +26,8 @@ function scene(streetKitOnly=true){
   return new StreetSimulation(state,new StreetWorld([],false),{streetKitOnly,civicWalk:false});
 }
 
-test('Career disarms the existing roster and restored checkpoints without deleting gear or pickups',()=>{
+const protest={x:0,z:0,c:1,s:0,length:72};
+test('Career keeps police unarmed and holsters restored gear inside active protests',()=>{
   const state=createState([{id:'local',name:'Turi'}],FREE_ROAM.id,'solo');
   const inventory=structuredClone(state.players.local.inventory);
   const roster=state.npcs.filter(isOfficer);
@@ -30,11 +36,14 @@ test('Career disarms the existing roster and restored checkpoints without deleti
   assert.ok(roster.every(n=>n.weapon===null));
   assert.ok(state.npcs.filter(isOfficer).length===roster.length);
   assert.ok(state.shops.length>0,'shop interiors must still render at the collision walls');
-  assert.equal(sim.player.weapon,'');
+  applyCityTraffic(state,openCityEvents(1234567));
+  assert.equal(sim.playerWeaponsBlocked,false,'spawn is outside the active gathering');
+  assert.equal(sim.player.weapon,STARTER_WEAPON);
   assert.deepEqual(sim.player.inventory,inventory);
   assert.ok(sim.loot.length>0);
   const old=captureCheckpoint(scene(false));
   const restored=scene();
+  updateWatch(restored.state,[protest]);
   assert.ok(restoreCheckpoint(restored,old,(p,raw)=>Object.assign(p,raw)));
   const p=restored.player;
   assert.deepEqual([p.weapon,p.holsteredWeapon,p.reloadAt,restored.body.combat],['',STARTER_WEAPON,0,'unarmed']);
@@ -53,6 +62,107 @@ test('Career disarms the existing roster and restored checkpoints without deleti
   assert.ok(restored.flight.aircraft.every(a=>a.civilian));
   assert.equal(restored.combat.launch(restored.state.jet,0,0),false);
   assert.equal(restored.state.effects.some(e=>e.kind==='shot'||e.kind==='launch'),false);
+});
+
+test('each Royale starter can occupy a Career slot, fire and persist without replacing saved progress',()=>{
+  const sim=scene(), p=sim.player, campaign=createCampaign(MISSIONS,WEAPONS,STARTER_WEAPON);
+  const profile=campaign.fresh();
+  campaign.apply(p,profile.loadout);
+  startCareerLoadout(p,profile);
+  assert.deepEqual(p.carriedSlots,ROYALE_DEFAULT_LOADOUT);
+  assert.equal(p.weapon,'');
+  assert.ok(sim.execute('holster'));
+  assert.equal(p.weapon,ROYALE_DEFAULT_LOADOUT[0]);
+  sim.body.action=null;
+  const options=careerGear(p.inventory);
+  assert.ok(ROYALE_LOADOUT_CHOICES.every(({id})=>options[id]));
+  assert.equal(assignCareerSlot(p,3,'dragunovAttack'),false);
+  assert.equal(p.inventory.dragunovAttack,undefined);
+  assert.equal(assignCareerSlot(p,0,'c4Charge'),false);
+  for (const {id} of ROYALE_LOADOUT_CHOICES) {
+    assert.ok(assignCareerSlot(p,1,id));
+    interact(sim.state,'local','equip:'+id);
+    assert.equal(p.weapon,id);
+    assert.equal(new Set(p.carriedSlots).size,3);
+    const before=p.inventory[id].ammo;
+    sim.state.elapsed+=2;
+    sim.fire();
+    assert.equal(p.inventory[id].ammo,before-1,id);
+    assert.ok(assignCareerSlot(p,1,id));
+    assert.equal(p.inventory[id].ammo,before-1,'reselecting cannot mint ammunition');
+  }
+  profile.completed=['first-shift'];
+  profile.explore=captureCheckpoint(sim);
+  const saved=campaign.normalize(campaign.saveExplore(profile,sim.loadoutPlayer));
+  const restored=scene();
+  assert.ok(restoreCheckpoint(restored,saved.explore,campaign.apply));
+  startCareerLoadout(restored.player,saved);
+  assert.deepEqual(saved.completed,['first-shift']);
+  assert.equal(restored.player.weapon,p.weapon);
+  assert.deepEqual(restored.player.carriedSlots,p.carriedSlots);
+  assert.deepEqual(restored.player.inventory,p.inventory);
+});
+
+test('the full protest street suppresses shots and reloads, then restores the prior selection on exit',()=>{
+  const sim=scene(), p=sim.player, inv=p.inventory[STARTER_WEAPON];
+  sim.state.npcs=[];
+  p.reloadAt=0;
+  updateWatch(sim.state,[{...protest,x:100}]);
+  assert.equal(sim.playerWeaponsBlocked,false);
+  assert.ok(sim.resolve().some(a=>a.id==='fire'));
+  assert.ok(sim.execute('aim'));
+  assert.ok(sim.execute('reload'));
+  sim.setIntent({fire:true});
+  updateWatch(sim.state,[protest]);
+  p.z=-72;
+  sim.step(dt);
+  assert.equal(sim.playerWeaponsBlocked,true);
+  assert.equal(sim.body.aim,false);
+  assert.equal(sim.body.action,null);
+  assert.equal(p.weapon,'');
+  assert.equal(p.reloadAt,0);
+  const checkpoint=captureCheckpoint(sim);
+  assert.equal(checkpoint.player.weapon,STARTER_WEAPON);
+  assert.equal(sim.execute('fire'),false);
+  assert.equal(sim.execute('holster'),false);
+  assert.equal(sim.execute('reload'),false);
+  p.x=41;
+  sim.setIntent({fire:true});
+  sim.step(dt);
+  assert.equal(sim.playerWeaponsBlocked,false);
+  assert.equal(p.weapon,STARTER_WEAPON);
+  assert.equal(inv.ammo,17,'a held trigger cannot carry across the boundary');
+  sim.setIntent({fire:false});
+  sim.step(dt);
+  sim.setIntent({fire:true});
+  sim.step(dt);
+  assert.equal(inv.ammo,16);
+  sim.setIntent({fire:false});
+  assert.ok(sim.execute('reload'));
+  for(let tick=0;tick<200;tick++)sim.step(dt);
+  assert.equal(inv.ammo,WEAPON_BY_ID.get(STARTER_WEAPON).magazine);
+  assert.equal(inv.ammo+inv.reserve,46);
+});
+
+test('joined marches override distance and recovery clears a street without drawing a holstered weapon',()=>{
+  const sim=scene(),p=sim.player;
+  p.reloadAt=0;
+  const event={...openCityEvents(1234567)[0],x:0,z:0};
+  applyCityTraffic(sim.state,[event]);
+  sim.syncPlayerWeapons();
+  assert.equal(p.weapon,'');
+  applyCityTraffic(sim.state,[{...event,phase:'recovery'}]);
+  sim.syncPlayerWeapons(true);
+  assert.ok(sim.playerWeaponsBlocked);
+  sim.syncPlayerWeapons(false);
+  assert.equal(p.weapon,STARTER_WEAPON);
+  interact(sim.state,'local','holster');
+  applyCityTraffic(sim.state,[event]);
+  sim.syncPlayerWeapons();
+  applyCityTraffic(sim.state,[{...event,phase:'recovery'}]);
+  sim.syncPlayerWeapons();
+  assert.equal(p.weapon,'');
+  assert.equal(sim.playerWeaponsBlocked,false);
 });
 
 test('Career officers close in and use arrest spray without a gun or a new air squad',()=>{
@@ -82,6 +192,9 @@ test('jobs and free roam share the same six-item bag and the bank job needs no f
   assert.equal(sim.beginMission('first-shift'),true);
   assert.equal(bag.select(STARTER_WEAPON),false);
   assert.ok(bag.select('chalk'));
+  sim.syncPlayerWeapons();
+  assert.equal(sim.player.weapon,'');
+  assert.equal(sim.playerWeaponsBlocked,true);
   const before=bag.ammo.chalk;
   bag.fireEdge('down');
   for(let i=0;i<36;i++){
@@ -93,6 +206,9 @@ test('jobs and free roam share the same six-item bag and the bank job needs no f
   assert.equal(sim.player.weapon,'');
   assert.ok(sim.economy.startRobbery(bank));
   assert.equal(bag.ammo.chalk,before-1);
+  bag.holster();
+  sim.syncPlayerWeapons();
+  assert.equal(sim.player.weapon,STARTER_WEAPON);
 });
 
 test('story and Battle Royale keep their existing equipment',()=>{

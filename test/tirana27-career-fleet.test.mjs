@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  assignCareerRoadBody, COLLECTION_BY_ID, collectionVehicleFor, roadTemplateFor, roadVehicleFor
+  assignCareerRoadBody, CAREER_VANS, COLLECTION_BY_ID, collectionVehicleFor, roadTemplateFor, roadVehicleFor
 } from '../webapp/src/games/tiranastreets-november/shared/vehicleCollection.mjs';
 import {driverSocket, driverWheel} from '../webapp/src/games/tiranastreets-november/shared/driverView.mjs';
 import {cabinAssetId} from '../webapp/src/games/tiranastreets-november/shared/vehicleCabins.mjs';
@@ -13,6 +13,8 @@ const bodies = new Map([
   ['city-ev', 'jaguar'], ['sedan-sports', 'audi']
 ]);
 const expected = new Set(bodies.values());
+const sedanFleet = new Set([...expected, 'cargo-van', 'passenger-van']);
+const variants = model => model==='taxi' ? expected : sedanFleet;
 const seeds = [1, 2, 37, 2026, 17331, 65535, 12345678, 0x7fffffff];
 function chosen(id, model, seed) {
   const car = {id, model, speed:12, npcDriver:true};
@@ -32,7 +34,7 @@ test('ordinary traffic stays varied and stable across traversal order, with a di
       const pick = id => roadVehicleFor(chosen(id, model, seed)).id;
       const fleet = ids.map(pick);
       assert.deepEqual(ids.reverse().map(pick).reverse(), fleet);
-      assert.deepEqual(new Set(fleet), expected);
+      assert.deepEqual(new Set(fleet), variants(model));
       assert.ok(fleet.filter(asset => asset === 'benz').length < fleet.length * .30,
         `${model} seed ${seed} has too many Benz cars`);
       mixes.add(fleet.join(','));
@@ -78,17 +80,22 @@ test('road template, collision body, cabin, wheel, driving profile and sound agr
   const {vehicleSize} = await import('../webapp/src/games/tiranastreets-november/shared/trafficSimulation.mjs');
   for (const model of ['sedan','taxi']) {
     const seen = new Set();
-    for (let i=0; i<512 && seen.size<expected.size; i++) {
+    for (let i=0; i<512 && seen.size<variants(model).size; i++) {
       const car = chosen('traffic-'+i, model, 2026);
       const key = roadTemplateFor(car);
-      const id = bodies.get(key);
+      const id = bodies.get(key) ?? key;
       if (seen.has(id)) continue;
-      const asset = COLLECTION_BY_ID.get(id);
+      const asset = COLLECTION_BY_ID.get(id) ?? CAREER_VANS.get(id);
       assert.ok(asset, 'unknown road template '+key);
       assert.equal(key, car.roadVariant ?? model);
       assert.equal(roadVehicleFor(car), asset);
       assert.deepEqual(vehicleSize(car), {length:asset.length, width:asset.width});
-      const original = {collectionVehicle:id, speed:car.speed};
+      const original = CAREER_VANS.has(id) ? {model:id} : {collectionVehicle:id, speed:car.speed};
+      if(CAREER_VANS.has(id)){
+        assert.equal(drivingScale(car).kind, 'van');
+        assert.equal(driverSocket(car).x, -.448);
+        assert.equal(COLLECTION_BY_ID.has(id), false);
+      }
       assert.equal(cabinAssetId(car), id);
       assert.deepEqual(driverSocket(car), driverSocket(original));
       assert.deepEqual(driverWheel(car), driverWheel(original));
@@ -96,6 +103,6 @@ test('road template, collision body, cabin, wheel, driving profile and sound agr
       assert.equal(cityVehicleVoice(car).kind, id==='jaguar' ? 'electric' : 'combustion');
       seen.add(id);
     }
-    assert.deepEqual(seen, expected);
+    assert.deepEqual(seen, variants(model));
   }
 });

@@ -42,6 +42,8 @@ export class CivilianPlateRegistry {
 // game colors, not a claim of measured Albanian registration frequency.
 const neutral=['#e4e4e3','#191c21','#b1b5b8','#666a70','#252b31','#ecebea','#92989c','#333a4a'];
 export const PAINT_PROFILES=Object.freeze({
+ 'passenger-van':{materials:['Van paint'],colors:[...neutral,'#245361','#334274','#7b3833']},
+ 'cargo-van':{materials:['Van paint'],colors:['#eeeae0','#e9eeec','#c0c6c6','#9ca4ac','#285660','#a84c23']},
  audi:{materials:['a8texture12__prim_env_4_spec','a8texture12__sec_env_4_spec'],colors:[...neutral,'#20354d','#665747','#275066','#752d38','#304c42','#abb5bb']},
  ford:{materials:['Car_Paint'],colors:[...neutral,'#33516d','#ae362e','#d0a172','#1f5291','#417260','#9c4730','#87a5b1']},
  bmw:{materials:['Car_Paint'],colors:[...neutral,'#154d8a','#a62b2c']},
@@ -63,6 +65,9 @@ export function civilianPaint(assetId,id) {
 // same fictional identifier when both mounts are supported. Benz and Fiat use their authored plate bounds
 // (rather than a second unrelated bumper location). No runtime mesh raycasts.
 export const PLATE_MOUNTS=Object.freeze({
+ // +X sockets immediately outside the original coachwork's stamped plates.
+ 'passenger-van':[[2.502,.558,0,.50,.128],[-2.481,.767,0,.50,.128]],
+ 'cargo-van':[[2.502,.558,0,.50,.128],[-2.481,.767,0,.50,.128]],
  benz:[[2.6103,.435,0,.52,.11],[-2.4863,.821,0,.52,.11]],
  audi:[[2.5911,.47,0,.52,.11],[-2.590,.56,0,.52,.11]],
  ford:[[1.9583,.52,0,.52,.11],[-2.0342,.62,0,.52,.11]],

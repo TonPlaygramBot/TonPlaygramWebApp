@@ -1,3 +1,4 @@
+import {addShoppers} from './shopFootTraffic.mjs';
 import {byRoadStart} from './roadOrder.mjs';
 import {equipCarriedItem,holsterCarriedItem} from './carriedLoadout.mjs';
 import {placeGreeter,greetingIntent} from './streetTransit.mjs';
@@ -202,6 +203,7 @@ export function initCityLife(state, env, mission) {
     }
     addWalker(n,index);
   }
+  const afterWalkers=state.npcs.length;
   // Distinct, deterministic neighborhood routines keep the city readable online.
   const parks = env.world.parks.filter((p) => p.length >= 3);
   for (let i = 0; i < Math.min(8, parks.length * 2); i++) {
@@ -257,6 +259,16 @@ export function initCityLife(state, env, mission) {
   spawnCombatCrew(state,env,mission);
   state.npcs.push(...createInstitutionGuards(env.world,env));
   initPoliceDispatch(state,env);
+  if (state.mode==='solo' && Number.isInteger(state.trafficSeed)) {
+    // Include the park groups, café guests and guards added after the walkers.
+    for(const person of state.npcs.slice(afterWalkers))people.add(person);
+    addShoppers(state,paths,(start,next)=>{
+      if(!clearStart(start)||!clearStart(next)||!offRoad(start)||!offRoad(next)||
+        !clearPavement(start,next)||!env.clear(start,next))return false;
+      people.add(start);
+      return true;
+    });
+  }
   for (const p of Object.values(state.players))
     if (mission.stars) {
       p.wanted = (mission.stars - 1) * 100 + 55;

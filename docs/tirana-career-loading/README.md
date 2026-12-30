@@ -1,4 +1,59 @@
-# Tirana 27 · Trafiku civil në Career
+# Tirana 27 · Trafiku, shoferët dhe jeta nëpër dyqane
+
+Rruga e provës është `/games/tiranastreets?mode=ai&activity=street-career`. Ky ndryshim synon lojën lokale Career. Krahasimet janë nga e njëjta hartë pa profil të ruajtur. Vlerat e shortit të trafikut lejojnë përsëritjen e provës te `createState`. Ato nuk janë numra versionesh apo data.
+
+![Career në Myslym Shyri, furgoni i mallrave dhe trafiku pas tij](myslym-shyri.webp)
+
+Pamje nga loja në 390 × 844 me kamerën e provës. Shtylla e përparme e furgonit mbulon pjesërisht fytyrën e shoferit.
+
+## Rezultati i provës së fundit
+
+| Shorti | Mjete civile në lëvizje ose në pritje | Mercedes | Furgonë pasagjerësh | Furgonë mallrash | Mjete civile brenda 70 m nga nisja |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Pa short | 1 882 | 1 350 | 0 | 0 | 0 |
+| 2026 | 1 894 | 282 | 59 | 57 | 2 |
+| 2027 | 1 894 | 274 | 57 | 66 | 2 |
+| 42 | 1 894 | 291 | 57 | 54 | 2 |
+
+- Këto janë mjete të simulimit në gjithë hartën. Parkimi, policia, shërbimet, autobusët dhe motorët janë jashtë numërimit. Furgonët zënë kryesisht vende të sedanëve. Shtohen deri në 12 mjete pas vendosjes së trafikut ekzistues. Në tri nisjet, në Rrugën Myslym Shyri dolën një furgon dhe një makinë pranë lojtarit. Testi me shortin 2026 kontrollon që të dyja lëvizin edhe kur protestat janë aktive.
+- Për shortin 2026 regjistri dha 1 894 numra të ndryshëm fiktivë në format shqiptar. U zgjodhën 50 ngjyra të ndryshme për materialet e përshtatshme. 346 prej mjeteve e ruajtën bojën e modelit origjinal. Testi kontrollon numrat e caktuar, pa supozuar që çdo targë lexohet në largësi.
+- Në secilën nisje me short u vendosën 64 këmbësorë të rinj pranë bizneseve të hartës. Kontrolli fillestar i pozicioneve nuk gjeti mbivendosje mjet–mjet, mjet–ndërtesë, mjet–këmbësor, këmbësor–ndërtesë ose këmbësor–këmbësor. Në një dyqan të hapur mund të shfaqet edhe një klient tjetër nëse mobiliet dhe pozicioni i lojtarit lënë vend të lirë. Klienti përdor modelet e përbashkëta të shitësve. Garazhet dhe akomodimi përjashtohen.
+- Kur lojtari merr një mjet civil të ndaluar, shoferi kontrollon nëse mund të dalë. Ai mund të ikë, të rezistojë me grusht ose, më rrallë, të reagojë me armë në një rrugë të qetë. Goditja e shoferit përmes kabinës përdor pozicionin e ndenjëses. Një goditje vdekjeprurëse e largon mjetin nga trafiku dhe e lë të ndaluar në rrugë. Nuk ka animacion të veçantë të trupit të pajetë në ndenjëse. Dalja paraqitet me një hap nga pragu, pa animacion të plotë të ngritjes nga sedilja.
+- Te çanta mund të caktohen 17 armë të katalogut Battle Royale për tri vendet e pajisjeve. Hyrja në rrugën e një proteste aktive, me kufi 40 m, ose pjesëmarrja në protestë ndalon përdorimin e tyre. Goditja ndërpritet edhe nëse gishti mbetet mbi buton. Pas largimit rikthehet zgjedhja e mëparshme kur ishte në dorë. Pajisjet e Revolucion mbeten të përdorshme. Reagimi i armatosur i shoferëve kërkon që të dy të jenë në zonë të qetë, me distancë mbi 55 m. Policët në Career ruajnë pajisjet e tyre ekzistuese.
+
+## Furgonët dhe xhami
+
+Dy karroceri të ndërtuara në Three.js me pjesë të përbashkëta dhe materiale të lojës. Nuk shkarkohen skedarë të rinj për to. Këto janë prova WebGL të izoluara me ndriçim prove.
+
+| Pasagjerë | Mallra |
+| --- | --- |
+| ![Xhamat anësorë dhe sediljet](passenger-van.webp) | ![Panelet, çatia e lartë dhe dyert e pasme](cargo-van.webp) |
+
+Tri goditje shumë pranë njëra-tjetrës zgjerojnë dëmin lokal. Çarjet projektohen mbi xhamin e mjetit dhe ndjekin kthesën e tij. Efekti është vizual dhe ka kufi për çdo material.
+
+![Goditjet në xhamin e furgonit](van-window.webp)
+
+## Verifikimi në Career
+
+Kaluan 122 teste Node dhe 115 teste Vitest të ndryshme në grupet e synuara. Te dy prova të hyrjes në sallën e Bllokut, pika e vjetër e testit kishte mbetur te hyrja e mëparshme. Pas përdorimit të pikës që jep `clubDestination`, të dyja kaluan. Kaloi edhe kontrolli TypeScript i Career.
+
+Për provën e rrugës u përdor komponenti real `BlackwaterNovember.jsx` me BrowserRouter në Chromium dhe SwiftShader, 390 × 844. Në paketimin lokal të provës u fiksua shorti 2026. U prit ngarkimi i modelit dhe u vendos kamera pranë `traffic-2405` në Myslym Shyri. Në kuadrin e matur ishin aktivë furgoni i mallrave, targa `AA 126 HF` dhe shoferi. Renderuesi numëroi 687 thirrje vizatimi, 1 924 291 trekëndësha, 484 gjeometri dhe 126 tekstura. Ky është një kuadër me kamerë të kontrolluar. Nuk mat hapjen normale, FPS në telefon ose sjelljen gjatë një ndjekjeje. Dalja e shoferit, reagimet dhe ndërrimi i pajisjeve u testuan me simulimin dhe kontrollet, pa verifikim vizual të një sekuence të plotë.
+
+## Si të përsëriten testet e reja
+
+Nga rrënja e projektit, me Node 24 dhe varësitë e webapp të instaluara.
+
+```sh
+N=webapp/src/games/tiranastreets-november
+node --test --test-isolation=none test/tirana27-shop-walkers.test.mjs "$N/street-career/driverEncounter.test.mjs" "$N/street-career/streetKitOnly.test.mjs"
+node --test --test-isolation=none test/tirana27-career-fleet.test.mjs test/tirana27-fleet-checkpoint.test.mjs test/tiranaCivilianAppearance.test.mjs
+npm --prefix webapp run test:navigation -- ShopCustomer BusinessInterior BusinessAttendant VehicleGlazing StreetImpactVisuals CivilianVehicleAppearance RoadDriverSeat FocusWheels CareerVan --no-file-parallelism
+npm --prefix webapp run test:navigation -- SharedHumans CollectionVehicleVisuals StreetCareerTouch CarriedWeaponHud CareerDistricts streetVehicles --no-file-parallelism
+```
+
+## Faza e parë · Matjet para shtimit të furgonëve dhe këmbësorëve
+
+Matjet dhe pamjet në vijim dokumentojnë fazën e parë të degës, commit `02156a82`. Komanda e numërimit me kodin e sotëm do të japë tabelën e re në krye. Nuk ka matje në pajisje fizike. Në provën e kontrolluar 360 × 800 hapja u vonua dhe kërkon rishikim para publikimit.
 
 Përdor rrugën `/games/tiranastreets?mode=ai&activity=street-career`. Në çdo hapje të re të Career zgjidhet një numër fillestar. Ai dhe identifikuesi i mjetit vendosin modelin një herë, para kontrollit të vendit të lirë. As afrimi i kamerës, as ndryshimi i misionit brenda seancës nuk e rihidhin shortin. Një makinë e ruajtur në pikën e vazhdimit rimerr edhe variantin e saj. Ruajtjet e vjetra pa variant mbajnë modelin fillestar.
 
@@ -58,11 +113,11 @@ JS
 ```
 
 
-| Focus cu discurile inversate | Același Focus după corecție |
+| Focus me disqet e kthyera nga brenda | I njëjti Focus pas korrigjimit |
 | --- | --- |
 | ![Discuri orientate spre interior](focus-rims-before.webp) | ![Discuri orientate spre exterior](focus-green.webp) |
 
-Într-o probă separată pe ruta jocului, în Chromium 390 × 844, am fixat selecția 2026 și camera lângă `traffic-1195` și am așteptat încărcarea modelelor înainte de cadrul testat. În primul cadru am verificat în scenă modelul `city-ev`, numărul `AB 136 AR` și marcajele de vizibilitate ale caroseriei și șoferului. S-au înregistrat 737 apeluri și 3 043 665 triunghiuri pentru acea perspectivă. Citirea imaginii WebGL a depășit limita probei. Poza și lizibilitatea în acel cadru nu sunt confirmate. Această probă cu timp de așteptare impus nu măsoară timpul de pornire. Verificările finale ale membrelor și discurilor au fost făcute separat, pe modelele de mai sus.
+Në provën e veçantë në rrugën e lojës me Chromium 390 × 844, fiksova shortin 2026 dhe kamerën pranë `traffic-1195`. Pas ngarkimit, në kuadrin e parë u verifikuan modeli `city-ev`, numri `AB 136 AR` dhe gjendja e dukshme e mjetit dhe shoferit në skenë. U regjistruan 737 thirrje vizatimi dhe 3 043 665 trekëndësha për këtë kënd. Leximi i figurës WebGL e tejkaloi afatin. Lexueshmëria e targës në këtë kuadër mbetet e pakonfirmuar. Pritja e qëllimshme për modelet e bën këtë provë të papërshtatshme për matjen e kohës së hapjes.
 
 ## Tirana 27 · Hapja e Career
 

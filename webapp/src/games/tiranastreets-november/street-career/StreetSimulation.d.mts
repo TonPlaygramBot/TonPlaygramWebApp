@@ -100,7 +100,9 @@ export class StreetSimulation {
   constructor(state: State, world?: import('./spatialCore.mjs').StreetWorld, options?: {civicWalk?:boolean;streetKitOnly?:boolean});
   readonly streetKitOnly:boolean;
   streetKit?:{readonly active:boolean};
-  holsterLegacyWeapon():void;
+  readonly playerWeaponsBlocked:boolean;
+  readonly loadoutPlayer:Player;
+  syncPlayerWeapons(joined?:boolean):void;
   state: State;
   access: import('./BuildingAccessSimulation.mjs').BuildingAccessSimulation;
   economy: import('./CityEconomySimulation.mjs').CityEconomySimulation;
