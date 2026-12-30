@@ -1,4 +1,5 @@
 import {earSetback} from './earFit'
+import {observedHairConfidence} from './hairlineEvidence'
 import {sourcePatch} from './sourcePatch'
 import {anatomicalSection} from './anatomicalSection'
 import { MathUtils, Vector3 } from 'three'
@@ -203,16 +204,26 @@ function profileBands(view:View,pos:number[]){
   if(observed[observed.length-2]-observed[1]>8)return
   return observed[observed.length>>1]-extent
  })
- return {samples,sign}
+ return {samples,sign,confidence:Math.abs(w.x)}
 }
 
 export function fitNape(grid:SkullGrid,views:View[]){
  const {pos,C,R}=grid
  const profiles=views.map(v=>profileBands(v,pos))
- const a=profiles.find(p=>p?.sign===1),b=profiles.find(p=>p?.sign===-1)
- if(!a||!b)return pos
- const paired=a.samples.map((l,i)=>{
-  const r=b.samples[i]
+ // Prefer the registered stronger profile for each band, but only
+ // where bilateral evidence agrees. If two same-side views disagree
+ // substantially, that band lacks reliable shape evidence.
+ const best=(sign:number,i:number)=>{
+  const candidates=profiles.filter(p=>p?.sign===sign&&p.samples[i]!==undefined).sort((a,b)=>b!.confidence-a!.confidence)
+  if(!candidates.length)return undefined
+  const first=candidates[0]!,sample=first.samples[i]!
+  const coherent=candidates.filter(p=>Math.abs(p!.samples[i]!-sample)<=6)
+  if(candidates.length>1&&coherent.length===1)return undefined
+  const total=coherent.reduce((n,p)=>n+p!.confidence,0)
+  return coherent.reduce((n,p)=>n+p!.confidence*p!.samples[i]!,0)/total
+ }
+ const paired=heights.map((_,i)=>{
+  const l=best(1,i),r=best(-1,i)
   return l!==undefined&&r!==undefined&&Math.abs(l-r)<6?(l+r)*.5:undefined
  })
  if(paired.filter(v=>v!==undefined).length<3)return pos
@@ -242,6 +253,55 @@ export function fitNape(grid:SkullGrid,views:View[]){
   for(let i=2;i<pos.length;i+=3)candidate[i]=.5*(candidate[i]+pos[i])
  }
  return pos
+}
+
+
+// Local measured surface regularization at the occiput. The fitted upper
+// hull can move while the last ring/pole is fixed, producing an artificial
+// transverse crease. Fit a tangent plane to neighbouring 4 mm spatial
+// samples, not to UV ring density. Only Z changes and only in the posterior
+// region; the measured frontal width, height and portrait seam stay fixed.
+export function regularizeOcciput(grid:SkullGrid){
+ const {C,R,pos}=grid,stride=C+1,cell=4,radius=18
+ const key=(x:number,y:number)=>Math.floor(x/cell)+':'+Math.floor(y/cell)
+ const bins=new Map<string,{x:number,y:number,z:number,count:number}>()
+ for(let row=Math.floor(R*.6);row<=R;row++)for(let col=0;col<(row===R?1:C);col++){
+  const i=3*(row*stride+col),x=pos[i],y=pos[i+1],z=pos[i+2]
+  if(z>-48)continue
+  const k=key(x,y),b=bins.get(k)
+  if(b){b.x+=x;b.y+=y;b.z+=z;b.count++}else bins.set(k,{x,y,z,count:1})
+ }
+ const samples=[...bins.values()].map(b=>({x:b.x/b.count,y:b.y/b.count,z:b.z/b.count}))
+ if(samples.length<40)return pos
+ const candidate=pos.slice()
+ for(let row=Math.floor(R*.62);row<=R;row++)for(let col=0;col<=C;col++){
+  const i=3*(row*stride+col),x=pos[i],y=pos[i+1],z=pos[i+2]
+  const fade=smoothstep(row/R,.62,.80)*smoothstep(-z,48,78)
+  if(!fade)continue
+  let w=0,mx=0,my=0,mz=0,xx=0,xy=0,yy=0,xz=0,yz=0
+  for(const p of samples){
+   const a=p.x-x,b=p.y-y,d=a*a+b*b
+   if(d>=radius*radius)continue
+   const q=(1-d/(radius*radius))**2
+   w+=q;mx+=q*a;my+=q*b;mz+=q*p.z;xx+=q*a*a;xy+=q*a*b;yy+=q*b*b;xz+=q*a*p.z;yz+=q*b*p.z
+  }
+  if(w<2)continue
+  mx/=w;my/=w;mz/=w
+  xx=xx/w-mx*mx;xy=xy/w-mx*my;yy=yy/w-my*my;xz=xz/w-mx*mz;yz=yz/w-my*mz
+  const det=xx*yy-xy*xy
+  if(det<1e-4)continue
+  const ax=(xz*yy-yz*xy)/det,ay=(yz*xx-xz*xy)/det,estimate=mz-ax*mx-ay*my
+  if(Number.isFinite(estimate))candidate[i+2]+=clamp(estimate-z,-4,4)*fade*.85
+ }
+ // UV seam and rear pole must remain one watertight geometric position.
+ for(let row=0;row<=R;row++){
+  const begin=3*row*stride
+  candidate[begin+3*C+2]=candidate[begin+2]
+ }
+ const pole=3*R*stride
+ for(let col=1;col<=C;col++)candidate[pole+col*3+2]=candidate[pole+2]
+ if(!preservesWinding(pos,candidate,C,R))return pos
+ return candidate
 }
 
 // A silhouette constrains the width but not the angle where the portrait
@@ -386,7 +446,7 @@ function hairSample({frame,detail}:View,x:number,y:number){
 
 // Bake camera-facing samples onto the fitted UV grid while the masks exist.
 // Nothing here runs in the game's render loop. The raw frames are discarded.
-function projectHair(grid:Grid,pos:number[],views:View[],ears:Surface['ears'],skin:number[]){
+function projectHair(grid:Grid,pos:number[],views:View[],ears:Surface['ears'],skin:number[],hair?:number[]){
  const {C,R}=grid
  const w=1024,h=512,paint=new Uint8ClampedArray(w*h*4)
  // Blend by smooth grid normals. Per-triangle normals stamp angular patches
@@ -394,6 +454,7 @@ function projectHair(grid:Grid,pos:number[],views:View[],ears:Surface['ears'],sk
  const du=new Vector3(),dv=new Vector3(),normal=new Vector3(),p=new Vector3()
  const normals=new Float32Array(pos.length)
  const strip=sideStrip(grid,pos,views,ears)
+ const axialRear=views.find(view=>!view.face&&!view.rearOblique&&view.w.z<-.96)
  const stride=3*(C+1)
  for(let r=0;r<=R;r++)for(let c=0;c<=C;c++){
   const k=r*stride+3*c
@@ -433,6 +494,15 @@ function projectHair(grid:Grid,pos:number[],views:View[],ears:Surface['ears'],sk
     }
    }
    if(!blend||paint[off+3]>=228)continue
+   // The axial back photo actually observes the occiput. Oblique views
+   // at these pixels mostly see grazing hair or hidden skin; averaging
+   // them creates stretched bands near the UV pole. Prefer the axial
+   // photo only inside its central foreground, feathered at the sides.
+   const rearWeight=axialRear?smoothstep(-p.z,55,90)*(1-smoothstep(Math.abs(p.x),36,62))*
+    Math.max(smoothstep(-normal.z,.38,.82),smoothstep(v,.73,.92))*smoothstep(p.y,-78,-52):0
+   const rearSample=rearWeight>.01&&axialRear?hairSample(axialRear,
+    axialRear.x+axialRear.sx*p.dot(axialRear.u),axialRear.y-axialRear.sy*p.dot(axialRear.v)):undefined
+   if(rearSample&&rearWeight>.995){paint[off]=rearSample[0];paint[off+1]=rearSample[1];paint[off+2]=rearSample[2];paint[off+3]=Math.max(paint[off+3],249*blend);continue}
    let red=0,green=0,blue=0,sum=0
    for(const view of views){
     const incidence=normal.dot(view.w)
@@ -482,11 +552,21 @@ function projectHair(grid:Grid,pos:number[],views:View[],ears:Surface['ears'],sk
     const inset=inside(x-margin,y)&&inside(x+margin,y)&&inside(x,y-margin)&&inside(x,y+margin)
     // Steep profiles can place the helix above the predicted ear. Keep extra
     // paint on the crown until a measured ear mask authorizes the mastoid.
-    const safeExtra=view.rearOblique?smoothstep(p.y,20,40)*smoothstep(-p.z,32,58):view.extra?smoothstep(p.y,30,48):1
+    // Lower rear obliques may contribute actual hair only well behind
+    // the helix; never project a skin-like duplicate ear onto the skull.
+    const lowerHair=hair&&view.rearOblique?observedHairConfidence(color,hair,skin)*
+     smoothstep(-p.z,41,68)*smoothstep(p.y,-68,-52)*(1-smoothstep(Math.abs(p.x),56,76)):0
+    const safeExtra=view.rearOblique?Math.max(lowerHair,smoothstep(p.y,20,40)*smoothstep(-p.z,32,58)):view.extra?smoothstep(p.y,30,48):1
     const weight=safeExtra*clear*smoothstep(incidence,.10,.82-.29*behind)*smoothstep(gap,3,3+12*view.sx)*(inset?1:.13)
     red+=r*weight;green+=g*weight;blue+=b*weight;sum+=weight
    }
-   if(!sum)continue
+   if(!sum&&!rearSample)continue
+   if(rearSample){
+    const prior=sum>0?sum:1
+    if(sum>0){red=lerp(red/sum,rearSample[0],rearWeight)*prior;green=lerp(green/sum,rearSample[1],rearWeight)*prior;blue=lerp(blue/sum,rearSample[2],rearWeight)*prior}
+    else {red=rearSample[0]*prior;green=rearSample[1]*prior;blue=rearSample[2]*prior}
+    sum=prior
+   }
    const alpha=blend*249*smoothstep(sum,0,.46)*(1-paint[off+3]/255)
    const total=paint[off+3]+alpha
    if(total>0){
@@ -543,7 +623,13 @@ export function mapHead(surface:MultiSurface,photos:Calibrated[],frames:Map<HTML
  if(!surface.crown&&!reg)return
  const fit=fitShell(grid,planes)
  if(!fit)return
- const nape=fitNape({...grid,pos:fit.pos},views)
+ const fittedNape=fitNape({...grid,pos:fit.pos},views)
+ const observed=consistentPlanes(grid.pos,planes)
+ const score=(positions:number[])=>observed.reduce((sum,plane)=>sum+Math.abs(plane.limit-extent(positions,plane.axis)),0)/observed.length
+ const smoothed=reg&&views.length>=3?regularizeOcciput({...grid,pos:fittedNape}):fittedNape
+ // Shape smoothing must not discard the measured camera fit. A sub-mm
+ // tolerance allows suppression of visually sharp grid artifacts.
+ const nape=score(smoothed)<=score(fittedNape)+.20?smoothed:fittedNape
  const pos=views.some(v=>v.rim&&Math.abs(v.w.x)>.27)?fitTemples({...grid,pos:nape},surface.points):nape
- return {...fit,pos,views:views.length,profileViews,paint:projectHair(grid,pos,views,surface.ears,surface.skin)}
+ return {...fit,error:[fit.error[0],score(pos)],pos,views:views.length,profileViews,paint:projectHair(grid,pos,views,surface.ears,surface.skin,surface.crown?.rgb)}
 }

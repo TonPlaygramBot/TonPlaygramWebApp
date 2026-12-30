@@ -57,24 +57,27 @@ test('both calibrated sides recover the measured projection, including pitch and
 
 test('geometry presets expose true profiles, crown and jaw without changing saved photo angles',()=>{
  const head=fixture()
- expect(inspectionViews(readDirections(head))).toEqual(['Crown','Chin'])
+ expect(inspectionViews(readDirections(head))).toEqual(['L 45°','R 45°','L 135°','R 135°','Crown','Chin'])
  saveDirections(head,{Left:sample(-34,10,-3).rotation})
- expect(inspectionViews(readDirections(head))).toEqual(['L 90°','Crown','Chin'])
+ expect(inspectionViews(readDirections(head))).toEqual(['L 45°','R 45°','L 90°','L 135°','R 135°','Crown','Chin'])
  saveDirections(head,{Left:sample(-34,10,-3).rotation,Right:sample(42,-6,1).rotation})
  const stage=headScene(head)!
  try{
   stage.frame('Left')
   const calibrated=stage.pivot.quaternion.clone()
   const poses=inspectionViews(readDirections(head))
-  expect(poses).toEqual(['L 90°','R 90°','Crown','Chin'])
+  expect(poses).toEqual(['L 45°','R 45°','L 90°','R 90°','L 135°','R 135°','Crown','Chin'])
   for(const [i,view] of poses.entries()){
    const half=stage.frame(view)
    const box=new Box3().setFromObject(stage.pivot,true)
    expect(box.getCenter(new Vector3()).length()).toBeLessThan(1e-6)
    expect(Math.max(box.max.x,box.max.y)).toBeLessThan(half)
    const forward=new Vector3(0,0,1).applyQuaternion(stage.pivot.quaternion)
-   if(i<2)expect(forward.x).toBeCloseTo(i===0?-1:1,7)
-   else expect(forward.y*(i===2?-1:1)).toBeGreaterThan(.6)
+   if(i<6){
+    const angle=[-45,45,-90,90,-135,135][i]*Math.PI/180
+    expect(forward.x).toBeCloseTo(Math.sin(angle),7)
+    expect(forward.z).toBeCloseTo(Math.cos(angle),7)
+   } else expect(forward.y*(i===6?-1:1)).toBeGreaterThan(.6)
   }
   stage.frame('Left')
   expect(stage.pivot.quaternion.angleTo(calibrated)).toBeLessThan(1e-6)

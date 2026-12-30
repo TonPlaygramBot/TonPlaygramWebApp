@@ -53,14 +53,15 @@ const fallback={Front:0,Left:-Math.PI/2,Right:Math.PI/2,Back:Math.PI}
 // Inspection only. Keep the four calibrated previews and saved rotations
 // independent of these fixed views, even after reloading an older scan.
 const sections={
- 'L 90°':[0,-90],'R 90°':[0,90],Crown:[50,0],Chin:[-40,0]
+ 'L 45°':[0,-45],'R 45°':[0,45],'L 90°':[0,-90],'R 90°':[0,90],
+ 'L 135°':[0,-135],'R 135°':[0,135],Crown:[50,0],Chin:[-40,0]
 }
 export type InspectionView=Direction|keyof typeof sections
 export function inspectionViews(photos:ReturnType<typeof readDirections>){
- const views:InspectionView[]=[]
+ const views:InspectionView[]=['L 45°','R 45°']
  if(photos.Left)views.push('L 90°')
  if(photos.Right)views.push('R 90°')
- views.push('Crown','Chin')
+ views.push('L 135°','R 135°','Crown','Chin')
  return views
 }
 export function isDirection(view:InspectionView):view is Direction{

@@ -360,3 +360,23 @@ test('rejects duplicate-side supplemental angles rather than silently treating t
  expect(()=>reconstruct(primary,()=>{},undefined,[photo(-55,6),photo(-57,7)])).toThrow(/Extra profiles/)
  expect(()=>reconstruct(primary,()=>{},undefined,[photo(-55,6)])).toThrow(/exactly two/)
 })
+
+test('different valid facial proportions retain distinct measured ratios and different scalp shapes',async()=>{
+ const {makeSurface,scalpGrid}=await import('./portrait')
+ const measure=(width:number)=>{
+  const input=photo()
+  const points=input.points.map(p=>({...p,x:.5+(p.x-.5)*width}))
+  const surface=makeSurface(input.image,points)
+  const rawRatio=(points[454].x-points[234].x)/(points[152].y-points[10].y)
+  const outputRatio=(surface.points[454].x-surface.points[234].x)/(surface.points[10].y-surface.points[152].y)
+  const {pos}=scalpGrid(surface,'photo')
+  let min=Infinity,max=-Infinity
+  for(let i=0;i<pos.length;i+=3){min=Math.min(min,pos[i]);max=Math.max(max,pos[i])}
+  surface.face.dispose()
+  return {rawRatio,outputRatio,width:max-min}
+ }
+ const narrow=measure(.86),broad=measure(1.13)
+ for(const r of [narrow,broad])expect(Math.abs(r.rawRatio-r.outputRatio)).toBeLessThan(.035)
+ expect(broad.outputRatio-narrow.outputRatio).toBeGreaterThan(.18)
+ expect(broad.width-narrow.width).toBeGreaterThan(22)
+})
