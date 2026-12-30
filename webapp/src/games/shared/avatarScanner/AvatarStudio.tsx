@@ -345,6 +345,7 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
      personalHead={head} onHeadReady={onHeadReady} onState={onPreview} bodyReference={bodyReference} onFullBodyReady={onFullBodyReady}/>
    </Suspense></div>
    {generatedPreview&&<small>{fitReport?.applied?(fitReport.denseApplied?.width||fitReport.denseApplied?.depth?`Observed contour fit: ${fitReport.denseApplied.contourPoints} projected edge points; ${fitReport.denseApplied.width} width and ${fitReport.denseApplied.depth} depth stations fitted at ${Math.round(fitReport.denseApplied.strength*100)}% safe correction.`:'Torso widths fitted from two agreeing synthetic body views.'):'Body proportions are estimated from the selected template.'} Other dimensions and clothing geometry remain estimated.</small>}
+   {generatedPreview&&bodyReference?.pose&&bodyReference.pose.observations>0&&<small>Body pose evidence: {bodyReference.pose.observations} confidence-gated joint observations; {bodyReference.pose.joints.filter(Boolean).length} reconciled projected 3D joints. Inferred from images, not actual bone measurements.</small>}
    <p role="status">{message}</p>
 
    {previewFailed&&!reviewed&&!busy&&<button onClick={()=>setRetry(v=>v+1)}>Reload preview</button>}

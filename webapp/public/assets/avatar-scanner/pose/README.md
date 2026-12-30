@@ -1,0 +1,3 @@
+Optional local MediaPipe Pose Landmarker Full. Assets materialized at build from pinned model SHA256 4eaa5eb7a98365221087693fcc286334cf0858e2eb6e15b506aa4a7ecdcec4ad (9,398,198 bytes). Official Google AI Edge model card and Apache-2.0 license: https://huggingface.co/litert-community/MediaPipe-PoseLandmarker-Full ; https://developers.google.com/edge/mediapipe/solutions/vision/pose_landmarker . Runtime @mediapipe/tasks-vision 0.10.21 Apache-2.0. No photo upload or inference API. Only optional scanner review loads WASM and model. No claims of true skeletal anatomy, physical length, or face detection by the pose model.
+
+Copyright 2023 The MediaPipe Authors. Model and runtime are unmodified upstream artifacts; source links and pinned model hash above.

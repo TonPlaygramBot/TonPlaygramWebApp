@@ -11,8 +11,8 @@
     "generate:game-packs": "node scripts/generate-game-pack-manifests.mjs",
     "vendor:external-assets": "node scripts/vendor-external-assets.mjs",
     "verify:external-assets": "node scripts/vendor-external-assets.mjs --verify",
-    "predev": "npm run prepare:tirana-historic && npm run generate:tirana-assets && node scripts/import-tirana-originals.mjs && node scripts/verify-vehicle-collection.mjs && node scripts/prepare-game-decoders.mjs && node scripts/generate-native-assets.mjs --web-only",
-    "prebuild": "npm run prepare:tirana-historic && npm run generate:tirana-assets && node scripts/import-tirana-originals.mjs && node scripts/verify-vehicle-collection.mjs && node scripts/prepare-game-decoders.mjs && npm run vendor:external-assets -- --frozen-lockfile && npm run verify:external-assets && node scripts/build-chess-token-glb.mjs && node scripts/generate-native-assets.mjs --web-only && npm run generate:game-packs",
+    "predev": "npm run prepare:avatar-pose && npm run prepare:tirana-historic && npm run generate:tirana-assets && node scripts/import-tirana-originals.mjs && node scripts/verify-vehicle-collection.mjs && node scripts/prepare-game-decoders.mjs && node scripts/generate-native-assets.mjs --web-only",
+    "prebuild": "npm run prepare:avatar-pose && npm run prepare:tirana-historic && npm run generate:tirana-assets && node scripts/import-tirana-originals.mjs && node scripts/verify-vehicle-collection.mjs && node scripts/prepare-game-decoders.mjs && npm run vendor:external-assets -- --frozen-lockfile && npm run verify:external-assets && node scripts/build-chess-token-glb.mjs && node scripts/generate-native-assets.mjs --web-only && npm run generate:game-packs",
     "dev": "vite",
     "lint": "eslint --no-ignore --no-warn-ignored",
     "build": "node scripts/write-build-metadata.mjs && node scripts/run-vite-build.mjs",
@@ -40,7 +40,8 @@
     "generate:military-vehicles": "node scripts/build-military-vehicles.mjs",
     "import:tirana-originals": "node scripts/import-tirana-originals.mjs",
     "test:snake": "vitest run --config vitest.snake.config.mjs",
-    "test:fourinrow": "vitest run --config vitest.fourinrow.config.mjs"
+    "test:fourinrow": "vitest run --config vitest.fourinrow.config.mjs",
+    "prepare:avatar-pose": "node scripts/prepare-avatar-pose.mjs"
   },
   "type": "module",
   "dependencies": {
@@ -55,6 +56,7 @@
     "@colyseus/sdk": "^0.17.43",
     "@github/webauthn-json": "^2.0.2",
     "@letele/playing-cards": "^0.1.0",
+    "@mediapipe/tasks-vision": "0.10.21",
     "@react-three/drei": "^9.122.0",
     "@react-three/fiber": "^8.17.10",
     "@tensorflow-models/face-landmarks-detection": "1.0.6",
