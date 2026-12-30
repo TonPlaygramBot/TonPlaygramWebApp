@@ -10,7 +10,7 @@ import {financeFinishKind,financeFinishMaterial,financeFinishTile,financeFinishU
 import {POLICE_BLUE,policeLettering,policeNameBay} from './PoliceLettering';
 import {CORNER_GLASS,qemalCornerDetails} from './QemalStafaCorner';
 import {operaPalace,OPERA_WAY} from './OperaPalace';
-import {centralArchitecture} from './CentralArchitecture';
+import {centralArchitecture,TAIVANI_RIBBON_LIGHT} from './CentralArchitecture';
 import {shallvaretFacadeDetails} from './ShallvaretFacadeDetails';
 import {pyramidKioskDetails} from './PyramidKioskDetails';
 import {vila31Details} from './Vila31Details';
@@ -38,6 +38,8 @@ import {cityBusinessDetails} from './CityBusinessDetails';
 // panes. Keep a separate, opt-in material key so the same color in unrelated
 // buildings retains its original finish.
 const COMMERCIAL_GLASS_KEY='commercial:exterior-glazing';
+const TAIVANI_RIBBON_KEY='taivani:roof-edge-light';
+const TAIVANI_CUPOLA_KEY='taivani:cupola-glass';
 const isCommercialGlass=(style:string,color:number)=>
   ((style==='toptani'||style==='plaza'||style==='stadium')&&color===0x365867)||
   (style==='sheraton'&&color===0x233c56);
@@ -309,11 +311,13 @@ export class ReferenceFacades {
         const commercialGlass=commercialGlassFinish&&isCommercialGlass(profile.style,color);
         const etcDowntownGlass=etcDowntownGlassFinish&&etcDowntownPane(profile.style,color);
         const mondialWall=mondialLighting&&profile.style==='mondial'&&color===profile.color&&reviewedMondial(b,height);
-        const key=brick?'square:brick:'+color:civicPane?'civic:exterior-glazing':etcDowntownGlass?`commercial-pane:${profile.style}:${color}`:commercialGlass?`${COMMERCIAL_GLASS_KEY}:${color}`:mondialWall?MONDIAL_SOFFIT_KEY:financePane?'finance:exterior-glazing':finish?`finance:${finish}:${color}`:etcGlazing?`etc-curtain:${color}`:color;
+        const taivaniRibbon=profile.style==='taivani'&&color===TAIVANI_RIBBON_LIGHT;
+        const taivaniCupola=profile.style==='taivani'&&color===0x435c68;
+        const key=taivaniRibbon?TAIVANI_RIBBON_KEY:taivaniCupola?TAIVANI_CUPOLA_KEY:brick?'square:brick:'+color:civicPane?'civic:exterior-glazing':etcDowntownGlass?`commercial-pane:${profile.style}:${color}`:commercialGlass?`${COMMERCIAL_GLASS_KEY}:${color}`:mondialWall?MONDIAL_SOFFIT_KEY:financePane?'finance:exterior-glazing':finish?`finance:${finish}:${color}`:etcGlazing?`etc-curtain:${color}`:color;
         if(finish||brick)financeFinishUV(geometry);
         if(!this.materials.has(key)){
           if(finish&&finish!=='shutter')this.financeTile??=financeFinishTile();
-          this.materials.set(key,brick?firedBrick(color,this.brickTile??=firedBrickTile()):civicPane?civicWindowMaterial(color,civicWeather!):(commercialGlass||etcDowntownGlass)?commercialGlassMaterial(color,this.commercialGlassNight):mondialWall?mondialSoffitMaterial(color,this.mondialNight):financePane?new T.MeshStandardMaterial({
+          this.materials.set(key,taivaniRibbon?new T.MeshStandardMaterial({name:TAIVANI_RIBBON_KEY,color:0xff5b78,emissive:0xff2350,emissiveIntensity:0,roughness:.65,visible:false}):taivaniCupola?new T.MeshStandardMaterial({name:TAIVANI_CUPOLA_KEY,color,roughness:.33,metalness:.22,emissive:0x3c65b9,emissiveIntensity:0}):brick?firedBrick(color,this.brickTile??=firedBrickTile()):civicPane?civicWindowMaterial(color,civicWeather!):(commercialGlass||etcDowntownGlass)?commercialGlassMaterial(color,this.commercialGlassNight):mondialWall?mondialSoffitMaterial(color,this.mondialNight):financePane?new T.MeshStandardMaterial({
             name:'Tirana:finance:exterior-glazing',color,roughness:.29,metalness:0
           }):finish?financeFinishMaterial(color,finish,this.financeTile)
             :new T.MeshStandardMaterial({color,roughness:glass?.33:.88,metalness:glass?.22:0}));
@@ -335,8 +339,8 @@ export class ReferenceFacades {
           material.side=T.DoubleSide;
           material.forceSinglePass=true;material.transparent=true;material.opacity=.61;
           material.depthWrite=false;material.roughness=.42;material.metalness=.04;
-        }else if(glass&&!etcGlazing&&!commercialGlass&&!etcDowntownGlass)material.userData.environmentWindow=true;
-        const mesh=new T.Mesh(geometry,material);mesh.castShadow=color!==MARKET_GLAZING;mesh.receiveShadow=true;group.add(mesh);
+        }else if(glass&&!taivaniCupola&&!etcGlazing&&!commercialGlass&&!etcDowntownGlass)material.userData.environmentWindow=true;
+        const mesh=new T.Mesh(geometry,material);mesh.castShadow=color!==MARKET_GLAZING&&!taivaniRibbon;mesh.receiveShadow=true;group.add(mesh);
       }
       if(profile.style==='parliament'){
         const front=parliamentFront(edges);
@@ -348,6 +352,11 @@ export class ReferenceFacades {
   update(viewer?:{x:number;z:number},battery=false,night=0){
     if(!viewer||this.disposed)return;
     this.commercialGlassNight.value=T.MathUtils.clamp(Number.isFinite(night)?night:0,0,1);
+    const taivaniNight=T.MathUtils.smoothstep(this.commercialGlassNight.value,.15,.9);
+    const ribbon=this.materials.get(TAIVANI_RIBBON_KEY);
+    if(ribbon){ribbon.visible=taivaniNight>0;ribbon.emissiveIntensity=2.2*taivaniNight;}
+    const cupola=this.materials.get(TAIVANI_CUPOLA_KEY);
+    if(cupola)cupola.emissiveIntensity=.42*taivaniNight;
     if(this.materials.has(MONDIAL_SOFFIT_KEY))this.mondialNight.value=mondialNightWeight(night);
     const lettering=this.materials.get(POLICE_BLUE);
     if(lettering)lettering.emissiveIntensity=.045+.94*T.MathUtils.clamp(night,0,1);
