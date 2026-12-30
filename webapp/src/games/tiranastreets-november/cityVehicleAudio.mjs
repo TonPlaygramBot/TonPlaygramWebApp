@@ -1,3 +1,4 @@
+import {roadVehicleFor} from './shared/vehicleCollection.mjs';
 import {bikeFor} from './shared/bikeCatalog.mjs';
 import {vehicleWeight} from './street-career/vehiclePresentation.mjs';
 
@@ -8,7 +9,7 @@ export function cityVehicleVoice(car, weight = vehicleWeight(car)){
   if(car&&!car.burning&&!car.destroyed){
     const bike=bikeFor(car)?.id;
     if(bike==='city-bicycle'||bike==='mountain-bike')kind='pedal';
-    else if(bike==='delivery-ebike'||car.collectionVehicle==='jaguar'){
+    else if(bike==='delivery-ebike'||roadVehicleFor(car)?.id==='jaguar'){
       kind='electric';hz=72+speed*5;cutoff=hz*1.2;
       gain=Math.min(.022,Math.max(0,speed-.3)*.0017);
     }else if(bike==='city-scooter'||bike==='street-motorcycle'){

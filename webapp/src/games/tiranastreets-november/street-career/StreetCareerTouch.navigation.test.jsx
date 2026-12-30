@@ -6,7 +6,7 @@ import {StreetInput} from './StreetInput';
 import {CityAppBoundary, retryableApp} from './city/CityAppBoundary';
 import {toWorld} from '../revolucion/cityWalk.mjs';
 import {openCityEvents} from './city/events.mjs';
-import {CITY_VENUES, careerReturnRoute} from './city/venues.mjs';
+import {CITY_VENUES, careerReturnRoute, clubDestination} from './city/venues.mjs';
 
 let localPlayer, game;
 vi.mock('./city/ClubVisit',()=>({default:({place,initialStation,onClose})=>
@@ -158,11 +158,12 @@ it.each([false,true])('enters a hall on foot, preserving the right table on retu
   globalThis.IS_REACT_ACT_ENVIRONMENT=true;
   const place=CITY_VENUES.find(v=>v.id==='blloku');
   const index=returning?1:0;
+  const entrance=returning ? place : clubDestination(place);
   const before=window.location.href;
   if(returning)window.history.replaceState(null,'',careerReturnRoute(place.id,place.games[index].slug));
   const host=document.body.appendChild(document.createElement('div'));
   const root=createRoot(host);
-  localPlayer={x:place.x,z:place.z,speed:0,health:100,cash:0,armor:0,inventory:{}};
+  localPlayer={x:entrance.x,z:entrance.z,speed:0,health:100,cash:0,armor:0,inventory:{}};
   const show=()=>act(()=>publish({
     ready:true,body:{stamina:100},economy:{},objective:{title:'Explore'},
     state:{elapsed:1,players:{local:localPlayer}},settings:{walkingView:'shoulder',drivingView:'chase'},
@@ -180,7 +181,7 @@ it.each([false,true])('enters a hall on foot, preserving the right table on retu
       localPlayer.x+=100;
       await act(async()=>button.click());
       expect(host.querySelector('[data-table]')).toBeNull();
-      localPlayer.x=place.x;
+      localPlayer.x=entrance.x;
       await act(async()=>button.click());
     }
     const table=host.querySelector('[data-table]');
@@ -211,7 +212,7 @@ async function cityHud(run) {
   const root=createRoot(host);
   localPlayer={x:89,z:500,health:100,cash:0,armor:0,inventory:{}};
   const show=value=>act(()=>publish({
-    ready:true,paused:game.paused,kitAvailable:true,assetErrors:[],body:{stamina:100},economy:{},objective:{title:'Explore'},
+    ready:true,paused:game.paused,kitAvailable:true,playerWeaponsBlocked:value?.phase==='riot' && value.distance<=40,assetErrors:[],body:{stamina:100},economy:{},objective:{title:'Explore'},
     state:game.state,settings:{walkingView:'shoulder'},actions:[{id:'punch',label:'Punch',enabled:true,visible:true}],
     march:value
   }));
@@ -424,7 +425,8 @@ it('ends a held guard on WebView backgrounding even without a pointer release',(
 
 it('keeps a nearby hall accessible to passers-by during a march',()=>cityHud(async(host,show,runtime)=>{
   const place=CITY_VENUES.find(v=>v.id==='blloku');
-  Object.assign(runtime.state.players.local,{x:place.x,z:place.z});
+  const {x,z}=clubDestination(place);
+  Object.assign(runtime.state.players.local,{x,z});
   show(march);
   const hall=()=>host.querySelector('[aria-label="Enter '+place.name+'"]');
   expect(hall()).toBeTruthy();
@@ -449,6 +451,7 @@ it('swaps the free-roam bag and Revolucion rail without opening a mission, pausi
   try {
     await act(async()=>{root.render(<StreetCareerGame onExit={()=>{}}/>);});
     game.toggleStreetKit=vi.fn();
+    game.carryWeapon=vi.fn(()=>true);
     game.selectMarchKit=vi.fn();
     show();
     const stick=host.querySelector('.tsc-stick');
@@ -469,8 +472,15 @@ it('swaps the free-roam bag and Revolucion rail without opening a mission, pausi
     localPlayer.inventory.ak47VolleyAttack={ammo:17,reserve:30};
     localPlayer.carriedSlots=['ak47VolleyAttack',null,null];
     show();
-    expect(host.querySelector('[aria-label="Manage carried gear"]')).toBeNull();
+    const bag=host.querySelector('[aria-label="Manage carried gear"]');
+    expect(bag).toBeTruthy();
     expect(host.querySelector('[aria-label="Use Revolucion gear"]')).toBeTruthy();
+    act(()=>window.dispatchEvent(new KeyboardEvent('keydown',{code:'Digit1'})));
+    expect(action).toHaveBeenLastCalledWith('equip:ak47VolleyAttack');
+    act(()=>bag.click());
+    act(()=>host.querySelector('[aria-label="Slot to replace"] button:nth-child(2)').click());
+    act(()=>host.querySelector('[aria-label^="Assign Adaptive Combat Rifle"]').click());
+    expect(game.carryWeapon).toHaveBeenCalledWith(1,'adaptiveCombatRifleAttack');
     show({kit:'ink',ammo:{chalk:6,ink:5,flare:2,nova:3,bloom:1},busy:false},chapter.id);
     expect(host.querySelectorAll('button[data-kit]')).toHaveLength(6);
     expect(host.querySelector('[data-action="march-fire"]')).toBeTruthy();

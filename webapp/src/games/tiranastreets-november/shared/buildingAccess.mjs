@@ -1,3 +1,4 @@
+import {footprintBounds} from './footprintBounds.mjs';
 import {PLAYABLE_FOYERS} from '../../tirana-neighbourhood/playableFoyers.mjs';
 import { BUILDING_PROFILES } from './architecture.mjs';
 import { WORLD } from './world.mjs';
@@ -12,12 +13,11 @@ export const SKY_TOWER_ID = '465295338';
 export const CAFE_REVOLUTION_SECONDS = 3600;
 const cache = new WeakMap();
 const rect = (x,z,w,d) => [[x-w/2,z-d/2],[x+w/2,z-d/2],[x+w/2,z+d/2],[x-w/2,z+d/2]];
-function centreInside(b) {
-  const xs=b.p.map(p=>p[0]), zs=b.p.map(p=>p[1]);
+function centreInside(b,{minX,maxX,minZ,maxZ}) {
   let best=null, clearance=0;
-  for(let x=Math.min(...xs)+1;x<Math.max(...xs);x+=1.5)
-    for(let z=Math.min(...zs)+1;z<Math.max(...zs);z+=1.5){
-      const d=roofClearance({x,z},b);if(d>clearance){best={x,z};clearance=d;}
+  for(let x=minX+1;x<maxX;x+=1.5)
+    for(let z=minZ+1;z<maxZ;z+=1.5){
+      const d=roofClearance({x,z},b,clearance);if(d>clearance){best={x,z};clearance=d;}
     }
   return best && {...best,clearance};
 }
@@ -27,29 +27,43 @@ function hull(points){
  const half=(a)=>{const out=[];for(const p of a){while(out.length>1&&cross(out.at(-2),out.at(-1),p)<=0)out.pop();out.push(p);}return out;};
  return [...half(sorted).slice(0,-1),...half([...sorted].reverse()).slice(0,-1)];
 }
-function entryFor(b,c,world){
+function entryFor(b,c,footprints){
  const edges=b.p.map((a,i)=>{const e=b.p[(i+1)%b.p.length],dx=e[0]-a[0],dz=e[1]-a[1],l=Math.hypot(dx,dz);return {a,e,l,x:(a[0]+e[0])/2,z:(a[1]+e[1])/2,ux:dx/l,uz:dz/l};}).filter(e=>e.l>4);
- const choices=[];
+ // Keep the old distance order (including ties), then stop at the first
+ // unblocked door. Only intersecting bounds need the exact courtyard test.
+ for(const e of edges)e.d=Math.hypot(e.x-c.x,e.z-c.z);
+ edges.sort((a,b)=>a.d-b.d);
  for(const e of edges){
   let nx=-e.uz,nz=e.ux;
   if(roofClearance({x:e.x+nx,z:e.z+nz},b)>0){nx=-nx;nz=-nz;}
   const entry={x:e.x+nx*2.8,z:e.z+nz*2.8};
-  if(world.buildings.some(o=>o!==b&&roofClearance(entry,o)>0))continue;
-  choices.push({...entry,nx,nz,ux:e.ux,uz:e.uz,doorX:e.x,doorZ:e.z,d:Math.hypot(e.x-c.x,e.z-c.z)});
+  if(footprints.some(o=>o.building!==b &&
+    entry.x>=o.minX && entry.x<=o.maxX && entry.z>=o.minZ && entry.z<=o.maxZ &&
+    roofClearance(entry,o.building)>0))continue;
+  return {...entry,nx,nz,ux:e.ux,uz:e.uz,doorX:e.x,doorZ:e.z,d:e.d};
  }
- return choices.sort((a,b)=>a.d-b.d)[0];
 }
 export function buildingAccessSites(world=WORLD) {
  if(cache.has(world))return cache.get(world);
  const economy=new Map([...ECONOMY_BANKS,...ECONOMY_PROPERTIES].map(s=>[s.buildingId,s]));
  const ids=new Set([SKY_TOWER_ID,...PUBLIC_INTERIORS,...ROOFTOP_POOLS.map(p=>p.buildingId),...rooftopHelicopterSites(world,2).map(s=>String(s.buildingId)),...economy.keys(),...PLAYABLE_FOYERS.keys()]);
  const sites=[];
+ const byId=new Map();
+ const footprints=world.buildings.map(building=>{
+  const {minX,maxX,minZ,maxZ}=footprintBounds(building);
+  const box={building,minX,maxX,minZ,maxZ};
+  const id=String(building.id);
+  // Preserve the first match if an authored building has multiple parts.
+  if(ids.has(id)&&!byId.has(id))byId.set(id,box);
+  return box;
+ });
  for(const id of ids){
-  const building=world.buildings.find(b=>String(b.id)===id);if(!building)continue;
+  const box=byId.get(id);if(!box)continue;
+  const building=box.building;
   const foyer=PLAYABLE_FOYERS.get(id);
   if(foyer&&(!building.neighbourhood||building.part||building.holes?.length||building.h<3.1))continue;
-  const center=centreInside(building);if(!center||center.clearance<3.2)continue;
-  const entrance=entryFor(building,center,world);if(!entrance)continue;
+  const center=centreInside(building,box);if(!center||center.clearance<3.2)continue;
+  const entrance=entryFor(building,center,footprints);if(!entrance)continue;
   const ground=buildingGround(building),isCafe=id===SKY_TOWER_ID,listing=economy.get(id);
   const visualHeight=building.visualHeightSource?building.h:BUILDING_PROFILES[id]?.height??building.h;
   const roofY=ground+visualHeight-(isCafe?6:0);

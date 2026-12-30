@@ -28,6 +28,7 @@ export type PhaseCheckpoint = {
     z: number;
     heading: number;
     collectionVehicle?: string;
+    roadVariant?: import('../shared/vehicleCollection.mjs').RoadVariant;
     racingAsset?: string;
   };
   job: { parcel: boolean; defend: number; tutorial: string[]; director?:import('./missionDirectorCore.mjs').MissionDirector };

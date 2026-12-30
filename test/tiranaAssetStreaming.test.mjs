@@ -81,3 +81,32 @@ test('a selected car that becomes invalid or changes visual ownership is removed
   cars[0].visible=false;cars[1].x=NaN;
   assert.deepEqual(selection.select(cars,{x:0,z:0},undefined,16),[]);
 });
+
+test('only an active city transfer timeout is retryable and a new demand never joins an aborted transfer',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const signals=[];
+  const cache=createCityAssetByteCache({maxActive:1,fetcher:async(_, {signal})=>{
+    signals.push(signal);
+    if(signals.length===1) await new Promise((_,reject)=>signal.addEventListener('abort',()=>{
+      // Some webviews discard the custom abort reason.
+      reject(new DOMException('Cancelled','AbortError'));
+    },{once:true}));
+    return new Response(glb());
+  }});
+  t.after(()=>cache.clear());
+  const first=cache.load('police.glb');
+  const owner=new AbortController();
+  const cancelled=cache.load('police.glb',{signal:owner.signal});
+  owner.abort();
+  await assert.rejects(cancelled,e=>e.name==='AbortError'&&!e.cityAssetTimeout);
+  t.mock.timers.tick(59999);
+  const queued=cache.load('another.glb');
+  assert.equal(signals.length,1);
+  t.mock.timers.tick(1);
+  const renewed=cache.load('police.glb');
+  await assert.rejects(first,e=>e.name==='AbortError'&&e.cityAssetTimeout===true);
+  assert.equal((await queued).byteLength,32);
+  assert.equal((await renewed).byteLength,32);
+  assert.equal(signals.length,3);
+  assert.equal(signals[1].aborted,false);
+});

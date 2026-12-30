@@ -92,7 +92,7 @@ export function CarriedWeaponHud({slots,items,active,disabled=false,status,onSel
    </div>
   </section>
   {open&&<section className="ts-weapon-picker tsc-carried-picker" aria-label="Manage carried gear">
-   <header><strong>Choose a slot, then an owned item</strong><button ref={closeRef} type="button" aria-label="Close gear bag" onClick={close}>×</button></header>
+   <header><strong>{onStreetKit?'Choose a slot, then a weapon':'Choose a slot, then an owned item'}</strong><button ref={closeRef} type="button" aria-label="Close gear bag" onClick={close}>×</button></header>
    <div className="tsc-carried-replace" role="group" aria-label="Slot to replace">
     {shown.map((item,index)=><button key={index} type="button" aria-pressed={target===index}
       onClick={()=>setTarget(index)}>{index+1} · {item?.label||'Empty'}</button>)}

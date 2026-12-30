@@ -1,3 +1,4 @@
+import {careerGear} from './careerLoadout.mjs';
 import type {BusinessDoor} from '../../tirana-street-life/businessDoor.mjs';
 import {useCallback} from 'react';
 import TiranaLive from './city/TiranaLive';
@@ -532,7 +533,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
           {!participating&&!driving&&!flying&&!riding&&<AccessEquipmentControls actions={view.actions} onAction={id=>{runtime.current?.action(id);}}/>}
           {participating?.escorted ? null : carried && runtime.current ?
             <MarchGear game={runtime.current} march={carried} street={!participating}/> :
-            !storyPreview ? !gearDisabled && !club && !driving && !flying && !riding && (view.kitAvailable || status) &&
+            !storyPreview && view.playerWeaponsBlocked ? !gearDisabled && !club && !driving && !flying && !riding && (view.kitAvailable || status) &&
               <div className="ts-weapon-switcher ts-weapon-quickhud tsc-carried-gear">
                 <section className="tsc-carried-panel" aria-label="Street gear">
                   {status && <strong key={status.key} className="tsc-carried-count tsc-action-status" role="progressbar"
@@ -547,10 +548,11 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                   </div>}
                 </section>
               </div> :
-            !driving && !flying && !riding && <CarriedWeaponHud
+            !driving && !flying && !riding && !club && <CarriedWeaponHud
             status={status} slots={p.carriedSlots || []} active={p.weapon || ''}
             disabled={gearDisabled}
-            items={Object.entries(p.inventory).flatMap(([id, ammo]) => {
+            onStreetKit={!storyPreview && view.kitAvailable ? ()=>runtime.current?.toggleStreetKit() : undefined}
+            items={Object.entries(storyPreview ? p.inventory : careerGear(p.inventory)).flatMap(([id, ammo]) => {
               const w = WEAPON_BY_ID.get(id);
               return w && id!=='fpsGunAttack' && w.category!=='equipment' ? [{id, label: w.label, icon:({punch:'✊',egg:'🥚',tomato:'🍅'} as Record<string,string>)[id], category:w.category, thumbnail: `/assets/tirana-streets/weapon-thumbnails/${id}.webp`,
                 ammo: w.category === 'melee' ? undefined : ammo.ammo, reserve: ammo.reserve}] : [];
@@ -856,12 +858,13 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                       <p>Drag the view to look around. Double-tap the scenery to level the camera without changing direction.</p>
                       <p>Explore urban Tirana, from the center to Blloku, Ali Demi, Kinostudio and the western neighborhoods. Jobs, traffic and combat share this city.</p>
                       <p>
-                        WASD / arrows · Mouse drag to look · F use gear or punch · Space jump · X vault / climb
-                        · C crouch · Shift sprint · V kick · B guard · E interact · Q / H switch between hands and Revolucion gear
+                        WASD / arrows · Mouse drag to look · F fire, use gear or punch · Space jump · X vault / climb
+                        · C crouch · Shift sprint · V kick · B guard · E interact · Q switch Revolucion gear
                         · N camera · [ / ] radio station · M radio on/off · Esc pause.
                         Aircraft: steering stick controls direction and speed. UP climbs,
                         DOWN descends. Land and stop to exit.
                       </p>
+                      <p>Outside active protests, use Bag to choose Battle Royale weapons. Press 1–3 to equip, H to draw or holster, Z to aim and R to reload. Entering a protest puts your weapon away until you leave.</p>
                       <p>Join Revolucion on foot from the street or Tirana Live. Use 1–6 for gear, F to use it, T to rally or push and G to guard. Leave to return to Career controls.</p>
                       <label>Control layout <select aria-label="Control layout" value={view.settings.leftHanded?'left':'standard'} onChange={e=>runtime.current?.setSettings({leftHanded:e.target.value==='left'})}>
                         <option value="standard">Move left · Actions right</option><option value="left">Move right · Actions left</option>
@@ -957,9 +960,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                 ) : (
                   <CityMap
                     player={p}
-                    // Hide inactive gun destinations only in the map. The scene
-                    // still needs those buildings to match their collisions.
-                    state={storyPreview ? view.state : {...view.state,shops:[],shop:null}}
+                    state={view.state}
                     route={view.route}
                     large
                     destination={view.destination}

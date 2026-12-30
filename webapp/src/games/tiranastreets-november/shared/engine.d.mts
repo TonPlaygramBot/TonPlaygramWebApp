@@ -32,6 +32,7 @@ export type Car = Point & {
   berthedAt?:string|null;routeName?:string;livery?:number;trailerHeading?:number;doorsUntil?:number;braking?:boolean;
   bikeType?:string;
   collectionVehicle?: string;
+  roadVariant?: import('./vehicleCollection.mjs').RoadVariant;
   npcDriver?: boolean;
   racingAsset?: string;
   forceVehicle?: string;
@@ -94,6 +95,7 @@ export type Mission = {
   stops: (Point & { name: string })[];
 };
 export type NPC = Point & {
+  exitStep?:{x:number;z:number;at:number};
   royaleVisualSettleAt?:number; royaleHitBy?:string|null; reserve?:number;
   avatarId?:string;
   defenseAttackerId?:string|null;defenseUntil?:number;defenseStartedAt?:number;nextCounterAt?:number;punchedAt?:number;
@@ -132,6 +134,7 @@ export type Effect = Point & {
 };
 export type Aircraft = Point & {id:string;kind?:'helicopter'|'jet';responseOnly?:boolean;civilian?:boolean;careerManaged?:boolean;verticalSpeed?:number;takeoffY?:number;roofAccess?:boolean;autoHover?:boolean;y:number;roofY:number;stairX:number;stairZ:number;heading:number;speed:number;pilot:string|null;airborne:boolean;nextMissile:number;autoLand?:boolean;homeX?:number;homeZ?:number;buildingId?:string;name?:string;health?:number;missiles?:number;roll?:number;pitch?:number};
 export type State = {
+  trafficSeed?: number;
   worldVersion?:string;
   helicopter?: Aircraft;
   helicopters?: Aircraft[];
@@ -246,6 +249,7 @@ export function createState(
   mode?: string,
   sport?: boolean,
   difficulty?: string,
+  careerTrafficSeed?: number,
 ): State;
 export function addPlayer(
   state: State,

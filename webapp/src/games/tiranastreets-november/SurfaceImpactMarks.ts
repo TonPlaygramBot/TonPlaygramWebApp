@@ -5,7 +5,7 @@ import type {Effect} from './shared/engine.mjs';
 
 type Surface='wall'|'ground'|'car'|'glass'|'scuff';
 type Contact=Effect & {incident?:{x:number;y:number;z:number}};
-type Mark={pane?:number;scorch?:boolean;position:T.Vector3;normal:T.Vector3;anchor?:T.Object3D;vehicleId?:string;at:number;size:number;surface:Surface;rotation:number};
+type Mark={strikes?:number;pane?:number;scorch?:boolean;position:T.Vector3;normal:T.Vector3;anchor?:T.Object3D;vehicleId?:string;at:number;size:number;surface:Surface;rotation:number};
 type Feedback=(point:T.Vector3,normal:T.Vector3,surface:Surface,floor:number)=>void;
 /** Surface-aligned chips, metallic scuffs and fractured glazing. All marks share
  * one draw call; moving panels retain local coordinates instead of floating in air. */
@@ -197,7 +197,12 @@ export class SurfaceImpactMarks {
       const scorch=event.weapon==='flare'&&surface!=='glass'&&surface!=='ground';
       const size=scorch?(event.objectId?.startsWith('trunk:')?.28:.52):surface==='glass'?.65:surface==='ground'?.09:surface==='car'?.13:.075;
       const nearby=surface==='glass'&&this.marks.find(m=>m.surface===surface&&m.anchor===anchor&&m.position.distanceToSquared(position)<(surface==='glass'?.08:.012)**2&&m.normal.dot(normal)>.96);
-      if(nearby){nearby.pane??=pane;nearby.at=now;nearby.size=Math.min(size*1.3,nearby.size*1.08);continue;}
+      if(nearby){
+        nearby.pane??=pane;nearby.at=now;
+        nearby.size=Math.min(size*1.3,nearby.size*1.08);
+        if(nearby.vehicleId)nearby.strikes=Math.min(4,(nearby.strikes??1)+1);
+        continue;
+      }
       if(this.marks.length===this.capacity)this.marks.shift();
       this.marks.push({position,normal,anchor,pane,scorch,vehicleId:event.hitKind==='car'?event.objectId:undefined,at:now,size,surface,rotation:(event.id*2.399963)%Math.PI});
     }
@@ -210,8 +215,16 @@ export class SurfaceImpactMarks {
       if(mark.anchor){mark.anchor.updateWorldMatrix(true,false);this.point.applyMatrix4(mark.anchor.matrixWorld);this.normal.applyMatrix3(this.normalMatrix.getNormalMatrix(mark.anchor.matrixWorld)).normalize();}
       const range=battery?50:90;
       if(count>=(battery?Math.ceil(this.capacity*.6):this.capacity)||viewer&&(this.point.x-viewer.x)**2+(this.point.z-viewer.z)**2>range*range)continue;
-      if(mark.pane!==undefined && mark.anchor instanceof T.Mesh)
-        this.breaks.add(mark.anchor,mark.pane,this.point,mark.size*.125);
+      if(mark.pane!==undefined && mark.anchor instanceof T.Mesh){
+        if(mark.vehicleId){
+          // Reverse the decal depth bias so the aperture starts on the
+          // pane. Repeated nearby hits widen it instead of stacking sprites.
+          const hits=mark.strikes??1;
+          this.point.addScaledVector(this.normal,-.012);
+          if(this.breaks.add(mark.anchor,mark.pane,this.point,.024+.021*(hits-1),this.normal,.19+.039*(hits-1)))continue;
+          this.point.addScaledVector(this.normal,.012);
+        }else this.breaks.add(mark.anchor,mark.pane,this.point,mark.size*.125);
+      }
       this.transform.position.copy(this.point);this.transform.quaternion.setFromUnitVectors(this.forward,this.normal);this.transform.rotateZ(mark.rotation);
       this.transform.scale.set(mark.size*(mark.surface==='scuff'?2.8:mark.surface==='car'?1.65:1),mark.size,mark.size);this.transform.updateMatrix();this.mesh.setMatrixAt(count,this.transform.matrix);
       this.alpha.setX(count,Math.max(0,Math.min(1,(90-(now-mark.at))/15)));

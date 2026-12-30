@@ -114,4 +114,10 @@ export function prepareModelWheels(root:T.Object3D,assetId:string){
   }
   mesh.removeFromParent();original.dispose();
  }
+ // The Focus source repeats the right rims on the left, with both hubs
+ // facing inward. Turn the assembled wheels about their own centres before
+ // capturing the rest quaternions. Axles and steering parents stay unchanged.
+ if(assetId==='ford')pivots.forEach((pivot,i)=>{
+  if(layout.wheels[i].center[2]<0)pivot.rotation.y=Math.PI;
+ });
 }

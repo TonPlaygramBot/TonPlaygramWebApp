@@ -1,6 +1,7 @@
 import {armorCapacity} from '../shared/equipment.mjs';
 import {pointInUrbanBounds} from '../shared/urbanBounds.mjs';
-import {vehicleSize} from '../shared/trafficSimulation.mjs';
+import {invalidateVehicleSize,vehicleSize} from '../shared/trafficSimulation.mjs';
+import {validRoadVariant} from '../shared/vehicleCollection.mjs';
 import {groundHeight} from '../../tirana-east/terrainCore.mjs';
 import {createMissionDirector} from './missionDirectorCore.mjs';
 /** Versioned phase checkpoints inside the existing v1 profile/key. Old profiles
@@ -89,6 +90,7 @@ export function normalizeCheckpoint(raw, loadout, stops = 0) {
         ? {
             id: car.id.slice(0, 120),
             model: car.model.slice(0, 100),
+            roadVariant: validRoadVariant(car),
             x: car.x,
             z: car.z,
             heading: car.heading,
@@ -121,7 +123,7 @@ export function normalizeCheckpoint(raw, loadout, stops = 0) {
   };
 }
 export function captureCheckpoint(sim) {
-  const p = sim.player;
+  const p = sim.loadoutPlayer ?? sim.player;
   if (p.health <= 0 || p.failed || p.finished || sim.state.phase !== 'active')
     return null;
   const car = sim.state.cars.find((c) => c.id === p.carId);
@@ -161,7 +163,6 @@ export function restoreCheckpoint(sim, checkpoint, apply) {
   if(aircraft){q.y=checkpoint.aircraft.y;q.x=checkpoint.aircraft.x;q.z=checkpoint.aircraft.z;}
   if (!sim.world.clearance(q, aircraft?1.3:1.78,aircraft?1.5:.32)) return false;
   apply(p, checkpoint.player);
-  if (sim.streetKitOnly) sim.holsterLegacyWeapon();
   Object.assign(p, {
     x: q.x,
     z: q.z,
@@ -207,7 +208,9 @@ export function restoreCheckpoint(sim, checkpoint, apply) {
       car = { ...saved, speed: 0, vx: 0, vz: 0, steering: 0, driver: null };
       sim.state.cars.push(car);
     }
+    invalidateVehicleSize(car);
     Object.assign(car, saved, {
+      roadVariant: validRoadVariant(saved),
       speed: 0,
       vx: 0,
       vz: 0,
@@ -220,6 +223,10 @@ export function restoreCheckpoint(sim, checkpoint, apply) {
     p.z = car.z;
     sim.job.vehicleId = car.id;
     sim.body.interaction = 'driving';
+  }
+  if (sim.streetKitOnly) {
+    sim.body.combat = p.weapon ? 'ready' : 'unarmed';
+    sim.syncPlayerWeapons();
   }
   return true;
 }

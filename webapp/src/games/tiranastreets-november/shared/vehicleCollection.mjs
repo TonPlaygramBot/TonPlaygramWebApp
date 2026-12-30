@@ -154,14 +154,71 @@ export const VEHICLE_COLLECTION = Object.freeze([
   {"id":"golf-gti","name":"Volkswagen Golf GTI 2025","url":"/assets/tirana-streets/city-mobility/golf-gti.glb","sha256":"a7c8b73910b22fbfa7abbe03d362db4b4565da1986f473383f719bbea6ac62b1","bytes":7045908,"length":4.29,"width":2.103,"height":1.488,"driverSeat":[0.28,0.52,-0.39]}
 ].map(c=>Object.freeze({...c,driverSeat:Object.freeze(c.driverSeat)})));
 export const COLLECTION_BY_ID = new Map(VEHICLE_COLLECTION.map(c=>[c.id,c]));
-// The ordinary fleet shares three original road models and their GPU resources.
+// Local civilian vans use the original street coachwork. Keep these out of
+// the downloadable GLB collection and its limited driver slots.
+const van = (id,name,height) => Object.freeze({id,name,length:5.01,width:1.96,height,
+  driverSeat:Object.freeze([.469,.72,-.448])});
+export const CAREER_VANS = new Map([
+  ['passenger-van',van('passenger-van','Passenger van',1.93)],
+  ['cargo-van',van('cargo-van','High-roof panel van',2.28)]
+]);
 // Keep simulation roles (taxi, race rival) independent from visual assets.
 export const CIVILIAN_VEHICLE_MODELS = Object.freeze({
   sedan: 'benz', 'sedan-sports': 'audi', taxi: 'benz',
-  'city-car': 'ford', sport: 'audi'
+  'city-car': 'ford', sport: 'audi', 'city-ev': 'jaguar',
+  'passenger-van':'passenger-van', 'cargo-van':'cargo-van'
 });
+// Keep the job (e.g. taxi) separate from the body, including when the car
+// changes hands. The same seed and traffic ID always yield the same model.
+// These are gameplay weights, not registration statistics. Limit expensive
+// Audi meshes and leave the reserved collection and service slots alone.
+const curbBodies = ['city-car', 'city-ev', 'sedan-sports', undefined];
+export function assignCareerRoadBody(car, seed) {
+  if (!Number.isInteger(seed) || (car.model !== 'sedan' && car.model !== 'taxi') ||
+      car.forceVehicle || car.collectionVehicle || car.racingAsset || car.service || car.bikeType) return;
+  let body;
+  if (/^parked-[0-3]$/.test(car.id)) {
+    const slot = Number(car.id.at(-1));
+    body = curbBodies[((seed & 3) + slot * ((seed & 4) ? 3 : 1)) % 4];
+  } else if (/^traffic-\d+$/.test(car.id)) {
+    // Mix the sequential ID with the session seed once, never per frame.
+    let n = (Number(car.id.slice(8)) ^ seed) >>> 0;
+    n = Math.imul(n ^ (n >>> 16), 0x21f0aaad);
+    n = Math.imul(n ^ (n >>> 15), 0x735a2d97);
+    const draw = (n ^ (n >>> 15)) & 31;
+    // Vans replace a small slice of the compact-car draw, never taxis.
+    body = car.model==='sedan' && draw<4 ? (draw<2?'passenger-van':'cargo-van') :
+      draw < 14 ? 'city-car' : draw < 24 ? 'city-ev' : draw < 26 ? 'sedan-sports' : undefined;
+  } else return;
+  if (body) car.roadVariant = body;
+  else delete car.roadVariant;
+}
+
+export function validRoadVariant(car) {
+  if ((car.model !== 'sedan' && car.model !== 'taxi') || car.collectionVehicle ||
+      car.racingAsset || car.forceVehicle || car.service || car.bikeType) return undefined;
+  const key = car.roadVariant;
+  if(car.model==='sedan' && CAREER_VANS.has(key))return key;
+  return key === 'city-car' || key === 'city-ev' || key === 'sedan-sports' ? key : undefined;
+}
+
+export function roadTemplateFor(car, models) {
+  const key = validRoadVariant(car);
+  if (!key) return car.model;
+  if (!models || models.has(key)) return key;
+  // An optional model can finish late or fail. Keep a detailed car visible
+  // from the same pool until its own source is ready.
+  if (models.has('city-car')) return 'city-car';
+  if (models.has('sedan')) return 'sedan';
+  if (models.has('sedan-sports')) return 'sedan-sports';
+  return key;
+}
+
 export function collectionVehicleFor(car) { return COLLECTION_BY_ID.get(car.collectionVehicle); }
 export function roadVehicleFor(car) {
-  return collectionVehicleFor(car) || (car.forceVehicle ? undefined : COLLECTION_BY_ID.get(CIVILIAN_VEHICLE_MODELS[car.model]));
+  const original=collectionVehicleFor(car);
+  if(original || car.forceVehicle)return original;
+  const id=CIVILIAN_VEHICLE_MODELS[roadTemplateFor(car)];
+  return COLLECTION_BY_ID.get(id) || CAREER_VANS.get(id);
 }
 export const COLLECTION_DRIVER_URL = '/assets/table-tennis/chess-human.glb';

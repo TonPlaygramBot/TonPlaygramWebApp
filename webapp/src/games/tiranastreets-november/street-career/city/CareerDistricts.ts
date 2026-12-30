@@ -9,6 +9,7 @@ import type { CareerMarch } from './careerMarch.mjs';
 import {careerGuestRoster} from './marchRoster.mjs';
 import type {GuestContext} from './CareerMarchGuests';
 import type { CareerMarchView } from './CareerMarchView';
+import { MARCH_BOUNDARY } from '../neighbourhoodWatch.mjs';
 import { cityEvents, marchDistance, meters, streamedMarch } from './events.mjs';
 
 type Site = ReturnType<typeof cityEvents>[number];
@@ -246,12 +247,12 @@ export class CareerDistricts {
       // Side streets, knockback, jumps, waiting and an idle joystick are
       // not exits. Count deliberate outward steps beyond the pavement.
       const moved=meters(this.previous,p);
-      if (distance<=40 || moved>=1 || m.escorted || s.session?.field?.player.rescue || !m.pace) {
+      if (distance<=MARCH_BOUNDARY || moved>=1 || m.escorted || s.session?.field?.player.rescue || !m.pace) {
         this.outwardSteps=0;
       } else if (walking && (sim.intent.x || sim.intent.y)) {
         // Track net travel outside the edge. Pacing back and forth must not
         // slowly build up an exit. Contact impulses run after this check.
-        const prior=Math.max(40,marchDistance(site,this.previous));
+        const prior=Math.max(MARCH_BOUNDARY,marchDistance(site,this.previous));
         this.outwardSteps=Math.max(0,this.outwardSteps+distance-prior);
       }
       if (p.carId || p.aircraftId || sim.lanaSki?.current || p.arrest && p.arrest.phase!=='pursuit' || p.health<=0 ||

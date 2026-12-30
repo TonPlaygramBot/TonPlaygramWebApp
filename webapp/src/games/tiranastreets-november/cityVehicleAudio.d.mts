@@ -1,5 +1,5 @@
 export type VehicleVoiceKind = 'off' | 'pedal' | 'electric' | 'motorbike' | 'combustion';
-export function cityVehicleVoice(car?: {speed?:number; burning?: boolean; destroyed?: boolean; bikeType?: string; model?: string; collectionVehicle?: string}, weight?:number):
+export function cityVehicleVoice(car?: {speed?:number; burning?: boolean; destroyed?: boolean; bikeType?: string; model?: string; roadVariant?: string; collectionVehicle?: string}, weight?:number):
   {kind: VehicleVoiceKind; hz:number; gain:number; cutoff:number};
 export function cityVehicleMix(car: {speed?:number; slip?:number}|undefined, kind: VehicleVoiceKind, rain?: number):
   {wave: 'sine' | 'triangle' | 'sawtooth'; body:number; rollGain:number; rollCutoff:number};

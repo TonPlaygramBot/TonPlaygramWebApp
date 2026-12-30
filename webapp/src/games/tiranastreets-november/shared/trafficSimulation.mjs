@@ -13,10 +13,10 @@ import {bikeFor,BIKE_TYPES} from './bikeCatalog.mjs';
 import {cornerSpeed} from './drivingScale.mjs';
 import {updateTrafficPose} from './trafficPose.mjs';
 import { WORLD } from './world.mjs';
-import { VEHICLE_COLLECTION, roadVehicleFor } from './vehicleCollection.mjs';
+import { assignCareerRoadBody, VEHICLE_COLLECTION, roadVehicleFor } from './vehicleCollection.mjs';
 import { FORCE_VEHICLE_BOUNDS } from './albanianForces.mjs';
 import { CITY_POPULATION } from './cityPopulation.mjs';
-import { signalsNear, signalPhase, amberSecondsRemaining, onCarriageway } from './streetLayout.mjs';
+import { signalsNear, signalPhase, amberSecondsRemaining, onCarriageway, roadsNear } from './streetLayout.mjs';
 import {actorVelocity, civilianDriver, crossingConflict, crossingPadding, DRIVER_SIDE_MARGIN, followingSpeed} from './trafficAwareness.mjs';
 const turn=a=>Math.atan2(Math.sin(a),Math.cos(a));
 const key=(x,z)=>cellKey(Math.floor(x/32),Math.floor(z/32));
@@ -98,6 +98,8 @@ export function citySpatialGrids(state){
   return grids;
 }
 const sizeCache=new WeakMap();
+// A checkpoint can restore a different body onto an already placed vehicle.
+export function invalidateVehicleSize(car){sizeCache.delete(car);}
 export function vehicleSize(car){
   let size=sizeCache.get(car);if(size)return size;size=measureVehicle(car);sizeCache.set(car,size);return size;
 }
@@ -199,6 +201,22 @@ export function serviceLane(car,x,z,occupied,vehicleClear){
   return best;
 }
 
+// The solo GTI starts on the verge of Myslym Shyri, not at the shared
+// mission origin. Use its mapped through lane west of the boulevard.
+// Never fall back to a straight-line offset across the park or the plazas.
+function starterApproach(state,g){
+  const player=state.players?.local;
+  if(!player||state.missionId!=='free-roam')return;
+  const key=([x,z])=>g.at.get(`${x.toFixed(2)},${z.toFixed(2)}`);
+  for(const road of roadsNear(player.x,player.z)){
+    if(road.name!=='Rruga Myslym Shyri'||road.walk||road.bridge||road.tunnel||road.w<7)continue;
+    const [west,east]=road.a[0]<road.b[0]?[road.a,road.b]:[road.b,road.a];
+    const from=key(west),to=key(east);
+    const approach=g.links[from]?.find(e=>e.to===to&&e.len>90&&e.w>=7);
+    if(approach)return approach;
+  }
+}
+
 export function populateTraffic(state,spawn,vehicleClear){
   const fleet=cityFleet(CITY_POPULATION.vehicles-3,BIKE_TYPES);
   const g=roadGraph(),existing=[...state.cars,...state.traffic,...(state.units||[])],occupied=new TrafficGrid(existing);
@@ -216,28 +234,50 @@ export function populateTraffic(state,spawn,vehicleClear){
   const space=(p,heading)=>free(p,heading)&&calls.every(c=>Math.hypot(c.origin.x-p.x,c.origin.z-p.z)>38);
   const regional=transitStarts(outerRoads,lanePoint,outerStops,space,4);
   const reserved=[...calls,...regional];
-  const make=(i,bus)=>{
+  const career=state.mode==='solo'&&Number.isInteger(state.trafficSeed)&&!!vehicleClear;
+  const approach=career && starterApproach(state,g);
+  let nearbyVan=false,nearbyCar=false;
+  const make=(i,bus,extra=false)=>{
     const id=bus?`tirana-bus-${i}`:`traffic-${i}`;
     if(ids.has(id))return;
-    const pool=bus?busRoads:local;
+    // Optional traffic only occupies already checked wide through streets.
+    const pool=bus||extra?busRoads:local;
+    if(extra&&!pool.length)return;
     if(!pool.length)throw Error(`No eligible traffic roads for ${id}`);
-    const {model,bike}=bus?{model:'tirana-bus'}:fleet[i];
+    const {model,bike}=bus?{model:'tirana-bus'}:extra?{model:'sedan'}:fleet[i];
     const c={id,model,speed:0,vx:0,vz:0,steering:0,driver:null,npcDriver:true,seed:11+i*29,cruise:bus?7:5+(i%6)};
     if(bike){c.bikeType=bike.id;c.cruise=bike.speed;c.w=bike.width;c.d=bike.length;}
-    if(['sedan','sedan-sports','taxi'].includes(model)&&i%10===1)c.collectionVehicle=VEHICLE_COLLECTION[Math.floor(i/10)%VEHICLE_COLLECTION.length].id;
+    if(!extra&&['sedan','sedan-sports','taxi'].includes(model)&&i%10===1)c.collectionVehicle=VEHICLE_COLLECTION[Math.floor(i/10)%VEHICLE_COLLECTION.length].id;
     if(model==='police'){c.forceVehicle=i%2?'traffic_bike':'patrol_sedan';c.forceCharacter=i%2?'traffic_officer':'patrol_officer';}
+    assignCareerRoadBody(c,state.trafficSeed);
+    const van=c.roadVariant==='cargo-van'||c.roadVariant==='passenger-van';
+    if(van)c.cruise=Math.min(8,c.cruise);
+    const preferApproach=extra && approach && (van ? !nearbyVan : !nearbyCar);
     const start=bus&&reserved[i];
     let pose=start&&lanePose(start.edge,start.origin);
     const length=Math.max(bus?18:4.5,vehicleSize(c).length);
-    for(let attempt=0;!pose&&attempt<Math.max(600,bus?pool.length*3:0);attempt++){
-      const n=i<96&&!bus?(i*9+attempt*17)%Math.min(pool.length,500):bus?(i*37+attempt)%pool.length:(i*7919+attempt*193)%pool.length;
-      const edge=pool[n],p=lanePoint(edge,.2+((i*37+attempt*13)%60)/100);
+    const attempts=extra?32:Math.max(600,bus?pool.length*3:0);
+    for(let attempt=0;!pose&&attempt<attempts;attempt++){
+      const n=extra?(i*23+attempt*17)%Math.min(pool.length,192):i<96&&!bus?(i*9+attempt*17)%Math.min(pool.length,500):bus?(i*37+attempt)%pool.length:(i*7919+attempt*193)%pool.length;
+      // One existing van draw and one car may pass the start. Other draws
+      // still disperse across wide streets. Reject unsafe candidates as usual.
+      const preferred=preferApproach&&attempt===0;
+      const edge=preferred?approach:pool[n];
+      const p=lanePoint(edge,preferred ? (van ? .51 : .28) : .2+((i*37+attempt*13)%60)/100);
+      if(preferred){
+        const player=state.players.local,d=Math.hypot(p.x-player.x,p.z-player.z);
+        if(d<20||d>70||!onCarriageway(p.x,p.z,-vehicleSize(c).width/2))continue;
+        if(signalsNear(p.x,p.z).some(s=>Math.hypot(p.x-s.x,p.z-s.z)<s.width/2+6))continue;
+      }
+      if(extra && (!g.links[edge.to].some(e=>e.to!==edge.from) || occupied.near(p.x,p.z,28).some(o=>Math.hypot(o.x-p.x,o.z-p.z)<18)))continue;
       if(reserved.some(s=>Math.hypot(s.berth.x-p.x,s.berth.z-p.z)<(bus?20:13.25)))continue;
       if(occupied.near(p.x,p.z,22).some(other=>Math.hypot(other.x-p.x,other.z-p.z)<(vehicleSize(other).length+length)*.5+2))continue;
       const candidate=lanePose(edge,p);
       if(vehicleClear&&!vehicleClear({...c,...candidate}))continue;
+      if(preferred){if(van)nearbyVan=true;else nearbyCar=true;}
       pose=candidate;
     }
+    if(extra&&!pose)return;
     if(!pose)throw Error(`No safe traffic spawn for ${id}`);
     Object.assign(c,pose);
     if(bus){c.passengers=Array.from({length:12+i%9},(_,seat)=>({seat,face:(i+seat*3)%8,shirt:(i+seat)%6}));c.routeName=['UNAZA','KOMBINAT – KINOSTUDIO','TIRANË – KAMËZ'][i%3];c.livery=i%3;c.busStopAt=20+i*3;c.trailerHeading=c.heading;}
@@ -247,6 +287,10 @@ export function populateTraffic(state,spawn,vehicleClear){
   // Reserve articulated-bus clearance before filling ordinary traffic lanes.
   for(let i=0;i<CITY_POPULATION.buses;i++)make(i,true);
   for(let i=0;i<fleet.length;i++)make(i,false);
+  // Reserve all authored, bus and normal traffic slots first. Never force
+  // an extra vehicle into a full street or into a world lacking collision checks.
+  if(career)
+    for(let i=0;i<12;i++)make(fleet.length+i,false,true);
 }
 // The ordinary NPC brakes at 3 m/s². Abruptly clamping its speed at
 // amber is only avoidable if its front can clear before the next red.

@@ -10,12 +10,15 @@ export function createPlayerByteCache({maxBytes = 24 * MiB, maxEntries = 2, ttl 
     const item = ready.get(key);
     if (item) {retained -= item.bytes.byteLength; clearTimeout(item.timer); ready.delete(key);}
   };
-  const remember = (key, bytes) => {
+  const remember = (key, bytes, warming) => {
     if (bytes.byteLength > maxBytes || maxEntries < 1) return;
     drop(key);
     while (ready.size >= maxEntries || retained + bytes.byteLength > maxBytes) drop(ready.keys().next().value);
-    const timer = setTimeout(() => drop(key), ttl); timer.unref?.();
-    ready.set(key, {bytes, expires: now() + ttl, timer}); retained += bytes.byteLength;
+    // Match the city byte handoff. Allow one extra window while Career
+    // initialises. This still uses the same LRU slots and byte budget.
+    const lifetime = warming ? ttl * 2 : ttl;
+    const timer = setTimeout(() => drop(key), lifetime); timer.unref?.();
+    ready.set(key, {bytes, warming, expires: now() + lifetime, timer}); retained += bytes.byteLength;
   };
   async function download(url, signal) {
     const response = await fetcher(url, {signal});
@@ -85,7 +88,10 @@ export function createPlayerByteCache({maxBytes = 24 * MiB, maxEntries = 2, ttl 
     const cached = ready.get(key);
     if (reload || cached?.expires <= now()) drop(key);
     else if (cached) {
-      ready.delete(key); ready.set(key, cached);
+      // A picker hit can become the prepared model. On first live use
+      // restore normal expiry. Repeated reads in either phase never slide it.
+      if (cached.warming !== warming) remember(key, cached.bytes, warming);
+      else { ready.delete(key); ready.set(key, cached); }
       return Promise.resolve(cached.bytes);
     }
     let request = pending.get(key);
@@ -96,7 +102,7 @@ export function createPlayerByteCache({maxBytes = 24 * MiB, maxEntries = 2, ttl 
       const current = request;
       armDeadline(current);
       request.promise = download(key, controller.signal).then(bytes => {
-        if (!controller.signal.aborted) remember(key, bytes);
+        if (!controller.signal.aborted) remember(key, bytes, current.warming);
         return bytes;
       }).finally(() => {
         current.settled = true; clearTimeout(current.timer);

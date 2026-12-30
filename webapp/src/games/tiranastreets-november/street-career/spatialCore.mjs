@@ -1,3 +1,4 @@
+import {withGroundedFootprint} from '../shared/footprintBounds.mjs';
 import {StreetImpacts} from './StreetImpacts.mjs';
 import {PYRAMID,pyramidWalk} from './pyramidWalk.mjs';
 import {planVault} from './wallTraversal.mjs';
@@ -132,15 +133,7 @@ export class StreetWorld {
       for (const tread of route.solids) this.indexSolid(tread);
   }
   indexSolid(b) {
-    const solid = {
-      ...b,
-      minY: (b.minY ?? b.minHeight ?? 0)+(b.baseY??buildingGround(b)),
-      h:b.h+(b.baseY??buildingGround(b)),
-      minX: Math.min(...b.p.map((p) => p[0])),
-      maxX: Math.max(...b.p.map((p) => p[0])),
-      minZ: Math.min(...b.p.map((p) => p[1])),
-      maxZ: Math.max(...b.p.map((p) => p[1]))
-    };
+    const solid = withGroundedFootprint(b);
     this.solids.push(solid);
     this.impacts?.register(solid);
     this.addToCells(solid);

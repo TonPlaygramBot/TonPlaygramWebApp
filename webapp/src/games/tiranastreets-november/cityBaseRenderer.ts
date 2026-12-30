@@ -65,9 +65,11 @@ import {driverEye,driverFov,driverDirection,driverUp} from './shared/driverView.
 import {AgedHousingLayer} from '../tirana-city-source/AgedHousingLayer';
 import {AGED_HOUSING_IDS} from '../tirana-city-source/housingRegistry.mjs';
 import {ECONOMY_BUILDING_IDS} from './street-career/cityEconomyDefinitions.mjs';
-import {collectionVehicleFor,CIVILIAN_VEHICLE_MODELS} from './shared/vehicleCollection.mjs';
+import {buildCareerVan,withVanBrakes,type VanAppearance} from './CareerVan';
+import {collectionVehicleFor,CIVILIAN_VEHICLE_MODELS,roadTemplateFor,CAREER_VANS} from './shared/vehicleCollection.mjs';
+import {seatRoadDriver,tintFocusGlass} from './RoadDriverSeat';
 import {CivilianPlateRegistry} from './shared/civilianAppearance.mjs';
-import {applyCivilianAppearance,type CivilianAppearance} from './CivilianVehicleAppearance';
+import {applyCivilianAppearance} from './CivilianVehicleAppearance';
 import {ImportedAssetVisuals} from './ImportedAssetVisuals';
 import {publicRealmSeatingZone} from '../tirana-environment/publicRealmCore.mjs';
 import {RIVER_PATHS} from '../tiranastreets/shared/landscape.mjs';
@@ -110,7 +112,7 @@ export type Actor = {
   run?: THREE.AnimationAction;
   moving?: boolean;
   wheels: RollingWheel[];
-  civilianAppearance?:CivilianAppearance;
+  civilianAppearance?:VanAppearance;
   model: string;
   walk?: THREE.AnimationAction;
   clips?: Record<string, THREE.AnimationAction>;
@@ -859,6 +861,10 @@ export class CityRenderer {
       ];
       const loadModel = async (name: string) => {
           const roadModel = CIVILIAN_VEHICLE_MODELS[name];
+          if (CAREER_VANS.has(roadModel)) {
+            this.models.set(name,buildCareerVan(name==='cargo-van'));
+            return;
+          }
           const file = roadModel ? 'vehicle-collection/' + roadModel :
             ["city-car", "motorbike", "military-suv"].includes(name)
               ? "living/" + name
@@ -956,6 +962,7 @@ export class CityRenderer {
               });
             }
           });
+          if(this.careerDetail && roadModel==='ford')tintFocusGlass(wrapper);
           if(!isHuman)prepareCityAssetTextures(wrapper,this.renderer.capabilities.getMaxAnisotropy());
           if (isHuman) {
             const maxAnisotropy = this.renderer.capabilities.getMaxAnisotropy();
@@ -1031,6 +1038,9 @@ export class CityRenderer {
       onProgress?.("City ready");
       if (this.sceneryOnly) return;
       const queue = files.filter(name => chosen || name !== 'character');
+      // The electric crossover shares one template across all occupants.
+      // Keep its transfer behind the existing city and player loads.
+      if (this.careerDetail) queue.push('passenger-van','city-ev','cargo-van');
       const stream = async () => {
         while (!this.disposed && queue.length) {
           const name = queue.shift()!;
@@ -1076,7 +1086,10 @@ export class CityRenderer {
     ) as THREE.Group;
     const actor: Actor = { group, wheels: CIVILIAN_VEHICLE_MODELS[model]?collectRollingWheels(group):prepareLegacyWheels(group), model };
     const assetId=CIVILIAN_VEHICLE_MODELS[model];
-    if(template&&assetId)actor.civilianAppearance=applyCivilianAppearance(group,template,assetId,id,'z',this.civilianRegistrations);
+    if(template&&assetId){
+      const appearance=applyCivilianAppearance(group,template,assetId,id,'z',this.civilianRegistrations);
+      actor.civilianAppearance=CAREER_VANS.has(assetId)?withVanBrakes(group,appearance):appearance;
+    }
     const animations = model==='local-player'?this.playerAnimations:this.animations;
     if (human && animations.length) {
       actor.mixer = new THREE.AnimationMixer(group);
@@ -1266,7 +1279,7 @@ export class CityRenderer {
       ]) {
         if(car.model==='tirana-bus' || this.bikeFleet.owns(car) || this.collectionFleet.owns(car) || this.forces.ownsVehicle(car))continue;
         if(p && Math.hypot(car.x-p.x,car.z-p.z)>(this.quality==='battery'?140:260))continue;
-        const detail = car.model;
+        const detail = roadTemplateFor(car, this.models);
         const a = this.actor(detail, car.id);
         active.add(car.id);
         a.group.visible = !this.forces.has(car.id) && !this.racingFleet.has(car.id) && (
@@ -1294,6 +1307,7 @@ export class CityRenderer {
         );
         rollWheels(a.wheels,car.speed,dt);
         for (const w of a.wheels) if(w.steer)w.steer.rotation.y=-(car.steerAngle??car.steering*.32);
+        a.civilianAppearance?.brake?.(!!(car.braking || car.handbraking));
         a.civilianAppearance?.showPlates(!p||Math.hypot(car.x-p.x,car.z-p.z)<=45||p.carId===car.id);
         if (p?.carId === car.id) this.presentDrivenCar(a, state, playerId);
         this.presentVehicle(a, state, car.id, dt);
@@ -1402,9 +1416,17 @@ export class CityRenderer {
         a.group.rotation.set(0, car.heading + Math.PI, 0);
         if(car.bikeType==='city-scooter'&&presentScooterRider(a.group,this.bikeFleet.getRoot(car.id)))continue;
         restoreScooterRider(a.group);
+        a.group.scale.setScalar(0.83);
+        if (this.careerDetail && !car.bikeType && !car.forceVehicle && !car.service) {
+          const vehicle = this.actors.get(car.id);
+          if (vehicle && CIVILIAN_VEHICLE_MODELS[vehicle.model]) {
+            // Hide the driver until the actual body or a fallback is visible.
+            a.group.visible = vehicle.group.visible && seatRoadDriver(a.group, vehicle.group, vehicle.model);
+            continue;
+          }
+        }
         a.mixer?.update(dt);
         this.seated(a.group, state.elapsed, this.bikeFleet.owns(car));
-        a.group.scale.setScalar(0.83);
       }
       for (const [id, a] of this.actors) {
         if (active.has(id)) {

@@ -24,12 +24,21 @@ function vertexHeight(x,z){const t=clamp(urbanDistance(x,z)/900,0,1),blend=t*t*(
 // Physics must not use bilinear interpolation over a visibly planar triangle.
 export function groundHeight(x,z){
  if(!Number.isFinite(x)||!Number.isFinite(z))return 0;
- if(urbanDistance(x,z)===0)return 0;
+ const bounds=URBAN_DATUM_BOUNDS;
+ if(x>=bounds[0]&&x<=bounds[2]&&z>=bounds[1]&&z<=bounds[3])return 0;
  const s=TERRAIN_STEP,ix=Math.floor(x/s)*s,iz=Math.floor(z/s)*s,u=(x-ix)/s,v=(z-iz)/s;
  const a=vertexHeight(ix,iz),b=vertexHeight(ix+s,iz),c=vertexHeight(ix,iz+s),d=vertexHeight(ix+s,iz+s);
  return u+v<=1?a+(b-a)*u+(c-a)*v:d+(c-d)*(1-u)+(b-d)*(1-v);
 }
-export function buildingGround(b){return Math.max(...b.p.map(p=>groundHeight(p[0],p[1])));}
+export function buildingGround(b){
+ const points=b.p;
+ let highest=-Infinity;
+ for(let i=0;i<points.length;i++){
+  const point=points[i];
+  highest=Math.max(highest,groundHeight(point[0],point[1]));
+ }
+ return highest;
+}
 export function terrainRay(a,d,max){
  // Horizontal rays can hit a rising hillside; downward-only plane tests cannot.
  const steps=Math.max(1,Math.ceil(max/3));let previous=0;

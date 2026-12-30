@@ -1,3 +1,4 @@
+import {withFootprintBounds} from './footprintBounds.mjs';
 import {roadsideSolids} from '../../tirana-environment/roadsideSolids.mjs';
 import {applyRoyaleStarter} from '../battle-royale/royaleStarter.mjs';
 import {makeRoyaleCityKarts} from '../battle-royale/royaleCityKarts.mjs';
@@ -10,7 +11,7 @@ import {nearbyVehicleContacts,vehiclePolygonContact,slideVehicle} from './vehicl
 import {driveVehicle} from './vehicleDynamics.mjs';
 import {importedFleet,IMPORTED_PLACEMENT_ORIGIN} from '../../blackwater-november/shared/importedPlacements.mjs';
 import {tiranaImportedScenery} from '../../tirana-landmarks/tiranaImportedScenery.mjs';
-import {VEHICLE_COLLECTION} from './vehicleCollection.mjs';
+import {assignCareerRoadBody, VEHICLE_COLLECTION} from './vehicleCollection.mjs';
 import {COLLECTION_PLACEMENTS} from './collectionPlacements.mjs';
 import { WORLD } from './world.mjs';
 import {ROCK_REPLACEMENT_IDS,skanderbegBuildingSolids} from '../../tirana-landmarks/skanderbegBuilding.mjs';
@@ -374,13 +375,7 @@ const importedSolids=tiranaImportedScenery(importedFleet).filter(a=>a.assetId).m
 const collisionBuildings = [...roadsideSolids(WORLD.roads),...importedSolids,...urbanMonumentSolids(),...parliamentGardenSolids(),...lakeTreeSolids(),...WORLD.buildings.filter(b=>!FUEL_CANOPY_IDS.has(b.id)&&!ROCK_REPLACEMENT_IDS.has(String(b.id))),...skanderbegBuildingSolids(WORLD),...fuelCanopyObstacles().filter(b=>b.minY===0)];
 // Read-only geometry contract for the optional local 3D player system.
 export const collisionSolids = [...collisionBuildings, ...fuelCanopyObstacles().filter(b=>b.minY>0)];
-const cameraBuildings = collisionBuildings.map((b) => ({
-  ...b,
-  minX: Math.min(...b.p.map((p) => p[0])),
-  maxX: Math.max(...b.p.map((p) => p[0])),
-  minZ: Math.min(...b.p.map((p) => p[1])),
-  maxZ: Math.max(...b.p.map((p) => p[1]))
-}));
+const cameraBuildings = collisionBuildings.map(withFootprintBounds);
 const sightCells=new Map();
 for(const b of cameraBuildings)for(let x=Math.floor(b.minX/100);x<=Math.floor(b.maxX/100);x++)
   for(let z=Math.floor(b.minZ/100);z<=Math.floor(b.maxZ/100);z++){
@@ -638,7 +633,8 @@ export function createState(
   missionId = 'first-shift',
   mode = 'solo',
   sport = false,
-  difficulty = 'normal'
+  difficulty = 'normal',
+  careerTrafficSeed
 ) {
   const mission =
     missionId === FREE_ROAM.id
@@ -661,6 +657,9 @@ export function createState(
     message: 'Find your ride. Follow the lime route.',
     teamIndex: 0
   };
+  // Only an actual solo Career run supplies a fleet seed. Story previews,
+  // multiplayer and Royale must keep their own authored vehicle layouts.
+  if (mode === 'solo' && Number.isInteger(careerTrafficSeed)) state.trafficSeed = careerTrafficSeed;
   members.forEach((m, i) => addPlayer(state, m, i, sport));
   for (const [i, id] of ['rinia', 'pyramid', 'blloku', 'mother'].entries()) {
     const place = landmark(id),
@@ -675,6 +674,7 @@ export function createState(
       heading,
       i % 2 ? 'taxi' : 'sedan'
     );
+    assignCareerRoadBody(car, state.trafficSeed);
     collide(car, 1.35);
     state.cars.push(car);
   }

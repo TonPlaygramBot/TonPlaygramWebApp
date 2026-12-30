@@ -3,6 +3,7 @@ import type { BusinessDoor } from '../../../tirana-street-life/businessDoor.mjs'
 import { BusinessAttendant } from './BusinessAttendant';
 import { WashBay } from './CarWash';
 import { WASH_LANES } from './washFittings';
+import { findBrowsingSpace, ShopCustomer } from './ShopCustomer';
 import { BusinessRoom } from './BusinessRoom';
 import { mechanicWork } from './garage';
 import { receptionWork } from './lodging';
@@ -20,6 +21,7 @@ export class BusinessInterior {
   private dead = false;
   private room: BusinessRoom;
   private worker: BusinessAttendant;
+  private customer?: ShopCustomer;
   private bays?: WashBay[];
   private near = false;
   private facingClerk = false;
@@ -85,6 +87,13 @@ export class BusinessInterior {
     this.scene.add(this.room.group, ceiling, light, counter);
     try {
       furnish(this.room, door, night);
+      if (!this.bays && door.kind !== 'garage' && door.kind !== 'lodging') {
+        const spot = findBrowsingSpace(this.room, seed);
+        if (spot) {
+          this.customer = new ShopCustomer(source, seed, spot);
+          this.scene.add(this.customer.actor.group);
+        }
+      }
     } catch (error) {
       this.dispose();
       throw error;
@@ -130,11 +139,11 @@ export class BusinessInterior {
         a = Math.sin(this.yaw);
       const x = p.x + (c * s - a * f) * step,
         z = p.z - (c * f + a * s) * step;
-      if (this.room.clear(x, p.z)) {
+      if (this.room.clear(x, p.z) && (!this.customer || this.customer.clear(x, p.z))) {
         p.x = x;
         this.dirty = true;
       }
-      if (this.room.clear(p.x, z)) {
+      if (this.room.clear(p.x, z) && (!this.customer || this.customer.clear(p.x, z))) {
         p.z = z;
         this.dirty = true;
       }
@@ -153,6 +162,7 @@ export class BusinessInterior {
     if (this.bays) {
       for (const bay of this.bays) if (bay.update(p, this.yaw, dt, reduced)) this.dirty = true;
     } else if (this.worker.update(across, distance, dt, reduced)) this.dirty = true;
+    if (this.customer?.update(p, dt, reduced)) this.dirty = true;
     const near =
       this.worker.group.visible &&
       Math.hypot(across, distance) < (this.near ? 3.25 : 2.92) &&
@@ -180,6 +190,7 @@ export class BusinessInterior {
     this.dead = true;
     if (this.bays) this.bays.forEach((bay) => bay.dispose());
     else this.worker.dispose();
+    this.customer?.actor.dispose();
     this.room.dispose();
     this.scene.clear();
   }
