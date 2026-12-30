@@ -12,6 +12,8 @@ const settle=()=>new Promise(resolve=>setImmediate(resolve));
 test('portrait canopy spends original glTF slots on visible trees and refreshes when turning in place',async()=>{
  const policy=await import('../webapp/src/games/tirana-street-life/treeLodPolicy.mjs');
  const {MatureTreeLayer}=load('../tirana-street-life/MatureTreeLayer.ts',{
+  './treeBarkScan.mjs':await import('../webapp/src/games/tirana-street-life/treeBarkScan.mjs'),
+  './DistantTreeGeometry':load('../tirana-street-life/DistantTreeGeometry.ts',{three:T}),
   three:T,'./CrownFoliage':{},'../tirana-environment/publicRealmCore.mjs':{},'./kavajeCanopy.mjs':{},'./treeLodPolicy.mjs':policy,'./ImportedTreeLayer':{},'./loadCompactTree':{},'./DistantBroadleafLayer':{distanceTreeMinDistance:(_s,b)=>b?50:65,updateActiveTreeInstances:()=>{}},'../tiranastreets/shared/urbanBounds.mjs':{},'../tirana-east/terrainCore.mjs':{},
   'three/examples/jsm/utils/BufferGeometryUtils.js':{},'./canopyRegistry.mjs':{},'./streetModels.mjs':{},'../tirana-street-detail/roadDetailCore.mjs':{}
  });
@@ -35,6 +37,8 @@ test('portrait canopy spends original glTF slots on visible trees and refreshes 
 test('solo canopy culls only distant offscreen fallbacks and refreshes after a quick portrait pan',async()=>{
  const policy=await import('../webapp/src/games/tirana-street-life/treeLodPolicy.mjs');
  const {MatureTreeLayer}=load('../tirana-street-life/MatureTreeLayer.ts',{
+  './treeBarkScan.mjs':await import('../webapp/src/games/tirana-street-life/treeBarkScan.mjs'),
+  './DistantTreeGeometry':load('../tirana-street-life/DistantTreeGeometry.ts',{three:T}),
   three:T,'./CrownFoliage':{},'../tirana-environment/publicRealmCore.mjs':{},'./kavajeCanopy.mjs':{},'./treeLodPolicy.mjs':policy,'./ImportedTreeLayer':{},'./loadCompactTree':{},'./DistantBroadleafLayer':{distanceTreeMinDistance:(_s,b)=>b?50:65,updateActiveTreeInstances:()=>{}},'../tiranastreets/shared/urbanBounds.mjs':{},'../tirana-east/terrainCore.mjs':{},
   'three/examples/jsm/utils/BufferGeometryUtils.js':{},'./canopyRegistry.mjs':{},'./streetModels.mjs':{},'../tirana-street-detail/roadDetailCore.mjs':{}
  });

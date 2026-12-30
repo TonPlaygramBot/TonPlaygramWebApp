@@ -84,7 +84,7 @@ export class WorldEnhancements extends ExistingEnhancements {
   readonly tradeDetails:StreetLifeLayer;
   readonly fuelBrands:StreetLifeLayer;
   readonly panorama = new RegionalPanorama();
-  readonly horizon = new RegionalHorizon();
+  readonly horizon: RegionalHorizon;
   private panoramaViewer = new T.Vector3();
   readonly shopfronts = new ShopfrontDetails(
     WORLD,
@@ -123,6 +123,7 @@ export class WorldEnhancements extends ExistingEnhancements {
   readonly tabakeve: TabakeveQuarterLayer;
   constructor(options: EnhancementOptions = {}, groundWorld: typeof WORLD = WORLD) {
     super(false);
+    this.horizon = new RegionalHorizon(options.careerDetail);
     // Both close-detail kits must agree on who owns a ground-floor bay.
     // Do not reserve a window where the active race already excluded the shop.
     this.housing=new HousingDetails(undefined,options.modeledGlass?options.streetGlassWeather:undefined);

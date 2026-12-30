@@ -19,6 +19,10 @@ function infrastructureLayer(blocked){
   three:T,'./pedestrianRailData.mjs':pedestrian,'../tiranastreets/shared/streetSafety.mjs':safety,
   '../tiranastreets/shared/world.mjs':world,'../tiranastreets/shared/landscape.mjs':landscape,
   '../tiranastreets/shared/streetLayout.mjs':street,'./infrastructureCore.mjs':infrastructure,
+  // Keep the VM focused on the four ironwork streams and their bridge queue.
+  // The separate ring-road scene and opt-in paving cuts are inactive here.
+  './RingRoadLayer':{RingRoadLayer:class{group=new T.Object3D();update(){}dispose(){}}},
+  './reviewedBridgePaving.mjs':{reviewedBridgePavingFor:()=>()=>undefined},
   './riverGeometry':{WATER_PATHS:[],BED_LEVEL:-1.6},'three/examples/jsm/loaders/GLTFLoader.js':{},
   './EnvironmentMaterials':{EnvironmentMaterials:class{create(){return new T.MeshStandardMaterial()}dispose(){}}}
  };
