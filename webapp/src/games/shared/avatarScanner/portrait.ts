@@ -1,3 +1,4 @@
+import {markObservedPortrait} from './portraitTextureBudget'
 import {ear,type EarFits} from './earFit'
 import {anatomicalSection} from './anatomicalSection'
 import * as T from 'three'
@@ -147,7 +148,9 @@ export function makeSurface(input:HTMLCanvasElement,p:Point[],aligned?:T.Vector3
  })
  unwrapCheeks(src,N,uv,shift)
  ctx.putImageData(img,0,0)
- return {face:texture(c),points:pts,uv,rim,skin,detail:Math.round(Math.min(ww,hh))}
+ const detail=Math.round(Math.min(ww,hh)),face=texture(c)
+ markObservedPortrait(face,detail)
+ return {face,points:pts,uv,rim,skin,detail}
 }
 function geo(pos:number[],uv:number[],idx:number[]){
  const g=new T.BufferGeometry()
