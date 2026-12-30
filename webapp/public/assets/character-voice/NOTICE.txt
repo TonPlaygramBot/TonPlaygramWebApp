@@ -25,3 +25,10 @@ The game uses one generic synthetic male voice for explicit compatible
 casting roles; other characters have subtitles until an authorized compatible
 voice exists. Officer announcements are procedural verbal safety cues only.
 Megaphone coloration is applied locally inside the existing game audio bus.
+
+Fictional generic crowd ambience line-19 through line-30 uses the same
+pinned licensed Edon model, synthesized as one take for short calls and
+reactions or five separately synthesized takes mixed into one chorus WAV.
+This is one generic synthetic voice, not a recording or vocal likeness of
+any named character or actual demonstration. No per-phoneme lip-sync claim
+for mixed crowd clips; the manifest describes exact PCM duration and hash.

@@ -1,3 +1,4 @@
+import {CivicChorus} from './city/CivicChorus';
 import {CivicDialogueRuntime,civicSpeakers,type CivicDialogueAudioPort} from './city/CivicDialogueRuntime';
 import {FireEngine} from './city/FireEngine';
 import {attachAvatarHead} from '../../shared/avatarScanner/gameAdapter';
@@ -67,10 +68,12 @@ import {pilotView,angleDifference} from './flightView.mjs';
  * streamed city share one camera, effects budget and rendering lifecycle. */
 export class StreetRenderer extends CityRenderer {
   civicDialogue?:CivicDialogueRuntime;
+  civicChorus?:CivicChorus;
   civicDialogueAllowed=false;
   private localCivicTuri?:T.Group;
   bindCivicDialogueAudio(audio:CivicDialogueAudioPort){
     this.civicDialogue?.dispose();this.civicDialogue=new CivicDialogueRuntime(audio);
+    this.civicChorus?.dispose();this.civicChorus=new CivicChorus(audio);
   }
   private engineCrew?:FireEngine;
   private selectedCharacter?:ReturnType<typeof careerCharacter>;
@@ -807,8 +810,14 @@ export class StreetRenderer extends CityRenderer {
       const site=this.squareCivicCast?.group.visible?'civic':this.venueGuest?.group.visible?'leisure':null;
       const guests=site==='civic'?[this.squareCivicCast?.group]:site==='leisure'?[this.venueGuest?.group]:[];
       if(this.civicDialogueAllowed&&autoActive&&autoVisible&&autoContext&&state&&p&&site){
-        this.civicDialogue.update(site,civicSpeakers(guests,this.localCivicTuri),p,state.elapsed,!!this.reduceMotion?.matches);
-      }else if(this.civicDialogue.caption)this.civicDialogue.stop();
+        const speakers=civicSpeakers(guests,this.localCivicTuri);
+        this.civicChorus?.update(site==='civic',speakers,p,state.elapsed,!!this.civicDialogue.caption);
+        if(!this.civicChorus?.occupiesAudio)this.civicDialogue.update(site,speakers,p,state.elapsed,!!this.reduceMotion?.matches);
+        else this.civicDialogue.stop();
+      }else{
+        this.civicChorus?.stop();
+        if(this.civicDialogue.caption)this.civicDialogue.stop();
+      }
     }
     if (squareSim) this.details.ground.setCareerFootfall(squareSim.state.mode==='solo', squareSim.state.elapsed,
       squareSim.body.grounded && !squareSim.player.carId && !squareSim.flight.current ? squareSim.player : undefined,
@@ -869,6 +878,7 @@ export class StreetRenderer extends CityRenderer {
   }
   override destroy() {
     this.civicDialogue?.dispose();this.civicDialogue=undefined;
+    this.civicChorus?.dispose();this.civicChorus=undefined;
     this.avatarRendererClosed=true;
     this.personalActor?.personalAvatarMount?.detach();
     this.privateHead?.dispose();this.privateHead=undefined;this.personalActor=undefined;

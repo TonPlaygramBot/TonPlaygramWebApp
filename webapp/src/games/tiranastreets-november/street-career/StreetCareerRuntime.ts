@@ -458,7 +458,7 @@ export class StreetCareerRuntime {
     this.simulation.syncPlayerWeapons(false);
   }
   private newRun(id: string, difficulty: string, restore = false) {
-    this.renderer.civicDialogueAllowed=false;this.renderer.civicDialogue?.stop();this.officerAnnouncements.stop();
+    this.renderer.civicDialogueAllowed=false;this.renderer.civicDialogue?.stop();this.renderer.civicChorus?.stop();this.officerAnnouncements.stop();
     this.s65Trip?.reset();
     this.marches?.dispose();
     this.pendingKit=undefined;
@@ -507,7 +507,7 @@ export class StreetCareerRuntime {
     this.trackDispatch();
   }
   private switchMission(id:string,difficulty='normal',completedJob=false) {
-    this.renderer.civicDialogueAllowed=false;this.renderer.civicDialogue?.stop();this.officerAnnouncements.stop();
+    this.renderer.civicDialogueAllowed=false;this.renderer.civicDialogue?.stop();this.renderer.civicChorus?.stop();this.officerAnnouncements.stop();
     if(!this.simulation.beginMission(id,difficulty,completedJob))return false;
     this.pendingKit=undefined;
     this.streetKit?.leave(this.marches?.joined ? this.marches.active : undefined);
@@ -619,7 +619,7 @@ export class StreetCareerRuntime {
       this.pausedRenderBudget.invalidate(performance.now());
     if (this.royaleInsertion) this.royaleInsertion.suspended = true;
     this.paused = true;
-    this.renderer.civicDialogueAllowed=false;this.renderer.civicDialogue?.stop();this.officerAnnouncements.stop();
+    this.renderer.civicDialogueAllowed=false;this.renderer.civicDialogue?.stop();this.renderer.civicChorus?.stop();this.officerAnnouncements.stop();
     this.renderer.suspendGameplayTiming();
     this.input.setEnabled(false);
     this.pendingKit=undefined;
@@ -1281,7 +1281,7 @@ export class StreetCareerRuntime {
     }
     this.officerAnnouncements.update(officerPhase,officerAt,this.state.elapsed);
     this.renderer.civicDialogueAllowed=this.canPresentCivicDialogue();
-    if(!this.renderer.civicDialogueAllowed&&this.renderer.civicDialogue?.caption)this.renderer.civicDialogue.stop();
+    if(!this.renderer.civicDialogueAllowed){if(this.renderer.civicDialogue?.caption)this.renderer.civicDialogue.stop();this.renderer.civicChorus?.stop();}
     this.renderDelta = Math.min(.15, this.renderDelta + dt);
     if (this.ready && !document.hidden && !this.graphicsError) {
       const canvas = this.renderer.renderer.domElement;
@@ -1320,7 +1320,7 @@ export class StreetCareerRuntime {
     const actions=this.simulation.resolve(this.allowRest);
     const match=this.royaleMatch,royale=match?.snapshot();
     this.publish({
-      civicDialogue:this.renderer.civicDialogue?.caption,
+      civicDialogue:this.renderer.civicChorus?.caption??this.renderer.civicDialogue?.caption,
       officerNotice:this.officerAnnouncements.caption,
       streetBag:this.streetKit?.status(),
       kitAvailable:!!this.streetKit && this.canCarryKit,
@@ -1368,7 +1368,7 @@ export class StreetCareerRuntime {
     });
   }
   dispose() {
-    this.renderer.civicDialogue?.dispose();this.officerAnnouncements.dispose();
+    this.renderer.civicDialogue?.dispose();this.renderer.civicChorus?.dispose();this.officerAnnouncements.dispose();
     if (this.disposed) return;
     this.persist();
     this.disposed = true;
