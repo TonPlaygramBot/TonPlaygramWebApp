@@ -5,8 +5,9 @@ import {photoBounds,bodyReferencePanels} from './photoLayout'
 import {bodyPhotoMask} from './bodyPhotoMask'
 import type {BodyMask,BodyMasks} from './bodySilhouette'
 import {reviewDenseReference,garmentEvidence,type DenseReference,type GarmentEvidence} from './denseReference'
+import {fusePoseCaptures,type PoseCaptures,type PoseReference} from './bodyPoseEvidence'
 const stations=[.36,.42,.46] as const
-export type TorsoReference={spans:[number,number,number];source:'generated-front-back';dense?:DenseReference;garments?:GarmentEvidence[]}
+export type TorsoReference={spans:[number,number,number];source:'generated-front-back';dense?:DenseReference;garments?:GarmentEvidence[];pose?:PoseReference}
 const median=(a:number[])=>{const s=[...a].sort((a,b)=>a-b);return(s[Math.floor((s.length-1)/2)]+s[Math.floor(s.length/2)])/2}
 export function projectedTorso(mask:BodyMask):[number,number,number]|null{
  const {width:w,height:h,data}=mask
@@ -43,8 +44,10 @@ export function combineTorso(front:BodyMask,back:BodyMask):TorsoReference|null{
 export async function referenceFromSheet(file:Blob,layout:'aiSheet'|'aiSheetExtended'|'aiSheetComplete'='aiSheet'):Promise<TorsoReference|null>{
  const {decodePhoto}=await import('./scan')
  const src=await decodePhoto(file,4096)
- const masks:BodyMask[]=[],denseMasks:BodyMasks={},garments:GarmentEvidence[]=[]
+ const masks:BodyMask[]=[],denseMasks:BodyMasks={},garments:GarmentEvidence[]=[],poses:PoseCaptures={}
+ let poseSession:Awaited<ReturnType<typeof import('./poseScanner').localPoseSession>>|undefined
  try{
+  if(layout==='aiSheetComplete')try{poseSession=await (await import('./poseScanner')).localPoseSession()}catch{}
   const indices=layout==='aiSheetComplete'?[8,10,9,11]:bodyReferencePanels(layout)
   const directions=['front','back','left','right'] as const
   for(const [j,i] of indices.entries()){
@@ -57,7 +60,7 @@ export async function referenceFromSheet(file:Blob,layout:'aiSheet'|'aiSheetExte
     ctx.drawImage(src,x+inset,y+inset,w-2*inset,h-2*inset,0,0,canvas.width,canvas.height)
     const pixels=ctx.getImageData(0,0,canvas.width,canvas.height)
     const mask=bodyPhotoMask(pixels.data,canvas.width,canvas.height)
-    if(mask){denseMasks[directions[j]]=mask;masks.push(mask);garments.push(garmentEvidence(pixels.data,mask))}
+    if(mask){denseMasks[directions[j]]=mask;masks.push(mask);garments.push(garmentEvidence(pixels.data,mask));if(poseSession)try{poses[directions[j]]=poseSession.detect(canvas,mask)}catch{poseSession.close();poseSession=undefined}}
     pixels.data.fill(0)
     if(!mask&&j<2)return null
    }finally{canvas.width=canvas.height=1}
@@ -72,8 +75,8 @@ export async function referenceFromSheet(file:Blob,layout:'aiSheet'|'aiSheetExte
    if(nearest.every(v=>Number.isFinite(v)&&v>=.10&&v<=.29))fit={source:'generated-front-back',spans:nearest as [number,number,number]}
   }
   if(!fit)return null
-  return {...fit,dense,garments}
- }finally{masks.forEach(m=>m.data.fill(0));src.width=src.height=1}
+  return {...fit,dense,garments,pose:fusePoseCaptures(poses)}
+ }finally{poseSession?.close();masks.forEach(m=>m.data.fill(0));src.width=src.height=1}
 }
 const joint=(name:string)=>name.toLowerCase().replace(/[^a-z0-9]/g,'').replace(/^mixamorig\d*/,'')
 export type BodyFitReport={applied:boolean;estimated:boolean;before?:(number|null)[];after?:(number|null)[];target?:number[];denseApplied?:{width:number;depth:number;contourPoints:number;strength:number};release:()=>void}
@@ -107,7 +110,8 @@ export function fitAvatarTorso(actor:Object3D,reference:TorsoReference|null):Bod
  const spans=groups.map(ids=>width(ids,p))
  const supported=spans.map(v=>Number.isFinite(v)&&v>=.1&&v<=.4)
  const ratios=spans.map((v,k)=>supported[k]?MathUtils.clamp(reference.spans[k]/v,.88,1.12):1)
- const dense=reference.dense?.paired?.slice(0,128).filter(v=>Number.isFinite(v.at)&&v.at>.30&&v.at<.53&&(v.width===null||Number.isFinite(v.width)&&v.width>=.10&&v.width<=.32)&&(v.depth===null||Number.isFinite(v.depth)&&v.depth>=.055&&v.depth<=.30))??[]
+ const torso=reference.pose?.torsoRange
+ const dense=reference.dense?.paired?.slice(0,128).filter(v=>Number.isFinite(v.at)&&v.at>.30&&v.at<.53&&(!torso||v.at>=torso[0]&&v.at<=torso[1])&&(v.width===null||Number.isFinite(v.width)&&v.width>=.10&&v.width<=.32)&&(v.depth===null||Number.isFinite(v.depth)&&v.depth>=.055&&v.depth<=.30))??[]
  // Only use stations where the model itself has a locally supported torso band.
  // Independent side contours add depth only if both side views agree.
  const measured=dense.map(v=>{
