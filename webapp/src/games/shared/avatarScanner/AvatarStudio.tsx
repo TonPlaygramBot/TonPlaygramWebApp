@@ -12,12 +12,13 @@ import {saveDirections} from './inspectionCamera'
 import {captureReview,type CaptureReview} from './captureReview'
 import type {MultiSurface} from './multiView'
 import {type Layout} from './photoLayout'
+import {AI_REFERENCE_PROMPT,AI_REFERENCE_PANELS} from './aiReferencePrompt'
 import './avatarStudio.css'
 
 const BodyCoverageReview=lazy(()=>import('./BodyCoverageReview'))
 const HeadInspector=lazy(()=>import('./HeadInspector'))
 const PlayerPreview=lazy(()=>import('../../tiranastreets-november/PlayerPreview').then(m=>({default:m.PlayerPreview})))
-const modes={front:'Front only',separate:'Separate photos',collage:'Collage'}
+const modes={front:'Front only',separate:'Separate photos',collage:'Collage',ai:'AI reference sheet'}
 const directions=['Front','Left · 30–45°','Right · 30–45°','Back']
 const empty=()=>Array<File|null>(4).fill(null)
 type Mode=keyof typeof modes
@@ -61,6 +62,12 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
  const [outfit,setOutfit]=useState<TuriOutfit>('original'),[useCareer,setUseCareer]=useState(false)
  const [inspect,setInspect]=useState(false)
  const [capture,setCapture]=useState<CaptureReview>()
+ const [generatedPreview,setGeneratedPreview]=useState(false),[copyStatus,setCopyStatus]=useState('')
+ const promptBox=useRef<HTMLTextAreaElement>(null)
+ async function copyReferencePrompt(){
+  try{await navigator.clipboard.writeText(AI_REFERENCE_PROMPT);setCopyStatus('Prompt copied.')}
+  catch{promptBox.current?.focus();promptBox.current?.select();setCopyStatus('Select and copy the prompt manually.')}
+ }
  const [closeUp,setCloseUp]=useState<number|null>(null)
  const [angles,setAngles]=useState<string[]>([]),[retry,setRetry]=useState(0)
  // Changing body, clothing or Career settings must not re-encode the
@@ -125,12 +132,12 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
   try{
    const {scanSet}=await import('./scan')
    const surface=await scanSet(photos.slice(0,count) as File[],m=>{if(current())setMessage(m)},
-    mode==='collage'?{layout,rear}:undefined,controller.signal)
+    mode==='ai'?{layout:'aiSheet',rear:3}:mode==='collage'?{layout,rear}:undefined,controller.signal)
    if(!current()){surface.face.dispose();return}
    const style=surface.crown||surface.rear&&surface.shell?'photo':hair==='photo'?'short':hair
    setHair(style)
    try{install(studioHead(surface,style,hue),undefined,true)}catch(e){surface.face.dispose();throw e}
-   setCapture(captureReview(surface,mode==='collage'?rear:undefined))
+   setCapture(captureReview(surface,mode==='ai'?3:mode==='collage'?rear:undefined));setGeneratedPreview(mode==='ai')
    if(surface.bodyMatch)setBody(surface.bodyMatch.id)
    raw.current=surface;setPhotos(empty());setMessage('')
    requestAnimationFrame(()=>preview.current?.scrollIntoView({block:'nearest'}))
@@ -161,7 +168,7 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
   try{
    await removeAvatarHead(scope)
    if(mounted.current){
-    setSaved(false);install(null);raw.current=null;setCapture(undefined);setBody('turi');setUseCareer(false);setOutfit('original')
+    setSaved(false);install(null);raw.current=null;setCapture(undefined);setGeneratedPreview(false);setBody('turi');setUseCareer(false);setOutfit('original')
     setMessage('Personal avatar removed. Turi is restored for the next game.')
    }
   }catch(e){if(mounted.current)setMessage(String(e))}
@@ -173,16 +180,24 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
    <button onClick={onClose} aria-label="Close avatar studio">×</button></header>
   <div className="tpg-studio-modes" aria-label="Photo format" role="group">
    {(Object.keys(modes) as Mode[]).map(v=><button aria-pressed={mode===v} key={v} disabled={busy} onClick={()=>{
-    if(v!==mode){setMode(v);setPhotos(empty());setMessage('')}
+    if(v!==mode){if(v==='ai'||mode==='ai')setConsent(false);setMode(v);setPhotos(empty());setMessage('');setCopyStatus('')}
    }}>{modes[v]}</button>)}
   </div>
   <p>Use a plain, contrasting wall. Show your whole head, neck and the tops of both shoulders for a body suggestion. {mode==='front'?'Look straight ahead. The sides and back are estimated.':
     'Keep both eyes visible when you turn left and right. Centre the back of your head in the rear view.'}</p>
   <label className="tpg-studio-consent"><input type="checkbox" checked={consent} disabled={busy} onChange={e=>{
    setConsent(e.target.checked);if(!e.target.checked)setPhotos(empty())
-  }}/> These are my own photos. Processing stays on this device.</label>
-  <div className={'tpg-studio-photos '+mode}>
-   {(mode==='collage'?['Four views in one image']:directions.slice(0,mode==='front'?1:4)).map((label,i)=>
+  }}/> {mode==='ai'?'I own or have permission to use this likeness and understand the generated views are estimates. Import processing stays on this device.':'These are my own photos. Processing stays on this device.'}</label>
+  {mode==='ai'&&<section className="tpg-ai-reference">
+   <strong>One photo → one six-view sheet</strong>
+   <p>Attach your original photo to an image AI of your choice, paste this prompt, then upload its single resulting sheet below. No automatic upload, API or payment is required by TonPlayGram.</p>
+   <div className="tpg-ai-reference-grid" aria-label="Required panel order">{AI_REFERENCE_PANELS.map((label,i)=><span key={label}>{i+1}. {label}</span>)}</div>
+   <textarea ref={promptBox} aria-label="AI reference prompt" rows={5} readOnly value={AI_REFERENCE_PROMPT}/>
+   <button type="button" disabled={busy} onClick={copyReferencePrompt}>Copy reference prompt</button><small role="status">{copyStatus}</small>
+   <small>Four head panels feed the head fit. Two full-body panels are references only; the current body is a rigged template, not a reconstructed scan. Synthetic angles are not observed details.</small>
+  </section>}
+  <div className={'tpg-studio-photos '+(mode==='ai'?'collage':mode)}>
+   {(mode==='ai'?['Six-view AI reference sheet']:mode==='collage'?['Four views in one image']:directions.slice(0,mode==='front'?1:4)).map((label,i)=>
     <PhotoSlot key={label} label={label} slot={mode==='separate'?i+1:undefined} file={photos[i]} disabled={!consent||busy}
      onChange={file=>setPhotos(prev=>prev.map((f,j)=>j===i?file:f))}/>)}
   </div>
@@ -196,10 +211,11 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
    <small>Count across each row from the top left. The scanner identifies the other three angles.</small>
   </div>}
   <button className="tpg-studio-primary" disabled={!scope||!consent||!complete||busy} onClick={scan}>
-   {busy?'Working…':mode==='collage'?'Scan four panels':mode==='front'?'Build from front photo':'Scan '+count+' photos'}</button>
+   {busy?'Working…':mode==='ai'?'Build avatar from AI sheet':mode==='collage'?'Scan four panels':mode==='front'?'Build from front photo':'Scan '+count+' photos'}</button>
   {!head&&<p role="status">{message||(!scope?'Sign in to your account before scanning.':'Use a close-up with a neutral expression.')}</p>}
   {head&&<><section ref={preview} className="tpg-studio-result">
    <strong>{inspect?'1 · Check your 3D head':'2 · Choose a body'}</strong>
+   {generatedPreview&&<p className="tpg-ai-reference-notice">AI-generated reference fit. Details from unseen angles are estimates, not captured measurements.</p>}
    {inspect&&<Suspense fallback={<p>Opening head map…</p>}><HeadInspector head={head} capture={capture}/></Suspense>}
    {!inspect&&angles.length>0&&<>
     <div className="tpg-studio-angles" role="group" aria-label="Inspect head">{angles.map((src,i)=>

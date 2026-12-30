@@ -21,3 +21,13 @@ it('covers odd-sized sheets in reading order and keeps the selected rear panel o
   }
  }
 })
+
+it('uses exactly the first four head panels of a generated six-panel sheet, with body panels excluded',()=>{
+ expect(inputPlan(1,{layout:'aiSheet',rear:3})).toEqual({faces:[0,1,2],rear:3})
+ for(const rear of [0,1,2,4,5])expect(()=>inputPlan(1,{layout:'aiSheet',rear})).toThrow()
+ const tiles=Array.from({length:6},(_,i)=>photoBounds(3073,2049,'aiSheet',i))
+ expect(tiles.reduce((area,t)=>area+t.w*t.h,0)).toBe(3073*2049)
+ expect(tiles[3]).toEqual({x:0,y:1024,w:1024,h:1025})
+ expect(()=>photoBounds(3073,2049,'aiSheet',6)).toThrow()
+ expect(()=>photoBounds(900,600,'aiSheet',0)).toThrow()
+})
