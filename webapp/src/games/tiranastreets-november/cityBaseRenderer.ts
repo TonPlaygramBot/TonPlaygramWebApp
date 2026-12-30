@@ -233,7 +233,8 @@ export class CityRenderer {
     this.landscape.lighting.paving=this.urbanRoads;
     this.scene.add(this.landscape.group);
     if(careerDetail){
-      this.staticView=new StaticCityView();
+      this.staticView=new StaticCityView(this.sunlight);
+      this.urbanRoads.streetView=this.staticView;
       for(const mesh of this.landscape.channelBatches)this.staticView.add(mesh);
     }
     this.atmosphere=new CinematicAtmosphere(this.scene,this.renderer,undefined,true,careerDetail);

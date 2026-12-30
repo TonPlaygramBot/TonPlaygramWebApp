@@ -28,7 +28,7 @@ import {createOrdinaryCitizenTextureSources} from './ordinaryCitizenTextureSourc
 import {createNeutralPairTextureSources} from './neutralPairTextureSources.mjs';
 import {neutralDetailPairPartner,browserNeutralDetailPairAllowed} from './neutralDetailPairPolicy.mjs';
 
-type Actor={quietSeconds?:number;glance?:PedestrianGlance;neutralDetail?:NeutralDetailPose;releaseKit?:()=>void;root:T.Group;model:T.Object3D;asset:string;role:string;animation:HumanoidAnimation;gaitSpeed:number;royaleCrouch:number;royaleStanceOffset:number;weightTransfer:{pitch:number;roll:number};poseTime:number;heldAim?:number;heldId?:string;placed:boolean;shadow:boolean;deathAt?:number;label:T.Sprite};
+type Actor={quietSeconds?:number;glance?:PedestrianGlance;neutralDetail?:NeutralDetailPose;releaseKit?:()=>void;root:T.Group;model:T.Object3D;asset:string;role:string;animation:HumanoidAnimation;gaitSpeed:number;royaleCrouch:number;royaleStanceOffset:number;weightTransfer:{pitch:number;roll:number};poseTime:number;holderKey?:string;heldAim?:number;heldId?:string;placed:boolean;shadow:boolean;deathAt?:number;label:T.Sprite};
 function disposeResources(root:T.Object3D) {
   const geometries=new Set<T.BufferGeometry>(),materials=new Set<T.Material>(),textures=new Set<T.Texture>(),skeletons=new Set<T.Skeleton>();
   root.traverse(o=>{if(o instanceof T.SkinnedMesh)skeletons.add(o.skeleton);if(o instanceof T.Mesh||o instanceof T.Sprite){if(o instanceof T.Mesh)geometries.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:[o.material]){materials.add(m);for(const t of Object.values(m))if(t instanceof T.Texture)textures.add(t);}}});
@@ -330,7 +330,11 @@ export class SharedHumans {
     }
     const detailProfile=neutralDetailProfileForUrl(asset.url);
     const neutralDetail=detailProfile?new NeutralDetailPose(root,normalizer,model,bones,detailProfile):undefined;
-    if(neutralDetail)shareNeutralSkeletonPalettes(model,g.scene);
+    // SkeletonUtils clones a separate palette for each piece of an outfit.
+    // Share only identical bindings within this clone, before its first draw.
+    if(neutralDetail || (this.neutralSoloScope && /^tirana-citizen-[0-7]$/.test(asset.id))){
+      shareNeutralSkeletonPalettes(model,g.scene);
+    }
     const actor:Actor={neutralDetail,root,model,asset:asset.id,role,animation:new HumanoidAnimation(root,model,g.animations,detailProfile?.visualSeed??stableActorHash(n.id)),gaitSpeed:0,royaleCrouch:0,royaleStanceOffset:.06,weightTransfer:{pitch:0,roll:0},poseTime:0,placed:false,shadow:true,label};
     const head=bones.get('head');
     if(head&&n.kind==='civilian')actor.glance=new PedestrianGlance(head,stableActorHash(n.id));
@@ -352,6 +356,19 @@ export class SharedHumans {
     const height=topAt(geometry,x,z)-this.pavingFloor;
     return height>0&&height<=.24?height*this.pavingWeight:0;
   };
+  private poseHeld(a:Actor,n:NPC,time:number,held?:HeldDisplayPose){
+    // Without a prop LivingVisuals would still create an empty group and
+    // search both arm chains on every step. Spray can be animation-only.
+    if(this.neutralSoloScope && n.kind==='civilian' && !n.weapon && n.anim!=='spray'){
+      if(a.holderKey){
+        this.held.forget(a.holderKey);
+        a.holderKey=undefined;
+      }
+      return;
+    }
+    a.holderKey??=`shared-${n.id}`;
+    this.held.pose(a.holderKey,a.root,n,time,held);
+  }
   private pose(a:Actor,n:NPC,time:number,dt:number,held?:HeldDisplayPose,pavingWeight=0,detailStep=dt){
     a.neutralDetail?.begin(dt);
     this.pavingWeight=pavingWeight;
@@ -563,8 +580,8 @@ export class SharedHumans {
           discontinuity,!battery&&!this.calm?.matches&&onScreen&&neutralCivilianPose(n,a.gaitSpeed),
           n.behavior==='yield'||(this.paving&&n.behavior==='wait'&&n.lookYaw) ? n.lookYaw??0 : undefined);
         a.poseTime=0;
-        this.held.pose(`shared-${n.id}`,a.root,n,time,held);
-      }else if(first||onScreen&&(!royale||n.health<=0))this.held.pose(`shared-${n.id}`,a.root,n,time);
+        this.poseHeld(a,n,time,held);
+      }else if(first||onScreen&&(!royale||n.health<=0))this.poseHeld(a,n,time);
 
     }
     this.umbrellas.finish();
@@ -587,7 +604,8 @@ export class SharedHumans {
   }
   private remove(id:string){
     const a=this.actors.get(id);if(!a)return;
-    this.held.forget(`shared-${id}`);a.animation.dispose();a.releaseKit?.();
+    if(a.holderKey)this.held.forget(a.holderKey);
+    a.animation.dispose();a.releaseKit?.();
     const skeletons=new Set<T.Skeleton>();a.model.traverse(o=>{if(o instanceof T.SkinnedMesh)skeletons.add(o.skeleton);});skeletons.forEach(s=>s.dispose());
     const band=a.root.getObjectByName('role-armband');if(band)disposeResources(band);
     a.root.removeFromParent();this.actors.delete(id);

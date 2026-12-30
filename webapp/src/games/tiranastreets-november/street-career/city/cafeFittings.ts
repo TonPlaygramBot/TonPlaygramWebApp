@@ -1,6 +1,7 @@
 import type { BusinessDoor } from '../../../tirana-street-life/businessDoor.mjs';
 import type { BusinessRoom } from './BusinessRoom';
 import { shopReference } from './localShop';
+import { bakeCafeLight } from './cafeLight';
 
 const black = 0x252226,
   brass = 0xc99351,
@@ -93,7 +94,8 @@ export function coffeeShelf(r: BusinessRoom, c: Cafe, x: number, y: number) {
   }
 }
 
-export function cafeCounter(r: BusinessRoom, c: Cafe) {
+export function cafeCounter(r: BusinessRoom, c: Cafe, night: number) {
+  r.setCafeLight(bakeCafeLight(night, c.ref === 'harli' ? 1.734 : 1.83, c.ref === 'mon' ? 1.16 : 1.78));
   const { box } = r;
   // A brass foot rail and its wall brackets stay inside the counter's
   // collision clearance. The floor shadow is a contact, not a second block.
@@ -184,13 +186,13 @@ export function cafeTable(r: BusinessRoom, c: Cafe, side: number, z: number) {
   const { box } = r;
   const bench = c.ref === 'harli';
   const x = side * (bench ? 1.734 : 1.83);
+  r.contact(x, 0, z, 0.57, 0.57);
   if (bench) {
     box(black, side * 2.363, 0.195, z, 0.495, 0.39, 1.582);
     box(c.seat, side * 2.33, 0.432, z, 0.553, 0.117, 1.602);
     for (let j = -4; j <= 4; j++)
       box(c.seat, side * 2.554, 0.808, z + j * 0.178, 0.134, 0.676, 0.173, 0, 0, -side * 0.09);
     r.part('round', c.table, x, 0.762, z, 0.747, 0.062, 0.747);
-    r.contact(x, 0, z, 0.57, 0.57);
     r.footprint(side * 1.994, z, 1.273, 1.645);
   } else {
     r.part('wood', c.table, x, 0.762, z, 0.892, 0.062, 0.698);
@@ -198,8 +200,11 @@ export function cafeTable(r: BusinessRoom, c: Cafe, side: number, z: number) {
     for (const dir of [-1, 1]) {
       const center = z + dir * 0.58;
       for (const a of [-1, 1]) {
-        for (const b of [-1, 1])
+        for (const b of [-1, 1]) {
           box(black, x + a * 0.211, 0.212, center + b * 0.162, 0.032, 0.429, 0.032, b * -0.09, 0, a * 0.09);
+          // Each tilted leg ends 19 mm outboard of its centre.
+          r.contact(x + a * 0.23, 0, center + b * 0.181, 0.11, 0.11);
+        }
         box(black, x + a * 0.211, 0.591, center + dir * 0.154, 0.031, 0.221, 0.033, dir * -0.079);
       }
       box(colour, x, 0.464, center, 0.525, 0.106, 0.426);

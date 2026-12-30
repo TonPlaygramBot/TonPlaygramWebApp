@@ -22,6 +22,15 @@ module.exports=async function roadFixture(load,three,roadCore,fixtureAltitude){
    }),
    './asphaltShoulder':shoulder,
    './closeStreetScan':load('tirana-neighbourhood/closeStreetScan.ts',{'./asphaltShoulder':shoulder}),
+   './StreetCovers':load('tirana-neighbourhood/StreetCovers.ts',{
+    three,'../tirana-east/terrainCore.mjs':await import('../webapp/src/games/tirana-east/terrainCore.mjs'),
+    './sidewalkLevels':load('tirana-neighbourhood/sidewalkLevels.ts',{
+     three,'../tiranastreets/shared/streetLayout.mjs':{SIDEWALK_HEIGHT:.23}
+    })
+   }),
+   '../tirana-environment/vehicleSky':load('tirana-environment/vehicleSky.ts',{
+    three,'./skyRelief.mjs':await import(env+'skyRelief.mjs')
+   }),
    './sidewalkTreeSoil':{},
    './durresRetailFinish':load('tirana-neighbourhood/durresRetailFinish.ts',{}),
    '../tirana-environment/reviewedBridgePaving.mjs':await import(env+'reviewedBridgePaving.mjs'),
