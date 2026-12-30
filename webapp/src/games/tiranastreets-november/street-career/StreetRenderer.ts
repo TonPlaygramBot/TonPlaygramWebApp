@@ -76,6 +76,7 @@ export class StreetRenderer extends CityRenderer {
     if(this.careerDetail)this.selectedCharacter=careerCharacter(id);
   }
   private privateHead?: CareerHead;
+  private privateAvatarRequested=false;
   private personalActor?: Actor;
   private avatarRendererClosed=false;
   private avatarIdentityChecked=0;
@@ -88,7 +89,8 @@ export class StreetRenderer extends CityRenderer {
     const role=careerAppearance && this.careerDetail
       ? careerMotionRole(selected,personal?.body) : undefined;
     this.careerCast=role ? {asset:role,fit:scene=>fitCareerCharacter(scene,role)} : undefined;
-    await super.load(onProgress,careerAppearance,personal?.outfit,personal?.body);
+    this.privateAvatarRequested=!!personal;
+    await super.load(onProgress,careerAppearance,personal?.outfit,personal?(personal.body??'turi'):undefined);
     // If the download failed and the verified default took over, return
     // that role to the marches rather than reserving an absent player.
     if(selected && this.loadedAvatarBody!==selected.id)this.selectedCharacter=undefined;
@@ -390,7 +392,7 @@ export class StreetRenderer extends CityRenderer {
     // private head. The shared dialogue owns authored facial morphs only.
     if(this.turiSpeechContext){
       const canonical=this.loadedAvatarBody==='turi'&&actor.model==='local-player'&&
-        !this.privateHead&&!actor.personalAvatarMount&&this.careerCharacterId==='turi';
+        !this.privateAvatarRequested&&!this.privateHead&&!actor.personalAvatarMount&&this.careerCharacterId==='turi';
       this.turiSpeech.update(canonical?actor.group:null,actor.importedRig,
         {...this.turiSpeechContext,canonical,thirdPerson:!firstPerson&&!glide&&this.thirdPersonOnFoot},
         performance.now()/1000);

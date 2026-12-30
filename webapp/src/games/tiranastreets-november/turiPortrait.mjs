@@ -165,7 +165,9 @@ export function applyTuriPortraitShaders(root, cityLighting = false) {
         mesh.material.userData.humanSurfacePrepared && mesh.geometry.attributes.position.count === 5546) hands = mesh;
     if (mesh.isSkinnedMesh && mesh.material?.name === 'Turi multi-view head' &&
         mesh.material.emissiveMap && mesh.material.userData.humanSurfacePrepared &&
-        mesh.geometry.attributes.position.count === 130154 && mesh.geometry.index?.count === 288306) {
+        ((mesh.geometry.attributes.position.count === 130154 && mesh.geometry.index?.count === 288306) ||
+         (mesh.geometry.userData?.turiOralSlit === 'c99d2b79-oral-v1' &&
+          mesh.geometry.attributes.position.count === 130294 && mesh.geometry.index?.count === 288510))) {
       head = mesh;
       balanceHead(mesh.material, cityLighting);
     }

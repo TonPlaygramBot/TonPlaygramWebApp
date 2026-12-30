@@ -11,7 +11,8 @@ export function mapTuriBody(root) {
   root.traverse(mesh=>{
     if(!mesh.isSkinnedMesh || mesh.material?.name!=='Turi multi-view head')return;
     const count=mesh.geometry?.attributes?.position?.count;
-    if(count!==130154 && count!==45062)return;
+    const oral=count===130294 && mesh.geometry.userData?.turiOralSlit==='c99d2b79-oral-v1' && mesh.geometry.index?.count===288510;
+    if(count!==130154 && count!==45062 && !oral)return;
     if(skin && skin.skeleton!==mesh.skeleton)ambiguous=true;
     skin=mesh;
   });

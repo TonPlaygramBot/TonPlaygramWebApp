@@ -38,7 +38,7 @@ export function createActorVoicePreview(actor:Object3D,audio:HTMLAudioElement){
     const mesh=node as Mesh,index=mesh.morphTargetDictionary?.[name],weights=mesh.morphTargetInfluences
     if(!mesh.isMesh||index===undefined||!weights||!Number.isInteger(index)||index<0||index>=weights.length)return
     inspected.push({weights,index,original:weights[index]});weights[index]=value
-   })
+   });rig.syncOralVisibility()
   },
   stop
  }

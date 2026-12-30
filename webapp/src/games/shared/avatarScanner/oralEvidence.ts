@@ -1,7 +1,8 @@
 import type {Point} from './portrait'
+import {closeupSheetBounds} from './closeupSheetLayout'
 
 export const ORAL_REFERENCE_PANELS=['Natural smile','Open A','Upper teeth · slight upward tilt','Lower teeth · slight downward tilt','Tongue gently extended','L · tongue tip raised','TH / DH · tongue tip visible','F / V · lip meets upper teeth'] as const
-export const ORAL_REFERENCE_PROMPT=`Create ONE photorealistic high-resolution reference sheet of exactly 4 equal columns × 2 equal rows (2:1 landscape), using the attached authorized photograph and matching neutral head sheet. Show the SAME person in every tile at identical scale, with eyes, nose, full lips, ears, jaw and neck visible. Neutral diffuse front lighting, plain light grey background, sharp facial details; no borders, gaps, labels, overlap, perspective distortion or cropping. Preserve the person's face, individual jaw shape, lip contours, skin, hair and clothing.
+export const ORAL_REFERENCE_PROMPT=`Create ONE photorealistic high-resolution reference sheet of exactly 4 equal columns × 2 equal rows (2:1 landscape preferred; 3:2 landscape with equal portrait tiles is also accepted), using the attached authorized photograph and matching neutral head sheet. Show the SAME person in every tile at identical scale, with eyes, nose, full lips, ears, jaw and neck visible. Neutral diffuse front lighting, plain light grey background, sharp facial details; no borders, gaps, labels, overlap, perspective distortion or cropping. Preserve the person's face, individual jaw shape, lip contours, skin, hair and clothing.
 Top row, left to right: 1 natural smile showing the upper and lower teeth when naturally visible; 2 relaxed open A vowel showing both rows of teeth and tongue naturally; 3 head tilted back slightly (about 10°), mouth open with upper visible teeth and palate; 4 head tilted down slightly (about 10°), mouth open showing lower teeth.
 Bottom row, left to right: 5 tongue gently extended; 6 tongue tip lifted behind upper teeth as in L; 7 tongue tip gently between front teeth as in TH/DH; 8 F/V articulation, lower lip touching upper teeth.
 Avoid exaggerated expressions, forced jaw opening, artificial dental symmetry and retouching. Use the highest available resolution, ideally at least 3072 × 1536. If anatomy is not visible in the original photographs it cannot be inferred accurately; AI-generated views estimate unseen anatomy. Real, consented views are preferred for accurate dental or tongue appearance.`
@@ -79,13 +80,12 @@ export async function scanOralEvidence(file:Blob,progress:(message:string)=>void
  const image=await decodePhoto(file,4096)
  let detector:Awaited<ReturnType<typeof import('./detect').session>>|undefined
  try{
-  if(image.width/image.height<1.8||image.width/image.height>2.2||Math.min(image.width/4,image.height/2)<200)throw Error('Use a horizontal 4 × 2 oral sheet with eight equally sized close-up tiles.')
+  closeupSheetBounds(image.width,image.height,0)
   detector=await(await import('./detect')).session()
   const panels:OralPanelEvidence[]=[]
   for(let i=0;i<8;i++){
    checkpoint();progress('Checking oral panel '+(i+1)+' of 8…')
-   const x0=Math.round(image.width*(i%4)/4),x1=Math.round(image.width*(i%4+1)/4),y0=Math.round(image.height*Math.floor(i/4)/2),y1=Math.round(image.height*(Math.floor(i/4)+1)/2)
-   const w=x1-x0,h=y1-y0,scale=Math.min(1,1280/Math.max(w,h))
+   const {x:x0,y:y0,w,h}=closeupSheetBounds(image.width,image.height,i),scale=Math.min(1,1280/Math.max(w,h))
    const tile=sheet(Math.round(w*scale),Math.round(h*scale))
    try{
     const ctx=tile.getContext('2d',{willReadFrequently:true})!
