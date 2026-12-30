@@ -4,7 +4,7 @@ import type { BusinessDoor } from '../../../tirana-street-life/businessDoor.mjs'
 import type { StreetCareerRuntime } from '../StreetCareerRuntime';
 import { BusinessInterior } from './BusinessInterior';
 import { tradeWelcome } from './businessFittings';
-import { CITY_VENUES } from './venues.mjs';
+import { CITY_VENUES, clubDestination } from './venues.mjs';
 import './businessVisit.css';
 
 type Props = { door: BusinessDoor; game: StreetCareerRuntime; onClose: () => void };
@@ -25,7 +25,8 @@ export default function BusinessVisit({ door, game, onClose }: Props) {
   const venue = useMemo(() => {
     let best,
       distance = Infinity;
-    for (const place of CITY_VENUES) {
+    for (const venue of CITY_VENUES) {
+      const place = clubDestination(venue);
       const d = Math.hypot(place.x - door.x, place.z - door.z);
       if (d < distance) {
         best = place;

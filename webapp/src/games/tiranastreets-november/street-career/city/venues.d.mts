@@ -3,6 +3,7 @@ import type { MallGame } from '../../../tirana-mall/mallCatalog.mjs';
 export type CityVenue = Readonly<{
   id: string;
   home?: string;
+  door?: import('./clubDoors.mjs').ClubDoor;
   name: string;
   x: number;
   z: number;
@@ -24,3 +25,6 @@ export function returningTable(player: Parameters<typeof nearbyVenue>[0], params
   index: number;
 } | null;
 export function entranceStation(place: CityVenue, player: {x:number; z:number}): number;
+export const streetVenue: typeof nearbyVenue;
+export const visitingVenue: typeof nearbyVenue;
+export function clubDestination(place:CityVenue): {id:string;name:string;x:number;z:number};

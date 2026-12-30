@@ -1,7 +1,8 @@
+import { MALL_GAMES } from '../../../tirana-mall/mallCatalog.mjs';
 import {CityCheckout} from './CityCheckout';
 import { useState } from 'react';
 import { ArrowUpRight, ChevronRight, MapPin, MessagesSquare, Navigation, Trophy } from 'lucide-react';
-import { CITY_VENUES, nearbyVenue, type CityVenue } from './venues.mjs';
+import { CITY_VENUES, clubDestination, streetVenue, nearbyVenue, type CityVenue } from './venues.mjs';
 import { openCityEvents, nearestMarchPoint, meters } from './events.mjs';
 import { contactAt, offer, periods } from './careerCity.mjs';
 import { deliveryOffers, parcelStop } from './rallyDelivery.mjs';
@@ -24,7 +25,9 @@ const calls = {gathering:'Gathering', riot:'Revolucion', recovery:'Recovery'};
 export default function TiranaLive({game,onResume,onConnect,march,onEnter}:Props) {
   const city = game.profile.city, player = game.state.players.local;
   const here = !march?.joined && game.canVisit ? nearbyVenue(player) : null;
-  const [tab,setTab] = useState<typeof tabs[number]>(here&&!march?.joined&&!march?.canJoin?'Clubs':'Live');
+  const currentClub = !march?.joined && game.canVisit ? streetVenue(player) : null;
+  const [gameFilter,setGameFilter] = useState('');
+  const [tab,setTab] = useState<typeof tabs[number]>((here||currentClub)&&!march?.joined&&!march?.canJoin?'Clubs':'Live');
   const [error,setError] = useState('');
   const [deliveryNote,setDeliveryNote] = useState('');
   const now = Date.now();
@@ -38,7 +41,7 @@ export default function TiranaLive({game,onResume,onConnect,march,onEnter}:Props
   const clubs = [...CITY_VENUES].sort((a,b)=>meters(player,a)-meters(player,b));
   const venue = (id:string) => CITY_VENUES.find(v=>v.id===id)!;
   const route = (v:Stop) => {
-    game.setDestination({name:v.name,x:v.x,z:v.z,...(v.id?.startsWith('march-') || v.id==='parcel' ? {id:v.id} : {})});
+    game.setDestination({name:v.name,x:v.x,z:v.z,...(v.id?.startsWith('march-') || v.id?.startsWith('club-') || v.id==='parcel' ? {id:v.id} : {})});
     onResume();
   };
   const navigate = (place:Stop, label?:string) => <button className="tl-route" aria-label={label} onClick={()=>route(place)}>
@@ -159,17 +162,26 @@ export default function TiranaLive({game,onResume,onConnect,march,onEnter}:Props
         {city.news.map((n:string,i:number)=><div className="tl-news" key={i}>{n}</div>)}
       </>}
       {tab==='Clubs' && <>
-        {here && <>
-          <button className="tl-enter" onClick={()=>onEnter(here)}>{here.outdoor ? 'Visit outdoor games' : 'Enter 3D hall'} <ArrowUpRight size={16}/></button>
-          <VenuePanel venue={here} onClose={onResume} onLaunch={(_,id)=>game.saveVisit(id)}/>
-          {!here.home && collection}
-          {!here.home && person(here)}
+        {currentClub && <>
+          <button className="tl-enter" onClick={()=>onEnter(currentClub)}>{currentClub.outdoor ? 'Visit outdoor games' : 'Enter 3D hall'} <ArrowUpRight size={16}/></button>
+          <VenuePanel venue={currentClub} onClose={onResume} onLaunch={(_,id)=>game.saveVisit(id)}/>
         </>}
-        {clubs.filter(v=>v!==here).map(v=><article className="tl-block" key={v.id}>
-          <strong><MapPin size={14}/> {v.name}</strong>
-          <p>{v.games.map(g=>g.name).join(' · ')}</p>
-          {navigate(v)}
-        </article>)}
+        {here && !here.home && <>{collection}{person(here)}</>}
+        <select aria-label="Find a game" className="tl-games" value={gameFilter} onChange={e=>setGameFilter(e.target.value)}>
+          <option value="">All venues</option>
+          <option value="parks">Park tables · Murlan &amp; Domino</option>
+          {MALL_GAMES.map(g=><option key={g.slug} value={g.slug}>{g.name}</option>)}
+        </select>
+        {clubs.filter(v=>v!==currentClub && (!gameFilter || (gameFilter==='parks'
+          ? v.outdoor && v.games.some(g=>g.slug==='domino-royal')
+          : v.games.some(g=>g.slug===gameFilter))))
+          .map(v=>({v,pin:clubDestination(v)}))
+          .sort((a,b)=>meters(player,a.pin)-meters(player,b.pin))
+          .map(({v,pin})=><article className="tl-block" key={v.id}>
+            <strong><MapPin size={14}/> {v.name}</strong>
+            <p>{v.outdoor ? 'Outdoors' : v.door ? 'Club entrance' : 'Meet here'} · {v.games.map(g=>g.name).join(' · ')}</p>
+            {navigate(pin,'Route to '+v.name)}
+          </article>)}
       </>}
       {tab==='People' && <>{clubs.filter(v=>!v.home).map(person)}</>}
       {tab==='Cup' && <>

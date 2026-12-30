@@ -11,6 +11,7 @@ import {careerMotionRole,fitCareerCharacter} from './fitCareerCharacter';
 import {careerGuestRoster} from './city/careerGuestRoster';
 import {openCityEvents} from './city/events.mjs';
 import {FirstPersonBody,type MarchPose} from './FirstPersonBody';
+import {TuriStance} from './turiStance';
 import {createBody,MOTOR} from './playerCore.mjs';
 import {humanoidBones,normalizePlayableHuman} from './humanoidRig.mjs';
 import {humanoidPalmPoint} from './humanoidHands.mjs';
@@ -99,6 +100,52 @@ function careerActor(group:T.Group,clips:T.AnimationClip[]){
   const actions=Object.fromEntries(clips.map(clip=>[clip.name,mixer.clipAction(clip)]));
   return {model:'local-player',group,mixer,clips:actions,idle:actions.Idle,walk:actions.Walk,run:actions.Run,wheels:[]} satisfies Actor;
 }
+
+it('turns the fitted Career guard through the forearm without moving either wrist',async()=>{
+  const load=careerLoader();
+  for(const id of ['venue-guest-1','venue-guest-4','media-norest']){
+    const role=careerCharacter(id)!;
+    const {root,clips}=fitCareerCharacter((await load(role.url)).scene,role);
+    const group=clone(root) as T.Group;
+    const actor=careerActor(group,clips),rig=new FirstPersonBody(new T.Scene());
+    const bones=humanoidBones(group),body=createBody();
+    const player={x:3,z:-9,speed:0,health:100,lastDamage:-100,weapon:'',nextShot:0} as Player;
+    body.guard=true;
+    body.yaw=.67;
+    const pose=(dt:number,eyes=false,royale=false)=>{
+      rig.update(actor,player,body,.5,dt,undefined,eyes,undefined,undefined,royale);
+      group.updateMatrixWorld(true);
+      return (['left','right'] as const).map(side=>({
+        arm:bones.get(side+'forearm')!.quaternion.clone().normalize(),
+        wrist:bones.get(side+'hand')!.getWorldPosition(new T.Vector3())
+      }));
+    };
+    const original=TuriStance.prototype.finishHand;
+    const finish=vi.spyOn(TuriStance.prototype,'finishHand');
+    try{
+      // Capture baseline IK, then repeat the same instant with Turi’s
+      // final guard turn on rigid palms and on a rig with fingers.
+      finish.mockImplementation(()=>{});
+      for(let i=0;i<14;i++)pose(1/60);
+      const before=pose(0);
+      finish.mockImplementation(original);
+      const after=pose(0);
+      for(const [i,side] of (['left','right'] as const).entries()){
+        expect(bones.has(side+'handmiddle1')).toBe(role.media!==undefined);
+        const axis=bones.get(side+'hand')!.position.clone().normalize();
+        const turn=new T.Quaternion().setFromAxisAngle(axis,i===0?-.91:.91);
+        expect(after[i].arm.angleTo(before[i].arm.multiply(turn)),role.label).toBeLessThan(.0001);
+        expect(after[i].wrist.distanceTo(before[i].wrist),role.label).toBeLessThan(.0001);
+      }
+      finish.mockClear();
+      pose(0,true);
+      pose(0,false,true);
+      body.guard=false;
+      pose(0);
+      expect(finish).not.toHaveBeenCalled();
+    }finally{finish.mockRestore();rig.dispose();actor.mixer.stopAllAction();}
+  }
+},30000);
 
 it('moves the twenty skinned characters and the clipless personal body through the local controller',async()=>{
   const load=careerLoader();

@@ -11,6 +11,7 @@ import { openCityEvents } from './events.mjs';
 import { careerGuestRoster, fitMarchCompanion, marchCompanions, type GuestRoster } from './careerGuestRoster';
 import { CareerMarchGuests } from './CareerMarchGuests';
 import { guestVisit } from './venueGuestPolicy.mjs';
+import { FLAG_ART, BACA_BANNER_ART, VENUE_FLAG_PROFILES } from './neutralVenueFlag.mjs';
 
 afterEach(()=>vi.unstubAllGlobals());
 
@@ -294,4 +295,64 @@ it('animates real guest skins on distinct moving crowd agents and transfers owne
   expect(citizenAssets.size).toBe(0);
   expect(originals.get(3)!.getObjectByName('Phone')).toBeUndefined();
   expect(originals.get(2)!.getObjectByName('Ali · hood')).toBeUndefined();
+},45000);
+
+it('holds three flags through a turn, releases them on a fall and keeps Hekuran’s placard on his chest',async()=>{
+  const {makeFrame}=await fixture();
+  const loads:string[]=[];
+  vi.stubGlobal('Image',class {
+    onload?:()=>void;
+    set src(url:string){ loads.push(url); queueMicrotask(()=>this.onload?.()); }
+  });
+  const street=makeFrame(1,3);
+  street.yaw=.61;
+  const roles=careerGuestRoster(openCityEvents(0));
+  const guests=Array.from(roles.values()).flat(2).filter(g=>['venue-guest-1','venue-guest-3','venue-guest-8','venue-guest-9'].includes(g.id));
+  expect(guests).toHaveLength(4);
+  const roster:GuestRoster=new Map([[1,[guests]]]);
+  const root=new T.Group(),eye=new T.Vector3(0,1.6,-14);
+  const layer=new CareerMarchGuests(root,{roster,reserved:new Set(),citizenAssets:new Set(),source:()=>undefined,budget:()=>4});
+  const draw=(t:number,calm=false)=>layer.update(street,[],eye,t,calm);
+  try{
+    await vi.waitFor(()=>{draw(.5);expect(layer.replaced.size).toBe(4);},{timeout:25000,interval:40});
+    expect(loads.sort()).toEqual([FLAG_ART,FLAG_ART,BACA_BANNER_ART].sort());
+    const sign=root.getObjectByName('Career · venue-guest-8')!.getObjectByName('Civic neck-hung placard')!;
+    expect(sign.parent).toBe(humanoidBones(root.getObjectByName('Career · venue-guest-8')!).get('spine1'));
+    const flags=guests.filter(g=>g.id!=='venue-guest-8').map(g=>{
+      const actor=root.getObjectByName('Career · '+g.id)!;
+      const shaft=actor.getObjectByName('Flag pole')!.parent!;
+      const agent=street.crowd.agents[actor.userData.actor];
+      const bones=humanoidBones(actor);
+      const profile=VENUE_FLAG_PROFILES[('asset' in g && g.asset.url)||''];
+      return {actor,agent,bones,shaft,profile};
+    });
+    const check=()=>{
+      for(const {bones,shaft,profile} of flags){
+        expect(shaft.visible).toBe(true);
+        for(const grip of [profile,profile.support!]){
+          const local=new T.Vector3().fromArray(grip.grip);
+          bones.get(grip.side+'hand')!.localToWorld(local);
+          shaft.worldToLocal(local);
+          expect(Math.hypot(local.x,local.z)).toBeLessThan(.001);
+        }
+      }
+    };
+    draw(.5); check();
+    const start=flags.map(f=>f.shaft.quaternion.clone());
+    street.yaw=-.33;
+    draw(2); check();
+    flags.forEach((f,i)=>expect(f.shaft.quaternion.angleTo(start[i])).toBeGreaterThan(.001));
+    for(const {agent} of flags){agent.state='stumble';agent.stateTime=.52;}
+    draw(2.1);
+    for(const {agent,shaft} of flags){
+      expect(shaft.visible).toBe(false);
+      agent.state='idle';
+    }
+    draw(3,true); check();
+    const rest=flags.map(f=>f.shaft.quaternion.clone());
+    draw(4,true); check();
+    flags.forEach((f,i)=>expect(f.shaft.quaternion.angleTo(rest[i])).toBeLessThan(1e-6));
+    expect(loads).toHaveLength(3);
+  }finally{layer.clear();}
+  expect(root.children).toHaveLength(0);
 },45000);

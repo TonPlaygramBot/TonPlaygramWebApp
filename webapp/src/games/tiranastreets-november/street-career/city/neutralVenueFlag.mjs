@@ -10,16 +10,16 @@ const DEFAULT_CLOTH=Object.freeze({width:FLAG_WIDTH,height:FLAG_HEIGHT,top:POLE_
 // The existing 22-joint hands have no finger bones. This is a fitted relaxed carry
 // pose, not an independently animated finger curl or a general grasp solver.
 export const VENUE_FLAG_PROFILES=Object.freeze({
-  '/assets/tirana-streets/population/venue-guests/agron.glb':Object.freeze({side:'right',grip:[.0655,.12775,0],radius:.0148,support:{side:'left',grip:[-.068,.13,0]},twoHandWave:true,direction:1,cloth:{width:2.10,height:1.50,top:1.74},bottom:-1.13}),
-  '/assets/tirana-streets/population/venue-guests/arben.glb':Object.freeze({side:'left',wrist:[.33,1.28,.20],grip:[-.058,.175,0],radius:.012,singleHandWave:true}),
-  '/assets/tirana-streets/population/venue-guests/baca.glb':Object.freeze({side:'right',wrist:[-.38,1.29,.22],grip:[.045,.179,0],radius:.0161,art:BACA_BANNER_ART,cloth:{width:2.10,height:1.40,top:1.63},bottom:-1.06}),
+  '/assets/tirana-streets/population/venue-guests/agron.glb':Object.freeze({side:'right',grip:[.0655,.12775,0],radius:.0148,support:{side:'left',grip:[-.0667,.133,0]},twoHandWave:true,direction:1,cloth:{width:2.10,height:1.50,top:2.58},bottom:-.29}),
+  '/assets/tirana-streets/population/venue-guests/arben.glb':Object.freeze({side:'right',grip:[.058,.175,0],radius:.012,support:{side:'left',grip:[-.0609,.180,0]},twoHandWave:true,holdDepth:.47,direction:1,cloth:{width:FLAG_WIDTH,height:FLAG_HEIGHT,top:2.20},bottom:-.29}),
+  '/assets/tirana-streets/population/venue-guests/baca.glb':Object.freeze({side:'right',grip:[.04465,.179,0],radius:.0161,support:{side:'left',grip:[-.0425,.1751,0]},twoHandWave:true,holdDepth:.47,direction:1,art:BACA_BANNER_ART,cloth:{width:2.10,height:1.40,top:2.40},bottom:-.29}),
   '/assets/tirana-streets/population/venue-guests/ani.glb':Object.freeze({side:'right',grip:[.0685,.196,0],radius:.0111,placard:true,support:{side:'left',grip:[-.067,.193,0]},top:1.57,bottom:-1.12})
 });
 
 // Integrate an inextensible horizontal cloth strip for every row. The fixed
 // hoist edge cannot wave away from the pole. Smoothly advected harmonics move
 // across the cloth; a low-frequency gust and separate hem flutter avoid rigid
-// translation. The small transverse sag is bounded. One indexed/double-sided
+// translation. Each strip retains its length through folds. One indexed/double-sided
 // cloth mesh, no physics bodies, no per-frame object allocations.
 export function createNeutralFlagGeometry(spec=DEFAULT_CLOTH){
  const cols=FLAG_COLS,rows=FLAG_ROWS,verts=(cols+1)*(rows+1);
@@ -29,26 +29,43 @@ export function createNeutralFlagGeometry(spec=DEFAULT_CLOTH){
  const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(data,3).setUsage(T.DynamicDrawUsage));g.setAttribute('uv',new T.BufferAttribute(uv,2));g.setIndex(new T.BufferAttribute(index,1));
  updateNeutralFlagGeometry(g,0,1,.012,true,spec);
  // Safe radius throughout gust cycle; no per-frame box/sphere rebuild.
- g.boundingSphere=new T.Sphere(new T.Vector3(0,spec.top-spec.height*.5,0),Math.hypot(spec.width+.04,spec.height*.6));
+ g.boundingSphere=new T.Sphere(new T.Vector3(0,spec.top-spec.height*.5,0),Math.hypot(spec.width+.05,spec.height*.5+.035+spec.width*.4));
  return g;
 }
 export function updateNeutralFlagGeometry(g,time,direction,poleRadius,calm=false,spec=DEFAULT_CLOTH){
- const pos=g.attributes.position,arr=pos.array,sec=calm?0:(Number.isFinite(time)?time:0);
- const gust=.62+.16*Math.sin(sec*.63)+.10*Math.sin(sec*.27+1.2);
- const cols=FLAG_COLS,rows=FLAG_ROWS,step=spec.width/cols;
+ const pos=g.attributes.position,a=pos.array,sec=calm?0:(Number.isFinite(time)?time:0);
+ const cols=FLAG_COLS,rows=FLAG_ROWS,step=spec.width/cols,stride=(cols+1)*3;
  for(let r=0;r<=rows;r++){
-  const v=r/rows;let x=poleRadius,z=0;
-  for(let c=0;c<=cols;c++){
-   const u=c/cols;
-   if(c){
-    const m=(c-.5)/cols;
-    const envelope=.25+.75*m;
-    const angle=.28+envelope*gust*(.69*Math.sin(10*m-3.4*sec+v*1.24)+.28*Math.sin(19*m-6.1*sec-v*2.1))
-      +.12*m*m*Math.sin(31*m-8.5*sec+v*4);
-    x+=step*Math.cos(angle);z+=step*Math.sin(angle);
-   }
-   const n=3*(r*(cols+1)+c);
-   arr[n]=direction*x;arr[n+1]=spec.top-.035-v*spec.height-u*u*(.075+.021*Math.sin(sec*1.7-u*4+v*1.4));arr[n+2]=z;
+  const i=r*stride;
+  a[i]=direction*poleRadius;
+  a[i+1]=spec.top-.035-spec.height*r/rows;
+  a[i+2]=0;
+ }
+ // Wind reaches the fly later than the hoist. In a lull the cloth turns
+ // into deep pleats instead of simply shrinking the banner artwork.
+ for(let c=1;c<=cols;c++){
+  const u=(c-.5)/cols,t=sec-u*.86;
+  const slack=calm ? .08 : .5-.5*Math.cos(.416*t+.087*Math.sin(.68*t)+.042*Math.sin(.94*t));
+  const wind=1-slack;
+  const swing=calm ? 0 : poleSwing(t);
+  const fold=17*u+.21*Math.sin(1.32*t);
+  const billow=10*u-3.52*t;
+  const ripple=25*u-6.74*t;
+  const amplitude=(.21+.79*u)*wind;
+  const bend=.08+.050*swing;
+  const drop=.024+slack*(.15+.38*u);
+  for(let r=0;r<=rows;r++){
+   const v=r/rows,i=r*stride+c*3;
+   const pleat=1.455*slack*Math.sin(1.75*Math.sin(fold+.19*v));
+   const flutter=amplitude*(.51*Math.sin(billow+1.16*v)+.17*u*Math.sin(ripple-2*v));
+   const azimuth=bend+pleat+flutter;
+   // Spend the same strip length on vertical sag, depth and outward
+   // extension. The first column stays attached even on a tilted pole.
+   const pitch=drop+.065*amplitude*Math.sin(billow+.84*v);
+   const horizontal=step*Math.cos(pitch);
+   a[i]=a[i-3]+direction*horizontal*Math.cos(azimuth);
+   a[i+1]=a[i-2]-step*Math.sin(pitch);
+   a[i+2]=a[i-1]+horizontal*Math.sin(azimuth);
   }
  }
  pos.needsUpdate=true;g.computeVertexNormals();
@@ -73,6 +90,11 @@ export function aniPlacardCanvas(canvas){
 function resetHand(state){
  state.upper.quaternion.copy(state.upperRest);state.lower.quaternion.copy(state.lowerRest);state.hand.quaternion.copy(state.handRest);
 }
+// Vary the pace and reach of each sweep. Both the grip and the cloth use
+// the same phase, so the fabric can lag the pole as it changes direction.
+export function poleSwing(t){
+ return Math.sin(t*1.65+.45*Math.sin(t*.71))*(.86+.14*Math.cos(t*.53));
+}
 export class NeutralVenueFlag {
  constructor(model,guestGroup,profile,textureOverride){
   this.model=model;this.guestGroup=guestGroup;this.profile=profile;this.group=new T.Group();this.group.name='Neutral leisure flag';this.group.visible=false;
@@ -81,7 +103,7 @@ export class NeutralVenueFlag {
   this.upperRest=this.upper.quaternion.clone();this.lowerRest=this.lower.quaternion.clone();this.handRest=this.hand.quaternion.clone();
   if(profile.support){
    const side=profile.support.side,upper=this.bones.get(side+'arm'),lower=this.bones.get(side+'forearm'),hand=this.bones.get(side+'hand');
-   if(!upper||!lower||!hand||!hand.parent)throw Error('Neutral placard support arm');
+   if(!upper||!lower||!hand||!hand.parent)throw Error('Missing support arm');
    this.support={side,upper,lower,hand,upperRest:upper.quaternion.clone(),lowerRest:lower.quaternion.clone(),handRest:hand.quaternion.clone(),grip:new T.Vector3(...profile.support.grip)};
    this.supportPosition=new T.Vector3();
   }
@@ -134,9 +156,12 @@ export class NeutralVenueFlag {
   this.offsetScratch.copy(grip).applyQuaternion(this.poseQ);
   return this.wristScratch.set(0,-below,0).applyQuaternion(this.carryQ).add(anchor).sub(this.offsetScratch);
  }
- hideFailed(){
-  resetHand(this);if(this.support)resetHand(this.support);this.group.visible=false;return false;
+ // Hand control back to the march pose while keeping the loaded prop for reuse.
+ release(){
+  resetHand(this);if(this.support)resetHand(this.support);
+  this.group.visible=false;this.solved=false;
  }
+ hideFailed(){this.release();return false;}
  update(time,calm=false){
   if(this.dead||!this.ready)return false;
   resetHand(this);if(this.support)resetHand(this.support);
@@ -150,10 +175,12 @@ export class NeutralVenueFlag {
     this.anchorScratch.set(.12+.008*heldHigh*Math.sin(t*2.1),1.33+.105*lift+.004*heldHigh*Math.sin(t*2.4),.49+.006*heldHigh*Math.sin(t*1.6));
     primaryYaw=.70;secondaryYaw=-.25;spacing=.18;
    }else{
-    // Bounded neutral display: both palms follow one swaying pole, including
-    // the small angular motion. Not a combat/interaction action.
-    this.anchorScratch.set(.10+.028*Math.sin(t*.9),1.34+.020*Math.sin(t*.73),.39+.006*Math.sin(t*1.3));
-    this.carryQ.setFromAxisAngle(WORLD_FORWARD,.085*Math.sin(t*.95));
+    // The upper hand leads the swing. The lower hand follows the tilted
+    // shaft through a shorter arc, keeping both wrists in reach mid-stride.
+    const swing=poleSwing(t);
+    const lift=.014*swing*swing+.010*Math.sin(t*1.3);
+    this.anchorScratch.set(.135+.052*swing,1.365+lift,(this.profile.holdDepth??.39)+.006*Math.sin(t*1.1));
+    this.carryQ.setFromAxisAngle(WORLD_FORWARD,-.085*swing);
     primaryYaw=.65;secondaryYaw=-.25;spacing=.18;
    }
    if(!this.poseHand(this,this.wristForShaft(this.anchorScratch,this.profileGrip,primaryYaw),primaryYaw))return this.hideFailed();
@@ -178,8 +205,7 @@ export class NeutralVenueFlag {
   return true;
  }
  dispose(){
-  if(this.dead)return;this.dead=true;
-  resetHand(this);if(this.support)resetHand(this.support);
+  if(this.dead)return;this.dead=true;this.release();
   this.group.removeFromParent();this.rod.geometry.dispose();this.rod.material.dispose();this.clothGeometry.dispose();this.clothMaterial.dispose();this.boardBack?.geometry.dispose();this.boardBack?.material.dispose();this.texture?.dispose();this.group.clear();
  }
 }

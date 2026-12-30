@@ -1046,7 +1046,10 @@ export class FirstPersonBody {
           poseHumanoidFist(root,this.bones,side,fistAmount);
           alignCareerPalm(this.bones,side,fistAmount);
         }
-        if(posed)guard?.finishHand(side);
+        // Fitted Career rigs close a hand via their own finger chains
+        // or rigid palm. Keep Turi's guard turn around the elbow-wrist
+        // axis in either case. finishHand checks for a thumb before folding.
+        if(posed || (!royale && root.userData.careerCharacter))guard?.finishHand(side);
       }
     }
     // Finger joints for gripping hands are posed in measured anatomical space.

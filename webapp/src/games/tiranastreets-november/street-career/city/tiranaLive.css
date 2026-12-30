@@ -28,3 +28,4 @@
 .tsc .tl .tsc-venue-game {text-align:left;justify-content:flex-start}
 .tsc .tl [role=alert] {color:#ffcb9a}
 .tsc .tl button.tl-enter {background:#9cf5d7;color:#09221e;font-size:16px;font-weight:800}
+.tsc .tl .tl-games {width:100%;min-width:0;min-height:44px;padding:0 12px;border:1px solid #90adcb55;border-radius:12px;background:#101e30;color:#9cf5d7;font:inherit}
