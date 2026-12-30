@@ -5,7 +5,7 @@ import {previewNeck} from './gameAdapter'
 import type {RegisteredView} from './headVolume'
 import type {NeckFit} from './outline'
 import {anatomicalSection} from './anatomicalSection'
-import {decodeNeckAtlas,neckSetbackFactor,neckPoint,neckProjection,neckSurfaceNormal,neckDepthAt,neckWidthAt,sampleNeck,wrapNeck} from './neckWrap'
+import {decodeNeckAtlas,neckSetbackFactor,neckPoint,neckProjection,neckSurfaceNormal,neckDepthAt,neckWidthAt,sampleNeck,wrapNeck,photographicNeckSeed} from './neckWrap'
 
 type RGB = [number,number,number]
 const skin:RGB=[170,120,94]
@@ -321,4 +321,18 @@ test('the fallback cannot paint ear lobes, a beard edge or a shirt fringe back o
   sampleNeck(wrap,decoded,turn,(109-46)/107,rgb)
   expect(rgb.map(Math.round)).toEqual(bright)
  }
+})
+
+test('unmeasured neck dimensions can still use independently observed skin texture',()=>{
+ const colors:RGB=[190,141,110]
+ const honest=[0,60,135,-135,-60,180].map(yaw=>view(yaw,()=>colors))
+ expect(photographicNeckSeed(honest.slice(0,2),skin)).toBeUndefined()
+ const seed=photographicNeckSeed(honest,skin)!
+ expect(seed.estimatedWidth).toBe(true)
+ expect(seed.width).toBe(1)
+ expect(seed.rgb.every(band=>band[0]===190&&band[1]===141&&band[2]===110)).toBe(true)
+ const wrap=wrapNeck(seed,honest,skin)!
+ expect(wrap.views).toBeGreaterThanOrEqual(3)
+ expect(decodeNeckAtlas(wrap.atlas)?.data.length).toBe(320*96*4)
+ expect(photographicNeckSeed([0,60,135,-135,-60].map(yaw=>view(yaw,()=>[20,40,130])),skin)).toBeUndefined()
 })

@@ -3,7 +3,8 @@ import {sourcePatch} from './sourcePatch'
 import {anatomicalSection} from './anatomicalSection'
 import { MathUtils, Vector3 } from 'three'
 import { oval, type Outline } from './outline'
-import {wrapNeck} from './neckWrap'
+import {wrapNeck,photographicNeckSeed} from './neckWrap'
+import {registerRearOblique,type RearObliqueInput} from './rearOblique'
 import { scalpGrid, type Surface, type RearRegistration } from './portrait'
 import type { Calibrated, MultiSurface } from './multiView'
 import topology from './topology'
@@ -12,7 +13,7 @@ const {clamp,lerp,smoothstep}=MathUtils
 type Grid=ReturnType<typeof scalpGrid>
 export type RegisteredView={frame:Outline, u:Vector3,v:Vector3,w:Vector3, x:number,y:number, sx:number,sy:number,
   face?:[Float32Array,Float32Array],rim?:{x:number,y:number}[]}
-type View=RegisteredView & {extra?:boolean;detail?:ReturnType<typeof hairPatch>}
+type View=RegisteredView & {extra?:boolean;rearOblique?:boolean;detail?:ReturnType<typeof hairPatch>}
 type Direction=Calibrated['direction']|'rear'
 export type Plane={axis:Vector3,limit:number}
 export type Shell={pos:number[],paint:Uint8ClampedArray,views:number,error:number[],profileViews?:number}
@@ -52,7 +53,7 @@ function support(view:View){
  for(let j=3;j<Math.min(frame.h-2,y-4*sy);j++){
   // For steep profiles the projected eye-origin falls near/outside the forehead; use
   // an interior cranial seed without changing the registered measurement origin.
-  const strong=!!view.extra&&Math.abs(view.w.x)>.70
+  const strong=!!(view.extra||view.rearOblique)&&Math.abs(view.w.x)>.68
   const anchor=strong?x-45*sx*u.z:x
   const span=frame.span(anchor,j)
   if(!span||span.width<10*sx||span.width>(strong?275:235)*sx)continue
@@ -68,7 +69,7 @@ function support(view:View){
   const limit=samples[2]
   if(limit>55&&limit<160)planes.push({axis:u.clone().multiplyScalar(a).addScaledVector(v,b),limit})
  }
- return planes.length>=(view.extra&&Math.abs(view.w.x)>.70?14:15)?planes:[]
+ return planes.length>=((view.extra||view.rearOblique)&&Math.abs(view.w.x)>.68?14:15)?planes:[]
 }
 
 function projected(p:number[],i:number,n:Vector3){
@@ -385,7 +386,7 @@ function hairSample({frame,detail}:View,x:number,y:number){
 
 // Bake camera-facing samples onto the fitted UV grid while the masks exist.
 // Nothing here runs in the game's render loop. The raw frames are discarded.
-function projectHair(grid:Grid,pos:number[],views:View[],ears:Surface['ears']){
+function projectHair(grid:Grid,pos:number[],views:View[],ears:Surface['ears'],skin:number[]){
  const {C,R}=grid
  const w=1024,h=512,paint=new Uint8ClampedArray(w*h*4)
  // Blend by smooth grid normals. Per-triangle normals stamp angular patches
@@ -459,6 +460,9 @@ function projectHair(grid:Grid,pos:number[],views:View[],ears:Surface['ears']){
     const color=axial||view.rim&&Math.abs(p.x)>48&&p.y<68&&p.z> -40?
      hairSample(view,x,y):view.frame.sample(x,y)
     if(!color)continue
+    // A rear oblique may see the ear through the hair silhouette. Discard
+    // skin-like taps here; the separate fitted ear and neck own those colours.
+    if(view.rearOblique){const light=(color[0]+color[1]+color[2])/(skin[0]+skin[1]+skin[2]+1);if(light>.48&&light<1.5&&Math.hypot(color[0]-light*skin[0],color[1]-light*skin[1],color[2]-light*skin[2])<55)continue}
     // At grazing incidence, a single rear texel would be magnified into a
     // streak across the mastoid. Filter a small foreground-only footprint.
     const filter=behind*(1-smoothstep(incidence,.38,.76))
@@ -478,7 +482,7 @@ function projectHair(grid:Grid,pos:number[],views:View[],ears:Surface['ears']){
     const inset=inside(x-margin,y)&&inside(x+margin,y)&&inside(x,y-margin)&&inside(x,y+margin)
     // Steep profiles can place the helix above the predicted ear. Keep extra
     // paint on the crown until a measured ear mask authorizes the mastoid.
-    const safeExtra=view.extra?smoothstep(p.y,30,48):1
+    const safeExtra=view.rearOblique?smoothstep(p.y,20,40)*smoothstep(-p.z,32,58):view.extra?smoothstep(p.y,30,48):1
     const weight=safeExtra*clear*smoothstep(incidence,.10,.82-.29*behind)*smoothstep(gap,3,3+12*view.sx)*(inset?1:.13)
     red+=r*weight;green+=g*weight;blue+=b*weight;sum+=weight
    }
@@ -496,10 +500,10 @@ function projectHair(grid:Grid,pos:number[],views:View[],ears:Surface['ears']){
  return paint
 }
 
-export function mapHead(surface:MultiSurface,photos:Calibrated[],frames:Map<HTMLCanvasElement,Outline>,rear?:HTMLCanvasElement):Shell|undefined{
+export function mapHead(surface:MultiSurface,photos:Calibrated[],frames:Map<HTMLCanvasElement,Outline>,rear?:HTMLCanvasElement,rearObliques:RearObliqueInput[]=[]):Shell|undefined{
  const grid=scalpGrid(surface,'photo')
  const views:View[]=[],registered:(View & {direction:Direction})[]=[],planes:Plane[]=[]
- let profileViews=0
+ let profileViews=0,rearRegistered=0,rearSupports=0,rearNeck=0
  function add(view:View,direction:Direction,image?:HTMLCanvasElement,extra=false){
   view.extra=extra
   registered.push({...view,direction})
@@ -507,7 +511,7 @@ export function mapHead(surface:MultiSurface,photos:Calibrated[],frames:Map<HTML
   // A misregistered camera must not paint over a sound fit from other views.
   if(fitted.length>=12){
    if(image)view.detail=hairPatch(view,image,direction,surface.crown?.rise)
-   views.push(view);planes.push(...fitted);if(extra)profileViews++
+   views.push(view);planes.push(...fitted);if(extra)profileViews++;if(view.rearOblique)rearSupports++
   }
  }
  for(const photo of photos){
@@ -518,13 +522,28 @@ export function mapHead(surface:MultiSurface,photos:Calibrated[],frames:Map<HTML
  const reg=surface.rear?.registration
  const top=surface.crown?surface.points[10].y+surface.crown.rise:113*grid.rise
  if(back&&reg)add(behind(back,reg,top,164*grid.rearWidth),'rear',rear)
- if(surface.neck)Object.assign(surface.neck,wrapNeck(surface.neck,registered,surface.skin,i=>{
-  if(surface.scan?.neckViews)surface.scan.neckViews[registered[i].direction]=true
- }))
+ for(const input of rearObliques){
+  const camera=registerRearOblique(input,grid.pos)
+  if(camera){rearRegistered++;add({...camera,rearOblique:true},'rear',input.image)}
+ }
+ // A missing dimension fit must not discard reliable photographic skin.
+ // Use neutral dimensions only as a seed; require multiple actual camera
+ // contributions before retaining a detailed neck texture.
+ const original=surface.neck
+ const seed=original??((rearRegistered||profileViews)?photographicNeckSeed(registered,surface.skin):undefined)
+ const contributors:number[]=[]
+ if(seed){
+  const texture=wrapNeck(seed,registered,surface.skin,i=>contributors.push(i))
+  if(original||(texture?.atlas&&contributors.length>=3)){
+   surface.neck=Object.assign(seed,texture)
+   for(const i of contributors){if(surface.scan?.neckViews)surface.scan.neckViews[registered[i].direction]=true;if(registered[i].rearOblique)rearNeck++}
+  }
+ }
+ if(rearObliques.length&&surface.scan)surface.scan.rearProfiles={registered:rearRegistered,scalpSupports:rearSupports,neckContributors:rearNeck}
  if(!surface.crown&&!reg)return
  const fit=fitShell(grid,planes)
  if(!fit)return
  const nape=fitNape({...grid,pos:fit.pos},views)
  const pos=views.some(v=>v.rim&&Math.abs(v.w.x)>.27)?fitTemples({...grid,pos:nape},surface.points):nape
- return {...fit,pos,views:views.length,profileViews,paint:projectHair(grid,pos,views,surface.ears)}
+ return {...fit,pos,views:views.length,profileViews,paint:projectHair(grid,pos,views,surface.ears,surface.skin)}
 }
