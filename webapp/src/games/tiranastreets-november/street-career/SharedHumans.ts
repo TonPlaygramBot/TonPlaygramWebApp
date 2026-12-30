@@ -121,6 +121,7 @@ export class SharedHumans {
   }
   private sourceMaterials=new Map<string,()=>void>();
   private failed=new Set<string>();
+  private readonly citizenRetryAt=new Map<string,number>();
   private actors=new Map<string,Actor>(); private queue:SharedAsset[]=[];private loading=0;
   private aborts=new Set<AbortController>();
   private dead=false;private started=false;private held=new LivingVisuals();
@@ -145,8 +146,12 @@ export class SharedHumans {
     if(this.dead)return;
     // Only failed requests may lose their deduplication entry. Queued and
     // in-flight models remain owned by the existing request.
-    for(const url of this.failed)this.requested.delete(url);
-    this.failed.clear();
+    for(const url of this.failed){
+      if(this.citizenRetryAt.get(url)===Infinity)continue; // A retry already owns this URL.
+      this.requested.delete(url);
+      this.citizenRetryAt.delete(url);
+      this.failed.delete(url);
+    }
     this.primeLocalHumans();
   }
   has(id:string){return this.actors.has(id);}
@@ -154,6 +159,26 @@ export class SharedHumans {
   setNeutralDetailPreference(identity:string|null){return !this.dead&&!this.secondNeutralDetailReservation&&this.neutralSoloScope!==false&&this.neutralDetailReservation.setPreferred(identity);}
   get neutralAutoIdentity(){return this.autoPrimary ? this.autoPrimaryPreference : this.neutralDetailReservation.selectedProfile()?.identity??this.neutralDetailReservation.preferredIdentity();}
   get neutralAutoHasPair(){return !!this.secondNeutralDetailReservation;}
+  // Borrow ordinary city assets via the same decode queue. Callers clone
+  // the skeleton only and never dispose the shared buffers or maps.
+  venueCitizen(index:number) {
+    const asset=this.cast.find(a=>a.id==='tirana-citizen-'+index);
+    if(!asset || this.dead || !asset.url.startsWith('/'))return;
+    this.requestInRange(asset);
+    return this.sources.get(asset.url)?.scene;
+  }
+  private requestInRange(asset:SharedAsset){
+    // Prefetch cannot spend the retry. Wait for a free lane and renewed
+    // demand instead of scheduling stale work on a timer.
+    if(this.neutralSoloScope && this.citizenRetryAt.size && this.loading<2){
+      const due=this.citizenRetryAt.get(asset.url);
+      if(due!==undefined && due<=performance.now()){
+        this.citizenRetryAt.set(asset.url,Infinity);
+        this.requested.delete(asset.url);
+      }
+    }
+    this.request(asset);
+  }
   get neutralDetailStatus(){
     const reservation=this.neutralDetailReservation;
     const profile=reservation.selectedProfile();
@@ -162,14 +187,6 @@ export class SharedHumans {
     const mounted=this.secondNeutralDetailReservation?[...this.neutralDetailOwner].some(([id,owner])=>owner===reservation&&!!this.actors.get(id)?.neutralDetail):Array.from(this.actors.values()).some(a=>!!a.neutralDetail);
     const stage=this.dead||this.neutralSoloScope===false?'unavailable':mounted?'mounted':reservation.isClosed()?'closed':!url?'unpinned':this.failed.has(url)?'failed':this.sources.has(url)?'waiting':'loading';
     return {identity:profile?.identity??reservation.preferredIdentity(),locked,stage};
-  }
-  // Borrow ordinary city assets via the same decode queue. Callers clone
-  // the skeleton only and never dispose the shared buffers or maps.
-  venueCitizen(index:number) {
-    const asset=this.cast.find(a=>a.id==='tirana-citizen-'+index);
-    if(!asset || this.dead || !asset.url.startsWith('/'))return;
-    this.request(asset);
-    return this.sources.get(asset.url)?.scene;
   }
   private request(asset:SharedAsset){
     if(this.requested.has(asset.url)||this.dead||this.neutralInFlight.has(asset.url))return;
@@ -211,20 +228,42 @@ export class SharedHumans {
     const urls=asset.urls||[asset.url];let last:unknown;
     for(const url of urls){
       if(this.dead)throw Error('Disposed');
-      const abort=new AbortController();this.aborts.add(abort);if(neutralDetailProfileForUrl(asset.url))this.neutralSourceAbort.set(asset.url,abort);const timer=setTimeout(()=>abort.abort(),10000);
+      const abort=new AbortController();this.aborts.add(abort);if(neutralDetailProfileForUrl(asset.url))this.neutralSourceAbort.set(asset.url,abort);
+      const localCitizen=this.neutralSoloScope===true && urls.length===1 && /^\/assets\/tirana-streets\/population\/citizen-[0-7]\.glb$/.test(url);
+      // Keep a single watchdog per transfer. For ordinary Career citizens,
+      // progress extends the idle window but can never pin a lane forever.
+      let progress=performance.now(),timedOut=false;
+      const deadline=progress+45000;
+      const expire=()=>{
+        const remaining=Math.min(deadline,progress+10000)-performance.now();
+        if(localCitizen && remaining>0){timer=setTimeout(expire,remaining);return;}
+        timedOut=true;
+        abort.abort();
+      };
+      let timer=setTimeout(expire,10000);
       try{
         const absolute=new URL(url,window.location.href);
         const response=await fetch(absolute,{signal:abort.signal,credentials:'omit'});
         if(!response.ok)throw Error(`HTTP ${response.status}`);
+        if(localCitizen)progress=performance.now();
         if(Number(response.headers.get('content-length')||0)>16*1024*1024)throw Error('Avatar exceeds 16 MB budget');
         const limit=16*1024*1024,reader=response.body?.getReader();
         let bytes:ArrayBuffer;
         if(reader){
           const chunks:Uint8Array[]= [];let size=0;
-          try{for(;;){const part=await reader.read();if(part.done)break;size+=part.value.byteLength;if(size>limit){await reader.cancel();throw Error('Avatar exceeds 16 MB budget');}chunks.push(part.value);}}
-          finally{reader.releaseLock();}
+          try{
+            for(;;){
+              const part=await reader.read();
+              if(part.done)break;
+              if(localCitizen&&part.value.byteLength)progress=performance.now();
+              size+=part.value.byteLength;
+              if(size>limit){await reader.cancel();throw Error('Avatar exceeds 16 MB budget');}
+              chunks.push(part.value);
+            }
+          }finally{reader.releaseLock();}
           const combined=new Uint8Array(size);let offset=0;for(const chunk of chunks){combined.set(chunk,offset);offset+=chunk.byteLength;}bytes=combined.buffer;
         }else bytes=await response.arrayBuffer();
+        clearTimeout(timer);
         if(bytes.byteLength>16*1024*1024||bytes.byteLength<12||new DataView(bytes).getUint32(0,true)!==0x46546c67)throw Error('Invalid/budget-exceeding GLB');
         const detailProfile=neutralDetailProfileForUrl(asset.url);
         if(detailProfile&&!await verifyNeutralDetailBytes(bytes,detailProfile))throw Error('Pinned neutral civilian bytes mismatch');
@@ -234,7 +273,17 @@ export class SharedHumans {
         if(token)this.ordinaryTextureTokens.set(g,token);
         if(detailToken)this.detailTextureTokens.set(g,detailToken);
         return g;
-      }catch(e){last=e;}finally{clearTimeout(timer);this.aborts.delete(abort);if(this.neutralSourceAbort.get(asset.url)===abort)this.neutralSourceAbort.delete(asset.url);}
+      }catch(e){
+        if(localCitizen && timedOut && !this.dead && !this.failed.has(asset.url)){
+          this.citizenRetryAt.set(asset.url,performance.now()+2000);
+        }
+        last=e;
+      }finally{
+        clearTimeout(timer);
+        this.aborts.delete(abort);
+        if(this.citizenRetryAt.get(asset.url)===Infinity)this.citizenRetryAt.delete(asset.url);
+        if(this.neutralSourceAbort.get(asset.url)===abort)this.neutralSourceAbort.delete(asset.url);
+      }
     }
     throw last||Error('No catalog source');
   }
@@ -362,7 +411,7 @@ export class SharedHumans {
         }
       }
       const requestedVisualAssetId=asset.id;
-      this.request(asset);
+      if(royale)this.request(asset);else this.requestInRange(asset);
       const shown=this.actors.get(n.id);
       // Keep a loaded actor during a slow request, but allow the requested
       // original to replace a temporary fallback as soon as it is available.
@@ -507,6 +556,6 @@ export class SharedHumans {
     this.neutralDetailOwner.clear();this.neutralSourceEpoch.clear();this.neutralSourceAbort.clear();
     this.held.dispose();this.sourceMaterials.forEach(release=>release());this.sourceMaterials.clear();
     for(const g of this.sources.values())disposeResources(g.scene);this.sources.clear();this.ordinaryTextureSources.clear();this.detailTextureSources.clear();
-    for(const m of this.signs.values()){m.map?.dispose();m.dispose();}this.signs.clear();this.failed.clear();this.requested.clear();this.loader.dispose();this.group.removeFromParent();
+    for(const m of this.signs.values()){m.map?.dispose();m.dispose();}this.signs.clear();this.failed.clear();this.citizenRetryAt.clear();this.requested.clear();this.loader.dispose();this.group.removeFromParent();
   }
 }

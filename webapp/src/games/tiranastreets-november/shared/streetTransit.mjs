@@ -1,15 +1,41 @@
+import {cellKey} from './spatialKeys.mjs';
 import {findMappedBusStop} from './mappedBusDwell.mjs';
 
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+
+// Index each marker into the nine possible search cells in source order.
+// A search shorter than a cell reaches at most one neighbour per axis.
+// One lookup thus preserves the full scan's first legal stop and tie breaks.
+const stopCellSize=128;
+function stopCells(stops){
+  const cells=new Map();
+  for(const stop of stops){
+    const cx=Math.floor(stop.x/stopCellSize),cz=Math.floor(stop.z/stopCellSize);
+    if(!Number.isFinite(cx)||!Number.isFinite(cz))return null;
+    for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++){
+      const key=cellKey(cx+dx,cz+dz);
+      let bucket=cells.get(key);
+      if(!bucket)cells.set(key,bucket=[]);
+      bucket.push(stop);
+    }
+  }
+  return cells;
+}
 
 // Start part of the existing fleet on legal approaches to mapped city stops.
 // Recheck the road, right-hand curb and clearance, including room for the bus
 // to come to rest. A changed street or occupied bay simply skips the start.
 export function transitStarts(edges,point,stops,free,limit=2){
   const starts=[],used=new Set();
+  const cells=stops.length>16&&edges.length>16?stopCells(stops):null;
   for(const edge of edges){
     const start=point(edge,0),end=point(edge,1);
-    for(const stop of stops){
+    let candidates=stops;
+    if(cells&&edge.len+8<stopCellSize){
+      candidates=cells.get(cellKey(Math.floor(start.x/stopCellSize),Math.floor(start.z/stopCellSize)));
+      if(!candidates)continue;
+    }
+    for(const stop of candidates){
       if(used.has(stop.id)||Math.abs(stop.x-start.x)>edge.len+8||Math.abs(stop.z-start.z)>edge.len+8)continue;
       const t=Math.max(10,distance(start,stop)-23)/edge.len;
       if(t>=1)continue;

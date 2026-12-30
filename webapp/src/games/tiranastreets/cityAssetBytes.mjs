@@ -38,7 +38,14 @@ export function createCityAssetByteCache({maxBytes = 40 * MiB, maxEntries = 6, m
     return bytes;
   }
   function armDeadline(item) {
-    item.timer=setTimeout(()=>item.controller.abort(),60000);
+    item.timer=setTimeout(()=>{
+      if (item.controller.signal.aborted) return;
+      // Fetch may turn even a custom abort reason into a generic AbortError.
+      // Preserve the existing error name and distinguish transfer starvation
+      // from scene disposal for consumers that can retry on fresh demand.
+      item.timeout=Object.assign(aborted(),{cityAssetTimeout:true});
+      item.controller.abort(item.timeout);
+    },60000);
     item.timer.unref?.();
   }
   function pump() {
@@ -47,7 +54,7 @@ export function createCityAssetByteCache({maxBytes = 40 * MiB, maxEntries = 6, m
       if (item.controller.signal.aborted) {item.reject(aborted());continue;}
       active++;
       armDeadline(item);
-      download(item).then(item.resolve,item.reject).finally(() => {
+      download(item).then(item.resolve,error=>item.reject(item.timeout ?? error)).finally(() => {
         clearTimeout(item.timer);active--;pump();
       });
     }
@@ -67,9 +74,9 @@ export function createCityAssetByteCache({maxBytes = 40 * MiB, maxEntries = 6, m
       return Promise.resolve(cached.bytes);
     }
     let request = pending.get(key);
-    // A timed-out warm transfer can still be in the map until fetch rejects.
-    // Its finally handler already checks identity before dropping the entry.
-    if (!request || (priority && request.warming && request.controller.signal.aborted)) {
+    // Fetch rejection may still be queued after a deadline. A fresh demand
+    // must not subscribe to that transfer. The cleanup below checks identity.
+    if (!request || request.controller.signal.aborted) {
       request = {key,reload,warming,controller:new AbortController(),users:0,settled:false};
       const item = request;
       item.promise = new Promise((resolve,reject) => {item.resolve=resolve;item.reject=reject;}).finally(() => {

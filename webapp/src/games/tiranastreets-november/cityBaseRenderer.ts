@@ -65,7 +65,8 @@ import {driverEye,driverFov,driverDirection,driverUp} from './shared/driverView.
 import {AgedHousingLayer} from '../tirana-city-source/AgedHousingLayer';
 import {AGED_HOUSING_IDS} from '../tirana-city-source/housingRegistry.mjs';
 import {ECONOMY_BUILDING_IDS} from './street-career/cityEconomyDefinitions.mjs';
-import {collectionVehicleFor,CIVILIAN_VEHICLE_MODELS} from './shared/vehicleCollection.mjs';
+import {collectionVehicleFor,CIVILIAN_VEHICLE_MODELS,roadTemplateFor} from './shared/vehicleCollection.mjs';
+import {seatRoadDriver,tintFocusGlass} from './RoadDriverSeat';
 import {CivilianPlateRegistry} from './shared/civilianAppearance.mjs';
 import {applyCivilianAppearance,type CivilianAppearance} from './CivilianVehicleAppearance';
 import {ImportedAssetVisuals} from './ImportedAssetVisuals';
@@ -956,6 +957,7 @@ export class CityRenderer {
               });
             }
           });
+          if(this.careerDetail && roadModel==='ford')tintFocusGlass(wrapper);
           if(!isHuman)prepareCityAssetTextures(wrapper,this.renderer.capabilities.getMaxAnisotropy());
           if (isHuman) {
             const maxAnisotropy = this.renderer.capabilities.getMaxAnisotropy();
@@ -1031,6 +1033,9 @@ export class CityRenderer {
       onProgress?.("City ready");
       if (this.sceneryOnly) return;
       const queue = files.filter(name => chosen || name !== 'character');
+      // The electric crossover shares one template across all occupants.
+      // Keep its transfer behind the existing city and player loads.
+      if (this.careerDetail) queue.push('city-ev');
       const stream = async () => {
         while (!this.disposed && queue.length) {
           const name = queue.shift()!;
@@ -1266,7 +1271,7 @@ export class CityRenderer {
       ]) {
         if(car.model==='tirana-bus' || this.bikeFleet.owns(car) || this.collectionFleet.owns(car) || this.forces.ownsVehicle(car))continue;
         if(p && Math.hypot(car.x-p.x,car.z-p.z)>(this.quality==='battery'?140:260))continue;
-        const detail = car.model;
+        const detail = roadTemplateFor(car, this.models);
         const a = this.actor(detail, car.id);
         active.add(car.id);
         a.group.visible = !this.forces.has(car.id) && !this.racingFleet.has(car.id) && (
@@ -1402,9 +1407,17 @@ export class CityRenderer {
         a.group.rotation.set(0, car.heading + Math.PI, 0);
         if(car.bikeType==='city-scooter'&&presentScooterRider(a.group,this.bikeFleet.getRoot(car.id)))continue;
         restoreScooterRider(a.group);
+        a.group.scale.setScalar(0.83);
+        if (this.careerDetail && !car.bikeType && !car.forceVehicle && !car.service) {
+          const vehicle = this.actors.get(car.id);
+          if (vehicle && CIVILIAN_VEHICLE_MODELS[vehicle.model]) {
+            // Hide the driver until the actual body or a fallback is visible.
+            a.group.visible = vehicle.group.visible && seatRoadDriver(a.group, vehicle.group, vehicle.model);
+            continue;
+          }
+        }
         a.mixer?.update(dt);
         this.seated(a.group, state.elapsed, this.bikeFleet.owns(car));
-        a.group.scale.setScalar(0.83);
       }
       for (const [id, a] of this.actors) {
         if (active.has(id)) {

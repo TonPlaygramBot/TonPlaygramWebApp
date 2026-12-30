@@ -1,11 +1,15 @@
+import {footprintBounds} from './footprintBounds.mjs';
 import {polygonContains} from './architecture.mjs';
 /** Rotor disc and tail must fit inside the real footprint, including courtyards. */
-export function roofClearance(p,building) {
+export function roofClearance(p,building,minimum=0) {
  if(!polygonContains(p.x,p.z,building.p,building.holes||[]))return 0;
  let distance=Infinity;
  for(const ring of [building.p,...(building.holes||[])])for(let i=0;i<ring.length;i++){
   const a=ring[i],b=ring[(i+1)%ring.length],dx=b[0]-a[0],dz=b[1]-a[1],t=Math.max(0,Math.min(1,((p.x-a[0])*dx+(p.z-a[1])*dz)/(dx*dx+dz*dz||1)));
   distance=Math.min(distance,Math.hypot(p.x-a[0]-t*dx,p.z-a[1]-t*dz));
+  // Grid searches only need a new winner. Further edges can only reduce
+  // the clearance. With no threshold this still gives the exact distance.
+  if(distance<=minimum)return 0;
  }return distance;
 }
 const siteCache=new WeakMap();
@@ -13,9 +17,9 @@ export function rooftopHelicopterSites(world,count=3) {
  const cached=siteCache.get(world);if(cached&&cached.length>=count)return cached.slice(0,count).map(s=>({...s}));
  const sites=[];
  for(const b of [...world.buildings].filter(b=>b.h>=35).sort((a,b)=>b.h-a.h||String(a.id).localeCompare(String(b.id)))){
-  const xs=b.p.map(p=>p[0]),zs=b.p.map(p=>p[1]);let best=null,clearance=0;
-  for(let x=Math.min(...xs)+6;x<=Math.max(...xs)-6;x+=2)for(let z=Math.min(...zs)+6;z<=Math.max(...zs)-6;z+=2){
-   const d=roofClearance({x,z},b);if(d>clearance){clearance=d;best={x,z};}
+  const {minX,maxX,minZ,maxZ}=footprintBounds(b);let best=null,clearance=0;
+  for(let x=minX+6;x<=maxX-6;x+=2)for(let z=minZ+6;z<=maxZ-6;z+=2){
+   const d=roofClearance({x,z},b,clearance);if(d>clearance){clearance=d;best={x,z};}
   }
   if(!best||clearance<6)continue;
   const edge=b.p.reduce((a,v)=>v[1]>a[1]?v:a,b.p[0]);

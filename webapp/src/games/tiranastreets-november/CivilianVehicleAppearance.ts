@@ -20,13 +20,31 @@ function buildPlates(template:T.Object3D,assetId:string,nose:'x'|'z'){
 function plateTexture(label:string){
  const canvas=document.createElement('canvas');canvas.width=256;canvas.height=64;
  const ctx=canvas.getContext('2d');if(!ctx)return undefined;
- ctx.fillStyle='#20242a';ctx.fillRect(0,0,256,64);
- ctx.fillStyle='#ededed';ctx.fillRect(2,2,252,60);
- ctx.fillStyle='#23548c';ctx.fillRect(3,3,19,58);ctx.fillRect(234,3,19,58);
- ctx.fillStyle='#ebeef2';ctx.font='bold 13px sans-serif';ctx.textAlign='center';
- ctx.fillText('AL',12,38);ctx.font='bold 8px sans-serif';ctx.fillText('TPG',243,37);
- ctx.fillStyle='#121418';ctx.font='bold 43px sans-serif';ctx.textBaseline='middle';
- ctx.fillText(label,128,34,207);
+ // A pressed edge and two plain cobalt bands, on the existing small atlas.
+ ctx.fillStyle='#20232a';ctx.fillRect(0,0,256,64);
+ ctx.fillStyle='#a4abb2';ctx.fillRect(2,2,252,60);
+ ctx.fillStyle='#f2f3ef';ctx.fillRect(3,3,250,58);
+ ctx.fillStyle='#123e91';ctx.fillRect(3,3,21,58);ctx.fillRect(232,3,21,58);
+ // Original miniature two-headed eagle. Mirror one head, wing and tail.
+ ctx.fillStyle='#fff';
+ for(const side of [-1,1]){
+  const x=(offset:number)=>13.5+side*offset;
+  ctx.beginPath();ctx.moveTo(x(0),18);
+  ctx.lineTo(x(1),14);ctx.lineTo(x(4),14);ctx.lineTo(x(5),16);
+  ctx.lineTo(x(2),16);ctx.lineTo(x(2),19);ctx.lineTo(x(8),15);
+  ctx.lineTo(x(8),19);ctx.lineTo(x(5),21);ctx.lineTo(x(8),20);
+  ctx.lineTo(x(7),24);ctx.lineTo(x(2),22);ctx.lineTo(x(1),25);
+  ctx.lineTo(x(4),28);ctx.lineTo(x(0),29);ctx.fill();
+ }
+ ctx.textAlign='center';ctx.font='bold 13px Arial, sans-serif';
+ ctx.fillText('AL',13.5,48,18);
+ // Fixed centres keep the AA 123 AA rhythm even on phones without Arial.
+ const glyphs=label.replace(/ /g,'');
+ ctx.fillStyle='#101113';ctx.font='bold 57px Arial, sans-serif';
+ for(let i=0;i<glyphs.length;i++){
+  const gap=i<2?-7:i>=5?7:0;
+  ctx.fillText(glyphs[i],128+(i-3)*26+gap,52,25);
+ }
  const texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace;
  texture.anisotropy=4;return texture;
 }

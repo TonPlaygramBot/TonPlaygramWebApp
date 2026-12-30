@@ -1,6 +1,7 @@
 import {armorCapacity} from '../shared/equipment.mjs';
 import {pointInUrbanBounds} from '../shared/urbanBounds.mjs';
-import {vehicleSize} from '../shared/trafficSimulation.mjs';
+import {invalidateVehicleSize,vehicleSize} from '../shared/trafficSimulation.mjs';
+import {validRoadVariant} from '../shared/vehicleCollection.mjs';
 import {groundHeight} from '../../tirana-east/terrainCore.mjs';
 import {createMissionDirector} from './missionDirectorCore.mjs';
 /** Versioned phase checkpoints inside the existing v1 profile/key. Old profiles
@@ -89,6 +90,7 @@ export function normalizeCheckpoint(raw, loadout, stops = 0) {
         ? {
             id: car.id.slice(0, 120),
             model: car.model.slice(0, 100),
+            roadVariant: validRoadVariant(car),
             x: car.x,
             z: car.z,
             heading: car.heading,
@@ -207,7 +209,9 @@ export function restoreCheckpoint(sim, checkpoint, apply) {
       car = { ...saved, speed: 0, vx: 0, vz: 0, steering: 0, driver: null };
       sim.state.cars.push(car);
     }
+    invalidateVehicleSize(car);
     Object.assign(car, saved, {
+      roadVariant: validRoadVariant(saved),
       speed: 0,
       vx: 0,
       vz: 0,

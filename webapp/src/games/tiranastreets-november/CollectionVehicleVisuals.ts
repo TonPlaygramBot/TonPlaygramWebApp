@@ -38,6 +38,7 @@ export class CollectionVehicleVisuals {
   private readonly ahead=new Map<string,CollectionVehicle>();
   private readonly occupied=new Set<string>();
   private readonly failedWarmups=new Set<string>();
+  private readonly retryAt=new Map<string,number>();
   private human?:T.Group;
   private dead=false;
   private frame=0;
@@ -62,7 +63,7 @@ export class CollectionVehicleVisuals {
   has(id:string){return this.actors.has(id);}
   getRoot(id:string){return this.actors.get(id)?.root;}
   get loadedCount(){return this.actors.size;}
-  retryFailed(){this.errors.clear();this.failedWarmups.clear();this.pump();}
+  retryFailed(){this.errors.clear();this.failedWarmups.clear();this.retryAt.clear();this.pump();}
 
   private needsDriver() {
     if(!this.careerStreaming)return this.sources.size>0&&this.desired.size>0;
@@ -70,14 +71,19 @@ export class CollectionVehicleVisuals {
     for(const id of this.occupied)if(this.sources.has(id))return true;
     return false;
   }
-  private pump() {
+  // Only a fresh, in-range selection can consume one timeout retry. Keep
+  // the fallback mesh visible until that request has actually succeeded.
+  private eligible(id:string,now:number) {
+    return !this.pending.has(id) && (!this.errors.has(id) || (this.retryAt.get(id)??Infinity)<=now);
+  }
+  private pump(now=-1) {
     if(this.dead)return;
-    if(this.pending.size<2&&!this.human&&!this.pending.has('driver')&&!this.errors.has('driver')&&this.needsDriver()){
+    if(this.pending.size<2&&!this.human&&this.eligible('driver',now)&&this.needsDriver()){
       void this.load('driver',COLLECTION_DRIVER_URL);
     }
     for(const asset of this.desired.values()){
       if(this.pending.size>=2)break;
-      if(!this.sources.has(asset.id)&&!this.pending.has(asset.id)&&!this.errors.has(asset.id))void this.load(asset.id,asset.url);
+      if(!this.sources.has(asset.id)&&this.eligible(asset.id,now))void this.load(asset.id,asset.url);
     }
     // Warm one extra model only after current demand has settled. Leave
     // the other slot free if the player changes vehicles or districts.
@@ -90,7 +96,9 @@ export class CollectionVehicleVisuals {
   }
   private async load(id:string,url:string,warming=false) {
     const abort=new AbortController();this.pending.set(id,abort);
-    const timer=setTimeout(()=>abort.abort(),60000);
+    // The shared byte queue starts the transfer deadline when a lane opens.
+    // Counting queued time here would abort healthy loads before they start.
+    this.retryAt.delete(id);
     let root:T.Group|undefined;
     try {
       const bytes=await loadCityAssetBytes(url,{signal:abort.signal});
@@ -103,6 +111,7 @@ export class CollectionVehicleVisuals {
         prepareVehicleMaterials(root,{collectionAssetId:id});
         this.sources.set(id,{root,used:this.frame});
       }
+      this.errors.delete(id);
       root=undefined;
       this.trim();
     } catch(error) {
@@ -111,10 +120,16 @@ export class CollectionVehicleVisuals {
       // retry a failed speculative transfer on every animation frame.
       if(!this.dead){
         if(warming)this.failedWarmups.add(id);
-        else this.errors.set(id,String(error));
+        else {
+          if(this.careerStreaming && !this.errors.has(id) && !this.failedWarmups.has(id) &&
+             (error as {cityAssetTimeout?:boolean})?.cityAssetTimeout===true){
+            this.retryAt.set(id,performance.now()+2000);
+          }
+          this.errors.set(id,String(error));
+        }
       }
     } finally {
-      clearTimeout(timer);this.pending.delete(id);
+      this.pending.delete(id);
       // Let in-flight decoding settle before terminating its worker on disposal.
       if(this.dead&&this.pending.size===0)this.draco.dispose();
       else this.pump();
@@ -125,7 +140,8 @@ export class CollectionVehicleVisuals {
     if(this.dead)return;
     this.frame++;
     const distance=(c:CollectionCar)=>Math.hypot(c.x-viewer.x,c.z-viewer.z);
-    const selected=this.selection.select(cars,viewer,playerCarId,performance.now());
+    const now=performance.now();
+    const selected=this.selection.select(cars,viewer,playerCarId,now);
     const keep=new Set(selected.map(c=>c.id));
     for(const id of this.actors.keys())if(!keep.has(id))this.remove(id);
     this.desired.clear();
@@ -192,7 +208,7 @@ export class CollectionVehicleVisuals {
       // still needing the ordinary seated NPC mesh inside the convoy car.
       if(actor.driver)actor.driver.visible=seated;
     }
-    this.trim();this.pump();
+    this.trim();this.pump(now);
     this.group.userData.loadedCars=this.actors.size;
     this.group.userData.errors=Object.fromEntries(this.errors);
   }
@@ -214,7 +230,7 @@ export class CollectionVehicleVisuals {
     for(const id of this.actors.keys())this.remove(id);
     disposeWeaponResources([...this.sources.values()].map(s=>s.root));this.sources.clear();
     if(this.human)disposeWeaponResources([this.human]);this.human=undefined;
-    this.desired.clear();this.ahead.clear();this.occupied.clear();this.failedWarmups.clear();
+    this.desired.clear();this.ahead.clear();this.occupied.clear();this.failedWarmups.clear();this.retryAt.clear();
     this.group.removeFromParent();for(const resolve of this.waiters.splice(0))resolve();
     if(!this.pending.size)this.draco.dispose();
   }

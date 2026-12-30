@@ -125,3 +125,63 @@ test('reject oversized, incomplete and excess decoded model bytes before caching
     assert.equal(cache.byteLength,0);
   }
 });
+
+function timedPlayer(t, options={}) {
+  t.mock.timers.enable({apis:['setTimeout']});
+  let now=0, requests=0;
+  const cache=createPlayerByteCache({...options,now:()=>now,fetcher:async()=>{
+    requests++;
+    const header=new DataView(new ArrayBuffer(32));
+    header.setUint32(0,0x46546c67,true);
+    header.setUint32(4,2,true);
+    header.setUint32(8,32,true);
+    return new Response(header.buffer);
+  }});
+  t.after(()=>cache.clear());
+  return {cache,requests:()=>requests,advance(ms){now+=ms;t.mock.timers.tick(ms);}};
+}
+
+test('Career accepts the prepared body after a long cold entry and restores the normal lifetime only once',async t=>{
+  const {cache,advance,requests}=timedPlayer(t);
+  assert.equal(await warmCareerPlayer({load:cache.load}),true);
+  advance(163041);
+  const body=await cache.load(CAREER_TURI.url);
+  assert.equal(requests(),1);
+  advance(119999);
+  assert.equal(await cache.load(CAREER_TURI.url),body);
+  advance(1);
+  assert.equal(cache.byteLength,0);
+  await cache.load(CAREER_TURI.url);
+  assert.equal(requests(),2);
+});
+
+test('an unused preparation expires, repeated warm-ups cannot slide its deadline and live reads still expire normally',async t=>{
+  const {cache,advance,requests}=timedPlayer(t);
+  const warm=()=>warmCareerPlayer({load:cache.load});
+  await warm();
+  advance(119999);
+  await warm();
+  advance(120000);
+  assert.equal(cache.size,1);
+  advance(1);
+  assert.equal(cache.byteLength,0);
+  await cache.load(CAREER_TURI.url);
+  advance(120000);
+  assert.equal(cache.size,0);
+  assert.equal(requests(),2);
+});
+
+test('a picker hit can be prepared for Career without pinning the entry or bypassing the byte budget',async t=>{
+  const {cache,advance,requests}=timedPlayer(t,{maxBytes:32,maxEntries:2});
+  const preview=await cache.load(CAREER_TURI.url);
+  advance(119000);
+  await warmCareerPlayer({load:cache.load});
+  advance(163041);
+  assert.equal(await cache.load(CAREER_TURI.url),preview);
+  assert.equal(requests(),1);
+  await cache.load('another.glb',{warming:true});
+  assert.equal(cache.size,1);
+  assert.equal(cache.byteLength,32);
+  await cache.load(CAREER_TURI.url);
+  assert.equal(requests(),3);
+});

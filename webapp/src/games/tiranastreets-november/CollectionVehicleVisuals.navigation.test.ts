@@ -33,6 +33,7 @@ beforeEach(()=>{
 afterEach(()=>{
   fleet.dispose();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 it('holds back distant GLBs at the Career start while keeping the complete visible fleet',async()=>{
@@ -185,4 +186,55 @@ it('aborts speculative work on exit without starting the next model',async()=>{
   expect(abort).toHaveBeenCalledOnce();
   expect(load).toHaveBeenCalledOnce();
   expect(fleet.errors.size).toBe(0);
+});
+
+const deadlineError=()=>Object.assign(new DOMException('transfer deadline','AbortError'),{cityAssetTimeout:true});
+
+it('does not start a second transfer deadline while a vehicle waits in the shared byte queue',async()=>{
+  vi.useFakeTimers();
+  let finish!:(bytes:ArrayBuffer)=>void;
+  load.mockImplementationOnce(()=>new Promise<ArrayBuffer>(resolve=>{finish=resolve;}));
+  fleet.update([car('benz',5)],origin,0);
+  await vi.advanceTimersByTimeAsync(65000);
+  expect(load.mock.calls[0][1]?.signal?.aborted).toBe(false);
+  finish(new ArrayBuffer(32));
+  await fleet.whenIdle();
+  expect(fleet.errors.size).toBe(0);
+});
+
+it('restores a timed-out vehicle on renewed demand and retains the fallback until success',async()=>{
+  vi.useFakeTimers();
+  const cars=[car('golf-gti',3)];
+  load.mockRejectedValueOnce(deadlineError());
+  fleet.update(cars,origin,0);
+  await fleet.whenIdle();
+  expect(fleet.owns(cars[0])).toBe(false);
+  await vi.advanceTimersByTimeAsync(1999);
+  fleet.update(cars,origin,0);
+  fleet.update([],origin,0);
+  await vi.advanceTimersByTimeAsync(5000);
+  fleet.update([],origin,0);
+  expect(load).toHaveBeenCalledOnce();
+  fleet.update(cars,origin,0);
+  expect(requested()).toEqual([url('golf-gti'),url('golf-gti')]);
+  expect(fleet.owns(cars[0])).toBe(false);
+  await fleet.whenIdle();
+  fleet.update(cars,origin,0);
+  expect(fleet.getRoot('golf-gti')?.visible).toBe(true);
+  expect(fleet.errors.size).toBe(0);
+});
+
+it('limits deadline retries to one and never replays generic aborts',async()=>{
+  vi.useFakeTimers();
+  const cars=[car('benz',8),car('golf-gti',9)];
+  load.mockRejectedValueOnce(deadlineError())
+    .mockRejectedValueOnce(new DOMException('cancelled','AbortError'))
+    .mockRejectedValueOnce(deadlineError());
+  for(let i=0;i<4;i++){
+    fleet.update(cars,origin,0);
+    await fleet.whenIdle();
+    await vi.advanceTimersByTimeAsync(5000);
+  }
+  expect(requested()).toEqual([url('benz'),url('golf-gti'),url('benz')]);
+  expect(fleet.errors.size).toBe(2);
 });

@@ -128,11 +128,23 @@ export function frontage(site, roads, entrances=[]) {
     frontageRoadIndexes.set(roads,{named,near:spatialIndex(named,r=>[Math.min(r.a[0],r.b[0]),Math.min(r.a[1],r.b[1]),Math.max(r.a[0],r.b[0]),Math.max(r.a[1],r.b[1])],120)});
   }
   const {named,near}=frontageRoadIndexes.get(roads);
-  const scores=edges.map(e=>{const x=e.x+e.nx*2,z=e.z+e.nz*2,local=near(x,z,120);let score=Infinity;
-    for(const r of local.length?local:named)score=Math.min(score,segmentDistance(x,z,r.a,r.b));
-    // Spatial candidates guarantee a global nearest result inside 120 m.
-    if(score>120&&local.length)for(const r of named)score=Math.min(score,segmentDistance(x,z,r.a,r.b));
-    return {e,score};});
+  const scores=edges.map(e=>{
+    const x=e.x+e.nx*2,z=e.z+e.nz*2;
+    // A sparse block can have no named street in the initial window.
+    // Only stop widening once the best distance fits inside the query.
+    let score=Infinity;
+    for(const radius of [120,480,Infinity]){
+      const candidates=radius===Infinity?named:near(x,z,radius);
+      for(const r of candidates){
+        const {a,b}=r;
+        if((a[0]<x-score && b[0]<x-score)||(a[0]>x+score && b[0]>x+score)||
+           (a[1]<z-score && b[1]<z-score)||(a[1]>z+score && b[1]>z+score))continue;
+        score=Math.min(score,segmentDistance(x,z,a,b));
+      }
+      if(score<=radius)break;
+    }
+    return {e,score};
+  });
   return scores.sort((a,b)=>a.score-b.score||b.e.length-a.e.length)[0]?.e;
 }
 export function segmentDistance(x,z,a,b) {

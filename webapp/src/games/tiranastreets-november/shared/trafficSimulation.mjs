@@ -13,7 +13,7 @@ import {bikeFor,BIKE_TYPES} from './bikeCatalog.mjs';
 import {cornerSpeed} from './drivingScale.mjs';
 import {updateTrafficPose} from './trafficPose.mjs';
 import { WORLD } from './world.mjs';
-import { VEHICLE_COLLECTION, roadVehicleFor } from './vehicleCollection.mjs';
+import { assignCareerRoadBody, VEHICLE_COLLECTION, roadVehicleFor } from './vehicleCollection.mjs';
 import { FORCE_VEHICLE_BOUNDS } from './albanianForces.mjs';
 import { CITY_POPULATION } from './cityPopulation.mjs';
 import { signalsNear, signalPhase, amberSecondsRemaining, onCarriageway } from './streetLayout.mjs';
@@ -98,6 +98,8 @@ export function citySpatialGrids(state){
   return grids;
 }
 const sizeCache=new WeakMap();
+// A checkpoint can restore a different body onto an already placed vehicle.
+export function invalidateVehicleSize(car){sizeCache.delete(car);}
 export function vehicleSize(car){
   let size=sizeCache.get(car);if(size)return size;size=measureVehicle(car);sizeCache.set(car,size);return size;
 }
@@ -226,6 +228,7 @@ export function populateTraffic(state,spawn,vehicleClear){
     if(bike){c.bikeType=bike.id;c.cruise=bike.speed;c.w=bike.width;c.d=bike.length;}
     if(['sedan','sedan-sports','taxi'].includes(model)&&i%10===1)c.collectionVehicle=VEHICLE_COLLECTION[Math.floor(i/10)%VEHICLE_COLLECTION.length].id;
     if(model==='police'){c.forceVehicle=i%2?'traffic_bike':'patrol_sedan';c.forceCharacter=i%2?'traffic_officer':'patrol_officer';}
+    assignCareerRoadBody(c,state.trafficSeed);
     const start=bus&&reserved[i];
     let pose=start&&lanePose(start.edge,start.origin);
     const length=Math.max(bus?18:4.5,vehicleSize(c).length);

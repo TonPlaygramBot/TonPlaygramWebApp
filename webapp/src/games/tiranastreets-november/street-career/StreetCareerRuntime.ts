@@ -257,6 +257,7 @@ export class StreetCareerRuntime {
   private raf = 0;
   private last = 0;
   private readonly foot = new FootPresentation();
+  private readonly trafficSeed?: number;
   private accumulator = 0;
   private uiAt = 0;
   private routeAt = -Infinity;
@@ -273,7 +274,10 @@ export class StreetCareerRuntime {
     careerAppearance = false,
     characterId?:string
   ) {
-    this.state=createState([{id:'local',name:'You'}],FREE_ROAM.id,royalePreview?'royale-local-3d':'solo');
+    const careerDetail = careerAppearance && !storyPreview && !royalePreview;
+    // One independent draw on entry, never during movement or mission changes.
+    if (careerDetail) this.trafficSeed = globalThis.crypto?.getRandomValues?.(new Uint32Array(1))[0] ?? (Date.now() >>> 0);
+    this.state=createState([{id:'local',name:'You'}],FREE_ROAM.id,royalePreview?'royale-local-3d':'solo',false,'normal',this.trafficSeed);
     this.radio = new VehicleRadio(royalePreview?undefined:storage);
     this.simulation = this.createSimulation();
     if(!storyPreview&&!royalePreview){
@@ -285,7 +289,6 @@ export class StreetCareerRuntime {
     this.settings = loadSettings(storage);
     this.audio.volume = this.settings.volume;
     this.audio.enabled = this.settings.volume > 0;
-    const careerDetail = careerAppearance && !storyPreview && !royalePreview;
     this.renderer = new StreetRenderer(root, {careerDetail});
     if (careerDetail && characterId) this.renderer.selectCareerCharacter(characterId);
     if (careerDetail) {
@@ -447,7 +450,8 @@ export class StreetCareerRuntime {
       id,
       'solo',
       this.profile.completed.length >= 3,
-      difficulty
+      difficulty,
+      this.trafficSeed
     );
     campaign.apply(
       this.state.players.local,
