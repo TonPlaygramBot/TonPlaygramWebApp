@@ -6,6 +6,8 @@ import topology from './topology'
 import {faceMesh,joinRim,rimSegments} from './faceMesh'
 import {installScannedFacialRig} from './facialRig'
 import {taperScalpAtlas} from './scalpAtlas'
+import {unwrapScalpCap} from './scalpCap'
+import {observedHairConfidence} from './hairlineEvidence'
 import {decodeNeckAtlas,neckProjection,neckSetbackFactor,neckSurfaceNormal,sampleNeck} from './neckWrap'
 import type {Shell} from './headVolume'
 export type Point={x:number,y:number,z:number}
@@ -72,11 +74,16 @@ export function makeSurface(input:HTMLCanvasElement,p:Point[],aligned?:T.Vector3
  const yaw=(rel[1].x-(rel[454].x+rel[234].x)*.5)/span
  if(Math.abs(yaw)>.13||Math.abs(slope.z)>.18*span||Math.abs(a)>.54||rel[1].y/height<.09||rel[1].y/height>.39)
    throw Error('Keep your head upright and look straight at the camera.')
- const scale=clamp(178/height,144/span,166/span), factorY=clamp(scale*height,164,194)/height
+ // A single metric scale preserves subject-specific width/height. The
+ // old independent height clamp compressed unusual but valid face ratios.
+ // Absolute head size cannot be recovered from uncalibrated photos.
+ const ratio=span/height
+ if(ratio<.57||ratio>1.16)throw Error('The face proportions could not be registered. Use a straight portrait without lens distortion.')
+ const scale=clamp(178/height,118/span,192/span), factorY=scale
  const edge=(rel[234].z+rel[454].z)*.5, sideSlope=(rel[454].z-rel[234].z)/span
  const pts=rel.map((u,i)=>{
   const base=topology.base[i], bx=base[0]*10,by=(base[1]-2.664)*10,bz=(base[2]+2.43)*10
-  return V(lerp(u.x*scale,bx,.11),lerp(-u.y*factorY,by,.13),lerp((edge-u.z+sideSlope*u.x)*scale,bz,.33))
+  return V(lerp(u.x*scale,bx,.05),lerp(-u.y*factorY,by,.06),lerp((edge-u.z+sideSlope*u.x)*scale,bz,.33))
  })
  const xs=raw.map(q=>q.x),ys=raw.map(q=>q.y)
  const left=Math.min(...xs),top=Math.min(...ys),ww=Math.max(...xs)-left,hh=Math.max(...ys)-top
@@ -174,7 +181,7 @@ function guideNape(pos:number[],C:number,R:number,depth:number){
   // Tuck the underside into the neck even on a tall or deep head.
   const target=76+(guide-occiput[0])*gain-.06*Math.min(0,y+70)**2
   const weight=fade(-96,-83,y)*(1-fade(18,36,y))
-  scales.push(lerp(1,clamp(target/Math.max(1,reach),.66,1),weight))
+  scales.push(lerp(1,clamp(target/Math.max(1,reach),.66,1.10),weight))
  }
  // Deform each section coherently, avoiding a flat cut behind the ears.
  // Lock the facial rim and blend out before the measured crown.
@@ -195,8 +202,8 @@ export function scalpGrid(s:Surface,style:Hair){
  const B=[[0,113,-17],[29,108,-18],[49,99,-19],[65,83,-21],[76,65,-24],[81,45,-26],[83,24,-29],[82,6,-34],[79,-11,-36],[76,-26,-37],[72,-40,-39],[68,-51,-40],[62,-62,-39],[54,-70,-37],[46,-79,-32],[36,-85,-30],[25,-90,-26],[13,-92,-24],[0,-93,-23]]
  // Extrapolate the unobserved profile from the fitted cheek span, facial
  // height and nose projection. Keep the back within a plausible head envelope.
- const breadth=clamp((points[454].x-points[234].x)/153,.92,1.08)
- const rise=clamp((points[10].y-points[152].y)/177,.92,1.09)
+ const breadth=clamp((points[454].x-points[234].x)/153,.77,1.25)
+ const rise=clamp((points[10].y-points[152].y)/177,.82,1.18)
  const projection=clamp((points[1].z-(points[234].z+points[454].z)/2)/99,.8,1.2)
  const depth=.45*breadth+.35*rise+.2*projection
  const rearWidth=rear?lerp(breadth,rear.breadth,.48):breadth
@@ -299,7 +306,12 @@ function skull(s:Surface,style:Hair,hair:string){
   along.fromBufferAttribute(normal,a).add(other.fromBufferAttribute(normal,b)).normalize()
   normal.setXYZ(a,along.x,along.y,along.z);normal.setXYZ(b,along.x,along.y,along.z)
  }
- for(let i=0;i<=C;i++)normal.setXYZ(R*(C+1)+i,0,0,-1)
+ // Weld the pole using the local fitted surface normal, not a fixed -Z
+ // direction which creates a dimple on differently shaped skulls.
+ along.set(0,0,0)
+ for(let i=0;i<C;i++)along.add(other.fromBufferAttribute(normal,R*(C+1)+i))
+ if(along.lengthSq()<1e-8)along.set(0,0,-1);else along.normalize()
+ for(let i=0;i<=C;i++)normal.setXYZ(R*(C+1)+i,along.x,along.y,along.z)
  // The scalp curves under the skull, while the separate neck socket
  // faces out. Match their normals only along the covered nape, never
  // along the facial rim or the underside of the chin.
@@ -386,6 +398,9 @@ function skull(s:Surface,style:Hair,hair:string){
     const ix=Math.min(rear.size-2,Math.floor(tx)),iy=Math.min(rear.size-2,Math.floor(ty))
     start=4*(ix+iy*rear.size);rx=tx-ix;ry=ty-iy
    }
+   const at=4*(i+w*j)
+   const sampledHair=shell&&crown&&z<-24&&f>-90?
+    observedHairConfidence([shell.paint[at],shell.paint[at+1],shell.paint[at+2]],pigment,skin)*fade(.40,.85,shell.paint[at+3]/255):0
    for(let t=0;t<3;t++){
     const edge=lerp(rim[k][t],rim[(k+1)%36][t],u%1)
     const shade=lerp(edge,skin[t]*.945,.72*fade(0,.23,v)+.28*fade(.23,.68,v))
@@ -401,7 +416,9 @@ function skull(s:Surface,style:Hair,hair:string){
      const at=4*(i+w*j)
      tone=lerp(tone,shell.paint[at+t],shell.paint[at+3]/255)
     }
-    if(join)tone=lerp(tone,collar[t]*.97+(atlas?0:rand*7),join)
+    // Keep high-confidence photographed hair at the real nape edge.
+    // The skin atlas should cover skin, not erase the hair from a photo.
+    if(join)tone=lerp(tone,collar[t]*.97+(atlas?0:rand*7),join*(1-sampledHair))
     if(seam&&edgeWeight)tone=lerp(tone,seam[3*i+t],edgeWeight)
     pixels.data[(j*w+i)*4+t]=tone
    }
@@ -409,6 +426,11 @@ function skull(s:Surface,style:Hair,hair:string){
   }
  }
  if(shell&&rear?.registration){
+  const chart=unwrapScalpCap(geometry,C,R,pixels.data,w,h)
+  if(chart){
+   c.height=h*2;const expanded=ctx.createImageData(w,h*2);expanded.data.set(chart);ctx.putImageData(expanded,0,0)
+   return surfaceMesh(geometry,texture(c),'Scalp')
+  }
   taperScalpAtlas(uv,C,R,pixels.data,w,h)
   geometry.getAttribute('uv').array.set(uv)
  }

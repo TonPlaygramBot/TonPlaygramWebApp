@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from 'react'
-import {ACESFilmicToneMapping, DoubleSide, MeshBasicMaterial, MeshStandardMaterial, Vector2, WebGLRenderer, type Group} from 'three'
+import {ACESFilmicToneMapping, DoubleSide, MeshBasicMaterial, MeshStandardMaterial, Vector2, WebGLRenderer, type Group,type Mesh} from 'three'
 import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js'
 import {releasePreviewResources} from './headModel'
 import {headScene} from './headViews'
@@ -9,6 +9,7 @@ import type {CaptureReview} from './captureReview'
 import {createFacialRig} from '../characterFace/facialRig'
 import {createVoiceManager} from '../characterFace/voiceManager'
 import VoicePreview,{type VoicePreviewApi} from './VoicePreview'
+import ExpressionEvidencePanel from './ExpressionEvidencePanel'
 
 const modes=['Photo','Shape','Mesh'] as const
 type Mode=typeof modes[number]
@@ -23,10 +24,11 @@ export default function HeadInspector({head,capture}:{head:Group,capture?:Captur
  const [voiceApi,setVoiceApi]=useState<VoicePreviewApi|null>(null)
  const [expression,setExpression]=useState<FacialExpression>('Neutral')
  const [intensity,setIntensity]=useState(.75)
+ const [measured,setMeasured]=useState<{target:string;strength:number;headId:string}|null>(null)
  const photos=useMemo(()=>readDirections(head),[head])
  const [angle,setAngle]=useState<InspectionView|null>('Front')
  const check=angle&&isDirection(angle)&&capture?.[angle]
- const api=useRef<{view:(v:InspectionView)=>void;show:(m:Mode)=>void;zoom:()=>void;express:(e:FacialExpression,strength:number)=>void}|null>(null)
+ const api=useRef<{view:(v:InspectionView)=>void;show:(m:Mode)=>void;zoom:()=>void;express:(e:FacialExpression,strength:number)=>void;measure:(target:string,strength:number)=>void}|null>(null)
  useEffect(()=>{
   const node=mount.current
   if(!node)return
@@ -38,6 +40,7 @@ export default function HeadInspector({head,capture}:{head:Group,capture?:Captur
   const face=facialPreview(stage.pivot)
   setExpression('Neutral')
   setIntensity(.75)
+  setMeasured(null)
   let half=stage.half
   setAngle('Front')
   let renderer:WebGLRenderer
@@ -74,6 +77,13 @@ export default function HeadInspector({head,capture}:{head:Group,capture?:Captur
   const speechRig=createFacialRig(stage.pivot),audio=new Audio()
   const voice=createVoiceManager(audio,speechRig)
   let speechFrame=0,voiceClosed=false,voiceGeneration=0
+  const measuredSurfaces=['Portrait','OralCavity'].map(name=>stage.pivot.getObjectByName(name) as Mesh|undefined).filter((m):m is Mesh=>!!m?.isMesh)
+  let measuredTarget:string|null=null
+  const clearMeasured=()=>{
+   if(!measuredTarget)return
+   for(const m of measuredSurfaces){const i=m.morphTargetDictionary?.[measuredTarget];if(i!==undefined&&m.morphTargetInfluences)m.morphTargetInfluences[i]=0}
+   measuredTarget=null
+  }
   const stopVoice=()=>{voiceGeneration++;if(speechFrame)cancelAnimationFrame(speechFrame);speechFrame=0;voice.stop();draw()}
   const tick=(now:number)=>{
    speechFrame=0
@@ -81,7 +91,7 @@ export default function HeadInspector({head,capture}:{head:Group,capture?:Captur
    speechRig.update(now/1000);draw();speechFrame=requestAnimationFrame(tick)
   }
   setVoiceApi({capabilities:speechRig.capabilities,async play(line,emotion,strength,rate,volume){
-   stopVoice();const generation=voiceGeneration
+   stopVoice();clearMeasured();setMeasured(null);const generation=voiceGeneration
    face?.set('Neutral',0);setExpression('Neutral')
    speechRig.emotion(emotion,strength)
    await voice.speak(line,rate,volume)
@@ -129,7 +139,14 @@ export default function HeadInspector({head,capture}:{head:Group,capture?:Captur
   canvas.addEventListener('webglcontextrestored',resize)
   api.current={
    zoom,
-   express:(e,strength)=>{if(e!=='Neutral')stopVoice();face?.set(e,strength);draw()},
+   express:(e,strength)=>{clearMeasured();if(e!=='Neutral')stopVoice();face?.set(e,strength);draw()},
+   measure:(target,strength)=>{
+    stopVoice();clearMeasured();face?.set('Neutral',0)
+    if(!Number.isFinite(strength)||strength<0||strength>1||!measuredSurfaces.length||
+      measuredSurfaces.some(m=>m.morphTargetDictionary?.[target]===undefined||!m.morphTargetInfluences))return
+    for(const m of measuredSurfaces){const i=m.morphTargetDictionary![target];m.morphTargetInfluences![i]=strength}
+    measuredTarget=target;draw()
+   },
    view:v=>{
     controls.removeEventListener('change',change)
     controls.reset()
@@ -147,7 +164,7 @@ export default function HeadInspector({head,capture}:{head:Group,capture?:Captur
   }
   return()=>{
    api.current=null
-   voiceClosed=true;voiceGeneration++;if(speechFrame)cancelAnimationFrame(speechFrame);voice.dispose();speechRig.dispose()
+   clearMeasured();voiceClosed=true;voiceGeneration++;if(speechFrame)cancelAnimationFrame(speechFrame);voice.dispose();speechRig.dispose()
    observer?.disconnect()
    window.removeEventListener('resize',resize)
    for(const type of events)canvas.removeEventListener(type,tap)
@@ -163,7 +180,7 @@ export default function HeadInspector({head,capture}:{head:Group,capture?:Captur
   }
  },[head])
  useEffect(()=>{api.current?.show(mode)},[head,mode])
- useEffect(()=>{api.current?.express(expression,intensity)},[head,expression,intensity])
+ useEffect(()=>{if(measured?.headId===head.uuid)api.current?.measure(measured.target,measured.strength);else api.current?.express(expression,intensity)},[head,expression,intensity,measured])
  return <>
   <div className="tpg-map-tools tpg-map-display" role="group" aria-label="Head map display">
    {modes.map(m=><button key={m} disabled={failed} aria-pressed={mode===m} onClick={()=>setMode(m)}>{m}</button>)}
@@ -195,13 +212,14 @@ export default function HeadInspector({head,capture}:{head:Group,capture?:Captur
   {!failed&&<div className="tpg-expression-preview" aria-label="Facial expression preview">
    <strong>Facial expression · estimated preview</strong>
    <div className="tpg-map-tools tpg-map-angles" role="group" aria-label="Facial expressions">
-    {expressionNames.map(e=><button type="button" key={e} aria-pressed={expression===e} onClick={()=>setExpression(e)}>{e}</button>)}
+    {expressionNames.map(e=><button type="button" key={e} aria-pressed={expression===e} onClick={()=>{setMeasured(null);setExpression(e)}}>{e}</button>)}
    </div>
    <label>Expression intensity <input type="range" aria-label="Expression intensity" min="0" max="1" step=".05"
     value={intensity} onChange={e=>setIntensity(Number(e.target.value))} disabled={expression==='Neutral'}/></label>
    <small>Expressions are estimated from the neutral scan. Supported named shapes persist in new GLBs; the default pose remains neutral.</small>
   </div>}
   {!failed&&<VoicePreview api={voiceApi}/>}
+  {!failed&&<ExpressionEvidencePanel head={head} onPreview={(target,strength)=>{setExpression('Neutral');setMeasured({target,strength,headId:head.uuid})}} onClear={()=>setMeasured(null)}/>}
   <small>{failed?'Head viewer unavailable. You can still try the body preview.':'Double-tap a detail for 3×. Tap twice again to fit. Drag to rotate or pinch to zoom. Hidden areas are estimated.'}</small>
  </>
 }

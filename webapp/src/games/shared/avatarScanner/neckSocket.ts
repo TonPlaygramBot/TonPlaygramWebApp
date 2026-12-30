@@ -12,14 +12,22 @@ export function openNeckSocket(head:Group){
  if(scalp.parent.scale.toArray().some(scale=>Math.abs(scale-.001)>1e-7))return
  const source=scalp.geometry,p=source.getAttribute('position'),n=source.getAttribute('normal'),uv=source.getAttribute('uv')
  const index=source.index
- if(!index||index.count!==6*C*R||p?.count!==stride*(R+1)||uv?.count!==p.count||n?.count!==p.count)return
+ const baseCount=stride*(R+1),charted=p?.count===baseCount+stride
+ if(!index||index.count!==6*C*R||(!charted&&p?.count!==baseCount)||uv?.count!==p.count||n?.count!==p.count)return
+ // The optional rear UV island duplicates precisely ring 38. Verify
+ // every duplicate position and the source topology before remeshing.
+ if(charted)for(let col=0;col<=C;col++){
+  const a=38*stride+col,b=baseCount+col
+  if(p.getX(a)!==p.getX(b)||p.getY(a)!==p.getY(b)||p.getZ(a)!==p.getZ(b)||uv.getY(a)<.5||uv.getY(b)>=.5)return
+ }
+ const mapped=(v:number,j:number)=>charted&&j>=38&&v>=38*stride&&v<39*stride?baseCount+v-38*stride:v
  const faces:number[]=[]
  for(let j=0;j<R;j++)for(let i=0;i<C;i++){
   const k=6*(j*C+i),a=j*stride+i,b=a+stride
   // Foreign or reordered GLBs keep the ordinary fitted collar.
-  if(index.getX(k)!==a||index.getX(k+1)!==a+1||index.getX(k+2)!==b||
-   index.getX(k+3)!==a+1||index.getX(k+4)!==b+1||index.getX(k+5)!==b)return
-  if(i<48||i>=96||j<2||j>=38)faces.push(a,a+1,b,a+1,b+1,b)
+  const expected=[a,a+1,b,a+1,b+1,b].map(v=>mapped(v,j))
+  if(expected.some((v,l)=>index.getX(k+l)!==v))return
+  if(i<48||i>=96||j<2||j>=38)faces.push(...expected)
  }
  const pos=Array.from(p.array),tex=Array.from(uv.array),normals=Array.from(n.array)
  const corners=[[72,2],[48,2],[48,20],[48,38],[72,38],[96,38],[96,20],[96,2],[72,2]]
@@ -43,7 +51,7 @@ export function openNeckSocket(head:Group){
    field.push(s+t<=1?(1-s-t)*field[j]+s*field[j+3]+t*field[b]:
     (s+t-1)*field[b+3]+(1-t)*field[j+3]+(1-s)*field[b])
   }
-  tex.push(x/C,1-y/R)
+  tex.push(x/C,charted ? .5+.5*(1-y/R):1-y/R)
  }
  // Join each strip by advancing the nearer parameter midpoint. The
  // rectangular boundary has 3 or 4 edges per section, the oval has 1.
