@@ -22,6 +22,7 @@ import {CoffeeCounterLayer} from './CoffeeCounterLayer';
 import {coffeeCounters,counterTrim,type Counter} from './coffeeCounters.mjs';
 import {shopOpen,weekMinute,shutterTravel,signPower} from './retailClock';
 import {ShopWindowLayer} from './ShopWindowLayer';
+import type {StreetGlassWeather} from '../tirana-neighbourhood/upperFacade';
 import {shopTrim,windowPlan, type WindowPlan} from './shopWindows.mjs';
 import {reviewedMyslymModels} from './reviewedMyslymFronts.mjs';
 import {ARTERIAL_FRONTAGES} from './arterialFrontageData.mjs';
@@ -109,7 +110,7 @@ export class StreetLifeLayer {
  private cloth?:ShopAwnings;
  private surface?:T.InstancedMesh;private surfaceMap?:T.Texture;private surfacePhoto?:T.Texture[];private surfaceRequested=false;
  private material:T.MeshStandardMaterial;private glassMaterial:T.MeshStandardMaterial;private signMaterial:T.MeshStandardMaterial;
- constructor(data:Data=STREET_LIFE,options:StreetDetailOptions&{paving?:PavingSource}={},private labelsOnly=false,tradesOnly=false,regionalMarkets?:ReadonlyMap<string,number>){
+ constructor(data:Data=STREET_LIFE,options:StreetDetailOptions&{paving?:PavingSource;streetGlassWeather?:StreetGlassWeather}={},private labelsOnly=false,tradesOnly=false,regionalMarkets?:ReadonlyMap<string,number>){
   this.group.name='Tirana:mapped-storefronts-stops-and-fuel';
   const blocked=options.track?ribbonExclusion(options.track):null;
   const models:Model[]=[],todiConnectors:Model[]=[];
@@ -286,7 +287,7 @@ export class StreetLifeLayer {
   }
   if(models.some(m=>m.cover)||arterial.some(m=>m.cover))this.cloth=new ShopAwnings(this.group);
   if (this.tradeSigns || regionalMarkets) {
-    this.windows=new ShopWindowLayer(regionalMarkets?48:96);
+    this.windows=new ShopWindowLayer(regionalMarkets?48:96,options.careerDetail?options.streetGlassWeather:undefined);
     this.lettering=new ShopLettering();
     this.group.add(this.windows.mesh,this.lettering.mesh);
   }

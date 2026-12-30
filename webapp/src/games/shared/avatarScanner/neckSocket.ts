@@ -25,7 +25,11 @@ export function openNeckSocket(head:Group){
  const corners=[[72,2],[48,2],[48,20],[48,38],[72,38],[96,38],[96,20],[96,2],[72,2]]
  function perimeter(i:number){
   const k=Math.floor(i/6),[x,y]=corners[k],[u,v]=corners[k+1]
-  return {x:lerp(x,u,i%6/6),y:lerp(y,v,i%6/6),dx:(u-x)/6,dy:(v-y)/6}
+  // The rectangle has integral steps. Keep them exact for the index
+  // buffer. Interpolating 20 → 2 at 5/6 gives 4.999… and truncating
+  // the resulting vertex index opens a slit behind the jaw.
+  const dx=(u-x)/6,dy=(v-y)/6
+  return {x:x+dx*(i%6),y:y+dy*(i%6),dx,dy}
  }
  // Sample the existing triangles, including the scan's actual jaw depth.
  // No texture reprojection or modification of the reusable head GLB.

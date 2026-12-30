@@ -1,5 +1,8 @@
 import {uploadRetailBatch} from './retailBatches';
 import * as T from 'three';
+import {bindStreetSky,streetSkyKey} from '../tirana-neighbourhood/streetSky';
+import type {StreetGlassWeather} from '../tirana-neighbourhood/upperFacade';
+import {storeBead,storeGlassUniforms,storeReflection} from './shopGlassFinish';
 import {shopFixtures} from './shopFixtures';
 import {shopDisplayParts} from './shopDisplayArt.mjs';
 import type { WindowPlan } from './shopWindows.mjs';
@@ -95,8 +98,9 @@ function acquire() {
 // One virtual shallow room spans all panes in a bay. Intersect the view ray
 // with the back, sides, ceiling and floor. Project the intersection back into
 // the frontal atlas art. This keeps the room behind the real frames on turns.
-function glassShader(shader:T.WebGLProgramParametersWithUniforms) {
+function glassShader(shader:T.WebGLProgramParametersWithUniforms,weather?:StreetGlassWeather) {
   const varying = `
+    ${weather?'varying vec2 vStoreSpan;':''}
     varying vec3 vRoomEye;
     varying vec2 vShopUV;
     varying vec4 vRoom;
@@ -110,11 +114,13 @@ function glassShader(shader:T.WebGLProgramParametersWithUniforms) {
     #include <project_vertex>
     mat3 basis = mat3(modelViewMatrix) * mat3(instanceMatrix);
     vRoomEye = -mvPosition.xyz * mat3(normalize(basis[0]),normalize(basis[1]),normalize(basis[2]));
+    ${weather?'vStoreSpan = opening.zw * room.zw;':''}
     vRoom = room;
     vDisplay = windowDisplay;
     vShopUV = opening.xy + uv * opening.zw;
   `);
   shader.fragmentShader = varying + shopFixtures + `
+    ${weather?storeGlassUniforms:''}
     uniform sampler2D shopGoods;
     uniform sampler2D shopRetail;
     uniform sampler2D shopWorkshop;
@@ -376,6 +382,7 @@ function glassShader(shader:T.WebGLProgramParametersWithUniforms) {
       float sky = smoothstep(-.42,.46,-eye.y);
       vec3 sheen = vec3(.52,.73,.89)*(.035+sky*.105+fresnel*.31+
         .045*(1.-smoothstep(.1,.15,band)));
+      ${weather?storeReflection:''}
       // Reflect a soft row of opposite balconies. Derive position from the
       // view ray so panes on the same frontage carry a continuous silhouette.
       vec2 street=-eye.xy/max(.33,eye.z)*vec2(5.8,4.8);
@@ -395,6 +402,7 @@ function glassShader(shader:T.WebGLProgramParametersWithUniforms) {
       float roomDim=mix(1.,.27,lit);
       diffuseColor.rgb *= roomDim*(.28*transmission*interior + sheen) +
         transmission*opaqueShutter*(.70-.28*roomDim*mix(.95,.22,lit));
+      ${weather?storeBead:''}
     `)
     .replace('#include <emissivemap_fragment>',`
       totalEmissiveRadiance = transmittedRoom*transmission*(vec3(.53)+totalEmissiveRadiance) + .20*sheen;
@@ -414,7 +422,7 @@ export class ShopWindowLayer {
   private atlas?:Atlas;
   private dead = false;
 
-  constructor(capacity=48) {
+  constructor(capacity=48,weather?:StreetGlassWeather) {
     const geometry = new T.PlaneGeometry();
     const attribute = () => new T.InstancedBufferAttribute(new Float32Array(capacity*4),4).setUsage(T.DynamicDrawUsage);
     geometry.setAttribute('opening',this.opening=attribute());
@@ -429,9 +437,13 @@ export class ShopWindowLayer {
       shader.uniforms.shopRetail=this.retail;
       shader.uniforms.shopWorkshop=this.workshop;
       shader.uniforms.shopService=this.service;
-      glassShader(shader);
+      glassShader(shader,weather);
+      if(weather) {
+        shader.uniforms.shopWeather=weather;
+        bindStreetSky(shader,weather);
+      }
     };
-    material.customProgramCacheKey=()=> 'tirana-shop-room-v12';
+    material.customProgramCacheKey=()=>weather?'tirana-shop-room-career-v1'+streetSkyKey(weather):'tirana-shop-room-v12';
     this.mesh=new T.InstancedMesh(geometry,material,capacity);
     this.mesh.name='Tirana · street window displays';
     this.mesh.frustumCulled=false;

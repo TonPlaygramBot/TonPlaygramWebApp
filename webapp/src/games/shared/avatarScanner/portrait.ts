@@ -4,6 +4,7 @@ import * as T from 'three'
 import {columns,rows,oval,type CrownFit,type NeckFit} from './outline'
 import topology from './topology'
 import {faceMesh,joinRim,rimSegments} from './faceMesh'
+import {taperScalpAtlas} from './scalpAtlas'
 import {decodeNeckAtlas,neckProjection,neckSetbackFactor,neckSurfaceNormal,sampleNeck} from './neckWrap'
 import type {Shell} from './headVolume'
 export type Point={x:number,y:number,z:number}
@@ -405,6 +406,10 @@ function skull(s:Surface,style:Hair,hair:string){
    }
    pixels.data[(j*w+i)*4+3]=255
   }
+ }
+ if(shell&&rear?.registration){
+  taperScalpAtlas(uv,C,R,pixels.data,w,h)
+  geometry.getAttribute('uv').array.set(uv)
  }
  ctx.putImageData(pixels,0,0)
  return surfaceMesh(geometry,texture(c),'Scalp')
