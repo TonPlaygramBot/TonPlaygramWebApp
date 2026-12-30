@@ -1,12 +1,18 @@
 import {alignedVisemes,type VisemeCue} from './visemes'
 export type DialogueLine={id:string;text:string;audio:string;duration:number;cues:VisemeCue[]}
 const ASSETS='/assets/character-voice/'
-const modelHash='d919777edf1c22d4cd34a34eae4f2e41fd5d3882c0d778d5c90b1832a079b912'
+const pinnedModels=Object.freeze({
+ edon:'d919777edf1c22d4cd34a34eae4f2e41fd5d3882c0d778d5c90b1832a079b912',
+ arta:'5f03253a2f248754595a259fd1bb366fb5c3259b8dd1e299142c2f253a861fb8',
+ arben:'1134f7a5f039efe10e2da8de0193f70ae438fc4efd1de1884ac244cd0e96fc9a',
+ dren:'2df4dc1811c64532891c7113ced9a2abf88f6c1882611000db8bed5681f7f8aa'
+})
+export type BundledVoiceProfile=keyof typeof pinnedModels
 // Strictly local, whitelisted prerecorded assets. No external inference,
 // user text upload, microphone/camera access, account changes, or autoplay.
-export function parseDialogueManifest(data:unknown):DialogueLine[]{
+export function parseDialogueManifest(data:unknown,profile:BundledVoiceProfile='edon'):DialogueLine[]{
  const d=data as {schemaVersion?:number;model?:string;sha256?:string;sampleRate?:number;lines?:unknown[]}
- if(d?.schemaVersion!==1||d.model!=='sq_AL-edon-medium'||d.sha256!==modelHash||
+ if(d?.schemaVersion!==1||!Object.hasOwn(pinnedModels,profile)||d.model!==('sq_AL-'+profile+'-medium')||d.sha256!==pinnedModels[profile]||
     d.sampleRate!==22050||!Array.isArray(d.lines)||d.lines.length>32)throw Error('Invalid local dialogue manifest.')
  const seen=new Set<string>()
  return d.lines.map(raw=>{
@@ -22,7 +28,7 @@ export function parseDialogueManifest(data:unknown):DialogueLine[]{
    const count=c.endSample-previous;previous=c.endSample
    return {phoneme:c.phoneme,num_samples:count}
   })
-  return {id:l.id,text:l.text,audio:ASSETS+l.audio,duration:l.durationSamples/22050,
+  return {id:l.id,text:l.text,audio:ASSETS+(profile==='edon'?'':profile+'/')+l.audio,duration:l.durationSamples/22050,
     cues:alignedVisemes(chunks,22050,l.durationSamples)}
  })
 }
@@ -46,7 +52,7 @@ export function createVoiceManager(audio:HTMLAudioElement,rig:VoiceRig){
  return {
   async speak(line:DialogueLine,rate=1,volume=1){
    stop();const token=generation
-   if(!/^\/assets\/character-voice\/line-\d\d\.wav$/.test(line.audio))throw Error('Only bundled dialogue is supported.')
+   if(!/^\/assets\/character-voice\/(?:line-\d\d|(?:arta|arben|dren)\/line-(?:0[7-9]|1[0-8]))\.wav$/.test(line.audio))throw Error('Only bundled dialogue is supported.')
    audio.preload='auto';audio.src=line.audio
    audio.playbackRate=Math.min(1.25,Math.max(.8,Number.isFinite(rate)?rate:1))
    audio.volume=Math.min(1,Math.max(0,Number.isFinite(volume)?volume:1))

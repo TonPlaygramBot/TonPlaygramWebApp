@@ -1,7 +1,7 @@
 export type SoundPoint = { x: number; y?: number; z: number };
 import type {AmbientWeather} from './soloCityAmbience.mjs';
 export type CivicDialoguePlayback={readonly duration:number;readonly currentTime:number;readonly paused:boolean;readonly ended:boolean;stop:()=>void};
-const civicDialogueUrl=(url:string)=>/^\/assets\/character-voice\/line-(?:0[7-9]|1[0-8]|39|4[0-6])\.wav$/.test(url);
+const civicDialogueUrl=(url:string)=>/^\/assets\/character-voice\/(?:line-(?:0[7-9]|1[0-8]|39|4[0-6])|(?:arta|arben|dren)\/line-(?:0[7-9]|1[0-8]))\.wav$/.test(url);
 import {LUDO_CAPTURE_MISSILE_LAUNCH_SOUND_URL,LUDO_CAPTURE_MISSILE_IMPACT_SOUND_URL} from '../../utils/ludoSfx.js';
 import {CITY_MIX_AUDIO_FILES, cityMixClip, worldCityCue, type MotorMix} from './cityMixAudio.mjs';
 import {gameAudioLayers, type GameAudioLayer} from './gameAudioLayers.mjs';

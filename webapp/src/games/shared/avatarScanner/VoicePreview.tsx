@@ -1,6 +1,7 @@
 import {useEffect,useMemo,useState} from 'react'
 import {emotions,speechCoverage,type Emotion,type ArticulationProfile} from '../characterFace/facialRig'
 import {loadLocalDialogue,type DialogueLine} from '../characterFace/voiceManager'
+import {APPROVED_ADDITIONAL_CIVIC_VOICES,loadCivicVoiceBank,type CivicVoiceProfile} from '../characterFace/civicVoiceBank'
 
 export type VoicePreviewApi={
  capabilities:{morphs:string[];visemeCount:number;hasSpeech:boolean;articulationProfile?:ArticulationProfile}
@@ -8,7 +9,9 @@ export type VoicePreviewApi={
  stop:()=>void
 }
 export default function VoicePreview({api,controlsFirst=false}:{api:VoicePreviewApi|null;controlsFirst?:boolean}){
- const [lines,setLines]=useState<DialogueLine[]>([]),[id,setId]=useState('line-01')
+ const [banks,setBanks]=useState<Partial<Record<CivicVoiceProfile,DialogueLine[]>>>({})
+ const [profile,setProfile]=useState<CivicVoiceProfile>('edon-generic-male'),[id,setId]=useState('line-01')
+ const lines=useMemo(()=>banks[profile]??[],[banks,profile])
  const [emotion,setEmotion]=useState<Emotion>('neutral'),[strength,setStrength]=useState(.65)
  const [rate,setRate]=useState(1),[volume,setVolume]=useState(.9)
  const [message,setMessage]=useState('')
@@ -21,7 +24,13 @@ export default function VoicePreview({api,controlsFirst=false}:{api:VoicePreview
  useEffect(()=>{
   if(!api)return
   const abort=new AbortController()
-  loadLocalDialogue(abort.signal).then(setLines).catch(e=>{if(!abort.signal.aborted)setMessage(e.message)})
+  loadLocalDialogue(abort.signal).then(base=>{if(!abort.signal.aborted)setBanks(prev=>({...prev,'edon-generic-male':base}))}).catch(e=>{if(!abort.signal.aborted)setMessage(e.message)})
+  if(APPROVED_ADDITIONAL_CIVIC_VOICES.length)void loadCivicVoiceBank(abort.signal).then(clips=>{
+   if(abort.signal.aborted)return
+   const extra:Partial<Record<CivicVoiceProfile,DialogueLine[]>>={}
+   for(const clip of clips){if(clip.voiceProfile==='edon-generic-male')continue;(extra[clip.voiceProfile]??=[]).push(clip)}
+   setBanks(prev=>({...prev,...extra}))
+  }).catch(()=>{/* keep existing voice and caption preview */})
   return ()=>abort.abort()
  },[api])
  const play=async()=>{
@@ -39,7 +48,11 @@ export default function VoicePreview({api,controlsFirst=false}:{api:VoicePreview
  </>
  return <section className="tpg-expression-preview tpg-voice-preview" aria-label="Albanian voice preview">
   <strong>Voice &amp; facial animation · local test</strong>
-  <p>Edon · Shqip (one neural voice). Six prerecorded phrases; no paid API.</p>
+  <p>Shqip · prerecorded neural voices, no paid API. Additional profiles appear only when approved and available.</p>
+  <label>Voice <select aria-label="Voice" value={profile} disabled={busy} onChange={e=>{
+   const next=e.target.value as CivicVoiceProfile
+   api?.stop();setProfile(next);setId(banks[next]?.[0]?.id??'');setMessage('')
+  }}>{Object.entries(banks).filter(([,bank])=>bank?.length).map(([key])=><option key={key} value={key}>{key==='edon-generic-male'?'Edon · male':key==='arta-generic'?'Arta · female':key==='arben-generic'?'Arben · male':'Dren · male'}</option>)}</select></label>
   <p>{api?.capabilities.hasSpeech?
     (api.capabilities.visemeCount?api.capabilities.visemeCount+' authored speech targets; supported controls only.':'Jaw and supported lip shapes approximate timed phonemes; no directly authored phoneme targets.'):
     'This head has no verified open-mouth speech target. Audio still plays; unsupported motion stays neutral.'}</p>

@@ -1,3 +1,4 @@
+import type {CivicVoiceProfile} from '../../../shared/characterFace/civicVoiceBank'
 import type {Emotion} from '../../../shared/characterFace/facialRig'
 
 // Fictional scene dialogue for the approved visual cast. First names are
@@ -8,11 +9,19 @@ export const CIVIC_NAMES:Readonly<Record<string,string>>=Object.freeze({
  'venue-guest-9':'Baca','venue-guest-10':'Ani','venue-guest-11':'Arbër','venue-guest-12':'Moku',
  'venue-guest-13':'Llani','venue-guest-14':'Andi','venue-guest-15':'Kristin','venue-guest-16':'Artenisa'
 })
-// Edon is a single generic male synthetic voice, not any character's voice.
-// Explicit casting choices only. Other actors retain subtitles until a
-// compatible licensed profile is available.
-const edonRoles=new Set(['turi','venue-guest-1','venue-guest-3','venue-guest-6','venue-guest-8','venue-guest-9','venue-guest-10','venue-guest-11','venue-guest-12','venue-guest-13','venue-guest-14','venue-guest-15'])
-export const civicEdonAllowed=(id:string)=>edonRoles.has(id)
+// Stable fictional casting profiles, never claimed as the real people's
+// voices. A missing female profile must never fall back to a male recording.
+const casting:Readonly<Record<string,CivicVoiceProfile>>=Object.freeze({
+ turi:'edon-generic-male',
+ 'venue-guest-1':'arben-generic','venue-guest-2':'arta-generic','venue-guest-3':'dren-generic',
+ 'venue-guest-4':'arta-generic','venue-guest-5':'arta-generic','venue-guest-6':'edon-generic-male',
+ 'venue-guest-7':'arta-generic','venue-guest-8':'arben-generic','venue-guest-9':'edon-generic-male',
+ 'venue-guest-10':'dren-generic','venue-guest-11':'arben-generic','venue-guest-12':'dren-generic',
+ 'venue-guest-13':'dren-generic','venue-guest-14':'edon-generic-male','venue-guest-15':'arben-generic',
+ 'venue-guest-16':'arta-generic'
+})
+export const civicVoiceProfileFor=(id:string):CivicVoiceProfile|undefined=>Object.hasOwn(casting,id)?casting[id]:undefined
+export const civicEdonAllowed=(id:string)=>!!civicVoiceProfileFor(id)&&civicVoiceProfileFor(id)!=='arta-generic'
 type Line={id?:string;text:string;emotion:Emotion;strength:number;level?:number}
 const line=(id:number,text:string,emotion:Emotion='neutral',strength=.4,level=.9):Line=>({id:'line-'+String(id).padStart(2,'0'),text,emotion,strength,level})
 const civic=[line(7,'Drejtësi dhe dinjitet për të gjithë!','shouting',.8,1),line(8,'Zëri i qytetarëve duhet dëgjuar!','shouting',.8,1),line(9,'Paqe dhe respekt!','shouting',.8,1),line(10,'Duam drejtësi!','shouting',.8,1)]

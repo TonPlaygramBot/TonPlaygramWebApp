@@ -1,8 +1,8 @@
 import * as T from 'three'
 import {createFacialRig} from '../../../shared/characterFace/facialRig'
-import {loadCivicVoiceBank,type CivicVoiceLine} from '../../../shared/characterFace/civicVoiceBank'
+import {loadCivicVoiceBank,civicVoiceKey,type CivicVoiceLine} from '../../../shared/characterFace/civicVoiceBank'
 import type {CivicDialoguePlayback,SoundPoint} from '../../SceneSound'
-import {CIVIC_NAMES,CivicConversationSelector,civicEdonAllowed,type CivicScenario,type CivicTurn} from './civicDialogueScenarios'
+import {CIVIC_NAMES,CivicConversationSelector,civicEdonAllowed,civicVoiceProfileFor,type CivicScenario,type CivicTurn} from './civicDialogueScenarios'
 
 export type CivicDialogueAudioPort={
  readonly civicDialogueReady:boolean
@@ -48,7 +48,7 @@ export class CivicDialogueRuntime{
   if(this.bank||this.load||this.loadFailed||this.disposed)return
   const controller=this.load=new AbortController()
   void this.loadBank(controller.signal).then(lines=>{
-   if(!controller.signal.aborted&&!this.disposed)this.bank=new Map(lines.map(l=>[l.id,l]))
+   if(!controller.signal.aborted&&!this.disposed)this.bank=new Map(lines.map(l=>[civicVoiceKey(l.voiceProfile,l.id),l]))
   }).catch(()=>{if(!controller.signal.aborted)this.loadFailed=true}).finally(()=>{if(this.load===controller)this.load=undefined})
  }
  private clearActive(){
@@ -69,10 +69,12 @@ export class CivicDialogueRuntime{
   const rig=createFacialRig(actor.root);rig.emotion(turn.emotion,turn.strength)
   const a:Active={turn,actor,listener,rig,start:this.now,until:this.now+seconds(turn.text),stop:new AbortController(),voiced:false}
   this.active=a;actor.root.userData.civicDialogueRole='speaker';listener.root.userData.civicDialogueRole='listener'
-  const clip=turn.clipId&&this.bank?.get(turn.clipId)
+  const profile=civicVoiceProfileFor(actor.id)
+  const clip=turn.clipId&&profile&&(this.bank?.get(civicVoiceKey(profile,turn.clipId))||
+    (civicEdonAllowed(actor.id)?this.bank?.get(civicVoiceKey('edon-generic-male',turn.clipId)):undefined))
   // A text-only fallback is explicit. Do not play a different line or
   // borrow a male synthetic voice for an unapproved role.
-  if(clip&&clip.text===turn.text&&civicEdonAllowed(actor.id)&&this.audio.civicDialogueReady){
+  if(clip&&clip.text===turn.text&&this.audio.civicDialogueReady){
    void this.audio.prepareCivicDialogue(clip.audio,clip.duration,clip.sha256,a.stop.signal).then(ready=>{
     if(!ready||this.active!==a||a.stop.signal.aborted||this.now-a.start>.9||!this.audio.civicDialogueReady)return
     const pos=actor.root.getWorldPosition(worldPosition)
