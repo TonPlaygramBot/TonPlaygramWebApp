@@ -1,3 +1,5 @@
+import { advanceDispersalBaton, stepObservedBatons } from './dispersalBaton.mjs';
+export { requestDispersalBaton, stepObservedBatons } from './dispersalBaton.mjs';
 import {beginIgnition, advanceGesture} from './festivalIgnition.mjs';
 // Color clash is opt-in. Its IDs are independent of street art, the shared
 // rally ball, and the save file. Positions are in the local street frame.
@@ -40,7 +42,7 @@ const club={wind:.26,active:.21,follow:.2,recovery:.3,cost:14,points:18,balance:
 export const careerKits = {...kits,staff:club,bat:club};
 /** @typedef {keyof typeof careerKits} Kit */
 /** @typedef {{x:number,y:number,z:number}} Spot */
-/** @typedef {{id:number,author:number,kind:Kit,age:number,attackOrigin?:{x:number,z:number},ignition?:number,skin?:number,releasing?:boolean,phase:'wind'|'active'|'follow'|'recover',charge:number,wind:number,active:number,follow:number,recovery:number,spent:boolean,resolved:boolean,targets:(number|string)[],time:number,hand:Spot|null,group?:boolean,round?:number,lead?:boolean,point?:Spot,combo?:number,pulses?:number,novaBeat?:number,volley?:{id:number,scored:boolean},variant?:'press'|'jab'|'feint'|'mist'}} Action */
+/** @typedef {{id:number,author:number,kind:Kit,age:number,batonTarget?:number,batonZone?:'head'|'body'|'leg',batonYaw?:number,attackOrigin?:{x:number,z:number},ignition?:number,skin?:number,releasing?:boolean,phase:'wind'|'active'|'follow'|'recover',charge:number,wind:number,active:number,follow:number,recovery:number,spent:boolean,resolved:boolean,targets:(number|string)[],time:number,hand:Spot|null,group?:boolean,round?:number,lead?:boolean,point?:Spot,combo?:number,pulses?:number,novaBeat?:number,volley?:{id:number,scored:boolean},variant?:'press'|'jab'|'feint'|'mist'}} Action */
 /** @typedef {ReturnType<typeof pose>} ArcadePose */
 /** @typedef {{x:number,z:number,facing:number,life:number,panelZ?:number}} PaintMark */
 /** @typedef {{id:number,author:number,age:number,kind:Kit,attackOrigin?:{x:number,z:number},material:string,result:string,dx:number,dz:number,nx?:number,nz?:number,target:number|null,time:number,points:number,novaBeat?:number,airburst?:boolean,head?:boolean,leg?:boolean,group?:boolean,pebble?:boolean,paint?:PaintMark,variant?:'press'|'jab'|'feint'|'mist',vehicle?:number,van?:boolean,drone?:boolean,obstacle?:number,panelReset?:boolean} & Spot} Effect */
@@ -57,6 +59,7 @@ export function pose(facing) {
     surge: /** @type {import('./surgeZone.mjs').Surge | undefined} */ (undefined),
     gripHit: /** @type {{head:boolean, legHit:import('./arcadePhysics.mjs').LegHit|null}|null} */ (null),
     withdraw:0, flareCue:0, flareAge:0, flareSources:/** @type {number[]} */ ([]), rejoin:0, groupLoad:0, volleyLoad:0,
+    batonContact: /** @type {{at:number,count:number,collapsed:boolean}|undefined} */ (undefined),
     contactSpan:0, contactSide:0, contactZone:'', softContact:false, panelHit:0, novaBrace:0, lastRound:0, yieldTime:0, yieldX:0, yieldZ:0,
     shieldShock:0, shieldLost:false, painted: false, turn: 0, panelTags: 0, panelRest: 0, guard: 0, panelDown: false, reach: 0, reaction: 0, dx: 0, dz: 0, stun: 0, fall: 0, immunity: 0,
     dash: 0, cooldown: 0, slow: 0, rest: 0, facing, pitch: 0, health: 100, armor: 0, stamina: 100, balance: 100, morale: 80,
@@ -706,6 +709,7 @@ export function advanceEscortShots(s,dt) {
 function animate(s, actor, p, dt) {
   const a = p.action;
   if (!a) return;
+  if (a.batonTarget!=null) return advanceDispersalBaton(s,actor,dt,report,interrupt);
   const kit = careerKits[a.kind];
   const hold = a.author === -1 && a.kind === 'ink' && s.duel.held && !a.spent;
   if (hold) a.charge = Math.min(1, a.charge + dt / .85);
@@ -889,7 +893,7 @@ export function finishArcade(s,dt) {
     d.engaged = true;
     signalLine(s,d.actors[u.crowd.metrics.pushedId]);
   }
-  if (!d.engaged && !p.selected && d.partner < 0 && !p.action && !p.dash) return;
+  if (!d.engaged && !p.selected && d.partner < 0 && !p.action && !p.dash) return stepObservedBatons(s,dt,true);
   ageEffects(d,dt);
   ageZones(s,dt);
   const observer = u && (u.camera.kind === 'spectator' || u.camera.kind === 'overview');

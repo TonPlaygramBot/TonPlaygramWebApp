@@ -7,6 +7,7 @@ import {createArcadePose} from '../webapp/src/games/tiranastreets-november/revol
 import {createOfficerBaton} from '../webapp/src/games/tiranastreets-november/revolucion/officerBaton.mjs';
 import {arcadeGrip} from '../webapp/src/games/tiranastreets-november/revolucion/arcadeGrip.mjs';
 import {streetPose,sampleStreetPose} from '../webapp/src/games/tiranastreets-november/revolucion/ensemblePose.mjs';
+import {dispersalTips} from '../webapp/src/games/tiranastreets-november/revolucion/dispersalBaton.mjs';
 import {kits} from '../webapp/src/games/tiranastreets-november/revolucion/arcade.mjs';
 import {startContact, resistRepeat} from '../webapp/src/games/tiranastreets-november/revolucion/contact.mjs';
 
@@ -36,6 +37,12 @@ for (const unit of ['fnsh','shqiponja']) test(unit+' blends NPC gestures in its 
     rig.arcade({action},calm);
     return read('wristR');
   };
+  for (const [batonZone,tip] of Object.entries(dispersalTips)) {
+    const action={kind:'pad',variant:'jab',wind:.16,active:.14,follow:.15,recovery:.35,age:.23,batonZone};
+    rig.arcade({action,panelDown:!!panel},false);
+    const cap=actor.worldToLocal(baton.localToWorld(new T.Vector3(0,.506,0)));
+    assert.ok(baton.visible && cap.distanceTo(tip)<.025,batonZone+' cap follows simulated contact '+cap.toArray());
+  }
   const press = tag('press'), jab = tag('jab'), mist = tag('mist');
   assert.ok(press.distanceTo(jab)>.08);
   assert.ok(mist.distanceTo(jab)>.09);

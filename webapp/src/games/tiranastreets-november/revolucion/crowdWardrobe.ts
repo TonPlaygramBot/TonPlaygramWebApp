@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { streetJacket } from './streetJacket';
+import { hoodedScale } from './distantHeadgear.mjs';
 import { createCostumeFinish } from './costumeFinish.mjs';
 import { marchColour } from './marchPalette.mjs';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -92,7 +93,7 @@ function protectiveWear(source:Headgear, finish:ReturnType<typeof createCostumeF
   // Seat the shell over the raised hood, just clear of the lens trim.
   const helmet=fit(source.helmet,.262,.001,1.28,1.16,1.34);
   const applyFinish=finish.bind([mask,goggles,helmet]);
-  return {rig, equip(hooded:boolean) {
+  return {rig, equip(hooded:boolean,hat:boolean) {
     applyFinish(hooded);
     // The inner wrap is thicker across the nose and cheeks. Move both
     // filters forward with it when a pooled rig changes rows.
@@ -101,7 +102,7 @@ function protectiveWear(source:Headgear, finish:ReturnType<typeof createCostumeF
     goggles.scale.set(hooded?1.21:1.12,hooded?1.39:1.1,hooded?1.17:1.13);
     goggles.position.z=hooded?.009:.004;
     rig.visible=mask.visible=goggles.visible=true;
-    helmet.visible=hooded;
+    helmet.visible=hat;
     rinse(0);
   },rinse};
   function rinse(elapsed:number) {
@@ -453,6 +454,20 @@ export function crowdWardrobe(source:T.Group|undefined, owned:T.Object3D[]) {
   let shared:Headgear | undefined;
   const borrowed=new Set<T.Group>();
   const hood=raisedHood(), collar=sweatshirtCollar();
+  // Four dark fabric finishes give the ten Pyramid marchers stable
+  // combinations as the camera lends their skeletons to other people.
+  // The panels, skin weights and seams stay shared. No extra draw per rig.
+  const tones=[0xf7f8fa,0xb4c0d3,0xe9d9d2,0xacbdb8];
+  const cloth:T.MeshLambertMaterial[]=[];
+  function fabric(index:number) {
+    if (!cloth[index]) {
+      const material=hood.material.clone();
+      material.color.setHex(tones[index]);
+      cloth[index]=material;
+      owned.push(new T.Mesh(hood.geometry,material));
+    }
+    return cloth[index];
+  }
   let jacketPattern:T.BufferGeometry|undefined;
   let rainPattern:T.BufferGeometry|undefined;
   const slickers=new Map<number,T.MeshPhongMaterial>();
@@ -495,13 +510,13 @@ export function crowdWardrobe(source:T.Group|undefined, owned:T.Object3D[]) {
       raincoat.material=material;
       body.add(raincoat);
     }
-    function protect(hooded:boolean) {
+    function protect(hooded:boolean,hat=hooded) {
       if (!shared) return;
       if (!gear) {
         gear=protectiveWear(shared,costumeFinish);
         borrowed.add(gear.rig);
       }
-      gear.equip(hooded);
+      gear.equip(hooded,hat);
       bones.get('head')!.add(gear.rig);
     }
     function storyClothes() {
@@ -514,7 +529,9 @@ export function crowdWardrobe(source:T.Group|undefined, owned:T.Object3D[]) {
     let wrist:T.Mesh|undefined;
     let lightBand:T.Mesh|undefined;
     let hoodTop:T.Mesh|undefined, neck:T.Mesh|undefined;
+    const naturalScale=frame.scale.clone();
     function clear(story=false) {
+      frame.scale.copy(naturalScale);
       frame.visible=true;
       raincoat?.removeFromParent();
       if (body && original) body.geometry=original;
@@ -532,7 +549,7 @@ export function crowdWardrobe(source:T.Group|undefined, owned:T.Object3D[]) {
       }
       if(story) storyClothes();
     }
-    function assign(id:number, isHelper:boolean, frontRow?:number|null, part?:string) {
+    function assign(id:number, isHelper:boolean, frontRow?:number|null, part?:string, pyramidHood=false) {
       clear();
       if (isHelper && source) {
         helper=pool.pop();
@@ -586,10 +603,20 @@ export function crowdWardrobe(source:T.Group|undefined, owned:T.Object3D[]) {
           bones.get('righthand')?.add(lightBand);
         }
         hoodTop ??= hood.clone();
+        if (pyramidHood) {
+          const index=frontRow%tones.length;
+          hoodTop.material=neck.material=fabric(index);
+          if (jacket) jacket.material=fabric((index+Math.floor(frontRow/tones.length))%tones.length);
+          hoodedScale(frame.scale,id,frontRow);
+        } else {
+          hoodTop.material=hood.material;
+          neck.material=collar.material;
+          if (jacket) jacket.material=hood.material;
+        }
         head.add(hoodTop);
       }
       if(!featured && storyTone!=null) coat(marchColour(id));
-      protect(featured);
+      protect(featured,featured && !pyramidHood);
     }
     return {assign,clear,cover:(show:boolean)=>{if(gear)gear.rig.visible=show;},rinse:(elapsed:number)=>gear?.rinse(elapsed),get volunteer(){return helper;}};
   }

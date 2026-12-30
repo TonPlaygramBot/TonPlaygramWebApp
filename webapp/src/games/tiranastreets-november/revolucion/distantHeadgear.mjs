@@ -1,6 +1,13 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
+// A person's proportions must survive both a borrowed rig and a switch to
+// the shared distant mesh. Do not resize the underlying skeleton or player.
+export function hoodedScale(out,id,row) {
+  const width=.95+.023*((row*3)%7);
+  return out.set(width,.96+.015*(id%7),width);
+}
+
 // A second strip in the distant palette selects the parts of the headgear.
 // Alpha-tested, constant UVs keep the existing opaque draws and pose atlas.
 // The skinned actors' materials and the player's models are never edited.
@@ -16,10 +23,12 @@ export function distantOutfit(source, role='marcher') {
   } else pixels.fill(255,32);
   // The close-up hood tucks the hair away. Hide the same palette slot
   // here so a coarse hair triangle cannot stick through the peak.
-  if (role==='front') pixels[32+3*4+3]=0;
-  const palette=role==='front' ? [0x18191e,0x252731,0x7c9ecb,0xd0afaa,0x3b3b44,0x202127,0x26282c,0x222329] : paint;
+  const dark=role==='front' || role==='hood';
+  if (dark) pixels[32+3*4+3]=0;
+  const palette=dark ? [0x18191e,0x252731,0x7c9ecb,0xd0afaa,0x3b3b44,0x202127,0x26282c,0x222329] : paint;
   palette.forEach((rgb,i)=>{
-    const show=role==='front' || role==='marcher' && i<hat;
+    // Reuse the dome as the rounded top of the hood, omitting the brim.
+    const show=dark ? role==='front' || i!==hat+1 : role==='marcher' && i<hat;
     pixels.set([rgb>>16,rgb>>8 & 255,rgb & 255,show ? 255 : 0],4*i);
   });
   outfit.map=new T.DataTexture(pixels,8,2);

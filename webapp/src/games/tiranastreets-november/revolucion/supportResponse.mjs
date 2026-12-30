@@ -9,7 +9,7 @@ export function supportWithdrawing(s) {
 export function supportAdvancing(s) {
   if (!s.session?.config?.career || supportWithdrawing(s)) return false;
   const {line,run,agents}=s.session.crowd;
-  if (line?.advance<0) return true;
+  if (line?.advance<0 || s.session.pyramidOpening?.phase==='disperse') return true;
   if (run) for (const id of run.members) {
     const a=agents[id];
     if (a?.side<0 && a.rush?.role==='run') return true;

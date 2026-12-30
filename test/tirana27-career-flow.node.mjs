@@ -83,3 +83,64 @@ test('a group arriving at the next gathering joins it once and cannot walk throu
   for(let i=0;i<60;i++) party.step(sim,1/15,undefined,[dest]);
   assert.equal(ally.morale,41.5);
 });
+
+test('Pyramid departure uses only reached exits, splits live identities onto active streets and respects both profiles',()=>{
+  for (const [count,limit] of [[30,6],[60,12]]) {
+    const m=new CareerMarch(events.find(e=>e.district===1),count,true);
+    const flow=m.createFlow(), u=m.state.session, c=u.crowd;
+    flow.events=events;
+    c.line.advance=-1;
+    c.line.regroup=1;
+    flow.depart(m);
+    assert.equal(flow.walkers.length,0);
+    u.pyramidOpening.phase='disperse';
+    flow.depart(m);
+    assert.equal(flow.walkers.length,0);
+    const candidates=c.agents.filter(a=>a.side>0 && !a.helper && !a.pole && !a.hidden);
+    candidates.forEach((a,i)=>{
+      a.x=((i+9)%12-5.5)*1.05;
+      a.z=2;
+    });
+    candidates[0].duel.fall=1;
+    candidates[1].duel.stun=.2;
+    candidates[2].z=1.6;
+    flow.depart(m);
+    assert.equal(flow.walkers.length,limit);
+    assert.equal(new Set(flow.walkers.map(w=>w.dest)).size,6);
+    assert.equal(new Set(flow.walkers.map(w=>w.pose.id)).size,limit);
+    assert.ok(candidates.slice(0,3).every(a=>!a.inTransit));
+    for (const w of flow.walkers) {
+      const actor=c.agents[w.pose.id];
+      assert.ok(!w.police && w.dest!==1 && actor.hidden && actor.inTransit && !actor.visible);
+      const path=routePreview(1,actor,w.dest,false).points.slice(1);
+      // The approach to Toptani uses the pavement around the barricade.
+      if (w.dest===4) assert.deepEqual(w.points.slice(0,-4),path.slice(0,-2));
+      else assert.deepEqual(w.points.slice(0,-1),path);
+      assert.equal(w.pose.pyramidHood,actor.pyramidHood);
+    }
+    flow.depart(m);
+    u.pyramidOpening.phase='districts';
+    flow.depart(m);
+    assert.equal(flow.walkers.length,limit);
+    if (count===60) {
+      const walkers=flow.walkers.slice(), toptani=from(4);
+      const sim={player:toWorld(1,{x:0,z:-8})};
+      for (let i=0;i<7600 && flow.walkers.length;i++) flow.step(sim,1/15,undefined,[toptani]);
+      assert.deepEqual(walkers.filter(w=>!w.arrived).map(w=>w.dest),[]);
+    }
+  }
+});
+
+test('Pyramid runners wait at the exit when there is no other live district',()=>{
+  const m=new CareerMarch(events.find(e=>e.district===1),60,true);
+  const flow=m.createFlow(), u=m.state.session;
+  u.pyramidOpening.phase='disperse';
+  for (const a of u.crowd.agents) if (a.side>0) a.z=2;
+  flow.events=events.map(e=>({...e,phase:e.district===1?'riot':'recovery'}));
+  flow.depart(m);
+  assert.equal(flow.walkers.length,0);
+  flow.events.find(e=>e.district===2).phase='riot';
+  flow.depart(m);
+  flow.depart(m);
+  assert.deepEqual(flow.walkers.map(w=>w.dest),[2,2]);
+});

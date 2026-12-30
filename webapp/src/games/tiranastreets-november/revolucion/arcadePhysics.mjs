@@ -144,6 +144,20 @@ function trace(s, from, to, r, authorId, camera = false, stone = false) {
       nz=hit.nz;
     }
   }
+  // Parked reinforcement vans share the street collision footprint with
+  // CareerMarch.contact. They cannot replace either service vehicle.
+  const reserves=s.session?.field?.reserveVans;
+  if (reserves && Math.min(z,z+dz)-r< -38) for (const bay of reserves) {
+    const ox=x-bay.x, oz=z-bay.z, w=bay.halfWidth, d=bay.halfDepth;
+    const hit=box(ox,y,oz,dx,dy,dz,-w,w,0,2.62,-d,d,r);
+    if (hit<t) {
+      t=hit;
+      material='metal';
+      const flank=Math.abs(ox+t*dx)>=w+r-epsilon;
+      nx=flank ? Math.sign(dx) : 0;
+      nz=flank ? 0 : Math.sign(dz);
+    }
+  }
   const media = s.session?.field?.press.van;
   if (media && Math.max(x, x + dx) + r >= media.x - media.halfWidth) {
     const {x:bx,z:bz,halfWidth:w,halfDepth:d}=media;

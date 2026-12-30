@@ -7,7 +7,7 @@ import {incomingRound,roundClock} from './city/rubberRoundPresentation.mjs';
 import {CareerDistricts,type MarchStatus} from './city/CareerDistricts';
 import {ECONOMY_PROPERTIES} from './cityEconomyCatalog.mjs';
 import {CityMarkers} from './city/CityMarkers';
-import {openCityEvents, applyCityTraffic, updateHosts, meters} from './city/events.mjs';
+import {openCityEvents, enterPyramid, applyCityTraffic, updateHosts, meters} from './city/events.mjs';
 import {actInCity, finishRallyDelivery, hosts, resolveEvent} from './city/careerCity.mjs';
 import {CITY_VENUES, nearbyVenue, visitingVenue} from './city/venues.mjs';
 import {applyRoyaleStarter,RoyaleGrenades} from '../battle-royale/royaleStarter.mjs';
@@ -346,6 +346,7 @@ export class StreetCareerRuntime {
       this.simulation.economy.restore(this.profile.economy);
       restorePickupState(this.simulation,this.profile.worldPickups);
       restoreCheckpoint(this.simulation,this.profile.explore,campaign.apply);
+      if (careerDetail) enterPyramid(this.simulation,this.profile,Date.now(),groundHeight);
       this.refreshCareerWeapons();
       this.trackDispatch();
       this.renderer.simulation=this.simulation;

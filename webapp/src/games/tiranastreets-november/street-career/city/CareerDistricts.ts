@@ -69,7 +69,7 @@ export class CareerDistricts {
   private visit(site:Site, March:typeof CareerMarch) {
     let march=this.visits.get(site.district);
     if (!march) {
-      march=new March(site,this.renderer.quality==='battery'?30:60);
+      march=new March(site,this.renderer.quality==='battery'?30:60,site.district===1 && site.phase==='riot');
       if (march.state.session?.field) march.state.session.field.patrolHits=this.patrolHits;
       if (this.renderer.simulation) march.fitStreet(this.renderer.simulation.world);
       this.visits.set(site.district,march);

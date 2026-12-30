@@ -9,7 +9,11 @@ import { frontRowPalette } from './marchPalette.mjs';
 import { createGearModels } from './gearModels';
 import { loadCrowd } from './cast';
 import { loadPolice } from './police';
-import { createDynamicCast } from './dynamicCast';
+import { careerCastCapacity, createDynamicCast } from './dynamicCast';
+import { sampleStreetPose, streetPose } from './ensemblePose.mjs';
+import { seats as quadSeats } from './quadSeats.mjs';
+import { pose } from './arcade.mjs';
+import { setupPyramidOpening } from '../street-career/city/pyramidOpening.mjs';
 import { preset, startSession } from './session.mjs';
 
 afterEach(()=>{vi.unstubAllGlobals();vi.restoreAllMocks();});
@@ -300,6 +304,110 @@ describe('Marcher wardrobe and aid poses',()=>{
     dark.dispose();
   });
 
+  it('keeps the ten Pyramid hoods distinct through the eight-rig handoff and restores ordinary hats',async()=>{
+    mockLocalModels();
+    const crowd=await loadCrowd(new AbortController().signal), police=await loadPolice();
+    const gear=createGearModels(true);
+    crowd.shareHeadgear(gear);
+    const people=Array.from({length:8},(_,i)=>crowd.createPerson('marcher',i+5,true));
+    const scene=new T.Group(), camera=new T.PerspectiveCamera();
+    const officers=[police.officer(0)];
+    scene.add(...people.map(p=>p.group),officers[0].group);
+    const cast=createDynamicCast(scene,people,officers);
+    const session=startSession({...preset('free'),count:100,career:true,district:1,pyramidStart:true});
+    setupPyramidOpening({session,tour:{district:1},trucks:[]});
+    const march={session,elapsed:.35,player:{x:0,z:0,vx:0,vz:0}};
+    const actors=session.crowd.agents;
+    const line=actors.filter(a=>a.pyramidHood);
+    const wardrobe=new Map<number,string>(), fabrics=new Set<T.Material>();
+    const scales=new Map<number,T.Vector3>();
+    const baked=people.find(p=>p.seed%6===3)!.group.children[0].scale.clone();
+    const released=vi.fn();
+    const draw=(height=1.6)=>{
+      camera.position.set(0,height,2);
+      cast.draw(march,camera,1/60,0,false);
+    };
+    const atlas=()=>scene.children.filter((m):m is T.InstancedMesh<T.BufferGeometry,T.MeshPhongMaterial>=>
+      m instanceof T.InstancedMesh && m.visible && !!m.morphTexture);
+    const sample=()=>{
+      for(const {group} of people) {
+        if(!group.visible)continue;
+        const id=group.position.x+4.5;
+        const hood=group.getObjectByName('Marcher · raised hood') as T.Mesh<T.BufferGeometry,T.MeshLambertMaterial>;
+        const coat=group.getObjectByName('Marcher · black zip jacket') as T.SkinnedMesh<T.BufferGeometry,T.MeshLambertMaterial>;
+        expect(group.getObjectByName(gear.goggles.name)?.visible).toBe(true);
+        expect(group.getObjectByName(gear.helmet.name)?.visible).toBe(false);
+        fabrics.add(hood.material);fabrics.add(coat.material);
+        const key=hood.material.color.getHexString()+coat.material.color.getHexString();
+        if(wardrobe.has(id))expect(key).toBe(wardrobe.get(id));
+        wardrobe.set(id,key);
+        scales.set(id,group.children[0].scale.clone());
+      }
+    };
+    try{
+      expect(careerCastCapacity).toBe(100+4*quadSeats.length);
+      expect(actors).toHaveLength(careerCastCapacity);
+      expect(line).toHaveLength(10);
+      for(const a of actors)Object.assign(a,{visible:line.includes(a),
+        x:(a.frontRow??0)-4.5,z:-4});
+      draw();sample();
+      expect(wardrobe.size).toBe(8);
+      expect(atlas().map(m=>m.count)).toEqual([2]);
+      draw(23);
+      const far=atlas();
+      expect(far.map(m=>m.count)).toEqual([10]);
+      const matrix=new T.Matrix4();
+      for(let i=0;i<far[0].count;i++){
+        far[0].getMatrixAt(i,matrix);
+        const expected=scales.get(matrix.elements[12]+4.5);
+        if(expected){
+          const actual=new T.Vector3().setFromMatrixScale(matrix).multiply(baked);
+          expect(actual.distanceTo(expected)).toBeLessThan(1e-5);
+        }
+      }
+      const pixels=(far[0].material.map as T.DataTexture).image.data!;
+      expect([2,5,6,7].map(i=>pixels[i*4+3])).toEqual([255,255,0,255]); // lens, dome, brim, neck
+      for(const a of line)Object.assign(a,{visible:!wardrobe.has(a.frontRow!)});
+      draw();sample();
+      expect(new Set(wardrobe.values()).size).toBe(10);
+      expect(fabrics.size).toBe(4);
+      for(const material of fabrics)material.addEventListener('dispose',released);
+      for(const a of line)Object.assign(a,{visible:true});
+      draw();sample();
+      for(const a of line)Object.assign(a,{pyramidHood:false});
+      draw();
+      for(const {group} of people)expect(group.getObjectByName(gear.helmet.name)?.visible).toBe(true);
+      draw(23);
+      expect((atlas()[0].material.map as T.DataTexture).image.data![6*4+3]).toBe(255);
+    }finally{
+      cast.dispose();
+      police.dispose();
+      crowd.dispose();
+      releaseModels(Object.values(gear));
+    }
+    expect(released).toHaveBeenCalledTimes(4);
+  },20_000);
+
+  it('turns a running Pyramid marcher’s head without changing stride or competing with contact',()=>{
+    const session=startSession({...preset('free'),count:60,career:true,district:1});
+    const agents=session.crowd.agents;
+    const a=agents.find(a=>a.frontRow===0)!;
+    Object.assign(a,{pyramidRunning:true,state:'disperse',phase:0,answerAt:-1});
+    Object.assign(a.gait!,{stride:1,run:1,cycle:.56});
+    const sample=(age:number,calm=false)=>{
+      const cue=streetPose();
+      sampleStreetPose(cue,a,agents,undefined,age,1/60,calm);
+      return Math.abs(cue.glance);
+    };
+    expect(sample(.35)).toBeGreaterThan(.9);
+    expect(sample(.35,true)).toBe(0);
+    expect(sample(1)).toBe(0);
+    expect(a.gait!.cycle).toBe(.56);
+    a.duel=pose(a.yaw);
+    a.duel.reaction=.3;
+    expect(sample(.35)).toBe(0);
+  });
+
   it('keeps hats on the front and face protection off volunteers across near and distant cuts',async()=>{
     mockLocalModels();
     const crowd=await loadCrowd(new AbortController().signal), police=await loadPolice();
@@ -397,13 +505,15 @@ describe('Marcher wardrobe and aid poses',()=>{
         expect(front(.035*side,.111)).toBeLessThan(.05);
       }
       const seams=new Map<string,Map<number,number>>();
-      const fingers=[0,0];
+      // The indexed city civilian reuses 462 positions per hand. Check
+      // every finger segment instead of counting duplicated vertices.
+      const joints=new Set<string>();
       for(let i=0;i<position.count;i++){
         const slot=Math.floor(uv.getX(i)*8);
         const x=position.getX(i);
         if(Math.abs(x)<.53) continue;
         if(slot===0){
-          fingers[x<0?0:1]++;
+          joints.add(skin.skeleton.bones[source.attributes.skinIndex.getX(i)].name);
           if(Math.floor(gloved.attributes.uv.getX(i)*8)!==4)throw Error('Uncovered hand');
         }
         if(Math.abs(x)>.59) continue;
@@ -411,7 +521,9 @@ describe('Marcher wardrobe and aid poses',()=>{
         if(!seams.has(key))seams.set(key,new Map());
         seams.get(key)!.set(slot,i);
       }
-      expect(Math.min(...fingers)).toBeGreaterThan(1000);
+      for(const side of ['L','R'])for(const digit of ['Thumb','Index','Middle','Ring','Pinky']){
+        for(let joint=1;joint<=(digit==='Thumb'?3:4);joint++)expect(joints.has(digit+joint+side)).toBe(true);
+      }
       const joins=[...seams.values()].filter(r=>r.has(5)&&(r.has(0)||r.has(1)));
       expect(joins.length).toBeGreaterThan(20);
       for(const [time,stride] of [[0,0],[.37,1],[.96,.75]]){

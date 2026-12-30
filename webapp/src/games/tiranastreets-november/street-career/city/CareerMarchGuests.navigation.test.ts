@@ -219,6 +219,9 @@ it('keeps the same reporter through contact, falls and first aid on a rotated st
 it('animates real guest skins on distinct moving crowd agents and transfers ownership atomically',async()=>{
   const {calls,originals,makeFrame}=await fixture();
   const a=makeFrame(1,0),b=makeFrame(2,8);
+  const line=a.crowd.agents.filter(agent=>agent.frontRow!=null && agent.frontRow<10);
+  expect(line).toHaveLength(10);
+  for(const agent of line)Object.assign(agent,{pyramidHood:true});
   const party=guestVisit(1).map(asset=>({asset,id:asset.id}));
   const roster:GuestRoster=new Map([[1,[party]],[2,[[{media:2,id:'media-turi'}],[{media:3,id:'media-ali'}]]]]);
   const reserved=new Set<string>(),citizenAssets=new Set<string>();
@@ -240,6 +243,7 @@ it('animates real guest skins on distinct moving crowd agents and transfers owne
     },{timeout:20000,interval:40});
     expect(calls).toEqual(party.map(g=>g.asset.url));
     expect(reserved.size).toBe(4);
+    expect(line.some(agent=>layer.replaced.has(agent))).toBe(false);
     const actor=root.getObjectByName('Career · '+party[0].id)!;
     const body=actor.children[0],person=a.crowd.agents[actor.userData.actor];
     const hand=humanoidBones(body).get('leftarm')!;
@@ -252,9 +256,20 @@ it('animates real guest skins on distinct moving crowd agents and transfers owne
     const reporter=root.getObjectByName('Turi Media')!;
     const camera=reporter.getObjectByName('Phone')!;
     const contact=b.crowd.agents[reporter.parent!.userData.actor];
+    contact.pyramidRunning=true;
+    Object.assign(contact.gait!,{stride:1,run:1,cycle:.25});
+    draw(.61);
+    expect(reporter.userData.activity).toBe('run');
+    expect(camera.visible).toBe(false);
+    const shoulder=humanoidBones(reporter).get('rightarm')!;
+    const forward=shoulder.quaternion.clone();
+    contact.gait!.cycle=.75;
+    draw(.63);
+    expect(shoulder.quaternion.angleTo(forward)).toBeGreaterThan(.15);
     contact.duel=pose(.45);
     contact.duel.guard=1;
     draw(.65);
+    contact.pyramidRunning=false;
     expect(reporter.userData.activity).toBe('guard');
     expect(camera.visible).toBe(false);
     contact.duel.guard=0;

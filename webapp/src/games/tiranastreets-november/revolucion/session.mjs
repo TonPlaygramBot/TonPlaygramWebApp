@@ -18,7 +18,7 @@ import { stepStarMist } from './starMist.mjs';
 import { contactResponse } from './playerResponse.mjs';
 import { toptaniIndex, toptaniFocus } from './toptani.mjs';
 
-/** @typedef {{mode:'free'|'sandbox', count:number, seed:number, tension:number, hour:'day'|'dusk'|'night', weather:'clear'|'rain'|'fog', district?:number, career?:boolean, practice?:'contact'|'guard'|'panel'}} SessionConfig */
+/** @typedef {{mode:'free'|'sandbox', count:number, seed:number, tension:number, hour:'day'|'dusk'|'night', weather:'clear'|'rain'|'fog', district?:number, career?:boolean, pyramidStart?:boolean, practice?:'contact'|'guard'|'panel'}} SessionConfig */
 
 export const modes = {
   free: 'Free Protest'
@@ -52,6 +52,7 @@ export function normalizeConfig(config = {}) {
   if (config.weather === 'rain' || config.weather === 'fog') result.weather = config.weather;
   if (Number.isInteger(config.district) && districts[config.district]) result.district = config.district;
   if (result.mode === 'free' && config.career === true) result.career = true;
+  if (result.career && result.district===1 && config.pyramidStart===true) result.pyramidStart=true;
   const practice = config.practice;
   if (result.mode === 'sandbox' && (practice === 'contact' || practice === 'guard' || practice === 'panel')) {
     result.practice = practice;
@@ -63,9 +64,10 @@ export function normalizeConfig(config = {}) {
 export function startSession(config) {
   config = normalizeConfig(config);
   const { mode, seed, count, weather, hour, tension } = config;
-  const crowd = createCrowd(count, seed, tension, config.district ?? 0, mode === 'free', config.career);
+  const crowd = createCrowd(count, seed, tension, config.district ?? 0, mode === 'free', config.career, config.pyramidStart);
   return {
     mode, config, hour, weather, tension,
+    pyramidOpening: /** @type {{phase:'line'|'disperse'|'districts',age:number,started:boolean}|undefined} */ (undefined),
     camera: startCamera(), director: startDirector(seed), crowd,
     field: mode==='free' ? createField(crowd) : null,
     item: createInteraction(), guide: null, arrival: 0, calling: false, action: false, guard: false, playerYaw: 0,

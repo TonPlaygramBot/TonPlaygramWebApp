@@ -62,6 +62,24 @@ export function validResult(result) {
     ['marchers', 'police'].includes(result.owner);
 }
 
+// Spawn only on a fresh walk. Keep saved positions, ongoing jobs, recovery
+// and every other game mode on the existing spawn path.
+export function enterPyramid(sim,profile,now,height) {
+  if (profile.active || profile.explore || sim.player.carId || sim.player.aircraftId ||
+      !openCityEvents(now,profile.city).some(e=>e.district===1 && e.phase==='riot')) return false;
+  const {x,z,yaw}=districts[1],sin=Math.sin(yaw),cos=Math.cos(yaw);
+  for (const offset of [0,-1.65,1.65,-3,3]) {
+    const p={x:x+cos*offset+sin*4.6,z:z-sin*offset+cos*4.6,y:0};
+    p.y=height(p.x,p.z)+.08;
+    if (!sim.world.clearance(p,1.78,.32) || sim.state.cars.some(car=>meters(car,p)<3.3)) continue;
+    Object.assign(sim.player,{x:p.x,z:p.z,heading:yaw});
+    sim.body.y=p.y;
+    sim.body.yaw=sim.intent.yaw=yaw;
+    return true;
+  }
+  return false;
+}
+
 const pace = { gathering: 4, riot: 2, recovery: 5 };
 // Run at the district update rate, independently of frame rate.
 export function applyCityTraffic(state, events) {
