@@ -8,9 +8,12 @@ import { openNeckSocket, weldNeckNormals } from './neckSocket'
 import { matchNeckTint } from './neckSeamColor'
 import type { NeckFit } from './outline'
 import type { Object3D } from 'three'
+import {createFacialRig} from '../characterFace/facialRig'
 
 export interface AvatarMount {
   readonly group: Group
+  /** Actor-local named facial targets; host speech must opt in and update from its audio clock. */
+  readonly facial?: ReturnType<typeof createFacialRig>
   /** Call from each game's local camera transition, including cockpit views. */
   setFirstPerson(hidden: boolean): void
   /** Call before host teardown. Geometry and textures remain owned by the caller. */
@@ -415,12 +418,15 @@ export function attachAvatarHead(
   mount.bone.add(group)
   for (const part of parts) part.visible = false
   let attached = true
+  const rig=createFacialRig(group)
+  const facial=rig.capabilities.morphs.length?rig:undefined
   return {
-    group,
-    setFirstPerson(hidden: boolean) { if (attached) group.visible = !hidden },
+    group,facial,
+    setFirstPerson(hidden: boolean) { if (attached) {group.visible = !hidden;if(hidden)facial?.update(0,0,false)} },
     detach() {
       if (!attached) return
       attached = false
+      rig.dispose()
       group.removeFromParent()
       freeCollar?.()
       for (const part of parts) part.visible = true

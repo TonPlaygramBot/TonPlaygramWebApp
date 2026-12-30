@@ -4,6 +4,7 @@ import * as T from 'three'
 import {columns,rows,oval,type CrownFit,type NeckFit} from './outline'
 import topology from './topology'
 import {faceMesh,joinRim,rimSegments} from './faceMesh'
+import {installScannedFacialRig} from './facialRig'
 import {taperScalpAtlas} from './scalpAtlas'
 import {decodeNeckAtlas,neckProjection,neckSetbackFactor,neckSurfaceNormal,sampleNeck} from './neckWrap'
 import type {Shell} from './headVolume'
@@ -427,5 +428,6 @@ export function createHead(s:Surface,hair:Hair,hue:string){
   const cheek=s.points[side<0?234:454]
   mm.add(ear(side,s.skin,Math.abs(cheek.x),s.ears,back.geometry,cheek.z))
  }
+ installScannedFacialRig(root)
  return root
 }
