@@ -452,3 +452,34 @@ it('uses physical pane dimensions for the gasket without moving the door or shut
   }
   expect(request).toHaveBeenCalledTimes(1);
 });
+
+it('adds one shared physical leaf atlas only to closed, nearby Career shops and keeps the underlying room usable',()=>{
+  const requests=vi.spyOn(T.ImageLoader.prototype,'load').mockImplementation(()=>new Image());
+  const weather={value:new T.Vector2(.5,0)};
+  const career=new ShopWindowLayer(48,weather,true);
+  layers.push(career);
+  const drawShutter=(closed:boolean,eco=false)=>{
+    career.begin();
+    career.add(plan,origin,4,eco,!closed,0);
+    career.end();
+  };
+  drawShutter(false);
+  requests.mock.calls[0][1]!(new Image());
+  drawShutter(true,true);
+  expect(requests).toHaveBeenCalledTimes(1);
+  drawShutter(true);
+  expect(requests).toHaveBeenCalledTimes(2);
+  expect(requests.mock.calls[1][0]).toContain('leaves.webp');
+  const shader={...T.ShaderLib.standard,uniforms:{}} as T.WebGLProgramParametersWithUniforms;
+  career.mesh.material.onBeforeCompile(shader,{} as T.WebGLRenderer);
+  expect(shader.fragmentShader.match(/sampler2D fittingMap/g)).toHaveLength(1);
+  expect(shader.uniforms.fittingStrength.value).toBe(0);
+  requests.mock.calls[1][1]!(new Image());
+  drawShutter(true);
+  expect(shader.uniforms.fittingStrength.value).toBe(1);
+  const count=career.mesh.count;
+  drawShutter(false);
+  expect(shader.uniforms.fittingStrength.value).toBe(0);
+  expect(career.mesh.count).toBe(count);
+  expect(requests).toHaveBeenCalledTimes(2);
+});

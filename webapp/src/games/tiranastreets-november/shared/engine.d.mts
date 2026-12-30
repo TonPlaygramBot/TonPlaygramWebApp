@@ -122,7 +122,7 @@ export type NPC = Point & {
 export type Effect = Point & {
   targetId?:string;nx?:number;ny?:number;nz?:number;
   radius?:number;objectId?:string;hitKind?:string;
-  panelScuffs?: (Point & {y:number;nx:number;ny:number;nz:number;objectId:string;size:number;dent?:number})[];
+  panelScuffs?: (Point & {y:number;nx:number;ny:number;nz:number;objectId:string;size:number;dent?:number;scrape?:number})[];
   y?:number;toY?:number;
   id: number;
   at: number;
@@ -156,6 +156,7 @@ export type State = {
   phase: string;
   missionId: string;
   mode: string;
+  careerWeather?: {rain:number;wetness:number;snow?:number;hail?:number;gust?:number;windX?:number;windZ?:number};
   players: Record<string, Player>;
   cars: Car[];
   traffic: (Car & {

@@ -1,7 +1,7 @@
 import {WORLD} from './world.mjs';
 import {roadsNear,segmentDistance,onCarriageway} from './streetLayout.mjs';
-import {footprintIndex} from '../../tirana-city-source/footprintIndex.mjs';
-const buildingsNear=footprintIndex(WORLD.buildings,80,2);
+import {streetBuildingGrid} from '../../tirana-city-source/footprintIndex.mjs';
+const buildingsNear=streetBuildingGrid(WORLD.buildings);
 const inside=(p,ring)=>{let hit=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){
   const a=ring[i],b=ring[j];if((a[1]>p.z)!==(b[1]>p.z)&&p.x<(b[0]-a[0])*(p.z-a[1])/(b[1]-a[1])+a[0])hit=!hit;
 }return hit;};

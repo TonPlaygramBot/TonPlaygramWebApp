@@ -26,6 +26,7 @@ export class GroundDetailLayer {
   readonly group=new T.Group();private dead=false;private disposed=false;private textures=new Set<T.Texture>();private source?:T.Group;
   coverExclusion?: (x:number,z:number,pad:number)=>boolean;
   private readonly cover:ParkGroundCover;
+  readonly careerLawnAt=(x:number,z:number)=>this.cover.containsLawn(x,z);
   private readonly courts:MappedCourts;
   private readonly median:MedianPlanting;
   readonly europaUnderlay?:EuropaUnderlayMask;

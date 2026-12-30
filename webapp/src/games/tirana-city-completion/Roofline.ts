@@ -1,3 +1,4 @@
+import {FittingMap} from './FittingMap';
 import * as T from 'three';
 import type {Mount,RoofEdge} from './rooflineLayout';
 
@@ -99,9 +100,9 @@ function geometry(design:'clay'|'cornice'|'pipe'|'shade'){
   return geom;
 }
 
-function finish(){
+function finish(pipe?:FittingMap){
   const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.78,side:T.DoubleSide});
-  material.customProgramCacheKey=()=> 'Tirana:low-rise-roofline-v2';
+  material.customProgramCacheKey=()=> pipe?'Tirana:career-zinc-v1':'Tirana:low-rise-roofline-v2';
   material.onBeforeCompile=shader=>{
     shader.vertexShader=shader.vertexShader
       .replace('#include <common>','#include <common>\nattribute float ordinaryRoofMaterial;\nvarying vec2 vRoofEdge;\nvarying float vRoofZinc;')
@@ -137,6 +138,22 @@ function finish(){
         roughnessFactor=mix(roughnessFactor,.50,zinc);`)
       .replace('#include <metalnessmap_fragment>',`#include <metalnessmap_fragment>
         metalnessFactor=mix(metalnessFactor,.46,zinc);`);
+    if(pipe){
+      pipe.bind(shader);
+      shader.vertexShader='varying vec3 vPipe;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+        // World metres along the pipe. The original clamps, bends, caps and
+        // roof tiles retain their own finishes, just like named landmarks.
+        vPipe=vec3(.5+position.x*8.8,position.y*length(instanceMatrix[1].xyz)/.935,
+           ordinaryRoofMaterial*step(5.5,uv.y));`);
+      shader.fragmentShader='varying vec3 vPipe;\n'+shader.fragmentShader.replace('#include <metalnessmap_fragment>',`
+        float useZinc=fittingStrength*vPipe.z*(1.-smoothstep(12.,34.,length(vViewPosition)));
+        if(useZinc>0.){
+          vec4 oxide=texture2D(fittingMap,vPipe.xy);
+          diffuseColor.rgb*=mix(vec3(1.),clamp(oxide.rgb*1.9+.55,.55,1.35),useZinc);
+          roughnessFactor=mix(roughnessFactor,clamp(oxide.a,.31,.87),useZinc);
+        }
+        #include <metalnessmap_fragment>`);
+    }
   };
   return material;
 }
@@ -144,11 +161,14 @@ function finish(){
 const designs=['clay','cornice','pipe','shade'] as const;
 const caps=[36,36,22,24],economy=[12,12,7,8];
 export class Roofline {
-  private material=finish();
+  private readonly material:T.MeshStandardMaterial;
+  private readonly pipe?:FittingMap;
   private batches:T.InstancedMesh[];
   private pose=new T.Object3D();
   private tint=new T.Color();
-  constructor(group:T.Group){
+  constructor(group:T.Group,careerDetail=false){
+    if(careerDetail)this.pipe=new FittingMap('zinc');
+    this.material=finish(this.pipe);
     this.batches=designs.map((name,i)=>{
       const m=new T.InstancedMesh(geometry(name),this.material,caps[i]);
       m.name='Tirana:roofline-'+name;
@@ -165,9 +185,11 @@ export class Roofline {
     const limit=battery?34**2:69**2;
     const max=battery?economy:caps;
     this.batches.forEach(m=>m.count=0);
+    let zincVisible=false;
     const include=(index:number,p:Mount,ordinary=false)=>{
       const m=this.batches[index];
       if(m.count>=max[index])return;
+      if(index===2&&ordinary)zincVisible=true;
       this.pose.position.set(p.x,p.y,p.z);
       this.pose.scale.set(p.width,p.height,p.depth??1);
       this.pose.rotation.y=p.yaw;
@@ -183,6 +205,7 @@ export class Roofline {
       if(e.pipe)include(2,e.pipe,e.ordinarySurface);
       for(const shade of e.shades)include(3,shade);
     }
+    this.pipe?.update(zincVisible,battery);
     for(const m of this.batches){
       m.visible=m.count>0;
       if(!m.visible)continue;
@@ -195,6 +218,6 @@ export class Roofline {
   }
   dispose(){
     for(const m of this.batches){m.removeFromParent();m.dispose();m.geometry.dispose();}
-    this.material.dispose();
+    this.pipe?.dispose();this.material.dispose();
   }
 }

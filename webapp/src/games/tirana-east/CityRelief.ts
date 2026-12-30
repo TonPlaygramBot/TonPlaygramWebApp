@@ -94,7 +94,7 @@ export class CityRelief {
     this.datum.value=cityAltitude(this.cameraPoint.x,this.cameraPoint.z);
     const direct=renderer.renderBufferDirect;
     const draw:Draw=(eye,world,geometry,material,object,group)=>{
-      if(material.userData.tiranaAbsolute || (material as T.ShaderMaterial).isShaderMaterial){
+      if(material.userData.tiranaAbsolute || ((material as T.ShaderMaterial).isShaderMaterial && !material.userData.tiranaProjectVertex)){
         return direct.call(renderer,eye,world,geometry,material,object,group);
       }
       const compile=material.onBeforeCompile,key=material.customProgramCacheKey;

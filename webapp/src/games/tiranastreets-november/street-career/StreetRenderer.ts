@@ -55,6 +55,7 @@ import type { attachEnhancements } from '../../tirana-expansion/WorldEnhancement
 import { SharedHumans } from './SharedHumans';
 import { forceCharacterFor } from '../shared/albanianForces.mjs';
 import { CombatEffects } from '../CombatEffects';
+import { RooftopLeaks } from './RooftopLeaks';
 import { SurfaceImpactMarks } from '../SurfaceImpactMarks';
 import { vehicleDamageAppearance } from './vehicleDamageAppearance.mjs';
 import { MissileVisuals } from '../MissileVisuals';
@@ -231,6 +232,7 @@ export class StreetRenderer extends CityRenderer {
   private readonly aliDemiPitches: AliDemiPitchLayer;
   readonly bodyRig: FirstPersonBody;
   readonly combatEffects: CombatEffects;
+  private readonly rooftopLeaks?: RooftopLeaks;
   private impactMarks=new SurfaceImpactMarks();
   private effectState?:State;
   private cutCount=0;
@@ -306,6 +308,9 @@ export class StreetRenderer extends CityRenderer {
     this.setFirstPerson(true);
     this.scene.add(this.humans.group);
     this.details = this.cityDetails;
+    if(careerDetail)this.rooftopLeaks=new RooftopLeaks(
+      this.scene,this.agedHousing,this.details.regionalArchitecture,this.details.tabakeve
+    );
     // The West court runs east-west. Reserve its surface for the free-roam net and paint.
     this.details.ground.coverExclusion = (x, z, pad) =>
       Math.abs(x - WEST_COURT.x) <= WEST_COURT.d / 2 + pad &&
@@ -722,7 +727,8 @@ export class StreetRenderer extends CityRenderer {
         state.mode==='solo',
         this.qualitySetting==='high'&&this.quality==='high',autoState,
         this.careerDetail && state.mode==='solo' && !lobby && !replay && !this.royaleInsertion ? this : undefined,
-        state.mode==='solo'?claimedBodies:undefined
+        state.mode==='solo'?claimedBodies:undefined,
+        this.careerDetail && state.mode==='solo' && !lobby && !replay && !this.royaleInsertion ? this.atmosphere.current : undefined
       );
     // The fictional civic cast is a separate, read-only presentation layer
     // inside the existing city square. Never attach likenesses to actors in
@@ -811,6 +817,7 @@ export class StreetRenderer extends CityRenderer {
       p,
       this.quality === 'battery'
     );
+    this.rooftopLeaks?.update(squareSim?.state.mode==='solo'?squareSim:undefined,this.quality==='battery');
     // Filter once for all fleet renderers. The simulation keeps the entire
     // population; this 500 m radius exceeds every fleet's visual/prefetch range.
     const traffic=state&&p?state.traffic.filter(c=>(c.x-p.x)**2+(c.z-p.z)**2<500**2):state?.traffic;
@@ -824,6 +831,7 @@ export class StreetRenderer extends CityRenderer {
       this.gpuTimer ??= new CareerGpuTimer(this.renderer.getContext());
     } else if (this.gpuTimer) this.stopGpuTiming();
     try {
+      if(this.careerDetail)this.atmosphere.reducedMotion=this.calmRoundView;
       super.render(state ? { ...state, traffic:traffic!, npcs: forces,jet } : null, id, dt, lobby);
     } finally {
       this.footPose=undefined;
@@ -874,6 +882,7 @@ export class StreetRenderer extends CityRenderer {
     this.royaleSupplyModel?.traverse(o=>{if(o instanceof T.Mesh){o.geometry.dispose();(o.material as T.Material).dispose();}});
     this.royaleSupplyModel?.removeFromParent();
     this.royaleSupplyModel=undefined;
+    this.rooftopLeaks?.dispose();
     this.foyerFittings?.dispose();
     this.buildingAccess.dispose();
     this.clearWrecks();this.impactMarks.dispose();this.combatEffects.dispose();this.missileMeshes.dispose();this.pockets.dispose();this.equipmentVisuals.dispose();

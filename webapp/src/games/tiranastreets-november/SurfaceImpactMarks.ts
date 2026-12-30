@@ -5,7 +5,7 @@ import type {Effect} from './shared/engine.mjs';
 
 type Surface='wall'|'ground'|'car'|'glass'|'scuff';
 type Contact=Effect & {incident?:{x:number;y:number;z:number}};
-type Mark={strikes?:number;pane?:number;scorch?:boolean;position:T.Vector3;normal:T.Vector3;anchor?:T.Object3D;vehicleId?:string;at:number;size:number;surface:Surface;rotation:number};
+type Mark={scrape?:number;strikes?:number;pane?:number;scorch?:boolean;position:T.Vector3;normal:T.Vector3;anchor?:T.Object3D;vehicleId?:string;at:number;size:number;surface:Surface;rotation:number};
 type Feedback=(point:T.Vector3,normal:T.Vector3,surface:Surface,floor:number)=>void;
 /** Surface-aligned chips, metallic scuffs and fractured glazing. All marks share
  * one draw call; moving panels retain local coordinates instead of floating in air. */
@@ -16,6 +16,9 @@ export class SurfaceImpactMarks {
   private transform=new T.Object3D();
   private normal=new T.Vector3();
   private forward=new T.Vector3(0,0,1);
+  private scuffUp=new T.Vector3(0,1,0);
+  private scuffTangent=new T.Vector3();
+  private scuffBasis=new T.Matrix4();
   private point=new T.Vector3();
   private normalMatrix=new T.Matrix3();
   private ray=new T.Raycaster();
@@ -24,6 +27,10 @@ export class SurfaceImpactMarks {
   private environment?:T.Object3D;
   private feedback?:Feedback;
   private dents=new PanelDents();
+  private clearCrease=(panel:T.Mesh)=>{
+    // A streamed mesh may be reused before being removed from the scene.
+    this.marks=this.marks.filter(m=>m.surface!=='scuff'||m.anchor!==panel);
+  };
   private breaks=new GlassBreaks();
   private glass:T.Mesh[]=[];
   private glassAt=-Infinity;
@@ -136,14 +143,14 @@ export class SurfaceImpactMarks {
     return closest;
   }
   update(events:Contact[],now:number,vehicle:(id:string)=>T.Object3D|undefined,hiddenVehicleId?:string,viewer?:{x:number;y?:number;z:number},battery=false){
-    this.dents.clean(vehicle);
+    this.dents.clean(vehicle,this.clearCrease);
     let emitted=0,projected=0,scuffs=0;
     for(const event of events){
       if(event.id<=this.lastEvent)continue;this.lastEvent=event.id;
       if(event.kind==='crash'){
         for(const cue of event.panelScuffs?.slice(0,2)||[]){
           if(scuffs>=(battery?2:4)||viewer&&(cue.x-viewer.x)**2+(cue.z-viewer.z)**2>(battery?30:55)**2)continue;
-          if((cue.objectId===hiddenVehicleId&&!cue.dent)||![cue.x,cue.y,cue.z,cue.nx,cue.ny,cue.nz,cue.size].every(Number.isFinite))continue;
+          if((cue.objectId===hiddenVehicleId&&!cue.dent&&!cue.scrape)||![cue.x,cue.y,cue.z,cue.nx,cue.ny,cue.nz,cue.size].every(Number.isFinite))continue;
           const anchor=vehicle(cue.objectId);
           if(!anchor||!this.visible(anchor))continue;
           scuffs++;
@@ -225,8 +232,21 @@ export class SurfaceImpactMarks {
           this.point.addScaledVector(this.normal,.012);
         }else this.breaks.add(mark.anchor,mark.pane,this.point,mark.size*.125);
       }
-      this.transform.position.copy(this.point);this.transform.quaternion.setFromUnitVectors(this.forward,this.normal);this.transform.rotateZ(mark.rotation);
-      this.transform.scale.set(mark.size*(mark.surface==='scuff'?2.8:mark.surface==='car'?1.65:1),mark.size,mark.size);this.transform.updateMatrix();this.mesh.setMatrixAt(count,this.transform.matrix);
+      this.transform.position.copy(this.point);
+      if(mark.surface==='scuff'){
+        // Resolve the streak along the moving panel instead of rolling it
+        // upright on an oblique fender or keeping it in camera space.
+        this.scuffTangent.crossVectors(this.scuffUp.set(0,1,0),this.normal).normalize();
+        this.scuffUp.crossVectors(this.normal,this.scuffTangent);
+        this.transform.quaternion.setFromRotationMatrix(this.scuffBasis.makeBasis(this.scuffTangent,this.scuffUp,this.normal));
+        const slide=mark.scrape??0;
+        const width=mark.size*(2.8+2.7*slide);
+        this.transform.scale.set(Math.min(1.35,width),mark.size*(1-.45*slide),mark.size);
+      }else{
+        this.transform.quaternion.setFromUnitVectors(this.forward,this.normal);this.transform.rotateZ(mark.rotation);
+        this.transform.scale.set(mark.size*(mark.surface==='car'?1.65:1),mark.size,mark.size);
+      }
+      this.transform.updateMatrix();this.mesh.setMatrixAt(count,this.transform.matrix);
       this.alpha.setX(count,Math.max(0,Math.min(1,(90-(now-mark.at))/15)));
       this.style.setX(count++,mark.scorch?5:mark.surface==='scuff'?4:mark.surface==='glass'?3:mark.surface==='car'?2:mark.surface==='ground'?1:0);
     }
@@ -261,11 +281,21 @@ export class SurfaceImpactMarks {
     }
     position.addScaledVector(normal,.012);mesh.worldToLocal(position);
     normal.applyMatrix3(this.normalMatrix.setFromMatrix4(mesh.matrixWorld).transpose()).normalize();
-    const nearby=this.marks.find(mark=>mark.surface==='scuff'&&mark.anchor===mesh&&mark.position.distanceToSquared(position)<.14**2);
+    // Compare in metres, not GLB units. An earlier cosmetic rub at this
+    // point needs to move onto the fresh crease instead of floating above it.
+    this.point.copy(position).applyMatrix4(mesh.matrixWorld);
+    const nearby=this.marks.find(mark=>mark.surface==='scuff' && mark.anchor===mesh &&
+      this.intersection.copy(mark.position).applyMatrix4(mesh.matrixWorld).distanceToSquared(this.point)<(.14+(cue.dent||0))**2);
     const size=Math.min(.48,Math.max(.15,cue.size));
-    if(nearby){nearby.at=now;nearby.size=Math.max(nearby.size,size);return;}
+    const scrape=T.MathUtils.clamp(cue.scrape||0,0,1);
+    if(nearby){
+      nearby.position.copy(position);nearby.normal.copy(normal);
+      nearby.at=now;nearby.size=Math.max(nearby.size,size);
+      nearby.scrape=Math.max(nearby.scrape??0,scrape);
+      return;
+    }
     if(this.marks.length===this.capacity)this.marks.shift();
-    this.marks.push({position,normal,anchor:mesh,vehicleId:cue.objectId,at:now,size,surface:'scuff',rotation:0});
+    this.marks.push({position,normal,anchor:mesh,vehicleId:cue.objectId,at:now,size,scrape,surface:'scuff',rotation:0});
   }
   private attached(object:T.Object3D):boolean{for(let o:T.Object3D|null=object;o;o=o.parent)if(o===this.environment)return true;return false;}
   private visible(object:T.Object3D):boolean{for(let o:T.Object3D|null=object;o;o=o.parent)if(!o.visible)return false;return true;}

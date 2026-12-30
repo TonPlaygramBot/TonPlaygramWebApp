@@ -147,7 +147,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.cityCompletion=new CityCompletionLayer(options, undefined, options.soloSignals, options.mapTree, this.perimeterWalls);
     this.junctionDetails=new UrbanJunctionDetails(options.track,WORLD);
     this.group.add(this.tabakeve.group,this.monuments.group,this.junctionDetails.group);
-    this.facadeCompletion=new FacadeCompletionLayer(undefined,groundWorld.buildings,raceRibbon,overlapsShop,options?.modeledGlass?options.streetGlassWeather:undefined,this.housing.fittedHouses);
+    this.facadeCompletion=new FacadeCompletionLayer(undefined,groundWorld.buildings,raceRibbon,overlapsShop,options?.modeledGlass?options.streetGlassWeather:undefined,this.housing.fittedHouses,options.careerDetail);
     this.lanaBanks=new LanaBanks(raceRibbon,options.careerDetail?options.streetGlassWeather:undefined);
     this.squareGardens=new SquareGardenLayer(raceRibbon);
     this.transit=new NorthernTransitLayer(raceRibbon,options.paving);

@@ -1,8 +1,22 @@
 import { rayBox, pointAlong } from './spatialCore.mjs';
 import { groundHeight } from '../../tirana-east/terrainCore.mjs';
+// Only a live Career session registers the tank shells it is drawing.
+// Do not add collisions to walking, vehicles, camera movement or online play.
+const rooftopCasts=new WeakMap();
+export function bindRoofTankCast(world,cast){
+  rooftopCasts.set(world,cast);
+  return ()=>{if(rooftopCasts.get(world)===cast)rooftopCasts.delete(world);};
+}
+export function tankBetween(world,from,to){
+  const cast=rooftopCasts.get(world);
+  if(!cast)return;
+  const x=to.x-from.x,y=to.y-from.y,z=to.z-from.z,length=Math.hypot(x,y,z);
+  if(length>.0001)return cast(from,{x:x/length,y:y/length,z:z/length},length-.00001);
+}
 /** Shared player/NPC cover and body hit test. Distances are metres. */
 export function traceShot(world,from,direction,range,cars,actors){
   let hit=world.cast(from,direction,range,cars),target=null;
+  hit=rooftopCasts.get(world)?.(from,direction,hit.distance)??hit;
   // The follow camera traces this ray every frame. Reject actors outside
   // the unobstructed segment before sampling terrain or building a box.
   // A micron of slack keeps exact corner and parallel hits in the narrow phase.

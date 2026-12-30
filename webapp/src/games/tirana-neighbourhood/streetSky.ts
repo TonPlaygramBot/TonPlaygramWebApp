@@ -9,11 +9,16 @@ export function linkStreetSky(weather:object, sky:Sky) {
   skies.set(weather,sky);
 }
 export function streetSkyKey(weather?:object) {
-  return weather && skies.has(weather) ? ':street-sky-v1:roller-shutter-v1' : '';
+  const sky=weather && skies.get(weather);
+  return sky ? ':street-sky-v1:roller-shutter-v1'+(sky.paneRain?':rain-trails-v1':'') : '';
 }
 export function bindStreetSky(shader:Pick<WebGLProgramParametersWithUniforms,'fragmentShader'|'uniforms'>, weather:object) {
   const sky=skies.get(weather);
   if(!sky)return;
+  if(sky.paneRain){
+    shader.fragmentShader='#define TIRANA_PANE_RAIN\n'+shader.fragmentShader;
+    shader.uniforms.paneRain=sky.paneRain;
+  }
   shader.fragmentShader='#define TIRANA_REFLECT_SKY\n'+shader.fragmentShader;
   Object.assign(shader.uniforms,{
     paneCloudMap:sky.densityMap, paneTime:sky.time, paneEconomy:sky.economy,
@@ -24,6 +29,9 @@ export function bindStreetSky(shader:Pick<WebGLProgramParametersWithUniforms,'fr
 export const streetSkyGLSL = `
 #ifdef TIRANA_REFLECT_SKY
 uniform sampler2D paneCloudMap;
+#ifdef TIRANA_PANE_RAIN
+uniform float paneRain;
+#endif
 uniform float paneTime, paneDusk;
 uniform vec3 paneTop, paneHorizon, paneSun;
 uniform bool paneEconomy;

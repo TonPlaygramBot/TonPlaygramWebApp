@@ -24,8 +24,11 @@ it('streams blades on the active Career park mesh and preserves the paved edge',
     // Rinia lawn. One draw covers more than 100k individually tapered blades.
     const blades=mesh.geometry.index!.count/3;
     expect(mesh.geometry.instanceCount*blades).toBeGreaterThan(100000);
+    const lawn=mesh.geometry.getAttribute('grassSite');
+    expect(layer.careerLawnAt(lawn.getX(0),lawn.getZ(0))).toBe(true);
     const paving={x:68.39450073242188,z:778.3463134765625};
     layer.update(paving);
+    expect(layer.careerLawnAt(paving.x,paving.z)).toBe(false);
     const sites=mesh.geometry.getAttribute('grassSite');
     for(let i=0;i<mesh.geometry.instanceCount;i++){
       expect(Math.hypot(sites.getX(i)-paving.x,sites.getZ(i)-paving.z)).toBeGreaterThan(.4);
@@ -39,7 +42,12 @@ it('excludes holes and fixtures, only refreshes entering sites, and scales down 
   const blocked=vi.fn((x:number,z:number,r:number)=>Math.hypot(x-3,z)<.5+r);
   const scan=new T.Texture(),lawn=new T.MeshStandardMaterial({map:scan});
   const cover=new ParkGroundCover([],blocked,lawn);
+  expect(cover.containsLawn(5,0)).toBe(false);
   cover.add([[square(30),square(1)]],.061);
+  expect(cover.containsLawn(5,0)).toBe(true);
+  expect(cover.containsLawn(0,0)).toBe(false);
+  expect(cover.containsLawn(3,0)).toBe(false);
+  expect(cover.containsLawn(29.95,0)).toBe(false);
   cover.setCareerFootfall(true,0,{x:0,z:0},.08,false);
   cover.update({x:0,z:0});
   const mesh=cover.group.children[0] as CareerGrass['mesh'];

@@ -1084,6 +1084,12 @@ export class StreetCareerRuntime {
     this.updateDistricts();
     const marches=this.marches;
     if (marches?.active) marches.before(p);
+    // Read one immutable frame snapshot for movement and civilian traffic.
+    // Only the existing solo Career owns a local climate.
+    if(this.trafficSeed!==undefined && this.state.mode==='solo'){
+      this.state.careerWeather=this.simulation.weather=this.renderer.atmosphere.current;
+      this.simulation.careerLawnAt=this.renderer.details.ground.careerLawnAt;
+    }
     this.simulation.step(dt);
     if (marches?.active) {
       const height=Math.abs(this.simulation.body.y-groundHeight(p.x,p.z));

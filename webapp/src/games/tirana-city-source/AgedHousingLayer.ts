@@ -235,8 +235,13 @@ export class AgedHousingLayer {
     group.userData.textiles=metal.textiles;
     group.userData.west=metal.west;
     if(metal.balconies||group.userData.airConditioners||metal.west.triangles)parts[3].push(metal.geometry());
+    // Keep source coordinates beside the merged draw, including the same
+    // support height. Only streamed, visible groups can be hit in Career.
+    const tankBase=b.h+.22;
+    group.userData.roofTanks=b.tanks;
+    group.userData.tankBase=tankBase;
     for(const [i,t] of b.tanks.entries()){
-      const m=t.black?4:3,y=b.h+.22+t.height/2;
+      const m=t.black?4:3,y=tankBase+t.height/2;
       box(3,t.x,b.h+.11,t.z,1.45,.22,1.45);
       add(m,new T.CylinderGeometry(t.radius,t.radius,t.height,12).translate(t.x,y,t.z));
       for(const h of [-.35,.35])add(m,new T.TorusGeometry(t.radius+.015,.035,4,12).rotateX(Math.PI/2).translate(t.x,y+h,t.z));

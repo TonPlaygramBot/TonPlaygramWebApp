@@ -32,6 +32,7 @@ export class RegionalArchitecture {
     this.partyWalls=indexPartyWalls(sites.map(s=>s.b));
     this.near=nearbyIndex(sites) as typeof this.near;this.group.userData.coverage=Object.fromEntries([...new Set(sites.map(s=>s.region))].map(r=>[r,sites.filter(s=>s.region===r).length]));
   }
+  get roofTankBatch(){return this.meshes.get('tank')?.mesh;}
   private async load(seconds:number){
     if(this.pending||this.meshes.size||this.dead||seconds<this.retryAt)return;this.pending=true;
     try{

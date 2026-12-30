@@ -247,7 +247,8 @@ export class StreetLifeLayer {
    seating.push(...courtyardTerraces(blocked,seating,queue).filter(usable));
    const paving=this.shopPaving=new ShopPavingLayer(blocked,(x,z)=>
     seating.some(t=>Math.hypot(x-t.x,z-t.z)<t.radius+.32)||
-    queue.some(t=>Math.hypot(x-t.x,z-t.z)<1.78));
+    queue.some(t=>Math.hypot(x-t.x,z-t.z)<1.78),
+    options.careerDetail&&options.streetGlassWeather?{weather:options.streetGlassWeather,fronts:reviewedRetailSites(todiOccupied)}:undefined);
    this.outdoorCafes=new OutdoorCafeLayer(seating.map(t=>({...t,deckLevel:paving.support(t),underAwning:clearance.underAwning(t)})),true);
    this.group.add(this.outdoorCafes.group,this.shopPaving.mesh);
   }
@@ -361,7 +362,7 @@ export class StreetLifeLayer {
   }
   if(models.some(m=>m.cover)||arterial.some(m=>m.cover))this.cloth=new ShopAwnings(this.group);
   if (this.tradeSigns || regionalMarkets) {
-    this.windows=new ShopWindowLayer(regionalMarkets?48:96,options.careerDetail?options.streetGlassWeather:undefined);
+    this.windows=new ShopWindowLayer(regionalMarkets?48:96,options.careerDetail?options.streetGlassWeather:undefined,options.careerDetail);
     this.lettering=new ShopLettering();
     this.group.add(this.windows.mesh,this.lettering.mesh);
   }
@@ -543,7 +544,7 @@ export class StreetLifeLayer {
   this.lettering?.begin();
   this.counters?.begin(seconds,battery);
   this.tradeSigns?.begin();this.outdoorCafes?.update(viewer,battery,this.retailMinute);
-  this.shopPaving?.update(viewer,battery);
+  this.shopPaving?.update(viewer,battery,this.retailMinute,this.minuteFraction);
   this.meshes.forEach(m=>m.count=0);this.labels.count=0;
   if(this.surface)this.surface.count=0;
   if(this.awning)this.awning.count=0;

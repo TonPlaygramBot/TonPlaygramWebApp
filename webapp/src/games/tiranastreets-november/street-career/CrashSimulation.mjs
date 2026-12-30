@@ -62,6 +62,15 @@ function rememberImpulse(car,normal,delta,at){
   impulses.set(car,{at,delta,right:(normal.x*c-normal.z*s)/length,back:(normal.x*s+normal.z*c)/length});
 }
 
+// Only an actual closing contact may scuff the paint. The impulse acts
+// along the normal, so the relative tangent is unchanged by the solver.
+function slidingContact(response,normal){
+  if(response.closing<.45 || response.closing>=10)return 0;
+  const dx=response.a.x-response.b.x,dz=response.a.z-response.b.z;
+  const tangent=Math.abs(dx*normal.z-dz*normal.x)/Math.hypot(normal.x,normal.z);
+  return Math.max(0,Math.min(1,(tangent-4)/15))*(1-response.closing/10);
+}
+
 export class CrashSimulation{
   constructor(sim){this.sim=sim;this.contacts=new Map();}
   impact(a,b,normal){
@@ -72,7 +81,10 @@ export class CrashSimulation{
       // Let AI cars receive the same impulse before gradually resuming their lane.
       car.impactUntil=now+Math.min(.65,response.closing*.025);
     }
-    if(response.closing<3||!Number.isFinite(now))return;
+    const career=this.sim.streetKitOnly && this.sim.state.mode==='solo';
+    const scrape=career ? slidingContact(response,normal) : 0;
+    const grazing=response.closing<3;
+    if((grazing && scrape<=.04)||!Number.isFinite(now))return;
     const key=b?JSON.stringify(['vehicles',...[a.id,b.id].sort()]):JSON.stringify(['fixed',a.id,normal.id??normal.kind??'wall']);
     for(const [id,contact]of this.contacts)if(contact.until<=now)this.contacts.delete(id);
     let contact=this.contacts.get(key);
@@ -83,35 +95,47 @@ export class CrashSimulation{
     // A brush must not swallow a stronger hit in the same solver window.
     // Only the increase above the highest response for each vehicle is counted.
     // Use stable vehicle keys because the next contact may report the pair reversed.
-    const occupants=[a,b].map(car=>car?this.sim.state.players[car.driver]:null);
-    for(const [car,delta,damage,occupant]of [[a,response.deltaA,response.damageA,occupants[0]],[b,response.deltaB,response.damageB,occupants[1]]])if(car&&!car.destroyed){
-      const before=contact.peaks.get(car.id)||{damage:0,injury:0};
-      const injury=occupant?Math.min(60,Math.max(0,(delta-10)*2)):0;
-      const extra=Math.max(0,damage-before.damage),extraInjury=Math.max(0,injury-before.injury);
-      contact.peaks.set(car.id,{damage:Math.max(damage,before.damage),injury:Math.max(injury,before.injury)});
-      car.crashUntil=now+Math.min(.6,delta*.035);
-      if(extra>0)this.sim.combat.damageVehicle(car,extra,this.sim.player,'collision');
-      if(extraInjury>0)this.sim.damage(occupant,extraInjury,this.sim.player);
-    }
-    if(!contact.visual||response.closing>=contact.visual+3){
+    const strikeB=career && b && !b.destroyed;
+    if(!grazing)this.applyDamage(a,b,response,contact,now,career);
+    if(!contact.visual || response.closing>=contact.visual+3 || (contact.visual<3 && !grazing)){
       contact.visual=response.closing;
       const solo=this.sim.state.mode==='solo';
       const contactPoint=normal.point??(solo&&b?pairContact(a,b,normal):null);
       const x=finite(contactPoint?.x,a.x),z=finite(contactPoint?.z,a.z);
       const floor=groundHeight(a.x,a.z);
       const point={x,y:(solo?groundHeight(x,z):floor)+.65,z};
-      if(solo)rememberImpulse(a,normal,response.deltaA,now);
+      if(solo&&!grazing)rememberImpulse(a,normal,response.deltaA,now);
       const severity=normal.breakawayLoss!==undefined?response.panelLoad:response.closing;
+      const paintLoad=delta=>scrape>.04 ? Math.max(2,delta) : delta;
       const panelScuffs=[
-        collisionPanelScuff(a,vehicleSize(a),normal,contactPoint||b,response.panelLoad,floor),
-        b&&!b.destroyed?collisionPanelScuff(b,vehicleSize(b),{x:-normal.x,z:-normal.z},contactPoint||a,response.deltaB,groundHeight(b.x,b.z)):null
+        collisionPanelScuff(a,vehicleSize(a),normal,contactPoint||b,paintLoad(response.panelLoad),floor),
+        b&&(strikeB||!b.destroyed)?collisionPanelScuff(b,vehicleSize(b),{x:-normal.x,z:-normal.z},contactPoint||a,paintLoad(response.deltaB),groundHeight(b.x,b.z)):null
       ].filter(Boolean);
       if(solo)for(const cue of panelScuffs){
         const force=cue.objectId===a.id?response.panelLoad:response.deltaB;
-        if(force>6)cue.dent=Math.min(.19,(force-6)*.009);
+        if(scrape>.04)cue.scrape=scrape;
+        if(force>6)cue.dent=Math.min(career ? .28 : .19,(force-6)*.009+(career?Math.max(0,force-22)*.005:0));
       }
-      this.sim.combat.emit('crash',point,{radius:Math.min(6,severity/5),severity,panelScuffs});
-      this.sim.event('collision',{severity});
+      if(!grazing||panelScuffs.length)this.sim.combat.emit('crash',point,{radius:Math.min(6,severity/5),severity,panelScuffs});
+      if(!grazing)this.sim.event('collision',{severity});
+    }
+  }
+  applyDamage(a,b,response,contact,now,career){
+    const occupants=[a,b].map(car=>car?this.sim.state.players[car.driver]:null);
+    for(const [car,delta,damage,occupant]of [[a,response.deltaA,response.damageA,occupants[0]],[b,response.deltaB,response.damageB,occupants[1]]])if(car&&!car.destroyed){
+      const before=contact.peaks.get(car.id)||{damage:0,injury:0};
+      // Beyond a severe loss of velocity, crushing can exhaust even a
+      // healthy driver's health. Keep armour, death and respawn in harm().
+      // A fast scrape or snapping post still only transmits its true delta-v.
+      const base=Math.max(0,(delta-10)*2);
+      const injury=!occupant ? 0 : career
+        ? Math.min(200,base+.65*Math.max(0,delta-21)**2)
+        : Math.min(60,base);
+      const extra=Math.max(0,damage-before.damage),extraInjury=Math.max(0,injury-before.injury);
+      contact.peaks.set(car.id,{damage:Math.max(damage,before.damage),injury:Math.max(injury,before.injury)});
+      car.crashUntil=now+Math.min(.6,delta*.035);
+      if(extra>0)this.sim.combat.damageVehicle(car,extra,this.sim.player,'collision');
+      if(extraInjury>0)this.sim.damage(occupant,extraInjury,this.sim.player);
     }
   }
 }

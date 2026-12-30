@@ -27,6 +27,7 @@ import {asphaltWearShader} from '../tirana-environment/asphaltMask';
 import {alignPavement,grassMedian,pavementFinish,pathAggregate,PAVEMENT_FINISH_GLSL} from '../tirana-environment/pavementFinish.mjs';
 import {URBAN_ASPHALT} from '../tirana-environment/urbanDaylight.mjs';
 import {wetStreetPresentation} from '../tirana-environment/wetStreetPresentation.mjs';
+import {bindSky} from '../tirana-environment/vehicleSky';
 import {carriagewayEdgeCuts,footingsForCell,type PanelGrid} from '../tirana-environment/streetEdgeFit';
 import {groundFootprints,pavingCell,prepareRoadSurfaceIndex} from '../tirana-environment/roadSurfaceRegistry';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -107,6 +108,7 @@ export function applyStreetWeathering(material:T.MeshStandardMaterial,amount:num
   // No new texture load or clone; incomplete scans retain the existing finish.
   const career=careerDetail&&closeRange&&!treeRim&&renderer?.capabilities?.isWebGL2&&
     renderer.capabilities.maxTextures>=16&&renderer.capabilities.precision==='highp';
+  if(careerDetail&&!pavement)bindSky(shader,renderer);
   const repair=career&&!pavement&&!!material.roughnessMap;
   const scan=Boolean(pavement&&!treeRim&&pathScan&&renderer?.capabilities?.isWebGL2&&renderer.capabilities.maxTextures>=16&&renderer.capabilities.precision==='highp');
   if(scan&&pathScan){
@@ -619,6 +621,14 @@ export function applyStreetWeathering(material:T.MeshStandardMaterial,amount:num
     else if(blend>0.)normal=normalize(mix(normal,asphaltUp,blend*.65));`)
    .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
     roughnessFactor*=trafficWear.y;
+    ${careerDetail?`
+    // Reuse the mottling of this exact road tile, avoiding another noise
+    // lookup. The lamp sheen breaks up over coarse, better-drained areas.
+    if(!concreteRoad&&!compactedRoad){
+      float waterDepth=clamp((${URBAN_ASPHALT.roughness.toFixed(3)}-roughness)/${ROAD_FILM_DELTA.toFixed(5)},0.,1.);
+      float drainage=smoothstep(.27,.71,weathering);
+      roughnessFactor*=1.+waterDepth*mix(-.13,.22,drainage);
+    }`:''}
     if(vStreetBands>.5)roughnessFactor=max(roughnessFactor,roughness*.74);
     // Keep the base roughness driven by CinematicAtmosphere, not the
     // asphalt scan's fissures, for known non-asphalt drive surfaces.
@@ -685,7 +695,6 @@ export class UrbanRoadCells {
  }
  readonly exposure=new RoadExposure();
  private covers?:StreetCovers;
- private coverRoads?:WeakSet<Road>;
  private asphalt=new T.MeshStandardMaterial({color:0x777b78,roughness:URBAN_ASPHALT.roughness,metalness:URBAN_ASPHALT.metalness});
  get aerialLightingSurface(){return this.asphalt;}
  private pavement=new T.MeshStandardMaterial({color:0xb5afa3,roughness:.92});
@@ -701,11 +710,8 @@ export class UrbanRoadCells {
   // Index source records only. Tessellating every road in the region here used
   // hundreds of MB before the loading UI could paint on a phone.
   const districts=new Map<string,District>();
-  if(careerDetail){this.covers=new StreetCovers(this.group);this.coverRoads=new WeakSet();}
-  let ordinal=-1;
+  if(careerDetail)this.covers=new StreetCovers(this.group);
   for(const r of WORLD.roads){
-   ordinal++;
-   if(this.coverRoads&&ordinal%11===0&&!r.walk&&!r.bridge)this.coverRoads.add(r);
    if(r.tunnel||!Number.isFinite(r.w)||r.w<=0)continue;
    const key=districtKey(r);
    if(!districts.has(key))districts.set(key,{key,roads:[],used:0,bounds:[Infinity,Infinity,-Infinity,-Infinity]});
@@ -879,7 +885,10 @@ export class UrbanRoadCells {
         cutJunctionStrip(batch,firstIndex,masks,y,packedStyle,lateral);
         compactStreetIndices(batch,firstIndex);
        }
-       if((packedStyle&REPAIR)&&this.coverRoads?.has(record)){
+       // Apply the spatial gates to every eligible long asphalt strip. An
+       // ordinal sample of the entire city (including paths) starved some
+       // districts, even where multiple roads could safely support a lid.
+       if(this.covers && (packedStyle&REPAIR) && y===ROAD_LEVEL){
         const cover=fittedCover(record,batch,firstIndex);
         if(cover)covers.push(cover);
        }
@@ -1005,6 +1014,9 @@ export class UrbanRoadCells {
     if(soil&&cell.paving)this.treeSoil?.commit(cell.key,cell.paving,soil.fragments,cell.root.visible&&cell.paving.visible);
    }
   }finally{parts.forEach(g=>g.dispose());}
+ }
+ updateDrainage(seconds:number,rain:number){
+  return this.covers?.updateDrainage(seconds,rain)??[];
  }
  update(seconds:number,viewer:{x:number;z:number},battery=false){
   if(this.dead)return;

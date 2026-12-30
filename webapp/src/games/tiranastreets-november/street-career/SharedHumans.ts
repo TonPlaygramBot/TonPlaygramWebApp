@@ -1,3 +1,4 @@
+import {PedestrianUmbrellas,type StreetPrecipitation} from './PedestrianUmbrellas';
 import {finishCitizenSurfaces} from '../../shared/tableHumanSurfaces.mjs';
 import {correctCasualWomanDepth} from '../../shared/casualWomanMaterialDepth.mjs';
 import {fitRoyaleWardrobe} from '../battle-royale/royaleWardrobe.mjs';
@@ -44,6 +45,7 @@ export function doorStepWeight(start:number, time:number) {
  * Skeletons are private; original PBR geometry/textures are shared per source. */
 export class SharedHumans {
   readonly group=new T.Group(); readonly errors:string[]=[];
+  private readonly umbrellas=new PedestrianUmbrellas(this.group);
   private sources=new Map<string,GLTF>(); private requested=new Set<string>();
   private ordinaryTextureSources=createOrdinaryCitizenTextureSources();
   private ordinaryTextureTokens=new WeakMap<GLTF,object>();
@@ -357,9 +359,10 @@ export class SharedHumans {
       pavingWeight?this.measurePaving:undefined);
     a.neutralDetail?.apply(n,a.gaitSpeed,dt,a.animation);
   }
-  update(npcs:readonly NPC[],viewer:Point,time:number,dt:number,battery=false,camera?:T.Camera,neutralManualHigh=false,neutralSoloScope=true,neutralPairQuality=true,neutralAuto:AutoNeutralState='off',paving?:PavingSource,reserved?:ReadonlySet<string>){
+  update(npcs:readonly NPC[],viewer:Point,time:number,dt:number,battery=false,camera?:T.Camera,neutralManualHigh=false,neutralSoloScope=true,neutralPairQuality=true,neutralAuto:AutoNeutralState='off',paving?:PavingSource,reserved?:ReadonlySet<string>,weather?:StreetPrecipitation){
     if(this.dead)return;
     this.paving=neutralSoloScope?paving:undefined;
+    this.umbrellas.begin(neutralSoloScope?weather:undefined,battery);
     // Pausing at High is not a quality downgrade. The explicit renderer
     // budget is independent of the active-frame admission gate.
     this.syncAutoPrimary(neutralAuto,neutralPairQuality&&!battery);
@@ -530,6 +533,8 @@ export class SharedHumans {
           (n.y===undefined||Math.abs(n.y-groundHeight(n.x,n.z))<=.12);
         const weight=fitPaving?1-T.MathUtils.smoothstep(distance,radius-4,radius):0;
         this.pose(a,n,time,a.poseTime,held,weight);
+        if(weather&&onScreen&&distance<(battery?20:34))
+          this.umbrellas.carry(a.root,a.animation.rigs,n,time,!!this.calm?.matches);
         a.glance?.sample(viewer.x-a.root.position.x,viewer.z-a.root.position.z,yaw,a.poseTime,
           discontinuity,!battery&&!this.calm?.matches&&onScreen&&neutralCivilianPose(n,a.gaitSpeed),
           n.behavior==='yield'||(this.paving&&n.behavior==='wait'&&n.lookYaw) ? n.lookYaw??0 : undefined);
@@ -538,6 +543,7 @@ export class SharedHumans {
       }else if(first||onScreen&&(!royale||n.health<=0))this.held.pose(`shared-${n.id}`,a.root,n,time);
 
     }
+    this.umbrellas.finish();
     // Queue fallback sources after the visible cast, never during construction
     // while the player's own model and city are still loading.
     if(!this.started){this.started=true;this.primeLocalHumans();}
@@ -566,6 +572,7 @@ export class SharedHumans {
     if(this.dead)return;this.dead=true;this.paving=undefined;this.queue=[];for(const abort of this.aborts)abort.abort();this.aborts.clear();
     for(const id of [...this.actors.keys()])this.remove(id);
     this.neutralDetailOwner.clear();this.neutralSourceEpoch.clear();this.neutralSourceAbort.clear();
+    this.umbrellas.dispose();
     this.held.dispose();this.sourceMaterials.forEach(release=>release());this.sourceMaterials.clear();
     for(const g of this.sources.values())disposeResources(g.scene);this.sources.clear();this.ordinaryTextureSources.clear();this.detailTextureSources.clear();
     for(const m of this.signs.values()){m.map?.dispose();m.dispose();}this.signs.clear();this.failed.clear();this.citizenRetryAt.clear();this.requested.clear();this.loader.dispose();this.group.removeFromParent();

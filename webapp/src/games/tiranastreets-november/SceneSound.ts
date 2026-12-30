@@ -1,4 +1,5 @@
 export type SoundPoint = { x: number; y?: number; z: number };
+import type {AmbientWeather} from './soloCityAmbience.mjs';
 import {LUDO_CAPTURE_MISSILE_LAUNCH_SOUND_URL,LUDO_CAPTURE_MISSILE_IMPACT_SOUND_URL} from '../../utils/ludoSfx.js';
 import {CITY_MIX_AUDIO_FILES, cityMixClip, worldCityCue, type MotorMix} from './cityMixAudio.mjs';
 import {gameAudioLayers, type GameAudioLayer} from './gameAudioLayers.mjs';
@@ -40,6 +41,9 @@ export class SceneSound {
   private foleyBuffers = new Map<string, AudioBuffer>();
   private foleySequence = new Map<string, number>();
   private recent: RecentCue[] = [];
+  private lastStrike?:number;
+  private thunderClock=-Infinity;
+  private thunder?:{at:number;bearing:number;strength:number};
   private progress?: { start: number; until: number; swept: boolean };
   private footTake = 0;
   private wetRequested = false;
@@ -103,7 +107,7 @@ export class SceneSound {
     return gain > 0 && this.voices.size < this.maxVoices - (gain < .4 ? 4 : 0);
   }
   private play(duration: number, frequency: number, volume: number, at?: SoundPoint,
-    tone = false, end = frequency, type: BiquadFilterType = 'lowpass', offset = 0) {
+    tone = false, end = frequency, type: BiquadFilterType = 'lowpass', offset = 0, attack = .006) {
     const c = this.context, space = this.spatial(at);
     if (!c || !this.master || !this.noise || this.paused || this.disposed || !this.gain || c.state !== 'running' || !this.hasRoom(space.gain)) return;
     const source = tone ? c.createOscillator() : c.createBufferSource();
@@ -116,7 +120,7 @@ export class SceneSound {
     } else (source as AudioBufferSourceNode).buffer = this.noise;
     filter.type = type; filter.frequency.value = tone ? 16000 : frequency;
     gain.gain.setValueAtTime(.0001, now);
-    gain.gain.linearRampToValueAtTime(Math.max(.0001, volume * space.gain), now + .006);
+    gain.gain.linearRampToValueAtTime(Math.max(.0001, volume * space.gain), now + attack);
     gain.gain.exponentialRampToValueAtTime(.0001, now + duration);
     pan.pan.value = space.pan;
     source.connect(filter).connect(gain).connect(pan).connect(this.master);
@@ -124,6 +128,35 @@ export class SceneSound {
     voice.clean = () => { if (!this.voices.delete(voice)) return; voice.nodes.forEach(n => n.disconnect()); };
     source.onended = voice.clean; this.voices.add(voice);
     source.start(now); source.stop(now + duration + .015);
+  }
+  /** Only the Career sky supplies strike IDs. Delay the roll on simulation
+   * time, so a pause never leaves a real-time timer or held audio voices. */
+  weatherThunder(now:number, weather:AmbientWeather|undefined, sheltered:boolean) {
+    if (now<this.thunderClock || weather?.strike==null) {
+      this.lastStrike=undefined;
+      this.thunder=undefined;
+    }
+    this.thunderClock=now;
+    if (weather?.strike==null) return;
+    const audible=this.gain>0&&!this.paused&&!this.disposed&&this.context?.state==='running';
+    if (!audible) this.thunder=undefined;
+    if ((weather.flash??0)>.01 && this.lastStrike!==weather.strike) {
+      this.lastStrike=weather.strike;
+      if (audible) {
+        const strength=clamp(weather.storm??0,0,1);
+        // Distance proxy for the decorative sky, roughly 400–1150 m.
+        this.thunder={at:now+(1150-750*strength)/343,bearing:weather.bearing??0,strength};
+      }
+    }
+    const cue=this.thunder;
+    if (!cue || now<cue.at) return;
+    this.thunder=undefined;
+    if (now-cue.at>.32 || this.voices.size>this.maxVoices-6) return;
+    // Pan at arrival so a head turn during the delay follows the visible bolt.
+    const at={x:this.listener.x+9*Math.cos(cue.bearing),z:this.listener.z+9*Math.sin(cue.bearing)};
+    const level=(.19+.3*cue.strength)*(sheltered ? .52 : 1);
+    this.play(.77,sheltered?245:470,level,at,false,0,'lowpass',0,.038);
+    this.play(1.95,165,level*1.18,at,false,0,'lowpass',.17,.23);
   }
   burst(duration: number, frequency: number, volume: number, type: BiquadFilterType = 'lowpass', at?: SoundPoint) { this.play(duration, frequency, volume, at, false, frequency, type); }
   tone(frequency: number, duration: number, volume: number, end = frequency, at?: SoundPoint) { this.play(duration, frequency, volume, at, true, end); }
@@ -247,6 +280,7 @@ export class SceneSound {
     }
   }
   resetTimeline() {
+    this.thunder=undefined;
     this.recent.length = 0;
     this.lastMetalFoley = -Infinity;
     this.progress = undefined;

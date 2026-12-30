@@ -26,7 +26,7 @@ import {vehicleSeparation} from '../shared/trafficSimulation.mjs';
 import { collectWeapon } from '../shared/cityPopulation.mjs';
 import { reserveCapacity } from '../shared/ammunition.mjs';
 import { weaponPose } from './weaponPose.mjs';
-import { traceShot, hitMultiplier } from './shotCore.mjs';
+import { traceShot, hitMultiplier, tankBetween } from './shotCore.mjs';
 import { CrashSimulation } from './CrashSimulation.mjs';
 import { CombatSimulation } from './CombatSimulation.mjs';
 import { FlightSimulation } from './FlightSimulation.mjs';
@@ -90,6 +90,8 @@ export class StreetSimulation {
     // Keep Career's civilian aircraft and unarmed police independent of the
     // local player's loadout. The latter follows the active street closures.
     this.streetKitOnly = streetKitOnly && state.mode === 'solo';
+    this.weather = undefined;
+    this.careerLawnAt = undefined;
     if (this.streetKitOnly) {
       for (const npc of state.npcs) if (isOfficer(npc)) npc.weapon = null;
     }
@@ -333,12 +335,29 @@ export class StreetSimulation {
     advanceState(this.state, dt, this.hooks);
     if (this.body.resting && !this.canRest()) this.body.resting = false;
   }
+  lawnSaturation(p) {
+    const w=this.weather,b=this.body;
+    if (!w || !this.careerLawnAt || !this.streetKitOnly || this.mission.type!=='free' ||
+        !b.grounded || b.crouched || b.crouchWanted || b.aim || b.guard || b.action || b.resting ||
+        b.interaction!=='free' || b.jumpUntil>=this.state.elapsed || this.intent.fire ||
+        this.access.binoculars || this.access.parachute.open || this.marchJoined ||
+        this.streetKit?.active || this.arrest.locked || this.arrest.resisting ||
+        !(p.speed>MOTOR.run+.1 || (this.intent.fast || b.sprint) && p.speed>MOTOR.walk)) return 0;
+    // Snow and hail give less purchase than a shower. A dry or elevated
+    // route never queries polygons, even if a park exists below a bridge.
+    const saturation=Math.min(1,Math.max(.8*(w.rain||0),w.snow||0,.9*(w.hail||0)));
+    if (saturation<=.025 || Math.abs(b.y-groundHeight(p.x,p.z)-.08)>.08) return 0;
+    return this.careerLawnAt(p.x,p.z) ? saturation : 0;
+  }
   move(s, p, dt) {
     const b = this.body;
     if (p.id !== 'local') {
       movePlayer(s, p, dt);
       return;
     }
+    if (b.lawnSkid && (this.arrest.movementLocked || this.lanaSki?.current || p.aircraftId ||
+        p.carId || p.health<=0 || p.failed || p.finished || this.access.travel || this.access.parachute.open))
+      b.lawnSkid=0;
     if (this.arrest.movementLocked) {p.speed=0;return;}
     if(this.lanaSki?.current){
       if(p.health<=0||p.failed||p.finished)this.lanaSki.returnToBank();
@@ -381,7 +400,8 @@ export class StreetSimulation {
       dt,
       this.world,
       (k) => this.eventOnce(k),
-      (amount) => this.damage(p, amount, p)
+      (amount) => this.damage(p, amount, p),
+      this.lawnSaturation(p)
     );
     // Movement precedes the shared reload and fire hooks in this tick.
     this.syncPlayerWeapons();
@@ -1364,6 +1384,10 @@ export class StreetSimulation {
       );
       target = null;
     }
+    // An offset muzzle can cross a tank even with an unobstructed eye ray.
+    const blocked=tankBetween(this.world,eye,muzzleTravel.point)??
+      (muzzleTravel.distance>=travelLength-1e-5&&tankBetween(this.world,muzzle,hit.point));
+    if(blocked){hit=blocked;target=null;}
     const state = this.state;
     state.effects.push({
       id: ++state.effectSeq,

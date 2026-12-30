@@ -217,3 +217,32 @@ test('Career keeps normal braking at junctions, merges and tighter turns and pre
     assert.notDeepEqual(simulate(route,'solo'),simulate(route,'online'));
   }
 });
+
+test('Career weather eases traffic into longer queues without changing the fleet, route or stop authority',()=>{
+  const lane=[205,206,1.65];
+  const car=approach(lane),lead={...approach(lane,-5),id:'ahead',speed:5,
+    vx:-5*Math.sin(car.heading),vz:-5*Math.cos(car.heading)};
+  const drive=(weather,actor=car,others=[lead],mode='solo')=>
+    trafficDecision(actor,others,[],0,true,true,mode,weather);
+  const dry=drive(),rain=drive({rain:1});
+  assert.equal(dry.reason,'vehicle');
+  assert.equal(rain.gap,dry.gap);
+  assert.ok(rain.target<dry.target);
+  assert.deepEqual(drive({rain:0}),dry);
+  assert.deepEqual(drive({rain:1},car,[lead],'online'),dry);
+  assert.deepEqual(drive({rain:1},{...car,service:'ambulance'}),dry);
+  for(const weather of [{rain:1},{snow:.65},{hail:.8}]){
+    const state=Object.assign(scene(approach(lane)),{mode:'solo',careerWeather:weather});
+    const ego=state.traffic[0];
+    advance(state,.05);
+    assert.ok(ego.speed<8&&ego.speed>7.5);
+    for(let i=0;i<18;i++)advance(state,.05);
+    assert.ok(ego.speed<=6.1);
+    assert.equal(ego.cruise,8);
+    assert.equal(state.traffic.length,1);
+    state.careerWeather=undefined;
+    for(let i=0;i<30;i++)advance(state,.05);
+    assert.ok(Math.abs(ego.speed-8)<.001);
+    assert.equal(ego.next,181);
+  }
+});

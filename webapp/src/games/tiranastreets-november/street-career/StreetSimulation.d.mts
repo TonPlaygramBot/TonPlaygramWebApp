@@ -30,6 +30,7 @@ export type BodyState = {
   vy: number;
   vx: number;
   vz: number;
+  lawnSkid?: number;
   travelX: number;
   travelZ: number;
   yaw: number;
@@ -99,6 +100,8 @@ export class StreetSimulation {
   beginMission(id:string,difficulty?:string,completedJob?:boolean):boolean;
   constructor(state: State, world?: import('./spatialCore.mjs').StreetWorld, options?: {civicWalk?:boolean;streetKitOnly?:boolean});
   readonly streetKitOnly:boolean;
+  weather?: {rain:number;wetness:number;snow?:number;hail?:number;gust?:number;windX?:number;windZ?:number};
+  careerLawnAt?: (x:number,z:number)=>boolean;
   streetKit?:{readonly active:boolean};
   readonly playerWeaponsBlocked:boolean;
   readonly loadoutPlayer:Player;

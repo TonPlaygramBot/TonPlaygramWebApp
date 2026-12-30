@@ -7,6 +7,7 @@ import {lowRiseFinish,lowRiseFront,type Building} from '../tirana-neighbourhood/
 import {streetLevelFit} from '../tirana-neighbourhood/upperWallFinish';
 import {regionalWindowBayDimensions} from '../tirana-neighbourhood/wallWindows.mjs';
 import {eastOwnsWall} from '../tirana-tabakeve/eastAnchors.mjs';
+import type {ShopOpening} from '../tirana-regional-detail/layout';
 import type {Ribbon} from './GroundBays';
 import {hash} from './placementCore.mjs';
 
@@ -26,7 +27,7 @@ const zinc=[0x696668,0x776858,0x6a7270,0x727d86];
 
 /** Fit the flat top already present on short mapped shells. Keep all
  * separately authored roofs and entrances, including the yard roof kit. */
-export function rooflineLayout(b:House,door?:Point,blocked?:Ribbon,partyWalls?:PartyWalls) {
+export function rooflineLayout(b:House,door?:Point,blocked?:Ribbon,partyWalls?:PartyWalls,overlapsShop?:ShopOpening) {
   const edges:RoofEdge[]=[];
   if(!b.neighbourhood||b.eastern||b.h<3.1||b.h>4.45||b.roofShape||b.roofHeight!=null||
     !b.tags||Object.keys(b.tags).some(k=>k.startsWith('roof:'))||housingProfile(b))return edges;
@@ -63,7 +64,10 @@ export function rooflineLayout(b:House,door?:Point,blocked?:Ribbon,partyWalls?:P
     // a downpipe through its roof or decorate the hidden window below.
     if(covered>=rows[0].y-rows[0].height/2-.02){edges.push(edge);continue;}
     const shift=(u:number)=>({x:e.a[0]+e.ux*u,z:e.a[1]+e.uz*u});
-    const away=(p:Point,r:number)=>!door||Math.hypot(p.x-door.x,p.z-door.z)>=1.59+r;
+    // The apartment entrance does not describe the rest of a mixed-use
+    // frontage. Keep hardware out of registered commercial openings too.
+    const away=(p:Point,r:number)=>(!door||Math.hypot(p.x-door.x,p.z-door.z)>=1.59+r)
+      &&!overlapsShop?.(b.id,p.x,p.z,e.nx,e.nz,2*r);
     // Connect a downpipe to one end of selected gutters. It occupies the
     // corner pier, outside the sash, the opening shutters and the doorway.
     if(covered<0&&e.length>=6&&(mixed+i)%3!==0){

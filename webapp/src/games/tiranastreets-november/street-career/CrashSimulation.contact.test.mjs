@@ -141,3 +141,73 @@ test('T-bone uses the side of the other car, and presentation leaves the respons
   assert.deepEqual(a,otherA);assert.deepEqual(b,otherB);
   assert.ok(bodyImpulse(a));assert.equal(bodyImpulse(otherA),undefined);
 });
+
+test('Career side swipe scratches only at speed, preserves tangent and permits escalation in the same contact',()=>{
+  const wall={x:1,z:0,id:'wall:1',point:{x:-.95,z:.65}};
+  const {sim,crashes,injuries,ev,effects}=setup();
+  sim.state.mode='solo';sim.streetKitOnly=true;
+  const a={...vehicle('a',19,'driver'),vx:-1.2};
+  crashes.impact(a,null,wall);
+  assert.equal(a.vz,-19);
+  assert.equal(a.health,140);
+  assert.equal(a.crashUntil,undefined);
+  assert.equal(bodyImpulse(a),undefined);
+  assert.equal(injuries.length,0);
+  assert.equal(ev.length,0);
+  const panel=effects[0][2].panelScuffs[0];
+  assert.ok(panel.scrape>.8);
+  assert.equal(panel.dent,undefined);
+  assert.equal(panel.z,.65);
+  a.vx=-1.5;
+  crashes.impact(a,null,wall);
+  assert.equal(effects.length,1);
+  a.vx=-13;
+  crashes.impact(a,null,wall);
+  assert.ok(effects[1][2].panelScuffs[0].dent>.05);
+  assert.equal(injuries.length,1);
+  assert.equal(ev.length,1);
+  for(const [streetKitOnly,mode,speed] of [[true,'solo',3],[false,'solo',19],[true,'royale-local-3d',19]]){
+    const control=setup();
+    control.sim.streetKitOnly=streetKitOnly;control.sim.state.mode=mode;
+    control.crashes.impact({...vehicle('a',speed),vx:-1.2},null,wall);
+    assert.equal(control.effects.length,0);
+  }
+});
+
+test('Career crash severity follows delta-v, keeping breakaway objects, a convoy and other modes safe',()=>{
+  const impact=(speed,b,normal=defaultNormal,mode='solo')=>{
+    const {sim,injuries,crashes,effects}=setup();
+    sim.state.mode=mode;sim.streetKitOnly=true;
+    const a=vehicle('a',speed,'driver');
+    crashes.impact(a,b,normal);
+    return {a,injury:injuries[0]??0,dent:effects[0]?.[2].panelScuffs[0]?.dent??0};
+  };
+  const moderate=impact(19,null),severe=impact(26,null),fatal=impact(32,null);
+  assert.ok(moderate.injury>0 && moderate.injury<severe.injury && severe.injury<100 && fatal.injury>100);
+  assert.ok(moderate.dent<severe.dent && severe.dent<fatal.dent && fatal.dent<=.28);
+  const post=impact(32,null,{...defaultNormal,breakawayLoss:2});
+  assert.ok(post.dent>0 && post.injury===0 && post.a.speed>29);
+  assert.equal(impact(32,vehicle('b',31)).injury,0);
+  assert.ok(impact(32,vehicle('b',0)).injury<severe.injury);
+  assert.equal(impact(42,null,defaultNormal,'royale-local-3d').injury,60);
+});
+
+test('fatal Career wall impact uses actual vehicle disable, driver detachment and free-roam respawn',async()=>{
+  const {StreetSimulation}=await import('./StreetSimulation.mjs');
+  const {StreetWorld}=await import('./spatialCore.mjs');
+  const {emptyInput,FREE_ROAM}=await import('../shared/engine.mjs');
+  const car=vehicle('sedan',34,'local');
+  const player={id:'local',x:0,z:0,health:100,armor:25,carId:car.id,cash:0,kills:0,wanted:0,lastCrime:0,lastDamage:-100,
+    weapon:'',carriedSlots:[],inventory:{},input:emptyInput(),inputAt:-100,heading:0,speed:0,index:0,nextShot:0};
+  const state={mode:'solo',missionId:FREE_ROAM.id,phase:'active',elapsed:1,difficulty:'normal',players:{local:player},
+    npcs:[],units:[],cars:[car],traffic:[],effects:[],effectSeq:0,policeVersion:1,dispatchQueue:{},shops:[],pickups:[]};
+  const sim=new StreetSimulation(state,new StreetWorld([],false),{streetKitOnly:true,civicWalk:false});
+  sim.body.interaction='driving';
+  sim.crashes.impact(car,null,defaultNormal);
+  assert.equal(car.destroyed,true);assert.equal(car.driver,null);
+  assert.equal(player.health,0);assert.equal(player.carId,null);
+  assert.equal(player.respawnAt,state.elapsed+4);assert.equal(sim.body.interaction,'dead');
+  assert.equal(state.effects.filter(e=>e.kind==='vehicle-disabled').length,1);
+  assert.equal(state.effects.filter(e=>e.kind==='crash').length,1);
+  assert.ok(!car.exploded && !player.failed);
+});

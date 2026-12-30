@@ -6,6 +6,28 @@ import { groundHeight } from '../../tirana-east/terrainCore.mjs';
 import { direction3, pointAlong } from './spatialCore.mjs';
 import {findFlightTarget,guideMissile,targetDirection} from './flightTargeting.mjs';
 
+// Visual bounds only. Resolve the exact struck face from the same nearby
+// solid used by cast(), including courtyard walls. Never select a building
+// on the opposite side of the street or emit masonry from a roof or prop.
+function fractureFace(world,hit) {
+  const {x,y,z}=hit.point,n=hit.normal;
+  if(!n || Math.abs(n.y)>.001 || !(Math.hypot(n.x,n.z)>.999))return;
+  for(const b of world.nearby(x,z)){
+    if(b.fixture || String(b.id)!==String(hit.objectId) || y<b.minY || y>b.h)continue;
+    for(const ring of [b.p,...(b.holes??[])]){
+      for(let i=0,j=ring.length-1;i<ring.length;j=i++){
+        const a=ring[j],c=ring[i];
+        const da=(a[0]-x)*n.x+(a[1]-z)*n.z,dc=(c[0]-x)*n.x+(c[1]-z)*n.z;
+        if(Math.abs(da)>.005 || Math.abs(dc)>.005)continue;
+        const u=(a[0]-x)*n.z-(a[1]-z)*n.x,v=(c[0]-x)*n.z-(c[1]-z)*n.x;
+        const left=Math.min(u,v),right=Math.max(u,v);
+        if(left<=.001 && right>=-.001 && right-left>.12)
+          return {nx:n.x,nz:n.z,left,right,bottom:b.minY,top:b.h};
+      }
+    }
+  }
+}
+
 /** Fixed-step gameplay. Rendering consumes events; it never decides damage. */
 export class CombatSimulation {
   constructor(sim) {
@@ -136,7 +158,10 @@ export class CombatSimulation {
     this.emit('blast', hit.point, { radius: 11 });
     if (hit.kind === 'wall') {
       const section = this.sim.world.fracture(hit.objectId, hit.point, 3.2);
-      if (section) this.emit('fracture', section, { radius: section.radius, objectId: hit.objectId });
+      if (section) {
+        const face=this.sim.streetKitOnly ? fractureFace(this.sim.world,hit) : undefined;
+        this.emit('fracture', section, {radius:section.radius,objectId:hit.objectId,...(face?{face}:{})});
+      }
     }
     this.blast(hit.point, 11, 100, this.sim.player, car?.id);
   }
