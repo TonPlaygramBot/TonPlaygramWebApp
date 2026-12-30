@@ -4,7 +4,7 @@ import {FireEngine} from './city/FireEngine';
 import {attachAvatarHead} from '../../shared/avatarScanner/gameAdapter';
 import {avatarScope} from '../../shared/avatarScanner/storage';
 import {frameIncomingRound} from './city/rubberRoundPresentation.mjs';
-import {VenueMediaGroup,venueMediaRoles} from './city/VenueMediaGroup';
+import {VenueMediaGroup} from './city/VenueMediaGroup';
 import {NeutralVenueVisit} from './city/NeutralVenueGuest';
 import {SquareCivicCast} from './city/SquareCivicCast';
 import {squareCivicCastPlan,squareCastAnchors,squareCastAllowed,squareCastBudget,type CivicCastGroup} from './city/squareCivicCastPolicy.mjs';
@@ -790,8 +790,7 @@ export class StreetRenderer extends CityRenderer {
       this.venueGuest?.update(permitted&&!claimed,anchors,state?.elapsed||0,!!this.reduceMotion?.matches);
       // Keep the leisure group entirely outside encounters, targets and
       // network state. Each companion needs their own clear patch of paving.
-      if(this.venueGuest?.meetsFriends && this.venueGuest.group.visible && sim && state && p &&
-        !venueMediaRoles.some(role=>claimedGuests?.has(role.id))){
+      if(this.venueGuest?.meetsFriends && this.venueGuest.group.visible && sim && state && p){
         if(!this.mediaGroup){
           this.mediaGroup=new VenueMediaGroup();
           this.scene.add(this.mediaGroup.group);
@@ -803,7 +802,7 @@ export class StreetRenderer extends CityRenderer {
                state.traffic.some(c=>Math.hypot(c.x-x,c.z-z)<2.5))return null;
             const base=groundHeight(x,z),y=sim.world.surface(x,z,base+.35);
             return Math.abs(y-base)<.35 && sim.world.clearance({x,y:y+.02,z},1.95,.47) ? y : null;
-          });
+          },claimedGuests);
       }else if(this.mediaGroup)this.mediaGroup.group.visible=false;
     }
     // Read-only spoken/caption scene. The active conflict/march roster is

@@ -25,6 +25,7 @@ import {PedestrianGlance} from './pedestrianGlance';
 import {NeutralDetailPose,neutralDetailTravel,shareNeutralSkeletonPalettes} from './neutralDetailPose.mjs';
 import {prepareHumanMaterials} from './humanMaterials.mjs';
 import {createOrdinaryCitizenTextureSources} from './ordinaryCitizenTextureSources.mjs';
+import {reserveNamedNeutralBody,isNorestCitizenBody,withoutNorestCitizenBody} from './neutralNamedBodyReservation.mjs';
 import {createNeutralPairTextureSources} from './neutralPairTextureSources.mjs';
 import {neutralDetailPairPartner,browserNeutralDetailPairAllowed} from './neutralDetailPairPolicy.mjs';
 
@@ -425,6 +426,8 @@ export class SharedHumans {
     // An ordinary local pedestrian must borrow a different face, including
     // during the first frame of a district handoff or a failed asset load.
     const poolForCity=reserved?.size?this.cast.filter(a=>!reserved.has(a.id)):this.cast;
+    const neutralNamedScope=neutralSoloScope&&!!this.paving;
+    const neutralBodyPool=neutralNamedScope?withoutNorestCitizenBody(poolForCity):poolForCity;
     // Only active Career supplies the paving source. Resolve its eight base
     // slots once; reservations, source readiness and fallback still run live.
     const citizenSlots=this.paving ? (this.citizenSlots??=Array.from({length:8},(_,i)=>
@@ -437,12 +440,29 @@ export class SharedHumans {
         ? (citizenSlots?citizenSlots[stableActorHash(n.id)%8]:
           this.cast.find(a=>a.id===`tirana-citizen-${stableActorHash(n.id)%8}`))||chooseSharedHuman(n,available)
         : chooseSharedHuman(n,available);
-      if(!royale&&reserved?.size){
-        const previous=this.actors.get(n.id);
-        if(previous&&reserved.has(previous.asset))this.remove(n.id);
-        if(reserved.has(asset.id)){
+      // Reserve the exact Norest base face only from anonymous neutral
+      // Career pedestrians, even when his named visual is not streamed in.
+      // Do not remove source GLB or alter actors, collision or simulation.
+      const dedicatedNeutral=reserveNamedNeutralBody(neutralNamedScope,n);
+      const visualPool=dedicatedNeutral?neutralBodyPool:poolForCity;
+      const previous=this.actors.get(n.id);
+      const mountedURL=previous?.root.userData.modelURL;
+      const mountedNorest=dedicatedNeutral&&!!previous&&isNorestCitizenBody(
+        mountedURL?{url:mountedURL}:{id:previous.asset});
+      // A previously admitted detailed civilian may retain a base slot ID
+      // but render a different, verified human. Do not evict that real face
+      // merely because the underlying generic slot would have been Norest.
+      const alreadyDistinct=previous?.neutralDetail&&!mountedNorest&&previous.role===role&&!!mountedURL;
+      const changedNeutral=dedicatedNeutral&&isNorestCitizenBody(asset)&&!alreadyDistinct;
+      if(!royale&&(reserved?.size||dedicatedNeutral)){
+        if(previous&&(reserved?.has(previous.asset)||mountedNorest))this.remove(n.id);
+        if(reserved?.has(asset.id)||changedNeutral){
           const id='tirana-citizen-'+(4+stableActorHash(n.id)%4);
-          asset=poolForCity.find(a=>a.id===id)??chooseSharedHuman(n,poolForCity);
+          if(changedNeutral){
+            const fallback=visualPool.find(a=>a.id===id)??visualPool.find(a=>a.url.startsWith('/')&&a.roles.includes(role));
+            if(!fallback)continue;
+            asset=fallback;
+          }else asset=visualPool.find(a=>a.id===id)??chooseSharedHuman(n,visualPool);
         }
       }
       const requestedVisualAssetId=asset.id;
@@ -451,10 +471,10 @@ export class SharedHumans {
       // Keep a loaded actor during a slow request, but allow the requested
       // original to replace a temporary fallback as soon as it is available.
       if(!this.sources.has(asset.url)){
-        const pool=royale?ROYALE_CATALOGUE:poolForCity;
+        const pool=royale?ROYALE_CATALOGUE:visualPool;
         const fallback=shown&&shown.role===role?pool.find(a=>a.id===shown.asset):undefined;
         if(fallback)asset=fallback;
-        else if(this.failed.has(asset.url))asset=pool.find(a=>a.url.startsWith('/')&&a.roles.includes(role)&&this.sources.has(a.url))||asset;
+        else if(changedNeutral||mountedNorest||this.failed.has(asset.url))asset=pool.find(a=>a.url.startsWith('/')&&a.roles.includes(role)&&this.sources.has(a.url))||asset;
       }
       const source=this.sources.get(asset.url);if(!source)continue;
       let a=this.actors.get(n.id);if(a&&(a.asset!==asset.id||a.role!==actorRole(n.kind))){this.remove(n.id);a=undefined;}

@@ -222,15 +222,18 @@ export function fitCompanion(source:T.Object3D,index:number,handheld=true) {
 
 export class VenueMediaGroup {
   readonly group=new T.Group();
-  private actors:ReturnType<typeof fitCompanion>[]=[];
+  private actors:(ReturnType<typeof fitCompanion>|undefined)[]=[];
   private failed=false;
   update(anchor:Point|null,time:number,calm:boolean,source:(id:number)=>T.Object3D|undefined,
-    floor:(x:number,z:number)=>number|null) {
+    floor:(x:number,z:number)=>number|null,reserved?:ReadonlySet<string>) {
     this.group.visible=false;
+    this.actors.forEach(a=>{if(a)a.root.visible=false;});
     if(!anchor||this.failed)return;
     const visiting=time%70>=44 && time%70<62;
     for(let i=0;i<(visiting?3:2);i++){
-      const role=venueMediaRoles[i],x=anchor.x+role.dx,z=anchor.z+role.dz;
+      const role=venueMediaRoles[i];
+      if(reserved?.has(role.id))continue;
+      const x=anchor.x+role.dx,z=anchor.z+role.dz;
       const y=floor(x,z);
       if(y===null||!Number.isFinite(y)||Math.abs(y-anchor.y)>.32){
         if(i<2)return;
@@ -241,19 +244,18 @@ export class VenueMediaGroup {
         if(!original){if(i<2)return;break;}
         try{
           const a=fitCompanion(original,i);
-          this.actors.push(a);this.group.add(a.root);
+          this.actors[i]=a;this.group.add(a.root);
         }catch{this.failed=true;this.dispose();return;}
       }
-      const a=this.actors[i];
+      const a=this.actors[i]!;
       a.root.visible=true;
       a.root.position.set(x,y,z);a.root.rotation.y=role.yaw;
       a.update(time,calm);
-      if(i===1 && this.actors[2])this.actors[2].root.visible=false;
     }
-    this.group.visible=true;
+    this.group.visible=this.actors.some(a=>!!a?.root.visible);
   }
   dispose(){
-    for(const a of this.actors)a.dispose();
+    this.actors.forEach(a=>a?.dispose());
     this.actors.length=0;this.group.removeFromParent();
   }
 }
