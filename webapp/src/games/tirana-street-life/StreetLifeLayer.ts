@@ -362,7 +362,7 @@ export class StreetLifeLayer {
   }
   if(models.some(m=>m.cover)||arterial.some(m=>m.cover))this.cloth=new ShopAwnings(this.group);
   if (this.tradeSigns || regionalMarkets) {
-    this.windows=new ShopWindowLayer(regionalMarkets?48:96,options.careerDetail?options.streetGlassWeather:undefined);
+    this.windows=new ShopWindowLayer(regionalMarkets?48:96,options.careerDetail?options.streetGlassWeather:undefined,options.careerDetail);
     this.lettering=new ShopLettering();
     this.group.add(this.windows.mesh,this.lettering.mesh);
   }

@@ -128,3 +128,20 @@ test('count eligible roof edges on the actual shared map, before route or camera
   expect(cells.size).toBeGreaterThan(72);expect(profiles.every(n=>n>40000)).toBe(true);
   expect(shades).toBeGreaterThan(90000);expect(pipes).toBeGreaterThan(48000);
 },30000);
+
+test('keeps roof lips but clears pipe runs, sills and shades across a registered shopfront',()=>{
+  const original=rooflineLayout(sample,door);
+  const selected=original.find(e=>e.pipe)!;
+  expect(selected.pipe).toBeDefined();
+  const shop=(host:string|number,_x:number,_z:number,nx:number,nz:number)=>
+    host===sample.id&&nx*Math.sin(selected.yaw)+nz*Math.cos(selected.yaw)>.999;
+  const adjusted=rooflineLayout(sample,door,undefined,undefined,shop);
+  expect(adjusted).toHaveLength(original.length);
+  for(const [i,e] of adjusted.entries()){
+    if(Math.cos(e.yaw-selected.yaw)>.999){
+      expect(e.pipe).toBeUndefined();
+      expect(e.shades).toHaveLength(0);
+      expect(e.sills).toHaveLength(0);
+    }else expect(e).toEqual(original[i]);
+  }
+});

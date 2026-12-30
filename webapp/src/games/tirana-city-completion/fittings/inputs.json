@@ -1,0 +1,58 @@
+{
+  "rollershutter_window_01_diff_1k.jpg": [
+    "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/rollershutter_window_01/rollershutter_window_01_diff_1k.jpg",
+    "485d89e887227324c40479a7f759d733cfa4206493f3bbe2170e8dfbc69ae1dd"
+  ],
+  "rollershutter_window_01_arm_1k.jpg": [
+    "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/rollershutter_window_01/rollershutter_window_01_arm_1k.jpg",
+    "2b13244dbcfa52dde2475bc6a5b088789ec96600e980d2048504a16cc302844b"
+  ],
+  "rollershutter_window_01_1k.gltf": [
+    "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/rollershutter_window_01/rollershutter_window_01_1k.gltf",
+    "fc80494f223d65c4c62ff3b163f8e51dd8d4d769ae1ad183383c0b6139495f42"
+  ],
+  "rollershutter_window_01.bin": [
+    "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/rollershutter_window_01/rollershutter_window_01.bin",
+    "a866c874c77c0f7600cd79b0af502d5f6333257e6ee86a2f00c4752ef50e2fbb"
+  ],
+  "rollershutter_door_diff_1k.jpg": [
+    "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/rollershutter_door/rollershutter_door_diff_1k.jpg",
+    "b8cd7ad14fe5c691484fe240213c379bf18f21336afe6622bfa20c731eca010d"
+  ],
+  "rollershutter_door_arm_1k.jpg": [
+    "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/rollershutter_door/rollershutter_door_arm_1k.jpg",
+    "0a45cf8585a339ae542ef891f3aa697258079b98f1755b2d6716ea542d3de14a"
+  ],
+  "rollershutter_door_1k.gltf": [
+    "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/rollershutter_door/rollershutter_door_1k.gltf",
+    "913b2689f88f99cb75f8a6575e315ee90437e59976a2a3ce0b260d5636a14d30"
+  ],
+  "rollershutter_door.bin": [
+    "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/rollershutter_door/rollershutter_door.bin",
+    "155cd44e199d4edd19769503c7ed22b0b4007869166d0193a7e2d5e3134dc38d"
+  ],
+  "modular_metal_gutter_diff_1k.jpg": [
+    "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modular_metal_gutter/modular_metal_gutter_diff_1k.jpg",
+    "458152e55e2256477b62088515e40fa17e5cc7dd050e99f959535943b9ba2b58"
+  ],
+  "modular_metal_gutter_arm_1k.jpg": [
+    "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modular_metal_gutter/modular_metal_gutter_arm_1k.jpg",
+    "8501be1fc4f6092caed475fc08a31f69699f44fb28760734fd69ae2df2818277"
+  ],
+  "modular_metal_gutter_1k.gltf": [
+    "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/modular_metal_gutter/modular_metal_gutter_1k.gltf",
+    "882a6a1a6c4c86f4c7394c8577697159939b532f7403db30d54ba908be4d8087"
+  ],
+  "modular_metal_gutter.bin": [
+    "https://dl.polyhaven.org/file/ph-assets/Models/gltf/4k/modular_metal_gutter/modular_metal_gutter.bin",
+    "f0b31f937f4295182e0b0920c43d1f925d411461aa53a85d125c1c770d2eca05"
+  ],
+  "blue_painted_planks_diff_1k.jpg": [
+    "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/blue_painted_planks/blue_painted_planks_diff_1k.jpg",
+    "31bab926cd4fb1f1df9e863af6bbf49e678a0e3b960cbc543e6a36000aaa6b13"
+  ],
+  "blue_painted_planks_arm_1k.jpg": [
+    "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/blue_painted_planks/blue_painted_planks_arm_1k.jpg",
+    "43a3494cbc476e31bb7d69ce578a296ab08d4403aa6b0597dee9a1d9a73d09c7"
+  ]
+}

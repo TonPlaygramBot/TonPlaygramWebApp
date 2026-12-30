@@ -1,3 +1,4 @@
+import {FittingMap} from '../tirana-city-completion/FittingMap';
 import {uploadRetailBatch} from './retailBatches';
 import * as T from 'three';
 import {bindStreetSky,streetSkyKey} from '../tirana-neighbourhood/streetSky';
@@ -98,9 +99,10 @@ function acquire() {
 // One virtual shallow room spans all panes in a bay. Intersect the view ray
 // with the back, sides, ceiling and floor. Project the intersection back into
 // the frontal atlas art. This keeps the room behind the real frames on turns.
-function glassShader(shader:T.WebGLProgramParametersWithUniforms,weather?:StreetGlassWeather) {
+function glassShader(shader:T.WebGLProgramParametersWithUniforms,weather?:StreetGlassWeather,leaves=false) {
   const varying = `
     ${weather?'varying vec2 vStoreSpan;':''}
+    ${leaves?'varying float leafU;':''}
     varying vec3 vRoomEye;
     varying vec2 vShopUV;
     varying vec4 vRoom;
@@ -115,6 +117,7 @@ function glassShader(shader:T.WebGLProgramParametersWithUniforms,weather?:Street
     mat3 basis = mat3(modelViewMatrix) * mat3(instanceMatrix);
     vRoomEye = -mvPosition.xyz * mat3(normalize(basis[0]),normalize(basis[1]),normalize(basis[2]));
     ${weather?'vStoreSpan = opening.zw * room.zw;':''}
+    ${leaves?'leafU=uv.x;':''}
     vRoom = room;
     vDisplay = windowDisplay;
     vShopUV = opening.xy + uv * opening.zw;
@@ -352,6 +355,7 @@ function glassShader(shader:T.WebGLProgramParametersWithUniforms,weather?:Street
       float ribWidth=fwidth(shutter.y)/.073;
       vec3 transmittedRoom;
       vec3 opaqueShutter=vec3(0.);
+      ${leaves?'float shutterRough=-1.;':''}
       if(uncovered<1. && (shutter.y>=0. || uncovered==0.)){
         float row=shutter.y/.073;
         float rib=fract(row);
@@ -360,6 +364,18 @@ function glassShader(shader:T.WebGLProgramParametersWithUniforms,weather?:Street
         float slat=mix(.84,.42+.53*seam+.26*(1.-rib),fade);
         float foot=smoothstep(.098,.114,shutter.y);
         vec3 metal=mix(vec3(.118,.134,.141),vec3(.202,.166,.125),mod(roomID,2.));
+        ${leaves?`
+        // Different leaves for a narrow entrance and a wide display.
+        // Keep real slot cutouts, shade, and millimetre seams on the original clock.
+        float detail=fittingStrength*fade;
+        if(detail>0.){
+          bool doorLeaf=vStoreSpan.x<1.52;
+          float u=clamp(leafU+.038*slope.x*vRoom.z/max(.1,vStoreSpan.x),.015,.985);
+          vec2 leaf=vec2(doorLeaf?u/3.:(1.+2.*u)/3.,clamp(shutter.y/vRoom.w,.008,.992));
+          vec4 paint=texture2D(fittingMap,leaf);
+          metal=mix(metal,paint.rgb*(.39+metal*.86),detail*.80);
+          shutterRough=clamp(paint.a,.37,.88);
+        }`:''}
         vec2 vent=abs(fract(vec2(shutter.x/.095,row))-.5);
         float holes=(1.-smoothstep(.11,.21,vent.y))*(1.-smoothstep(.20,.31,vent.x));
         float slots=step(1.55,shutter.y)*holes*fade;
@@ -421,8 +437,11 @@ export class ShopWindowLayer {
   private readonly transform = new T.Matrix4();
   private atlas?:Atlas;
   private dead = false;
+  private readonly shutters?:FittingMap;
+  private nearShutter=false;
 
-  constructor(capacity=48,weather?:StreetGlassWeather) {
+  constructor(capacity=48,weather?:StreetGlassWeather,careerDetail=false) {
+    if(careerDetail && weather)this.shutters=new FittingMap('leaves');
     const geometry = new T.PlaneGeometry();
     const attribute = () => new T.InstancedBufferAttribute(new Float32Array(capacity*4),4).setUsage(T.DynamicDrawUsage);
     geometry.setAttribute('opening',this.opening=attribute());
@@ -437,13 +456,18 @@ export class ShopWindowLayer {
       shader.uniforms.shopRetail=this.retail;
       shader.uniforms.shopWorkshop=this.workshop;
       shader.uniforms.shopService=this.service;
-      glassShader(shader,weather);
-      if(weather) {
+      glassShader(shader,weather,!!this.shutters);
+      if(this.shutters){
+        this.shutters.bind(shader);
+        shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+          if(shutterRough>=0.)roughnessFactor=mix(roughnessFactor,shutterRough,1.-smoothstep(.24,.85,ribWidth));`);
+      }
+      if(weather){
         shader.uniforms.shopWeather=weather;
         bindStreetSky(shader,weather);
       }
     };
-    material.customProgramCacheKey=()=>weather?'tirana-shop-room-career-v1'+streetSkyKey(weather):'tirana-shop-room-v12';
+    material.customProgramCacheKey=()=>weather?'tirana-shop-room-career-v2'+Number(!!this.shutters)+streetSkyKey(weather):'tirana-shop-room-v12';
     this.mesh=new T.InstancedMesh(geometry,material,capacity);
     this.mesh.name='Tirana · street window displays';
     this.mesh.frustumCulled=false;
@@ -456,7 +480,7 @@ export class ShopWindowLayer {
     this.mesh.material.emissiveIntensity=this.mesh.material.userData.nightIntensity;
   }
 
-  begin() {this.mesh.count=0;}
+  begin() {this.mesh.count=0;this.nearShutter=false;}
 
   add(plan:WindowPlan, parent:T.Matrix4, distance:number, battery:boolean, open?:boolean, travel=0) {
     const mesh=this.mesh;
@@ -468,6 +492,7 @@ export class ShopWindowLayer {
       mesh.material.map=this.atlas.map;
     }
     if (!this.atlas.ready) return;
+    if(!battery&&distance<42&&(open===false||travel>0))this.nearShutter=true;
     const range=battery?21:42;
     const use=plan.service??plan.workshop??plan.showcase;
     const service=plan.service!==undefined;
@@ -520,6 +545,7 @@ export class ShopWindowLayer {
   end() {
     const mesh=this.mesh;
     mesh.visible=!this.dead && mesh.count>0;
+    this.shutters?.update(mesh.visible && this.nearShutter,false);
     if (!mesh.visible) return;
     uploadRetailBatch(mesh,this.opening,this.room,this.display);
   }
@@ -527,6 +553,7 @@ export class ShopWindowLayer {
   dispose() {
     if (this.dead) return;
     this.dead=true;
+    this.shutters?.dispose();
     this.mesh.removeFromParent();
     this.mesh.dispose();
     this.mesh.geometry.dispose();

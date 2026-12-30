@@ -42,10 +42,10 @@ export class FacadeCompletionLayer {
  private civic:CivicExteriorLayer;
  private hardware=new FacadeHardware();
  private contacts=new FacadeContacts(this.group);
- private roofline=new Roofline(this.group);
+ private roofline:Roofline;
  private sills=new WindowSills(this.group);
  private roofCache=new WeakMap<ReturnType<typeof facadeModules>,RoofEdge[]>();
- private street=new GroundBays(this.group);
+ private street:GroundBays;
  private streetCache=new WeakMap<ReturnType<typeof facadeModules>,ReturnType<typeof streetOpenings>>();
  private shades=new UpperShades(this.group);
  private apartmentTrim=new ApartmentTrim(this.group);
@@ -62,7 +62,9 @@ export class FacadeCompletionLayer {
  private kitRoot:T.Group|null=null;
  private kitRequested=false;
  private dummy=new T.Object3D();private last=-Infinity;private dead=false;
- constructor(buildings:any[]=NEIGHBOURHOOD.buildings,activeBuildings?:readonly any[],private raceRibbon?:Ribbon,private readonly overlapsShop?:ShopOpening,streetGlassWeather?:StreetGlassWeather,fittedHouses?:ReadonlySet<string>){
+ constructor(buildings:any[]=NEIGHBOURHOOD.buildings,activeBuildings?:readonly any[],private raceRibbon?:Ribbon,private readonly overlapsShop?:ShopOpening,streetGlassWeather?:StreetGlassWeather,fittedHouses?:ReadonlySet<string>,private readonly careerDetail=false){
+  this.roofline=new Roofline(this.group,careerDetail);
+  this.street=new GroundBays(this.group,careerDetail);
   this.windows=new HomeWindows(this.group,streetGlassWeather);
   // World overlays can replace a fallback height without replacing its source
   // polygon. Read those resolved heights, but do not mount new feature IDs.
@@ -163,7 +165,7 @@ export class FacadeCompletionLayer {
         const base=buildingGround(b);
         for(const bay of bays)bay.y+=base;
       }else{
-        this.roofCache.set(bays,rooflineLayout(b,door,this.raceRibbon,this.partyWalls));
+        this.roofCache.set(bays,rooflineLayout(b,door,this.raceRibbon,this.partyWalls,this.careerDetail?this.overlapsShop:undefined));
         this.streetCache.set(bays,streetOpenings(b,door,this.raceRibbon,this.overlapsShop,this.partyWalls));
       }
       if(door&&!publicShell){

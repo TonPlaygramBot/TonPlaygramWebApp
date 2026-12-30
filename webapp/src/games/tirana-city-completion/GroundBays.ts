@@ -1,3 +1,4 @@
+import {FittingMap} from './FittingMap';
 import {coveredTo,type PartyWalls} from '../tirana-neighbourhood/partyWalls.mjs';
 import * as T from 'three';
 import type {ShopOpening} from '../tirana-regional-detail/layout';
@@ -120,9 +121,34 @@ export class GroundBays {
   private material=new T.MeshStandardMaterial({vertexColors:true,roughness:.79,side:T.DoubleSide});
   private pose=new T.Object3D();
   private batches:T.InstancedMesh[];
-  constructor(group:T.Group){
+  private readonly timber?:FittingMap;
+  private readonly painted?:T.MeshStandardMaterial;
+  constructor(group:T.Group,careerDetail=false){
+    if(careerDetail){
+      const timber=this.timber=new FittingMap('timber');
+      this.painted=this.material.clone();
+      this.painted.customProgramCacheKey=()=>'career-timber-shutters-v1';
+      this.painted.onBeforeCompile=shader=>{
+        timber.bind(shader);
+        shader.vertexShader='varying vec3 leafCoord;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+          // Exclude the stone sill, lintel, jambs and metal hinges.
+          leafCoord=vec3(abs(position.x)-.817+.5,position.y+.5,
+            float(abs(position.x)>.58 && abs(position.y)<.50 && position.z<.10));`);
+        shader.fragmentShader='varying vec3 leafCoord;\n'+shader.fragmentShader
+          .replace('#include <color_fragment>',`#include <color_fragment>
+            float leafWeight=fittingStrength*step(.99,leafCoord.z)*(1.-smoothstep(13.,34.,length(vViewPosition)));
+            vec4 patina=vec4(1.);
+            if(leafWeight>0.){
+              patina=texture2D(fittingMap,leafCoord.xy);
+              float grain=dot(patina.rgb,vec3(.2126,.7152,.0722));
+              diffuseColor.rgb*=mix(1.,clamp(.68+1.8*grain,.68,1.48),leafWeight);
+            }`)
+          .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+            roughnessFactor=mix(roughnessFactor,clamp(patina.a,.43,.95),leafWeight*.8);`);
+      };
+    }
     this.batches=['shutters','trough','iron'].map((name,i)=>{
-      const m=new T.InstancedMesh(windowTrim(i),this.material,24);
+      const m=new T.InstancedMesh(windowTrim(i),i===0&&this.painted?this.painted:this.material,24);
       m.name='Tirana:street-window-'+name;
       m.visible=m.frustumCulled=false;m.count=0;m.receiveShadow=true;
       m.instanceMatrix.setUsage(T.DynamicDrawUsage);
@@ -144,6 +170,7 @@ export class GroundBays {
       this.pose.updateMatrix();
       m.setMatrixAt(m.count++,this.pose.matrix);
     }
+    this.timber?.update(this.batches[0].count>0,battery);
     for(const m of this.batches){
       m.visible=m.count>0;
       if(m.visible){
@@ -155,6 +182,7 @@ export class GroundBays {
   }
   dispose(){
     this.batches.forEach(m=>{m.removeFromParent();m.dispose();m.geometry.dispose();});
+    this.timber?.dispose();this.painted?.dispose();
     this.material.dispose();
   }
 }
