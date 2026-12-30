@@ -9,6 +9,8 @@ import { matchNeckTint } from './neckSeamColor'
 import type { NeckFit } from './outline'
 import type { Object3D } from 'three'
 import {createFacialRig} from '../characterFace/facialRig'
+import {careerTorsoReference} from './torsoFitProfile'
+import {fitOwnedAvatarTorso} from './ownedTorsoFit'
 
 export interface AvatarMount {
   readonly group: Group
@@ -440,6 +442,9 @@ export function attachAvatarHead(
   group.applyMatrix4(mount.fit)
   mount.bone.add(group)
   for (const part of parts) part.visible = false
+  // Only beginCareerAvatar can associate a private saved fit with this head.
+  // Studio previews apply their own fit; unrelated games/actors have no entry.
+  const bodyFit=fitOwnedAvatarTorso(actorClone,careerTorsoReference(head,id))
   let attached = true
   const rig=createFacialRig(group)
   const facial=rig.capabilities.morphs.length?rig:undefined
@@ -449,6 +454,7 @@ export function attachAvatarHead(
     detach() {
       if (!attached) return
       attached = false
+      bodyFit.release()
       rig.dispose()
       group.removeFromParent()
       freeCollar?.()

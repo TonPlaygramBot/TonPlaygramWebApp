@@ -1,5 +1,6 @@
 import type {Group} from 'three';
 import {avatarScope,readAvatar} from '../../shared/avatarScanner/storage';
+import {rememberCareerTorsoFit} from '../../shared/avatarScanner/torsoFitProfile';
 
 export type CareerHead={head:Group;scope:string;body?:string;dispose:()=>void};
 
@@ -38,12 +39,13 @@ export async function beginCareerAvatar(closed:()=>boolean,ready:(result:CareerH
       new Promise<null>(resolve=>{timer=setTimeout(()=>resolve(null),PROFILE_WATCHDOG_MS);})
     ]);
     if(saved?.enabled!==true||closed()||scope!==avatarScope())return;
-    const {body,outfit,blob}=saved;
+    const {body,outfit,blob,torsoFit}=saved;
     void import('../../shared/avatarScanner/headModel').then(async api=>{
       if(closed()||scope!==avatarScope())return;
       const head=await api.parseHead(blob);
       const dispose=()=>api.disposeHead(head);
       if(closed()||scope!==avatarScope()){dispose();return;}
+      rememberCareerTorsoFit(head,torsoFit,body??'turi');
       ready({head,scope,body,dispose});
     }).catch(()=>{ /* Keep the verified rig's original head if decoding fails. */ });
     return {body,outfit};

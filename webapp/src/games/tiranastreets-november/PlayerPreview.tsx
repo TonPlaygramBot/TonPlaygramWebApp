@@ -12,7 +12,8 @@ import {disposeWeaponResources} from './weaponModelResources';
 import {releasePreviewResources} from '../shared/avatarScanner/headModel';
 import {AVATAR_BODIES} from '../shared/avatarScanner/bodies';
 import {attachAvatarHead,type AvatarMount} from '../shared/avatarScanner/gameAdapter';
-import {fitAvatarTorso,type TorsoReference,type BodyFitReport} from '../shared/avatarScanner/bodyReferenceFit';
+import type {TorsoReference,BodyFitReport} from '../shared/avatarScanner/bodyReferenceFit';
+import {fitOwnedAvatarTorso} from '../shared/avatarScanner/ownedTorsoFit';
 import type {FullAvatarDownload} from '../shared/avatarScanner/fullAvatar';
 import {CAREER_TURI} from '../../config/playerCharacter.js';
 import {tryInstallTuriFacialRig} from '../shared/characterFace/optionalTuriRig';
@@ -107,7 +108,7 @@ export function PlayerPreview({url,label,outfit='original',onState,personalHead,
           if(!personalMount){scene.add(model);report(false,'The personal head does not fit this body.');return;}
         }
         if(personalMount&&onFullBodyReady){
-          bodyFit=fitAvatarTorso(model,bodyReference??null);
+          bodyFit=fitOwnedAvatarTorso(model,bodyReference??null);
           const owned=model;onFullBodyReady(async()=>{if(closed)throw Error('Preview is closed.');return (await import('../shared/avatarScanner/fullAvatar')).exportFullAvatar(owned,gltf.animations);},bodyFit);
         }
         scene.add(model);
