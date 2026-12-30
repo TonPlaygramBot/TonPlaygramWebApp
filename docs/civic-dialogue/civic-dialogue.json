@@ -2,235 +2,99 @@
   "lines": [
     {
       "id": "line-07",
-      "text": "Mirëmëngjes, Turi! Sa mirë që të shoh.",
-      "emotion": "happiness",
-      "intensity": 0.65,
-      "lengthScale": 1.02
+      "text": "Drejtësi dhe dinjitet për të gjithë!",
+      "emotion": "shouting",
+      "intensity": 0.8,
+      "lengthScale": 0.85,
+      "volume": 0.95
     },
     {
       "id": "line-08",
-      "text": "Përshëndetje, Ana! Si po të shkon dita?",
-      "emotion": "happiness",
-      "intensity": 0.5,
-      "lengthScale": 1.02
+      "text": "Zëri i qytetarëve duhet dëgjuar!",
+      "emotion": "shouting",
+      "intensity": 0.8,
+      "lengthScale": 0.85,
+      "volume": 0.95
     },
     {
       "id": "line-09",
-      "text": "Hej, Arvina! A ke një minutë?",
-      "emotion": "neutral",
-      "intensity": 0.25,
-      "lengthScale": 0.95
+      "text": "Paqe dhe respekt!",
+      "emotion": "shouting",
+      "intensity": 0.8,
+      "lengthScale": 0.85,
+      "volume": 0.95
     },
     {
       "id": "line-10",
-      "text": "Kristin, gëzohem që u pamë!",
-      "emotion": "happiness",
-      "intensity": 0.7,
-      "lengthScale": 0.98
+      "text": "Duam drejtësi!",
+      "emotion": "shouting",
+      "intensity": 0.8,
+      "lengthScale": 0.85,
+      "volume": 0.95
     },
     {
       "id": "line-11",
-      "text": "Artenisa, a bëjmë një xhiro nga sheshi?",
-      "emotion": "happiness",
-      "intensity": 0.35,
-      "lengthScale": 1.04
+      "text": "Kujdes!",
+      "emotion": "fear",
+      "intensity": 0.7,
+      "lengthScale": 0.98,
+      "volume": 0.95
     },
     {
       "id": "line-12",
-      "text": "Shiko sa bukur duket qyteti sot!",
-      "emotion": "happiness",
-      "intensity": 0.7,
-      "lengthScale": 0.96
+      "text": "A je mirë?",
+      "emotion": "stress",
+      "intensity": 0.5,
+      "lengthScale": 0.98,
+      "volume": 0.95
     },
     {
       "id": "line-13",
-      "text": "Bora, hajde të ecim pak bashkë.",
+      "text": "A të duhet gjë?",
       "emotion": "neutral",
-      "intensity": 0.25,
-      "lengthScale": 1.05
+      "intensity": 0.4,
+      "lengthScale": 0.98,
+      "volume": 0.95
     },
     {
       "id": "line-14",
-      "text": "Uau, paska ndryshuar kjo rrugë!",
-      "emotion": "surprise",
-      "intensity": 0.7,
-      "lengthScale": 0.95
+      "text": "A të sjell pak ujë?",
+      "emotion": "neutral",
+      "intensity": 0.4,
+      "lengthScale": 0.98,
+      "volume": 0.95
     },
     {
       "id": "line-15",
-      "text": "Iris, a do një kafe apo një çaj?",
+      "text": "Qetësohu, jam këtu.",
       "emotion": "neutral",
-      "intensity": 0.25,
-      "lengthScale": 1.05
+      "intensity": 0.4,
+      "lengthScale": 0.98,
+      "volume": 0.95
     },
     {
       "id": "line-16",
-      "text": "Arben, a ulemi diku për të biseduar?",
+      "text": "Të duhet ndihmë?",
       "emotion": "neutral",
-      "intensity": 0.25,
-      "lengthScale": 1.03
+      "intensity": 0.5,
+      "lengthScale": 0.98,
+      "volume": 0.95
     },
     {
       "id": "line-17",
-      "text": "Sa mirë, këtu qenka qetësi!",
-      "emotion": "happiness",
-      "intensity": 0.5,
-      "lengthScale": 1.08
+      "text": "Po, jam mirë. Faleminderit!",
+      "emotion": "neutral",
+      "intensity": 0.3,
+      "lengthScale": 0.98,
+      "volume": 0.95
     },
     {
       "id": "line-18",
-      "text": "Po, patjetër. Të dëgjoj me kënaqësi.",
-      "emotion": "happiness",
+      "text": "Pak ujë, të lutem.",
+      "emotion": "exhaustion",
       "intensity": 0.4,
-      "lengthScale": 1.08
-    },
-    {
-      "id": "line-19",
-      "text": "Agron, si mendon ta mbajmë sheshin të pastër?",
-      "emotion": "neutral",
-      "intensity": 0.3,
-      "lengthScale": 1.08
-    },
-    {
-      "id": "line-20",
-      "text": "Le t'i dëgjojmë të gjithë me respekt.",
-      "emotion": "neutral",
-      "intensity": 0.2,
-      "lengthScale": 1.1
-    },
-    {
-      "id": "line-21",
-      "text": "Sa bukur kur njerëzit ndihmojnë njëri-tjetrin!",
-      "emotion": "happiness",
-      "intensity": 0.65,
-      "lengthScale": 1.02
-    },
-    {
-      "id": "line-22",
-      "text": "Edison, a i japim një dorë për pastrimin?",
-      "emotion": "neutral",
-      "intensity": 0.3,
-      "lengthScale": 1.05
-    },
-    {
-      "id": "line-23",
-      "text": "O, çfarë ndodhi? Je mirë?",
-      "emotion": "surprise",
-      "intensity": 0.6,
-      "lengthScale": 0.98
-    },
-    {
-      "id": "line-24",
-      "text": "Mos u shqetëso, merr pak kohë.",
-      "emotion": "neutral",
-      "intensity": 0.15,
-      "lengthScale": 1.15
-    },
-    {
-      "id": "line-25",
-      "text": "A të sjell pak ujë?",
-      "emotion": "neutral",
-      "intensity": 0.2,
-      "lengthScale": 1.08
-    },
-    {
-      "id": "line-26",
-      "text": "U lehtësova shumë. Faleminderit!",
-      "emotion": "happiness",
-      "intensity": 0.5,
-      "lengthScale": 1.07
-    },
-    {
-      "id": "line-27",
-      "text": "Ana, faleminderit për bisedën.",
-      "emotion": "happiness",
-      "intensity": 0.35,
-      "lengthScale": 1.08
-    },
-    {
-      "id": "line-28",
-      "text": "Arvina, shihemi më vonë!",
-      "emotion": "happiness",
-      "intensity": 0.6,
-      "lengthScale": 1.0
-    },
-    {
-      "id": "line-29",
-      "text": "Oh, sa shpejt kaloi koha!",
-      "emotion": "surprise",
-      "intensity": 0.55,
-      "lengthScale": 1.0
-    },
-    {
-      "id": "line-30",
-      "text": "Kalofshi bukur! Mirupafshim.",
-      "emotion": "happiness",
-      "intensity": 0.55,
-      "lengthScale": 1.04
-    },
-    {
-      "id": "line-31",
-      "text": "Drejtësi dhe dinjitet për të gjithë!",
-      "emotion": "shouting",
-      "intensity": 0.6,
-      "lengthScale": 1.02,
-      "volume": 0.93
-    },
-    {
-      "id": "line-32",
-      "text": "Zëri i qytetarëve duhet dëgjuar!",
-      "emotion": "shouting",
-      "intensity": 0.6,
-      "lengthScale": 1.0,
-      "volume": 0.93
-    },
-    {
-      "id": "line-33",
-      "text": "Paqe dhe respekt!",
-      "emotion": "shouting",
-      "intensity": 0.55,
-      "lengthScale": 1.0,
-      "volume": 0.93
-    },
-    {
-      "id": "line-34",
-      "text": "Të flasim, të dëgjojmë njëri-tjetrin!",
-      "emotion": "shouting",
-      "intensity": 0.55,
-      "lengthScale": 1.06,
-      "volume": 0.93
-    },
-    {
-      "id": "line-35",
-      "text": "Arbër, si je sot?",
-      "emotion": "happiness",
-      "intensity": 0.4,
-      "lengthScale": 1.02,
-      "volume": 0.9
-    },
-    {
-      "id": "line-36",
-      "text": "Moku, hajde të ulemi pak.",
-      "emotion": "neutral",
-      "intensity": 0.2,
-      "lengthScale": 1.05,
-      "volume": 0.9
-    },
-    {
-      "id": "line-37",
-      "text": "Llani, a e pe sheshin?",
-      "emotion": "neutral",
-      "intensity": 0.25,
-      "lengthScale": 1.02,
-      "volume": 0.9
-    },
-    {
-      "id": "line-38",
-      "text": "Andi, të takohemi me miqtë.",
-      "emotion": "happiness",
-      "intensity": 0.45,
-      "lengthScale": 1.04,
-      "volume": 0.9
+      "lengthScale": 0.98,
+      "volume": 0.95
     }
   ]
 }
