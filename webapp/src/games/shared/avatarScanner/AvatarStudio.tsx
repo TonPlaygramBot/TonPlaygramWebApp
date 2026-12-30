@@ -12,7 +12,7 @@ import {saveDirections} from './inspectionCamera'
 import {captureReview,type CaptureReview} from './captureReview'
 import type {MultiSurface} from './multiView'
 import {type Layout} from './photoLayout'
-import {AI_REFERENCE_PROMPT,AI_REFERENCE_PANELS} from './aiReferencePrompt'
+import {AI_REFERENCE_PROMPT,AI_REFERENCE_PANELS,AI_EXTENDED_PROMPT,AI_EXTENDED_PANELS} from './aiReferencePrompt'
 import type {TorsoReference,BodyFitReport} from './bodyReferenceFit'
 import type {FullAvatarDownload} from './fullAvatar'
 import './avatarStudio.css'
@@ -57,6 +57,9 @@ export default function AvatarStudio(props:Props){
 }
 function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
  const [mode,setMode]=useState<Mode>('front'),[layout,setLayout]=useState<Layout>('grid')
+ const [extended,setExtended]=useState(true)
+ const aiLayout=extended?'aiSheetExtended':'aiSheet'
+ const aiPrompt=extended?AI_EXTENDED_PROMPT:AI_REFERENCE_PROMPT
  const [rear,setRear]=useState(3),[body,setBody]=useState<string>('turi')
  const [photos,setPhotos]=useState(empty),[consent,setConsent]=useState(false)
  const [head,setHead]=useState<Group|null>(null),[busy,setBusy]=useState(false),[reviewed,setReviewed]=useState(false)
@@ -74,7 +77,7 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
  },[])
  const promptBox=useRef<HTMLTextAreaElement>(null)
  async function copyReferencePrompt(){
-  try{await navigator.clipboard.writeText(AI_REFERENCE_PROMPT);setCopyStatus('Prompt copied.')}
+  try{await navigator.clipboard.writeText(aiPrompt);setCopyStatus('Prompt copied.')}
   catch{promptBox.current?.focus();promptBox.current?.select();setCopyStatus('Select and copy the prompt manually.')}
  }
  const [closeUp,setCloseUp]=useState<number|null>(null)
@@ -141,14 +144,14 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
   try{
    const {scanSet}=await import('./scan')
    const surface=await scanSet(photos.slice(0,count) as File[],m=>{if(current())setMessage(m)},
-    mode==='ai'?{layout:'aiSheet',rear:3}:mode==='collage'?{layout,rear}:undefined,controller.signal)
+    mode==='ai'?{layout:aiLayout,rear:3}:mode==='collage'?{layout,rear}:undefined,controller.signal)
    if(!current()){surface.face.dispose();return}
    const style=surface.crown||surface.rear&&surface.shell?'photo':hair==='photo'?'short':hair
    setHair(style)
    try{install(studioHead(surface,style,hue),undefined,true)}catch(e){surface.face.dispose();throw e}
    setCapture(captureReview(surface,mode==='ai'?3:mode==='collage'?rear:undefined));setGeneratedPreview(mode==='ai')
    let nextReference:TorsoReference|null=null
-   if(mode==='ai'){try{nextReference=await (await import('./bodyReferenceFit')).referenceFromSheet(photos[0]!)}catch{}}
+   if(mode==='ai'){try{nextReference=await (await import('./bodyReferenceFit')).referenceFromSheet(photos[0]!,aiLayout)}catch{}}
    if(!current())return
    setBodyReference(nextReference)
    if(surface.bodyMatch)setBody(surface.bodyMatch.id)
@@ -212,15 +215,16 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
    setConsent(e.target.checked);if(!e.target.checked)setPhotos(empty())
   }}/> {mode==='ai'?'I own or have permission to use this likeness and understand the generated views are estimates. Import processing stays on this device.':'These are my own photos. Processing stays on this device.'}</label>
   {mode==='ai'&&<section className="tpg-ai-reference">
-   <strong>One photo → one six-view sheet</strong>
+   <strong>One photo → one {extended?'eight':'six'}-view sheet</strong>
+   <div className="tpg-studio-modes" role="group" aria-label="AI sheet precision">{[true,false].map(value=><button type="button" key={String(value)} aria-pressed={extended===value} disabled={busy} onClick={()=>{if(extended!==value){setExtended(value);setPhotos(empty());setCopyStatus('')}}}>{value?'8 views · more detail':'6 views · standard'}</button>)}</div>
    <p>Attach your original photo to an image AI of your choice, paste this prompt, then upload its single resulting sheet below. No automatic upload, API or payment is required by TonPlayGram.</p>
-   <div className="tpg-ai-reference-grid" aria-label="Required panel order">{AI_REFERENCE_PANELS.map((label,i)=><span key={label}>{i+1}. {label}</span>)}</div>
-   <textarea ref={promptBox} aria-label="AI reference prompt" rows={5} readOnly value={AI_REFERENCE_PROMPT}/>
+   <div className="tpg-ai-reference-grid" style={extended?{gridTemplateColumns:"repeat(4,minmax(0,1fr))"}:undefined} aria-label="Required panel order">{(extended?AI_EXTENDED_PANELS:AI_REFERENCE_PANELS).map((label,i)=><span key={label}>{i+1}. {label}</span>)}</div>
+   <textarea ref={promptBox} aria-label="AI reference prompt" rows={5} readOnly value={aiPrompt}/>
    <button type="button" disabled={busy} onClick={copyReferencePrompt}>Copy reference prompt</button><small role="status">{copyStatus}</small>
-   <small>Four head panels feed the head fit. The two full-body panels support a bounded torso-width fit on compatible rigged bodies. Clothing, depth and other dimensions still use the body template; generated views are estimates.</small>
+   <small>{extended?'Two stronger profile views improve side texture, ears and scalp when they align reliably.':'Four head panels feed the head fit.'} The two full-body panels support a bounded torso-width fit on compatible rigged bodies. Clothing, depth and other dimensions still use the body template; generated views are estimates.</small>
   </section>}
   <div className={'tpg-studio-photos '+(mode==='ai'?'collage':mode)}>
-   {(mode==='ai'?['Six-view AI reference sheet']:mode==='collage'?['Four views in one image']:directions.slice(0,mode==='front'?1:4)).map((label,i)=>
+   {(mode==='ai'?[extended?'Eight-view AI reference sheet':'Six-view AI reference sheet']:mode==='collage'?['Four views in one image']:directions.slice(0,mode==='front'?1:4)).map((label,i)=>
     <PhotoSlot key={label} label={label} slot={mode==='separate'?i+1:undefined} file={photos[i]} disabled={!consent||busy}
      onChange={file=>setPhotos(prev=>prev.map((f,j)=>j===i?file:f))}/>)}
   </div>
@@ -251,6 +255,7 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
     <small>Tap a view to inspect the fit. Unseen features are estimates.</small>
    </>}
    {raw.current&&<div className="tpg-studio-fit">
+    {raw.current.scan?.profiles&&<span>Extra angles · {raw.current.scan.profiles.angles.map(a=>Math.abs(a)+'°').join(' / ')} · {raw.current.shell?.profileViews??0}/2 scalp support</span>}
     {raw.current.shell&&<span>Contours · {raw.current.shell.views} {raw.current.shell.views===1?'view':'views'}</span>}
     <span>Ears · {raw.current.ears?.left&&raw.current.ears?.right?'Both sampled':raw.current.ears?.left||raw.current.ears?.right?'One sampled':'Estimated'}</span>
     <span>Hair · {raw.current.crown?'Crown sampled':raw.current.rear&&raw.current.shell?'Back sampled':'Estimated'}</span>

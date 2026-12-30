@@ -31,3 +31,14 @@ it('uses exactly the first four head panels of a generated six-panel sheet, with
  expect(()=>photoBounds(3073,2049,'aiSheet',6)).toThrow()
  expect(()=>photoBounds(900,600,'aiSheet',0)).toThrow()
 })
+
+it('keeps two stronger profiles separate from the primary fitting and body reference panels',()=>{
+ expect(inputPlan(1,{layout:'aiSheetExtended',rear:3})).toEqual({faces:[0,1,2],rear:3,profiles:[6,7]})
+ expect(()=>inputPlan(1,{layout:'aiSheetExtended',rear:7})).toThrow()
+ const tiles=Array.from({length:8},(_,i)=>photoBounds(1774,887,'aiSheetExtended',i))
+ expect(tiles.reduce((area,t)=>area+t.w*t.h,0)).toBe(1774*887)
+ expect(tiles[6]).toEqual({x:887,y:443,w:443,h:444})
+ expect(()=>photoBounds(2048,3072,'aiSheetExtended',0)).toThrow()
+ expect(()=>photoBounds(2048,3072,'aiSheet',0)).toThrow()
+ expect(()=>photoBounds(1774,887,'aiSheetExtended',8)).toThrow()
+})

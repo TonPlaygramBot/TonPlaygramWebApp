@@ -3,7 +3,7 @@ import {Matrix3,Vector3,MathUtils} from 'three'
 import {makeSurface,oval,type Point,type Surface} from './portrait'
 import topology from './topology'
 import {mapHead} from './headVolume'
-import {scanOutline,type Outline} from './outline'
+import {scanOutline,outline,type Outline} from './outline'
 import type {BodyMatch} from './photoBody'
 import {neutralPose} from './neutralPose'
 import {blendViews,fitRear} from './blendViews'
@@ -11,6 +11,7 @@ import {profileRotation,type PhotoRotations} from './inspectionCamera'
 export type Photo={image:HTMLCanvasElement,points:Point[],index:number}
 export type ScanSummary={
  angles:number[],pixels:number[],blend:{left:number,right:number},depthChange:number,rear?:boolean,rotations?:PhotoRotations
+ profiles?:{angles:number[],indices:number[],blend:{left:number,right:number},earUpdated:string[]},
  indices?:number[],neckViews?:Record<'front'|'left'|'right'|'rear',boolean>
 }
 export type MultiSurface=Surface & {scan?:ScanSummary,bodyMatch?:BodyMatch}
@@ -111,7 +112,7 @@ export function measure(input:Photo){
  return {...input,observations,yaw,camera,pixels:Math.round(size)}
 }
 export type Measured=ReturnType<typeof measure>
-export type Calibrated=Measured & {direction:'front'|'left'|'right'}
+export type Calibrated=Measured & {direction:'front'|'left'|'right';extra?:boolean}
 export function classify(pictures:Photo[]){
  if(pictures.length!==3)throw Error('Use one front portrait, or a front portrait with both side views.')
  const sorted=pictures.map(measure).sort((a,b)=>a.yaw-b.yaw)
@@ -343,9 +344,16 @@ function depthOffsets(start:Vector3[],sides:Measured[],cams:Pose[],normal:Vector
  })
  return delta
 }
-export function reconstruct(pictures:Photo[],progress:(value:string)=>void=()=>{},rear?:HTMLCanvasElement):MultiSurface{
+export function reconstruct(pictures:Photo[],progress:(value:string)=>void=()=>{},rear?:HTMLCanvasElement,profiles:Photo[]=[]):MultiSurface{
  const triple=pictures.length===1?undefined:classify(pictures)
  const front=triple?.front??measure(pictures[0])
+ let extra:Measured[]=[]
+ if(profiles.length){
+  if(!triple||profiles.length!==2)throw Error('Add exactly two extra profiles to the standard head views.')
+  extra=profiles.map(measure).sort((a,b)=>a.yaw-b.yaw)
+  if(extra[0].yaw> -44||extra[1].yaw<44||extra[0].yaw>triple.left.yaw-8||extra[1].yaw<triple.right.yaw+8)
+   throw Error('Extra profiles must show opposite, stronger 55–60° turns with both eyes visible.')
+ }
  if(Math.abs(front.yaw)>12)throw Error('Look straight at the camera for the front view.')
  const aligned=neutralPose(front.points,front.image.width,front.image.height,front.camera)
  const corrected=guideMeasurements(front,aligned)
@@ -381,6 +389,7 @@ export function reconstruct(pictures:Photo[],progress:(value:string)=>void=()=>{
    if(!(blend.left>.001&&blend.right>.001))throw Error('One side is too hard to see. Turn about 35° and keep both eyes visible.')
    s.scan.blend=blend
   }
+  for(const p of extra){const frame=outline(p.image);if(frame)frames.set(p.image,frame)}
   const fitOutline=s.crown||s.rear||s.neck
   const calibrated:Calibrated[]=[]
   if(fitOutline||triple){
@@ -402,6 +411,25 @@ export function reconstruct(pictures:Photo[],progress:(value:string)=>void=()=>{
    }
   }
   s.ears=scanEars(front,s.skin,triple,calibrated)
+  if(extra.length){
+   const additional:Calibrated[]=[]
+   for(const view of extra){
+    let camera:Pose|undefined
+    try{camera=fitCamera(s.points,view.observations)}catch{}
+    if(camera&&camera.error<=8&&camera.yaw*view.yaw>0&&Math.abs(camera.yaw)>=40&&frames.has(view.image))additional.push({...view,camera,direction:view.yaw<0?'left':'right',extra:true})
+   }
+   if(additional.length!==2)throw Error('The extra profiles do not align with the front. Try clearer 55–60° views.')
+   const profileBlend=blendViews(s,corrected,additional,frames)
+   const baseFront=calibrated.find(c=>c.direction==='front')
+   const moreEars=scanEars(front,s.skin,{left:additional[0],right:additional[1]},baseFront?[baseFront,...additional]:undefined)
+   const earUpdated:string[]=[]
+   for(const side of ['left','right'] as const){
+    const candidate=moreEars[side],existing=s.ears?.[side]
+    if(candidate?.oblique&&candidate.detail&&(!existing?.detail||(!existing.registered&&candidate.registered))){s.ears![side]=candidate;earUpdated.push(side)}
+   }
+   s.scan.profiles={angles:additional.map(v=>Math.round(v.camera.yaw)),indices:additional.map(v=>v.index),blend:profileBlend,earUpdated}
+   calibrated.push(...additional)
+  }
   if(fitOutline)s.shell=mapHead(s,calibrated,frames,rear)
   return s
  }catch(error){s.face.dispose();throw error}

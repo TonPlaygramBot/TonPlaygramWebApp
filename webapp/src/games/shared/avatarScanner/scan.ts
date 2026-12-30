@@ -42,7 +42,7 @@ export async function scanSet(files:Blob[],progress:Progress,collage?:Collage,si
   }catch{throw Error('Analysis failed. Try a smaller photograph.')}
   finally{release(reduced)}
  }
- const photos:Photo[]=[]
+ const photos:Photo[]=[],profiles:Photo[]=[]
  let source:HTMLCanvasElement|undefined,rear:HTMLCanvasElement|undefined
  try{
   checkpoint()
@@ -62,6 +62,15 @@ export async function scanSet(files:Blob[],progress:Progress,collage?:Collage,si
     throw Error('View '+(i+1)+'. '+(e instanceof Error?e.message:'Invalid image.'))
    }
   }
+  for(const i of plan.profiles??[]){
+   checkpoint();progress('Checking extra profile panel '+(i+1)+'…')
+   const image=await frame(i)
+   try{
+    const faces=await landmarks(image)
+    if(faces.length!==1)throw Error('Show one face at 55–60° with both eyes still visible.')
+    profiles.push({image,points:faces[0],index:i})
+   }catch(e){release(image);throw Error('Extra profile panel '+(i+1)+'. '+(e instanceof Error?e.message:'Invalid image.'))}
+  }
   checkpoint()
   if(plan.rear!==null){
    progress('Checking the back of the head…')
@@ -71,11 +80,11 @@ export async function scanSet(files:Blob[],progress:Progress,collage?:Collage,si
   }
   progress(photos.length===1?'Estimating depth and side views…':'Aligning your views…')
   await yieldPaint();checkpoint()
-  return reconstruct(photos,progress,rear)
+  return reconstruct(photos,progress,rear,profiles)
  }finally{
   session.dispose()
   if(source)release(source)
   if(rear)release(rear)
-  for(const p of photos)release(p.image)
+  for(const p of [...photos,...profiles])release(p.image)
  }
 }
