@@ -1,3 +1,4 @@
+import type {CareerTuriSpeechView,TuriSpeechContext} from './CareerTuriSpeech';
 import {assignCareerSlot,startCareerLoadout} from './careerLoadout.mjs';
 import {CLUB_DOORS} from './city/clubDoors.mjs';
 import type {CareerKit} from './city/CareerKit';
@@ -68,6 +69,7 @@ import {
 export const campaign = createCampaign(MISSIONS, WEAPONS, STARTER_WEAPON);
 export type StreetView = {
   march?: MarchStatus;
+  turiSpeech?:CareerTuriSpeechView;
   streetBag?:ReturnType<CareerKit['status']>;
   kitAvailable?:boolean;
   playerWeaponsBlocked?:boolean;
@@ -452,6 +454,7 @@ export class StreetCareerRuntime {
     this.simulation.syncPlayerWeapons(false);
   }
   private newRun(id: string, difficulty: string, restore = false) {
+    this.renderer.turiSpeechContext=undefined;this.renderer.turiSpeech.suspend();
     this.s65Trip?.reset();
     this.marches?.dispose();
     this.pendingKit=undefined;
@@ -500,6 +503,7 @@ export class StreetCareerRuntime {
     this.trackDispatch();
   }
   private switchMission(id:string,difficulty='normal',completedJob=false) {
+    this.renderer.turiSpeechContext=undefined;this.renderer.turiSpeech.suspend();
     if(!this.simulation.beginMission(id,difficulty,completedJob))return false;
     this.pendingKit=undefined;
     this.streetKit?.leave(this.marches?.joined ? this.marches.active : undefined);
@@ -611,6 +615,7 @@ export class StreetCareerRuntime {
       this.pausedRenderBudget.invalidate(performance.now());
     if (this.royaleInsertion) this.royaleInsertion.suspended = true;
     this.paused = true;
+    this.renderer.turiSpeechContext=undefined;this.renderer.turiSpeech.suspend();
     this.renderer.suspendGameplayTiming();
     this.input.setEnabled(false);
     this.pendingKit=undefined;
@@ -639,6 +644,7 @@ export class StreetCareerRuntime {
     this.simulation.settings.aimAssist = this.settings.aimAssist;
     this.audio.enabled = this.settings.volume > 0;
     this.audio.volume = this.settings.volume;
+    if(this.settings.volume<=0)this.renderer.turiSpeech.suspend();
     try {
       this.storage?.setItem(
         'tirana-streets:street-settings:v1',
@@ -933,6 +939,26 @@ export class StreetCareerRuntime {
     }
     this.cityMarkers.group.visible = true;
     this.cityMarkers.update(this.state.players.local,events);
+  }
+  /** Manual local greeting only, in a visible calm on-foot Career scene. */
+  private turiDialogueContext():Omit<TuriSpeechContext,"canonical"|"thirdPerson"> {
+    const sim=this.simulation,p=this.state.players.local;
+    return {ready:this.ready&&!this.disposed&&!this.paused&&!this.graphicsError,
+      visible:!document.hidden,solo:this.state.mode==='solo'&&!this.storyPreview&&!this.royalePreview,
+      freeRoam:!this.profile.active&&this.state.missionId===FREE_ROAM.id&&this.state.phase==='active',
+      calm:p.health>0&&!p.finished&&!p.failed&&!p.wanted&&!p.arrest&&!this.marches?.active&&
+        !sim.economy.robbery&&!sim.economy.blockedReason&&sim.body.interaction==='free'&&!sim.body.action&&!sim.body.aim&&!sim.intent.fire,
+      onFoot:!p.carId&&!p.aircraftId&&!sim.lanaSki?.current,
+      grounded:sim.body.grounded,unarmed:!p.weapon||p.weapon==='punch',
+      volume:this.settings.volume};
+  }
+  speakTuri(){
+    const c=this.turiDialogueContext(),speech=this.renderer.turiSpeech;
+    if(!c.ready||!c.visible||!c.solo||!c.freeRoam||!c.calm||!c.onFoot||!c.grounded||!c.unarmed||
+       !c.volume||!this.renderer.thirdPersonOnFoot||!this.canVisit){speech.suspend();return;}
+    if(speech.view().playing)speech.stop();
+    else if(speech.view().available)void speech.speak('line-01');
+    this.emit();
   }
   get canSaveCity() { return this.storageOK; }
   get canVisit() {
@@ -1239,6 +1265,8 @@ export class StreetCareerRuntime {
         this.emit();
       }
     }
+    const dialogue=this.renderer.turiSpeechContext=this.turiDialogueContext();
+    if(this.renderer.turiSpeech.playing&&(!dialogue.ready||!dialogue.visible||!dialogue.solo||!dialogue.freeRoam||!dialogue.calm||!dialogue.onFoot||!dialogue.grounded||!dialogue.unarmed||!dialogue.volume||!this.renderer.thirdPersonOnFoot))this.renderer.turiSpeech.suspend();
     this.renderDelta = Math.min(.15, this.renderDelta + dt);
     if (this.ready && !document.hidden && !this.graphicsError) {
       const canvas = this.renderer.renderer.domElement;
@@ -1277,6 +1305,7 @@ export class StreetCareerRuntime {
     const actions=this.simulation.resolve(this.allowRest);
     const match=this.royaleMatch,royale=match?.snapshot();
     this.publish({
+      turiSpeech:this.renderer.turiSpeech.view(),
       streetBag:this.streetKit?.status(),
       kitAvailable:!!this.streetKit && this.canCarryKit,
       playerWeaponsBlocked:this.simulation.playerWeaponsBlocked,
@@ -1323,6 +1352,7 @@ export class StreetCareerRuntime {
     });
   }
   dispose() {
+    this.renderer.turiSpeech.dispose();
     if (this.disposed) return;
     this.persist();
     this.disposed = true;

@@ -942,6 +942,13 @@ export class CityRenderer {
             ? cast.fit(gltf.scene) : undefined;
           const wrapper = fitted?.root ?? (name === 'local-player' ? normalizePlayableHuman(gltf.scene) : new THREE.Group());
           if(name==='local-player')hideAuthoredPlayerWeapon(wrapper);
+          // Optional canonical facial sidecar only for local Career Turi.
+          // Keep any saved personal or alternate identity untouched.
+          if(name==='local-player'&&careerAppearance&&this.careerDetail&&this.loadedAvatarBody==='turi'&&!personalBody){
+            const {tryInstallTuriFacialRig}=await import('../shared/characterFace/optionalTuriRig');
+            await tryInstallTuriFacialRig(wrapper,playerAbort.signal);
+            if(this.disposed){this.disposeObject(wrapper);return;}
+          }
           if (name !== 'local-player') {
             gltf.scene.position.set(-center.x * scale,-box.min.y * scale,-center.z * scale);
             gltf.scene.scale.setScalar(scale);

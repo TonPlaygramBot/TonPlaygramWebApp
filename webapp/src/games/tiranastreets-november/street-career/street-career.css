@@ -532,3 +532,6 @@
   display:flex;align-items:center;gap:6px;
   background:#101820b3;border-color:#dbe2e675;color:#f1f4f7;
 }
+
+/* Optional local Turi greeting stays within the existing camera control area. */
+.tsc-tools.has-turi-voice{flex-wrap:wrap;}

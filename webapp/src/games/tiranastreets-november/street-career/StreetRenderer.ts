@@ -1,3 +1,4 @@
+import {CareerTuriSpeech,type TuriSpeechContext} from './CareerTuriSpeech';
 import {FireEngine} from './city/FireEngine';
 import {attachAvatarHead} from '../../shared/avatarScanner/gameAdapter';
 import {avatarScope} from '../../shared/avatarScanner/storage';
@@ -64,6 +65,8 @@ import {pilotView,angleDifference} from './flightView.mjs';
 /** Unified street campaign presentation: full-body combat, driving and the
  * streamed city share one camera, effects budget and rendering lifecycle. */
 export class StreetRenderer extends CityRenderer {
+  readonly turiSpeech=new CareerTuriSpeech();
+  turiSpeechContext?:Omit<TuriSpeechContext,"canonical"|"thirdPerson">;
   private engineCrew?:FireEngine;
   private selectedCharacter?:ReturnType<typeof careerCharacter>;
   private readonly castIds = new Set<string>();
@@ -325,13 +328,14 @@ export class StreetRenderer extends CityRenderer {
     dt: number
   ) {
     const sim = this.simulation;
-    if (!sim) return false;
+    if (!sim) {this.turiSpeech.suspend();return false;}
     this.applyPrivateHead(actor,state);
     const p = state.players[id],
       car = state.cars.find((c) => c.id === p.carId);
     const replay=this.royaleReplay;
     if (replay || this.royaleInsertion || p.aircraftId || sim.lanaSki?.current) this.pavement.reset();
     if(replay){
+      this.turiSpeech.suspend();
       if(car){actor.group.visible=false;this.bodyRig.weapon.visible=false;return true;}
       // The live player is already eliminated. Keep the replay's visual
       // stand-in upright until the recorded instant, even with dt frozen.
@@ -341,10 +345,11 @@ export class StreetRenderer extends CityRenderer {
       this.bodyRig.weapon.visible=false;
       return true;
     }
-    if(this.royaleInsertion||p.aircraftId){actor.group.visible=false;this.bodyRig.weapon.visible=false;return true;}
+    if(this.royaleInsertion||p.aircraftId){this.turiSpeech.suspend();actor.group.visible=false;this.bodyRig.weapon.visible=false;return true;}
     const craft=sim.lanaSki?.current;
     this.landscape.setLanaRider(craft??null,state.elapsed);
     if(craft){
+      this.turiSpeech.suspend();
       this.bodyRig.update(actor,{...p,weapon:''},{...sim.body,yaw:craft.heading,pitch:0},state.elapsed,dt,undefined,false,craft);
       return true;
     }
@@ -381,6 +386,15 @@ export class StreetRenderer extends CityRenderer {
       {x:p.x,y:pose.y,z:p.z},pose.yaw);
     const sight=streetOpticalView(p,sim.body,sim.access,!!car);
     if(sight.hideHeldProp||sim.access.parachute.open)this.bodyRig.weapon.visible=false;
+    // Bind only the actually loaded canonical Turi, never a selected or
+    // private head. The shared dialogue owns authored facial morphs only.
+    if(this.turiSpeechContext){
+      const canonical=this.loadedAvatarBody==='turi'&&actor.model==='local-player'&&
+        !this.privateHead&&!actor.personalAvatarMount&&this.careerCharacterId==='turi';
+      this.turiSpeech.update(canonical?actor.group:null,actor.importedRig,
+        {...this.turiSpeechContext,canonical,thirdPerson:!firstPerson&&!glide&&this.thirdPersonOnFoot},
+        performance.now()/1000);
+    }
     return true;
   }
   protected override presentFirstPerson(state: State, id: string, dt: number) {
@@ -836,6 +850,7 @@ export class StreetRenderer extends CityRenderer {
     }
   }
   override destroy() {
+    this.turiSpeech.dispose();
     this.avatarRendererClosed=true;
     this.personalActor?.personalAvatarMount?.detach();
     this.privateHead?.dispose();this.privateHead=undefined;this.personalActor=undefined;
