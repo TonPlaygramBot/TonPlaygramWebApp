@@ -103,7 +103,7 @@ export function fitAvatarTorso(actor:Object3D,reference:TorsoReference|null):Bod
   const factor=s<=stations[0]?MathUtils.lerp(1,ratios[0],MathUtils.smoothstep(s,.29,stations[0])):s<=stations[1]?MathUtils.lerp(ratios[0],ratios[1],MathUtils.smoothstep(s,stations[0],stations[1])):s<=stations[2]?MathUtils.lerp(ratios[1],ratios[2],MathUtils.smoothstep(s,stations[1],stations[2])):MathUtils.lerp(ratios[2],1,MathUtils.smoothstep(s,stations[2],.54))
   point.set(center+(x-center)*(1+(factor-1)*strength[i]),y,z).applyMatrix4(inv);pos.setXYZ(i,point.x,point.y,point.z)
  }
- pos.needsUpdate=true;geo.computeVertexNormals();geo.computeBoundingBox();geo.computeBoundingSphere()
+ pos.needsUpdate=true;geo.deleteAttribute('normal');geo.computeVertexNormals();geo.computeBoundingBox();geo.computeBoundingSphere()
  m.geometry=geo
  return {applied:true,estimated:true,before:spans.map((v,i)=>supported[i]?v:null),target:[...reference.spans],after:groups.map((ids,i)=>supported[i]?width(ids,pos):null),release(){if(m.geometry===geo)m.geometry=old;geo.dispose()}}
 }
