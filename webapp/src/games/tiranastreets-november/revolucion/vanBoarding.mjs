@@ -139,6 +139,13 @@ export function stepBoarding(p,crowd,s,dt,releaseCrew) {
     // Able officers have no helpers to release. The next person can
     // use the door as soon as it shuts, without counting a medical visit.
     delete van.doorOwner;
+    if (p.retiring) {
+      // An able officer leaving duty is neither a medical evacuation nor
+      // a temporary passenger coming back with the next shuttle.
+      p.withdrawn=p.inTransit=true;
+      p.shuttleSeat=p.fallingBack=false;
+      p.boarding=p.extraction=0;
+    }
     return;
   }
   p.delivered=true;

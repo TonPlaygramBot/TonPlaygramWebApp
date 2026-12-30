@@ -203,6 +203,7 @@ export function createFallenKit(scene:T.Group) {
         place(m.shade,panelX+edge*.255*cos(yaw),0,panelZ-edge*.255*sin(yaw),yaw,0,.32*contact,1,1.43);
       }
 
+      if (drop.shieldOnly) continue;
       const b=Math.min(1,t/.523);
       const stickX=.32+.128*slide,stickZ=-.15+.135*slide;
       const turn=-.23+drift*.12+.49*(1-slide);

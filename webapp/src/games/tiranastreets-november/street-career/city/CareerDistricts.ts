@@ -17,6 +17,7 @@ export type MarchStatus = {
   serial:number; district:number; name:string; phase:'gathering'|'riot'|'recovery'; distance:number;
   joined:boolean; escorted?:boolean; canJoin:boolean; loading:boolean; near:boolean; rounds:number;
   progress:number; targetDistance?:number; target?:Point & {id:string;name:string};
+  protection?:{mask:string; goggles:string; gloves:string};
   hint?:string; kit:Kit; ammo:Record<string,number>; health:number; stamina:number; busy:boolean; throwSeconds?:number;
 };
 
@@ -221,10 +222,13 @@ export class CareerDistricts {
     if (!m || !site || m.joined || site.phase!=='riot' || m.owner) return;
     const p=sim.player, distance=marchDistance(site,p);
     if (distance>17) this.optedOut=undefined;
-    if (this.optedOut===site.district || distance>8 || elevation>=1.5 ||
+    if (this.optedOut===site.district || distance>12 || elevation>=1.5 ||
         !sim.body.grounded || sim.body.resting || sim.access.travel || sim.access.binoculars ||
         sim.lanaSki?.current || p.carId || p.aircraftId || p.arrest && p.arrest.phase!=='pursuit' || p.health<=0 ||
-        sim.intent.fire || !(sim.intent.x || sim.intent.y)) return;
+        !(sim.intent.x || sim.intent.y)) return;
+    // The line can move to the edge of the march. Walking right past
+    // a reachable officer there must use the same encounter as the centre.
+    if ((distance>8 || sim.intent.fire) && !m.atCordon(p)) return;
     const moved=meters(this.previous,p);
     if (moved>.0001 && moved<1 && this.eligible(p)) return site.serial;
   }
@@ -345,7 +349,9 @@ export class CareerDistricts {
       u?.field?.player.rescue==='treatment' ? 'Receiving first aid' :
       u?.field?.player.rescue==='aboard' ? 'In the ambulance' :
       u?.field?.player.rescue ? 'Waiting for medical assistance' :
+      v?.gloveBusy ? 'Dorashkat · Kthim automatik' :
       s?.contact.risk ? 'Hold Guard · break contact' :
+      s?.gearNoticeTime ? s.gearNotice :
       s?.duel.messageTime ? s.duel.message :
       u?.crowd.line?.notice ? u.crowd.line.notice :
       u?.calling ? 'Rally in progress' :
@@ -355,7 +361,8 @@ export class CareerDistricts {
       distance:m?.joined && target ? meters(player,target) : marchDistance(e,player),joined:!!m?.joined,escorted:!!m?.escorted,loading:this.preparing,
       canJoin:!m?.joined && canVisit && this.eligible(player),rounds:u?.rounds??0,progress:u?.progress??0,
       near:!!u?.near,target,targetDistance:target?meters(player,target):undefined,hint,
-      kit:(m?.kit??'chalk') as Kit,ammo:{...v?.ammo},health:v?.health??100,stamina:s?.stamina??100,busy:!!v?.action,throwSeconds:throwSeconds(v?.action)};
+      protection:m?.joined && !m.escorted && !u?.field?.player.rescue ? m.protection() : undefined,
+      kit:(m?.kit??'chalk') as Kit,ammo:{...v?.ammo},health:v?.health??100,stamina:s?.stamina??100,busy:!!(v?.action || v?.gloveBusy),throwSeconds:throwSeconds(v?.action)};
   }
 
   clear() {

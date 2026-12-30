@@ -61,6 +61,45 @@ const pos=(group:T.Group,name:string)=>group.getObjectByName(name)!.getWorldPosi
 const props=(g:T.Group)=>['FNSH shield','FNSH · belt baton','Police · rubber baton'].map(n=>g.getObjectByName(n)!.visible);
 const spray=(g:T.Group)=>g.getObjectByName('FNSH · belt spray')!;
 
+it('keeps a broken FNSH visor and a lost shield on their Career owners across rig reuse',async()=>{
+  const {agents,officers,scene,draw,rig,dispose,cast}=await actors(false,true);
+  const screen=(g:T.Group)=>g.getObjectByName('Clear face screen') as T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>;
+  const released=vi.fn();
+  try {
+    draw();
+    const borrowed=rig(0), original=screen(borrowed).material, lens=screen(borrowed).geometry;
+    Object.assign(agents[0],{helmetBroken:true,shieldLost:true});
+    draw();
+    const damaged=screen(borrowed).material;
+    expect(damaged).not.toBe(original);
+    expect(damaged.map).toBeInstanceOf(T.CanvasTexture);
+    damaged.map!.addEventListener('dispose',released);
+    expect(screen(borrowed).geometry).toBe(lens);
+    expect(screen(rig(1)).material).toBe(original);
+    expect(props(borrowed)[0]).toBe(false);
+    Object.assign(agents[1],{helmetBroken:true});
+    draw(false,true);
+    expect(screen(rig(1)).material).toBe(damaged);
+    expect(props(rig(1))[0]).toBe(true);
+    draw(true);
+    expect((scene.getObjectByName('FNSH · distant shields') as T.InstancedMesh).count).toBe(2);
+    expect((scene.getObjectByName('FNSH · distant batons') as T.InstancedMesh).count).toBe(3);
+    expect(officers.every(o=>screen(o.group).material===original)).toBe(true);
+    Object.assign(agents[0],{visible:false});
+    Object.assign(agents[1],{helmetBroken:false});
+    draw();
+    expect(borrowed.visible).toBe(true);
+    expect(screen(borrowed).material).toBe(original);
+    expect(props(borrowed)[0]).toBe(true);
+    Object.assign(agents[0],{visible:true});
+    draw();
+    expect(screen(rig(0)).material).toBe(damaged);
+    cast.reset();
+    expect(officers.every(o=>screen(o.group).material===original)).toBe(true);
+  } finally { dispose(); }
+  expect(released).toHaveBeenCalledOnce();
+},15000);
+
 it('keeps one baton per FNSH and releases the shield and both sockets across the atlas, cuts and pooled reuse',async()=>{
   const {agents,officers,scene,draw,rig,dispose}=await actors();
   try {
@@ -446,3 +485,32 @@ it('uses the real officer rig on the cot and frees its gear and shadow even at m
     expect(matrix.elements[13]).toBeCloseTo(1.115);
   } finally { dispose(); }
 },60_000);
+
+it('moves the hands with the struck panel before release and respects reduced motion',async()=>{
+  const {agents,draw,rig,dispose}=await actors(false,true);
+  try {
+    const v=agents[0].duel!;
+    Object.assign(v,{guard:1,panelDown:false});
+    const sample=(shock:number,calm:boolean)=>{
+      Object.assign(v,{shieldShock:shock});
+      draw(false,calm);
+      const g=rig(0);
+      return ['FNSH shield','wristL','wristR'].map(name=>pos(g,name));
+    };
+    for (const calm of [false,true]) {
+      const steady=sample(0,calm), hit=sample(.194,calm);
+      for (let i=0;i<steady.length;i++) {
+        const shift=steady[i].distanceTo(hit[i]);
+        if (calm) expect(shift).toBeLessThan(1e-5);
+        else {
+          expect(shift).toBeGreaterThan(.001);
+          expect(shift).toBeLessThan(.1);
+        }
+      }
+    }
+    Object.assign(agents[0],{shieldLost:true});
+    Object.assign(v,{guard:0,shieldLost:true,shieldShock:0});
+    draw();
+    expect(props(rig(0))[0]).toBe(false);
+  } finally { dispose(); }
+},15000);

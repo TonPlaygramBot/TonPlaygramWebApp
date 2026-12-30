@@ -2,8 +2,8 @@ import { rescueLabel, rescueService, resetRescues } from './fieldRescue.mjs';
 import { assist, createCondition, tickCondition } from './recovery.mjs';
 import { dressFront } from './crowdRhythm.mjs';
 import { clearPath } from './arcadePhysics.mjs';
-import { blurFactor, hasBonus, mistFactor } from './gear.mjs';
-import { mistRadius } from './mistLight.mjs';
+import { blurFactor, gloveFiltersMist, hasBonus, mistFactor } from './gear.mjs';
+import { inMist, mistRadius } from './mistLight.mjs';
 import { createPress, stepPress } from './newsroom.mjs';
 
 // Patient keys are local to this gathering. Zero and above are existing
@@ -90,10 +90,10 @@ function recover(p,dt) {
   p.injury=Math.max(0,p.injury-dt);
 }
 
-function sampleEyes(p,cloud,s,dt,rate) {
+function sampleEyes(p,cloud,s,dt,rate,player=false) {
   if (cloud.phase!=='cloud') { p.exposure=0; p.eyesExposed=false; return; }
   if (p.immune || p.helper || p.eyeSting || p.eyesExposed || p.rescue) return;
-  const near=cloud.phase==='cloud' && squareDistance(p,cloud)<mistRadius**2 && clearPath(s,p,cloud);
+  const near=player ? inMist(s) : squareDistance(p,cloud)<mistRadius**2 && clearPath(s,p,cloud);
   p.exposure=Math.max(0,p.exposure+(near ? rate : -1)*dt);
   if (p.exposure>.35) {
     p.eyesExposed=true;
@@ -260,8 +260,12 @@ export function stepField(s,dt,effects) {
   p.seenFall=falling;
   // Turi retains steering. Leave the contact spot before accepting help.
   if (p.retreat && (!p.injury || (p.x-p.incidentX)**2+(p.z-p.incidentZ)**2>=1.8**2)) p.retreat=false;
-  if (!s.starMist?.glove.taken && u.camera.kind!=='spectator') {
-    sampleEyes(p,s.duel.light,s,dt,hasBonus(s.equipped,'goggles')?.25:1);
+  // Career goggles seal the eyes against new exposure. They neither
+  // heal an existing injury nor cancel a direct canister impact. Sample
+  // the same visible cloud as the lens, including the first return tick.
+  const goggles=hasBonus(s.equipped,'goggles'), career=!!u.config?.career;
+  if (!gloveFiltersMist(s) && u.camera.kind!=='spectator' && !(career && goggles)) {
+    sampleEyes(p,s.duel.light,s,dt,goggles ? .25 : 1,career);
   } else { p.exposure=0; if (s.duel.light.phase!=='cloud') p.eyesExposed=false; }
   for (const a of u.crowd.agents) {
     tickCondition(a.condition,a,dt);

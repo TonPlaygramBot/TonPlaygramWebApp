@@ -17,7 +17,12 @@ function paintCrack(map:T.CanvasTexture,h:GlassContact) {
   const canvas=map.image as HTMLCanvasElement;
   canvas.width=512; // clear the old slot, including the transparent margin
   const ctx=canvas.getContext('2d')!;
-  let state=Math.round(h.x*2267+h.y*4103+h.z*6029+h.at*911);
+  drawPaneCrack(ctx,Math.round(h.x*2267+h.y*4103+h.z*6029+h.at*911));
+  map.needsUpdate=true;
+}
+
+// The caller maps this 512-unit stamp to the UVs of its own curved pane.
+export function drawPaneCrack(ctx:CanvasRenderingContext2D,state:number) {
   const random=()=> (state=(Math.imul(1664525,state)+1013904223)>>>0)/4294967296;
   ctx.lineJoin=ctx.lineCap='round';
   type Point=[number,number];
@@ -92,7 +97,6 @@ function paintCrack(map:T.CanvasTexture,h:GlassContact) {
     const next=rays[(i+1)%count];
     facet(origin,line[2],next[2],random()<.72?'#06111cef':'#31506ac9');
   }
-  map.needsUpdate=true;
 }
 
 // Weld coincident UV seams to find the original disconnected panes in

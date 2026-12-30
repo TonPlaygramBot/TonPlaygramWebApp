@@ -1,3 +1,4 @@
+import { TRANSIT_SITES } from '../../../tirana-street-life/transitRows.mjs';
 import {signMount,POST_OFFSET,POST_RADIUS} from '../../../tirana-city-completion/signMount.mjs';
 import {shardBins} from '../../../tirana-city-completion/shardBins.mjs';
 import { CITY_COMPLETION } from '../../../tirana-city-completion/data.mjs';
@@ -18,6 +19,20 @@ function box(id,{x,z,yaw=0},baseY,width,depth,h) {
 }
 
 export function* careerFixtureSolids(world) {
+  // Match the four individual panes in NorthernTransitLayer.stop. Keep
+  // the front open for passengers, with clearance under the glass.
+  for (const [id,x,z,yaw,kind] of TRANSIT_SITES) {
+    if (kind!=='shelter' || !pointInUrbanBounds({x,z},1.96)) continue;
+    const c=Math.cos(yaw),s=Math.sin(yaw),base=groundHeight(x,z)+.045+.30;
+    const pane=(name,u,v,w,d)=>({
+      ...box('shelter:'+id+':'+name,{x:x+c*u+s*v,z:z-s*u+c*v,yaw},base,w,d,2.1),
+      material:'glass'
+    });
+    for (const side of [-1,1]) {
+      yield pane('side'+side,side*1.64,-.06,.019,1.11);
+      yield pane('back'+side,side*.82,-.66,1.57,.018);
+    }
+  }
   const bins=CITY_COMPLETION.fixtures;
   for (const bin of [...bins,...todiWasteRestorations(bins),...shardBins(world.roads??[],groundHeight)]) {
     const large=bin.kind==='waste_container';

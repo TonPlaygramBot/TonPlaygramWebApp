@@ -87,7 +87,7 @@ export class CombatSimulation {
   // from a splash radius or re-trace past a wall to a nearby fixture.
   streetImpact(hit,weapon,dir,car) {
     const {point,objectId,kind,normal}=hit;
-    const fixture=kind==='wall' && (/^(?:bin:|trunk:|kiosk:|piramida-kiosk-)/.test(objectId) ||
+    const fixture=kind==='wall' && (/^(?:shelter:|bin:|trunk:|kiosk:|piramida-kiosk-)/.test(objectId) ||
       this.response && objectId!=null && !/^(?:signal:|lamp:|rail:|bridge:|pyramid-step)/.test(objectId));
     this.emit('hit',point,{weapon,objectId,hitKind:kind,nx:normal?.x??-dir.x,
       ny:normal?.y??-dir.y,nz:normal?.z??-dir.z,incident:dir});

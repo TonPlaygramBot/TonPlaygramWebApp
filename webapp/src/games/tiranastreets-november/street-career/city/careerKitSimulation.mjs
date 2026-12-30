@@ -1,8 +1,10 @@
-import {advanceGesture,beginIgnition,lighterPose,throwSeconds} from '../../revolucion/festivalIgnition.mjs';
-import { gripPoint, kits, startArcade } from '../../revolucion/arcade.mjs';
-import { arcadeGrip, inkGesture, novaFrame } from '../../revolucion/arcadeGrip.mjs';
+import {advanceGesture,beginIgnition,throwSeconds} from '../../revolucion/festivalIgnition.mjs';
+import { gripPoint, careerKits as kits, startArcade } from '../../revolucion/arcade.mjs';
+import { isClub, staffTip } from '../../revolucion/arcadeGrip.mjs';
 import { novaFlight, novaPulses, novaSkyHeight, pulseInterval } from '../../revolucion/nova.mjs';
-import { reportCrime } from '../../shared/cityLife.mjs';
+import { careerLimits } from '../../revolucion/streetSupplies.mjs';
+import { marchHands } from './marchHands.mjs';
+import { applyStreetHit } from './kitContact.mjs';
 import { direction3 } from '../direction3.mjs';
 import { traceShot } from '../shotCore.mjs';
 
@@ -13,9 +15,13 @@ export class CareerKitSimulation {
   constructor() {
     this.duel=startArcade(null,{officers:[],support:[],followers:[]});
     this.duel.pebbles=true;
+    // These are earned on the pavement. Keep only the acquired
+    // protection for the current Career session, never medical timers.
+    this.protection={mask:false,goggles:false,motorbike:false,gloves:false};
     this.duel.player.careerLighter=true;
     this.kit=/** @type {import('../../revolucion/arcade.mjs').Kit} */ ('chalk');
     this.ammo=this.duel.player.ammo;
+    Object.assign(this.ammo,careerLimits,{staff:0,bat:0});
     this.held=this.tap=this.suppressed=false;
     this.player={x:0,z:0};
     this.elapsed=0;
@@ -32,6 +38,7 @@ export class CareerKitSimulation {
   select(kind) {
     if (!Object.hasOwn(kits,kind) || this.duel.player.action?.spent) return false;
     this.cancel();
+    if (isClub(kind)) this.ammo[kind]=1;
     this.duel.player.selected=this.kit=kind;
     return true;
   }
@@ -49,13 +56,22 @@ export class CareerKitSimulation {
   join(march) {
     // Use the exact bag reference for supply pickups and refills. Never
     // overwrite a partly used bag with a neighbouring district's starter kit.
-    march.state.duel.player.ammo=this.ammo;
+    const s=march.state;
+    for (const item of s.gearPickups) {
+      if (this.protection[item.id]) item.taken=s.equipped[item.id]=true;
+    }
+    if (this.protection.gloves && s.starMist) s.starMist.glove.taken=true;
+    if (this.ammo.bat) s.cheer.taken=true;
+    s.duel.player.ammo=this.ammo;
     march.select(this.kit);
     this.holster();
   }
   leave(march) {
     if (march) {
       this.kit=march.kit;
+      const s=march.state;
+      for (const id of ['mask','goggles','motorbike']) this.protection[id] ||= s.equipped[id];
+      this.protection.gloves ||= !!s.starMist?.glove.taken;
       Object.assign(this.ammo,march.state.duel.player.ammo);
     }
     this.holster();
@@ -75,17 +91,7 @@ export class CareerKitSimulation {
     this.held=intent.fire;
     intent.fire=false;
   }
-  hands() {
-    const p=this.duel.player, right=arcadeGrip(p);
-    let left;
-    if (p.selected==='ink') left=inkGesture(p).anchor;
-    if (p.selected==='nova') {
-      const v=novaFrame(p);
-      left={right:right.right+.32*v.right,height:right.height+.32*v.height,forward:right.forward+.32*v.forward};
-    }
-    left=lighterPose(p.action,right,left) ?? left;
-    return {right,left,open:!!p.action?.spent && p.selected!=='pad' && p.selected!=='nova'};
-  }
+  hands() { return marchHands(this.duel.player); }
   step(sim,dt) {
     if (sim.paused || !(dt>0) || !this.visible) return;
     const {player:p,body:b,state}=sim,d=this.duel;
@@ -133,14 +139,32 @@ export class CareerKitSimulation {
       if (sim.body.stamina<spec.cost || d.shots.length>=32) {p.action=null;return;}
       a.spent=true;
       sim.body.stamina-=spec.cost;
-      if (kind!=='pad') this.ammo[kind]--;
-      if (kind!=='nova') this.release(sim,a);
+      if (kind!=='pad' && !isClub(kind)) this.ammo[kind]--;
+      if (isClub(kind)) d.sounds.push({...sim.eye(),id:a.id,kind,author:-1,result:'miss',material:''});
+      else if (kind!=='nova') this.release(sim,a);
     }
     const age=a.age-a.wind;
     a.phase=age<a.active?'active':age<a.active+a.follow?'follow':'recover';
+    if (isClub(kind) && age<a.active && !a.resolved) {
+      const hand=gripPoint(this.player,p);
+      hand.y+=this.height;
+      // Sweep the visible shaft during the strike. A wall between the
+      // shoulder and grip must also stop it, even in follow camera.
+      a.resolved=this.strike(sim,a,sim.eye(),hand) || this.strike(sim,a,hand,staffTip(hand,p));
+    }
     if (kind==='nova' && a.pulses<novaPulses && age>=a.pulses*pulseInterval && d.shots.length<32)
       this.release(sim,{...a,id:++d.serial,novaBeat:a.pulses++});
     if (age>=a.active+a.follow+a.recovery) p.action=null;
+  }
+  strike(sim,a,from,to) {
+    const dx=to.x-from.x,dy=to.y-from.y,dz=to.z-from.z;
+    const length=Math.hypot(dx,dy,dz);
+    if (!length) return false;
+    const dir={x:dx/length,y:dy/length,z:dz/length};
+    const {hit,target}=traceShot(sim.world,from,dir,length,sim.cars(),sim.state.npcs);
+    if (hit.kind==='air') return false;
+    this.contact(sim,a,hit,target,dir);
+    return true;
   }
   release(sim,a) {
     const d=this.duel,kind=a.kind,eye=sim.eye(),cars=sim.cars();
@@ -203,24 +227,6 @@ export class CareerKitSimulation {
       d.zones.push({...point,id:a.id,author:-1,age:0,life:3.2,radius:1.6,
         kind:kind==='flare'?'flare':undefined,cosmetic:kind==='bloom'});
     }
-    if (kind==='bloom') return;
-    if (target) {
-      // Use Career's existing hit reactions, dispatch, and arrest system.
-      // A single fireworks volley only scores once against a given person.
-      if (a.targets.includes(target.id)) return;
-      a.targets.push(target.id);
-      sim.arrest.provoke(target,kind);
-      const amount=kits[kind].points;
-      if (amount) sim.damage(target,amount,sim.player);
-      reportCrime(sim.state,sim.player,target.kind==='gang'?4:55);
-    } else if (hit.kind!=='air') {
-      if (car) {
-        if (a.targets.includes(car.id)) return;
-        a.targets.push(car.id);
-        sim.combat.damageVehicle(car,kits[kind].points||1,sim.player,'bullet');
-      }
-      if (kind==='chalk' || kind==='ink' || kind==='flare')
-        sim.combat.streetImpact(hit,kind,dir,car);
-    }
+    applyStreetHit(sim,a,hit,target,dir,car);
   }
 }

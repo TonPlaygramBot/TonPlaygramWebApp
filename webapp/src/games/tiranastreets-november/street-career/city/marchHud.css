@@ -8,6 +8,9 @@
 .tsc-march>div {min-width:0; flex:1}
 .tsc-march strong {display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; color:#ffce9e}
 .tsc-march>div>span {display:block; font-size:11px}
+.tsc-protection {display:flex; flex-wrap:wrap; gap:1px 8px; margin-top:2px; font:600 10px/1.35 system-ui; color:#e2e7f1; pointer-events:none}
+.tsc-protection span {white-space:nowrap}
+.tsc-protection [data-equipped=true] {color:#76f7cb}
 .tsc-march progress {display:block; width:100%; height:4px; margin-top:4px; accent-color:#7ae8c9}
 .tsc .tsc-march button {
   display:grid; justify-items:center; align-content:center; gap:2px; min-width:48px;
@@ -23,4 +26,10 @@
 .tsc .ts-weapon-rail:has(.tsc-switch-kit) {gap:clamp(2px,1vw,5px)}
 @media (max-width:400px) {
   .tsc .ts-weapon-rail:has(.tsc-switch-kit) > button {width:clamp(40px,12.6vw,48px);min-width:40px}
+}
+
+/* Keep all seven slots and Back in reach of a second thumb, without a pan. */
+.tsc .tsc-march-gear .ts-weapon-rail {gap:2px}
+.tsc .tsc-march-gear .ts-weapon-rail > button {
+  flex:1 1 48px;min-width:0;max-width:48px;touch-action:none
 }

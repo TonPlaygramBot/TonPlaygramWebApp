@@ -542,13 +542,13 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                   </strong>}
                   {view.kitAvailable && <div className="ts-weapon-rail">
                     <button type="button" aria-label="Use Revolucion gear" aria-keyshortcuts="Q H"
-                      onClick={()=>runtime.current?.toggleStreetKit()} className="ts-weapon-all tsc-switch-kit">
+                      {...touchAction(()=>runtime.current?.toggleStreetKit())} className="ts-weapon-all tsc-switch-kit">
                       <span aria-hidden="true">⇄</span><small>Gear</small>
                     </button>
                   </div>}
                 </section>
               </div> :
-            !driving && !flying && !riding && !club && <CarriedWeaponHud
+            !driving && !flying && !riding && !club && <CarriedWeaponHud quickSwap={!storyPreview}
             status={status} slots={p.carriedSlots || []} active={p.weapon || ''}
             disabled={gearDisabled}
             onStreetKit={!storyPreview && view.kitAvailable ? ()=>runtime.current?.toggleStreetKit() : undefined}

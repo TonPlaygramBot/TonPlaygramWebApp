@@ -1,4 +1,4 @@
-import { blurFactor, hasBonus, mistFactor } from './gear.mjs';
+import { blurFactor, gloveFiltersMist, hasBonus, mistFactor } from './gear.mjs';
 import { inMist } from './mistLight.mjs';
 
 // Only the active player's response is sampled. The HUD and rig are readers
@@ -53,7 +53,7 @@ export function contactResponse(r,dx,dz,blocked=false) {
 const eyeDuration=2.6;
 function eyeResponse(s,exposed,dt) {
   const r=s.feedback, p=s.session.field?.player;
-  const protectedEyes=hasBonus(s.equipped,'goggles') || s.starMist.glove.taken || p?.immune>0;
+  const protectedEyes=hasBonus(s.equipped,'goggles') || gloveFiltersMist(s) || p?.immune>0;
   // A short exit or a treatment must not start another vignette on
   // re-entering the same plume. The field team marks it until it clears.
   const eyes=exposed && !protectedEyes && (!p?.eyesExposed || r.eyeAge>0 && p.eyeSting>0);
@@ -81,19 +81,21 @@ export function stepResponse(s,dt) {
   // The same footprint and clearance used by the moving pickup apply
   // to the player. Exposure builds gradually and decays after leaving.
   const cloud=s.session?.mode==='free' && inMist(s);
-  r.inCloud=!!cloud && !s.starMist.glove.taken;
-  const mask=hasBonus(s.equipped,'mask') ? mistFactor : 1;
+  r.inCloud=!!cloud && !gloveFiltersMist(s);
+  const masked=hasBonus(s.equipped,'mask');
   if (s.session?.mode==='free') {
     // Eye and breathing tracks are independent game bonuses. The old
     // pickup still clears exposure, and the full helmet covers both.
     const c=s.session.camera;
     const exposed=r.inCloud && c.kind!=='overview';
-    const focus=exposed && !hasBonus(s.equipped,'mask');
+    const focus=exposed && !masked;
     eyeResponse(s,exposed,dt);
     c.focusLoad=focus ? Math.min(1,c.focusLoad+dt*1.6) : Math.max(0,c.focusLoad-dt*2.3);
   }
-  const mist=Math.max(!r.haze ? ease(s.blur/1.7) : 0, r.inCloud ? 1 : 0)*mask;
-  const sting=Math.max(s.contact.distress, r.haze ? ease(s.blur/1.7) : 0);
+  const mist=Math.max(!r.haze ? ease(s.blur/1.7) : 0, r.inCloud ? 1 : 0)*(masked ? mistFactor : 1);
+  // A blocked spray must not slow the Career motor under a clear lens.
+  const sting=masked && s.session?.config?.career ? 0 :
+    Math.max(s.contact.distress, r.haze ? ease(s.blur/1.7) : 0);
   r.sting=Math.max(sting, r.sting-dt*3.5);
   r.mist=Math.max(r.mist-dt*.96,Math.min(mist,r.mist+dt*1.65));
   r.breath=r.mist>0 ? r.breath+dt : 0;

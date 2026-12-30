@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { drawPaneCrack } from './paneFracture';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export type OfficerUnit = 'fnsh' | 'shqiponjat' | 'operacionalja';
@@ -164,6 +165,31 @@ function fieldHelmet(m: Fabric) {
   // Liner visible behind the clear face screen.
   m.shell(ink,[[1633,98,124,59,0,.81],[1782,100,131,58,0,.80]]);
   hinge(m,116,1754,75);
+}
+
+// One small UV stamp shared by damaged close-up visors. It follows the
+// original curved lens, leaving the eyes, shell and distant atlas untouched.
+export function fracturedVisor(intact:THREE.MeshStandardMaterial) {
+  const material=intact.clone();
+  material.name='FNSH · fractured visor';
+  material.roughness=.36;
+  const canvas=document.createElement('canvas');
+  canvas.width=256;
+  canvas.height=128;
+  const ctx=canvas.getContext('2d');
+  if (!ctx) {
+    material.opacity=.4;
+    return material;
+  }
+  ctx.fillStyle='rgba(171,218,238,.15)';
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.setTransform(.34,0,0,.31,70,-22);
+  drawPaneCrack(ctx,9287);
+  material.map=new THREE.CanvasTexture(canvas);
+  material.map.colorSpace=THREE.SRGBColorSpace;
+  material.opacity=1;
+  material.color.setHex(0xffffff);
+  return material;
 }
 
 export function headwear(unit:OfficerUnit) {

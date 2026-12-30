@@ -35,14 +35,19 @@ test('Career quad and drone separate in flight, reuse one cloud timer, and emit 
     assert.equal(wings.geometry,find('shell').geometry);
     assert.equal(wings.material,find('shell').material);
     assert.ok(fog.count>16 && fog.count<=fog.instanceMatrix.count);
+    assert.ok(fog.material.opacity>.66);
+    const matrices=fog.instanceMatrix;
     const before=structuredClone(l);
     paint(true);
     assert.equal(fog.visible,false);
     assert.deepEqual(l,before);
     stepLight(s,{},arrivalDuration-.89+.001);
     assert.equal(l.phase,'cloud');
+    assert.equal(l.chime.kind,'flare');
     paint();
     assert.equal(find('side caps'),wings);
+    assert.equal(fog.instanceMatrix,matrices);
+    assert.ok(fog.material.opacity>.61 && fog.material.opacity<1);
     assert.equal(fog.count,34);
     assert.equal(fog.count,fog.instanceMatrix.count);
     const poses=fog.instanceMatrix.array;
@@ -55,9 +60,15 @@ test('Career quad and drone separate in flight, reuse one cloud timer, and emit 
       }
     }
     const frame=wings.instanceMatrix.array.slice();
+    const dx=poses[28]-poses[12],dz=poses[30]-poses[14];
     s.session.camera.yaw+=1.9;
     paint();
     assert.deepEqual(wings.instanceMatrix.array,frame);
+    // Opposing banks stay across the path of the can, independent of camera yaw.
+    assert.ok(Math.abs(poses[28]-poses[12]-dx)<1e-6 && Math.abs(poses[30]-poses[14]-dz)<1e-6);
+    l.age=mistLifetime-.1;
+    paint();
+    assert.ok(fog.material.opacity>0 && fog.material.opacity<.25);
     stepLight(s,{},mistLifetime);
     paint();
     assert.equal(l.vents.length,0);
@@ -91,6 +102,7 @@ test('Career foot smoke plays one flare burst without starting a fire or replayi
   paint();
   const fog=find('billows');
   assert.equal(fog.count,30);
+  assert.ok(fog.material.opacity>.61);
   assert.equal(find('side caps'),undefined);
   const audio=new MarchAudio();
   t.after(()=>audio.dispose());
@@ -106,6 +118,7 @@ test('Career foot smoke plays one flare burst without starting a fire or replayi
   assert.equal(fog.count,22);
   paint(true);
   assert.equal(fog.count,10);
+  assert.equal(fog.material.opacity,.37);
 });
 
 test('two reserve drones per encounter, only after landing, never while paused or withdrawing, no refill by leaving',()=>{

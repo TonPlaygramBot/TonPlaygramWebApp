@@ -309,7 +309,20 @@ function arcadeClip(ctx: AudioContext, noise: AudioBuffer, texture: string) {
       for (let i=0; i<5; i++) sweep(.018+i*.031, 570+i*167, -385, .019, .16);
       break;
     case 'bloom':
-      for (const [i,hz] of [659,988,1318].entries()) sweep(i*.063,hz,-.15*hz,.092,.17);
+      // Short tin tick, wet slap and the last small drops.
+      sweep(0,880,-440,.044,.18);
+      rustle(.49,.15,.59);
+      for (let i=0;i<4;i++) sweep(.028+i*.026,390-41*i,-130,.041,.105);
+      break;
+    case 'bat':
+      // A shorter, denser wooden knock than the long staff.
+      rustle(.32,.07,.38);
+      sweep(0,192,92,.052,.33);
+      sweep(.009,413,56,.037,.15);
+      break;
+    case 'staff':
+      rustle(.44,.10,.43);
+      sweep(.035,165,-71,.067,.24);
       break;
     case 'pad':
       sweep(0, 227, 295, .047, .39);
@@ -535,7 +548,10 @@ export class MarchAudio {
         if (volume<.035) continue;
         const air = !event.material && !event.airburst && event.result!=='chime';
         const response = !air && event.group && now>=this.nextResponse;
-        const layer = air ? 'miss' : event.variant==='mist' ? 'mist' :
+        // A short, lower-pitched report at the quad. Reuse the first pop,
+        // reserving the longer flare recording for the actual smoke burst.
+        const launch = event.kind==='quadLaunch';
+        const layer = launch ? novaPops[0] : air ? 'miss' : event.variant==='mist' ? 'mist' :
           event.kind==='nova' ? novaPops[(event.novaBeat ?? event.id ?? 0)%novaPops.length] : event.pebble ? 'chalk' : event.kind;
         // Keep the short pulse cue audible even during a full crowd response.
         const reserve = duel.player.action?.kind==='nova' ? 1 : 0;
@@ -550,11 +566,12 @@ export class MarchAudio {
         }
         // Retain perspective while bringing the player's distant pop above
         // the drum and crowd bed. Keep nearby peaks at the normal level.
-        const gain = direct ? Math.sqrt(volume)*.65 :
+        const smokeBurst = event.result==='chime' && event.kind==='flare';
+        const gain = launch ? Math.sqrt(volume)*.50 : direct || smokeBurst ? Math.sqrt(volume)*.65 :
           volume*(air ? .35 : event.group ? .36 : event.result==='miss' ? .48 : .65);
         // Modest fixed detune avoids identical, phase-aligned repetitions
         // when several simulated contacts arrive in a single draw.
-        const pitch = 1 + (((event.id ?? 2)*17 % 9)-4)*.012;
+        const pitch = (launch ? .84 : 1) + (((event.id ?? 2)*17 % 9)-4)*.012;
         this.playArcade(ctx, this.master, this.noise, textures, slots, gain, pitch, pan, volume);
       }
     }

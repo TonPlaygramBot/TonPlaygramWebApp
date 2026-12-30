@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { gripPoint, kits, type ArcadePose, type Effect, type Kit, type Shot, type startArcade } from './arcade.mjs';
+import { isClub, batReach, staffReach, staffTip } from './arcadeGrip.mjs';
+import { gripPoint, careerKits as kits, type ArcadePose, type Effect, type Kit, type Shot, type startArcade } from './arcade.mjs';
 
 type Actor = { x: number; z: number };
 type Frame = { player: Actor; duel?: ReturnType<typeof startArcade> | null };
@@ -8,7 +9,7 @@ const { sin, cos, PI } = Math;
 const { smoothstep } = THREE.MathUtils;
 const foam = 0xffc874, ink = 0xff1273, violet = 0xa36bff, mint = 0x5cfff1;
 const colorOf = (kind: string) => kind === 'chalk' ? foam : kind === 'ink' ? ink : kind === 'bloom' ? violet : mint;
-const confetti = [mint, 0xff4e91, 0xffde54, violet, 0x97ff85, 0xfff7ef];
+const paintDrops = [0x9735d5,0x7227ba,0xa54be8,0xbc79f2,0x652692,0xd9adfc];
 // One item at each active grip, plus the live simulation's flight cap.
 // Decorative dust and fragments have separate, fixed budgets.
 const maxMarchers = 8, maxProps = 1 + maxMarchers + 32, maxHits = 24;
@@ -34,31 +35,49 @@ export function chalkChip(capacity = maxProps) {
     new THREE.MeshStandardMaterial({ vertexColors:true, roughness:.97, emissive:0x100e0b }), capacity);
 }
 
-// A tiny original party wrapper, generated once. Remap V by height because
-// CapsuleGeometry otherwise gives its straight section a single strip of UVs.
-function festivalCapsule() {
-  const geometry = new THREE.CapsuleGeometry(.69,.92,4,24);
-  const { position, uv } = geometry.attributes;
-  for (let i=0; i<uv.count; i++) uv.setY(i, .5+position.getY(i)/2.3);
-  const w=128, h=64, pixels=new Uint8Array(4*w*h);
-  for (let j=0; j<h; j++) for (let i=0; i<w; i++) {
-    const u=(i+.5)/w, y=(j+.5)/h-.5;
-    const x=(u*6%1)-.5;
-    const border=Math.abs(y+.032*cos(u*12*PI));
-    const dot=x*x + y*y*8 < .054;
-    const rgb = dot ? 0xfffbcc : border<.162 ? 0x7025d7 : border<.192 ? 0xffdb59 :
-      y<0 ? 0x10decc : 0xff388f;
+// Rolled tin seams, pressed lid and recessed base share one surface and
+// one label atlas. The same pooled can leaves the hand on the release tick.
+function paintCan() {
+  const profile=[
+    [0,-.73],[.53,-.73],[.58,-.79],[.65,-.79],[.67,-.77],[.67,-.72],
+    [.63,-.69],[.63,-.65],[.63,.65],[.63,.69],[.67,.71],[.67,.77],
+    [.65,.79],[.57,.79],[.54,.74],[.49,.76],[.44,.72],[0,.72]
+  ];
+  const geometry=new THREE.LatheGeometry(profile.map(([r,y])=>new THREE.Vector2(r,y)),24);
+  const {uv}=geometry.attributes;
+  for (let i=0;i<uv.count;i++) {
+    const [r,y]=profile[i%profile.length];
+    // Reserve narrow bands for the metal and an annulus of wet paint
+    // on the lid. The flat wrapper covers most of the texture.
+    uv.setY(i,y>.69 ? .93+.065*(1-r/.67) : .5+.60*y);
+  }
+  const w=128,h=96,pixels=new Uint8Array(4*w*h);
+  for (let j=0;j<h;j++) for (let i=0;i<w;i++) {
+    const u=(i+.5)/w,v=(j+.5)/h;
+    const x=(u*2%1)-.5;
+    const drop=(u*12%1)-.5;
+    const drip=.68-.031*cos(24*PI*u)-(.09+.16*cos(6*PI*u)**2)*Math.exp(-62*drop*drop);
+    let rgb=0xe9ece5;
+    if (v<.10 || v>.90) rgb=v>.951 ? 0x9735d5 : 0xb3bdc6;
+    else if (v<.20) rgb=0x202637;
+    else if (v<.225 || v>.85) rgb=0xf5b633;
+    else if (v>drip) rgb=0x8834d2;
+    else if (x*x+((v-.39)*.65)**2<.005) rgb=0x5d2098;
+    else if (Math.abs(x)>.16 && v<.42 && i%3===0) rgb=0x424b55;
     const k=4*(j*w+i);
     pixels[k]=rgb>>16; pixels[k+1]=(rgb>>8)&255; pixels[k+2]=rgb&255; pixels[k+3]=255;
   }
   const map=new THREE.DataTexture(pixels,w,h);
   map.colorSpace=THREE.SRGBColorSpace;
+  map.wrapS=THREE.RepeatWrapping;
   map.magFilter=THREE.LinearFilter;
   map.generateMipmaps=true;
   map.minFilter=THREE.LinearMipmapLinearFilter;
   map.needsUpdate=true;
-  return new THREE.InstancedMesh(geometry,
-    new THREE.MeshStandardMaterial({ map, emissiveMap:map, emissive:0xffffff, emissiveIntensity:.34, roughness:.31 }),maxProps);
+  const can=new THREE.InstancedMesh(geometry,
+    new THREE.MeshStandardMaterial({map,roughness:.39,metalness:.29}),maxProps);
+  can.name='Kanaçe boje';
+  return can;
 }
 
 // One translucent batch for clouds, stone shadows and brief motion blur.
@@ -267,7 +286,7 @@ export function createArcadeEffects() {
   const chalk = chalkChip();
   const paint = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 16, 12),
     new THREE.MeshStandardMaterial({ color: ink, roughness: .14, metalness: .24, emissive: 0x93003b }), maxProps);
-  const pod = festivalCapsule();
+  const pod = paintCan();
   const puffs = new THREE.InstancedMesh(new THREE.PlaneGeometry(2,2),puffMaterial(),16*6+8*2);
   puffs.name = 'Arcade · colour puffs';
   const rings = new THREE.InstancedMesh(new THREE.TorusGeometry(1, .062, 6, 36),
@@ -304,7 +323,40 @@ export function createArcadeEffects() {
   const box = new THREE.BoxGeometry();
   const solid = new THREE.InstancedMesh(box, panelMaterial(false), 2);
   const pane = new THREE.InstancedMesh(box, panelMaterial(true), 2);
-  const batches = [chalk, paint, pod, flecks, ripple, pools, solid, pane, rings, lights, puffs];
+  const clubs:Partial<Record<'bat'|'staff',THREE.InstancedMesh>>={};
+  function getClub(kind:'bat'|'staff') {
+    const existing=clubs[kind];
+    if (existing) return existing;
+    const bat=kind==='bat';
+    // Origin at the trailing grip, +Y along the visible wood. Match the
+    // actual swept reach rather than centring a prop on the player's chest.
+    const shaftGeometry=bat ? new THREE.LatheGeometry([
+      [0,-.115],[.024,-.115],[.024,-.095],[.014,-.082],[.014,.22],
+      [.02,.41],[.038,.6],[.04,.775],[.036,.8],[.025,.815],[0,batReach]
+    ].map(([r,y])=>new THREE.Vector2(r,y)),18) :
+      new THREE.CylinderGeometry(.018,.021,staffReach+.13,14,12).translate(0,(staffReach-.13)/2,0);
+    const wood=shaftGeometry.getAttribute('position');
+    const grain=new THREE.BufferAttribute(new Float32Array(wood.count*3),3);
+    for (let i=0;i<wood.count;i++) {
+      const angle=Math.atan2(wood.getX(i),wood.getZ(i));
+      const y=wood.getY(i);
+      const light=.79+.08*cos(angle*5+y*2)+.06*sin(angle*3-y)+.065*cos(y*10);
+      if (bat && y<.20) grain.setXYZ(i,.055,.052,.05);
+      else grain.setXYZ(i,light,light*.86,light*.68);
+    }
+    shaftGeometry.setAttribute('color',grain);
+    const shaft=new THREE.InstancedMesh(shaftGeometry,
+      new THREE.MeshStandardMaterial({color:0xdeae77,roughness:.67,vertexColors:true}),1);
+    shaft.name=bat ? 'Career · Shkop bejsbolli':'Career · Bisht lopate';
+    shaft.frustumCulled=false;
+    shaft.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    shaft.count=0;
+    group.add(shaft);
+    batches.push(shaft);
+    return clubs[kind]=shaft;
+  }
+  const axis=new THREE.Vector3(),up=new THREE.Vector3(0,1,0);
+  const batches: THREE.InstancedMesh<THREE.BufferGeometry,THREE.Material>[] = [chalk, paint, pod, flecks, ripple, pools, solid, pane, rings, lights, puffs];
   const pose = new THREE.Object3D(), color = new THREE.Color();
   const trace = new THREE.Matrix4();
   // An instanced bound computed on the first frame is stale once objects
@@ -344,8 +396,9 @@ export function createArcadeEffects() {
     } else {
       pose.scale.setScalar(radius);
       put(pod);
+      return;
     }
-    pose.scale.setScalar(kind === 'pad' ? .39 : kind === 'bloom' ? .23 : .17 + .04*charge);
+    pose.scale.setScalar(kind === 'pad' ? .39 : .17 + .04*charge);
     put(lights,color.setHex(colorOf(kind)));
   }
 
@@ -397,13 +450,23 @@ export function createArcadeEffects() {
   function held(actor: Actor, state: ArcadePose, calm: boolean, offset?: THREE.Vector3) {
     const { action, facing } = state;
     const kind = action?.kind ?? state.selected;
-    if (!kind || kind === 'nova' || kind === 'flare' || state.fall || state.reach || state.guard > .2) return;
+    if (!kind || state.gloveBusy || kind === 'nova' || kind === 'flare' || state.fall || state.reach || state.guard > .2) return;
+    if (isClub(kind)) {
+      if (!state.ammo[kind]) return;
+      const hand=gripPoint(actor,state),tip=staffTip(hand,state);
+      pose.position.set(hand.x,hand.y,hand.z);
+      if (offset) pose.position.add(offset);
+      pose.quaternion.setFromUnitVectors(up,axis.set(tip.x-hand.x,tip.y-hand.y,tip.z-hand.z).normalize());
+      pose.scale.setScalar(1);
+      put(getClub(kind));
+      return;
+    }
     if (kind !== 'pad' && (action?.spent || !state.ammo[kind])) return;
     const point = gripPoint(actor,state);
     pose.position.set(point.x, point.y, point.z);
     if (offset) pose.position.add(offset);
     const t = calm ? 0 : action?.age ?? 0;
-    pose.rotation.set(kind === 'pad' ? -.16 : .21, -facing, t*2);
+    pose.rotation.set(kind === 'pad' ? -.16 : .21, -facing, kind==='bloom' ? -.12+t*.85 : t*2);
     show(kind, action?.charge ?? 0, true);
   }
 
@@ -470,7 +533,7 @@ export function createArcadeEffects() {
         pose.scale.set(width,width*1.5,width*.68);
         color.setHex(i%2 ? 0xa9937e : 0xe0d6c7);
       } else pose.scale.setScalar((5-i)*.017);
-      if (kind === 'bloom') color.setHex(confetti[i]);
+      if (kind === 'bloom') color.setHex(paintDrops[i]);
       put(flecks,color);
       if (kind === 'bloom' && i%2 === 0) {
         pose.rotation.set(0,0,0);
@@ -496,14 +559,25 @@ export function createArcadeEffects() {
       const size = scale*(.13+.19*spread)*(i%2 ? .81 : 1);
       pose.position.set(x+r*cos(a), y+scale*spread*(.2+.07*(i%3)), z+r*sin(a));
       pose.scale.set(size*1.12,size,mist ? -opacity : opacity);
-      put(puffs,color.setHex(mist ? (i%2 ? 0xd78e51 : 0x884323) : confetti[i]));
+      put(puffs,color.setHex(mist ? (i%2 ? 0xd78e51 : 0x884323) : paintDrops[i]));
     }
   }
 
-  function partyPop(hit: Effect, calm: boolean) {
+  function paintSplash(hit: Effect, calm: boolean) {
     const { x, y, z, age, id, material } = hit;
     const shield = material === 'shield';
     const scale = shield ? .48 : material === 'metal' || material === 'glass' ? 1.28 : .84;
+    // Keep a wet patch on the actual contact plane. Even the reduced
+    // motion profile keeps this cue without the flying droplets.
+    if (!shield) {
+      const flat=material==='asphalt';
+      const radius=.37*scale*(calm ? 1 : .32+.68*smoothstep(age,0,.13));
+      const yaw=hit.nx || hit.nz ? Math.atan2(hit.nx ?? 0,hit.nz ?? 0) : Math.atan2(-hit.dx,-hit.dz);
+      pose.rotation.set(flat ? -PI/2 : 0,flat ? 0 : yaw,0);
+      pose.position.set(x,flat ? y+.014 : y,z);
+      pose.scale.set(radius,radius*(flat ? .95 : 1.1),2);
+      put(ripple,color.setHex(0x933bdb));
+    }
     puff(hit,false,calm,scale);
     if (calm) return;
     const fade = 1-smoothstep(age,.24,shield ? .47 : .7);
@@ -518,11 +592,11 @@ export function createArcadeEffects() {
       if (i%4 === 0) {
         pose.rotation.set(.3, -a, a);
         pose.scale.set(size*.56,size*3.9,size*.56);
-        color.setHex(0xfffacc);
+        color.setHex(0xdcaaff);
       } else {
         pose.rotation.set(a+age*12, age*8+a, a+age*4);
-        pose.scale.set(size,size*1.84,size*.31);
-        color.setHex(confetti[i%confetti.length]);
+        pose.scale.set(size,size*1.48,size*.91);
+        color.setHex(paintDrops[i%paintDrops.length]);
       }
       put(flecks,color);
     }
@@ -539,7 +613,7 @@ export function createArcadeEffects() {
     pose.position.set(x,y,z);
     pose.rotation.set(0,yaw,0);
     pose.scale.set(radius,radius*1.08,3+1-smoothstep(phase,.14,1));
-    put(ripple,color.setHex(0x83deff));
+    put(ripple,color.setHex(hit.kind==='bloom' ? 0xbc79f2 : 0x83deff));
   }
 
   // Roll along the surface tangent. Widen against the pavement and
@@ -572,7 +646,7 @@ export function createArcadeEffects() {
     const kind = hit.pebble ? 'chalk' : hit.kind;
     if (result === 'interrupted' || !material || age<0) return;
     if (hit.variant === 'mist') return puff(hit,true,calm,.48);
-    if (kind === 'bloom') return partyPop(hit,calm);
+    if (kind === 'bloom') return paintSplash(hit,calm);
     const floor = material === 'asphalt' || y < .12;
     const soft = material === 'body' && kind !== 'ink';
     const hard = material === 'metal' || material === 'glass';

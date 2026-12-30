@@ -441,7 +441,21 @@ function move(a, frame, dt, free) {
     a.shield=a.surge=a.stance=0;
     a.closing=a.responding=a.chanting=false;
     if (unavailableOfficer(a)) rescueVelocity(a,frame,dt);
-    else a.vx=a.vz=0;
+    else {
+      a.vx=a.vz=0;
+      const b=owner.baton;
+      // Plant the feet through the strike. Only during recovery can a
+      // Career responder take a short step to keep up with the host motor.
+      if (frame.blockers.session?.config?.career && a.unit==='fnsh' &&
+          b.age>b.wind+b.active+b.follow && !a.fallingBack && openContact(frame.blockers,a,frame.player)) {
+        const dx=frame.player.x-a.x, dz=frame.player.z-a.z, d=Math.hypot(dx,dz);
+        if (d>.96 && d<=1.24) {
+          const step=Math.min(1.1,6*(d-.96))/d;
+          a.vx=dx*step;
+          a.vz=dz*step;
+        }
+      }
+    }
     if (frame.blockers || frame.recovery) limitStep(a,frame.blockers ?? frame.recovery,dt);
     constrain(a,frame,dt);
     return;
@@ -459,6 +473,8 @@ function move(a, frame, dt, free) {
   const visiting = a.bayIndex >= 0;
   const response = free && a.side<0 && !fallen && !light ? officerRun(frame.blockers,a) : undefined;
   a.responding = !!response;
+  const rush = free && a.unit==='fnsh' && frame.blockers?.session?.config?.career &&
+    (response || frame.blockers.contact?.ownerId===a.id && !a.fallingBack && !a.dispersing);
   const run = response ?? (a.rush && !a.rush.delay && !a.dispersing && !a.divert &&
     !a.injury && !a.eyeSting && !fallen && !light ? a.rush : undefined);
   if (run && a.rush) a.surge=0;
@@ -495,7 +511,8 @@ function move(a, frame, dt, free) {
     // The warning has a short visible approach. Stay in the ordinary
     // locomotion and separation solver and stop at arm's length.
     const x = frame.player.x-a.x, z = frame.player.z-a.z;
-    const weight = 1-.98/Math.max(.98,Math.hypot(x,z));
+    const stop = rush ? .88 : .98;
+    const weight = 1-stop/Math.max(stop,Math.hypot(x,z));
     dx = x*weight;
     dz = z*weight;
   } else if (duel?.yieldTime > 0 && !a.dispersing && !duel.reach) {
@@ -536,6 +553,7 @@ function move(a, frame, dt, free) {
     pace+=Math.max(0,2.25-pace)*clamp((gap-1.25)/2,0,1);
   }
   if (fire) pace=4.55;
+  else if (a.retiring && a.shuttlePath && !diverted) pace=4.3+.006*a.stamina;
   else if (run) pace=run.speed;
   else if ((a.fallingBack || a.retreating) && !diverted) pace=2.65+.007*a.stamina;
   // A moving cab can outpace the slowest visitor. Close the gap while
@@ -554,9 +572,9 @@ function move(a, frame, dt, free) {
   const mobile = !fallen && !waiting && !a.paired && !duel?.action;
   const arrive = free && !run && canSettle(a,frame) && target===a.goal && !a.surge && !a.closing && !a.dispersing && !a.relocating &&
     !duel?.withdraw && !duel?.yieldTime && !a.stance && !a.passing.remaining;
-  const step = mobile && gap>=.16 ? ease * speed * Math.min(run || fire ? 2.6 : 1.8, pace / gap) *
+  const step = mobile && gap>=(rush ? .07 : .16) ? ease * speed * Math.min(rush ? 12 : run || fire ? 2.6 : 1.8, pace / gap) *
     (arrive ? Math.min(1,(gap-.16)/.13) : 1) : 0;
-  const blend = 1 - Math.exp(-(fallen ? 3.5 : 6.2) * dt);
+  const blend = 1 - Math.exp(-(fallen ? 3.5 : rush ? 14 : 6.2) * dt);
   // Paired footsteps only after the validated transition into hold.
   // Both actors sample the same velocity on the same fixed step.
   const contact = frame.blockers?.contact;
@@ -599,6 +617,9 @@ function notice(a, other, distance, touching = false) {
   a.nearX = other.x;
   a.nearZ = other.z;
   a.nearId = touching ? other.id : -1;
+  // Keep proximity separate from contact time. This is the same nearest
+  // visible opponent from the existing spatial cell, never a second scan.
+  a.nearMarcher = other.faction==='marcher' ? other.id : -1;
 }
 
 // Use the same sample for body contact and visible NPC decisions. Most of
@@ -912,6 +933,7 @@ export function stepCrowd(crowd, frame, dt) {
     senseStreet(a, frame, dt);
     move(a, frame, dt, free);
     a.danger = 10;
+    a.nearMarcher = -1;
     a.challenge = false;
     // At most one actor answers a player call. The rest interact with
     // nearby NPCs, even if the player is standing in the crowd.

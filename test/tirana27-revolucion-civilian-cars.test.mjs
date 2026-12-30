@@ -14,6 +14,8 @@ const moduleUrl = new URL('../webapp/src/games/tiranastreets-november/revolucion
 const hooks = registerHooks({ resolve(specifier,context,next) {
   if (context.parentURL === moduleUrl.href && specifier.startsWith('../') && !specifier.endsWith('.mjs'))
     specifier += '.ts';
+  if (specifier==='../tirana-environment/vehicleSky' && context.parentURL?.endsWith('/vehicleMaterials.ts'))
+    specifier+='.ts';
   return next(specifier,context);
 }});
 const { createCivilianCar } = await import(moduleUrl.href).finally(()=>hooks.deregister());

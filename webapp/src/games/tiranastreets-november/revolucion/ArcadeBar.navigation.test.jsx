@@ -175,7 +175,7 @@ test.each([true, false])('six localized actions, shortcuts and remaining uses in
   click('.rv-kit-toggle');
   const options = [...host.querySelectorAll('button[data-kit]')];
   expect(options.map(b => b.querySelector('strong').textContent)).toEqual([
-    'Doreza', 'Guri', 'Llastiqe', 'Kristali', 'Fishekzjarrë', 'Flaka'
+    'Doreza', 'Guri', 'Llastiqe', 'Kanaçe boje', 'Fishekzjarrë', 'Flaka'
   ]);
   expect(options.map(b => b.getAttribute('aria-keyshortcuts'))).toEqual(['Z', 'X', 'C', 'G', 'Y', 'N']);
   for (const [kind, label] of [['nova', 'Fishekzjarrë'], ['flare', 'Flaka']]) {

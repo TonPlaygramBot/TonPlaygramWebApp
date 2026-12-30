@@ -397,7 +397,7 @@ function buildPool(group: T.Group) {
 
   function carry(actor: Frame['player'], p: ArcadePose, t: number, calm: boolean, offset?: T.Vector3) {
     const a = p.action, kind = a?.kind ?? p.selected;
-    if (p.fall || p.reach || p.guard > .2 || !isSurge(kind)) return;
+    if (p.gloveBusy || p.fall || p.reach || p.guard > .2 || !isSurge(kind)) return;
     if (kind === 'flare' && (a?.spent || p.ammo?.flare === 0)) return;
     const point = gripPoint(actor, p, calm);
     if (offset) {

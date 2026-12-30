@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {CareerMarch} from '../webapp/src/games/tiranastreets-november/street-career/city/careerMarch.mjs';
 import {openCityEvents} from '../webapp/src/games/tiranastreets-november/street-career/city/events.mjs';
 import {sweep} from '../webapp/src/games/tiranastreets-november/revolucion/arcadePhysics.mjs';
-import {finishArcade} from '../webapp/src/games/tiranastreets-november/revolucion/arcade.mjs';
+import {careerKits,finishArcade} from '../webapp/src/games/tiranastreets-november/revolucion/arcade.mjs';
 import {stepSupportKart,quadCentre} from '../webapp/src/games/tiranastreets-november/revolucion/supportKart.mjs';
 import {stepOfficerFire} from '../webapp/src/games/tiranastreets-november/revolucion/officerFire.mjs';
 import {stepLine} from '../webapp/src/games/tiranastreets-november/revolucion/supportLine.mjs';
@@ -111,4 +111,26 @@ test('Career dispersal witnesses the attacker and holds back while escorting, ai
   c.line.time=7;
   stepRun(c,f,1/60,()=>true);
   assert.notEqual(a.rush?.role,'run');
+});
+
+for (const kind of ['staff','bat']) test(kind+' · a mounted visor hit follows the right seat on dismount',()=>{
+  for (const seat of [0,1]) {
+    const {s,gas,other}=setup(60);
+    const a=s.duel.actors[gas.riders[seat]],partner=s.duel.actors[gas.riders[1-seat]];
+    const d=s.duel,p=d.player,roster=d.actors.length;
+    Object.assign(s.player,{x:gas.x-quadCentre-(seat?1.32:1.16),z:gas.z+(seat?-.421:.119)});
+    Object.assign(s.session.camera,{yaw:Math.PI/2,pitch:seat ? .51 : .5});
+    d.engaged=true;
+    p.ammo[kind]=1;
+    p.selected=kind;
+    p.action={...careerKits[kind],kind,id:++d.serial,author:-1,targets:[],time:s.elapsed,
+      age:.25,phase:'wind',spent:false,resolved:false,charge:0,hand:null};
+    for (let i=0;i<18;i++) finishArcade(s,1/60);
+    assert.equal(d.last.rider,a.id);
+    assert.equal(a.helmetBroken,true);
+    assert.ok(!partner.helmetBroken && !partner.mounted && !a.mounted);
+    assert.equal(a.duel.contactZone,'helmet');
+    assert.ok(gas.disabled && !gas.fire && !other.disabled);
+    assert.equal(d.actors.length,roster);
+  }
 });

@@ -1,6 +1,7 @@
 import {useCallback, useEffect, useRef, useState, type PointerEvent} from 'react';
 import {LayoutGrid, Megaphone, Navigation, Shield} from 'lucide-react';
-import {items, swapOrder} from '../../revolucion/arcadeItems';
+import {touchAction} from '../../touchActions';
+import {careerItems as items, careerSwapOrder as swapOrder} from '../../revolucion/arcadeItems';
 import {captureCityPointer} from '../../captureCityPointer';
 import {menuClickAction} from '../../menuClickAction';
 import type {StreetCareerRuntime, StreetView} from '../StreetCareerRuntime';
@@ -28,6 +29,11 @@ export function MarchBanner({game, march, hall}: Props & {hall?:{name:string;ent
       <strong>{title} · {name}{joined && march.rounds>0 && ' · ×'+march.rounds}</strong>
       <span>{!joined && Math.ceil(march.distance) + ' m · '}{failed && canJoin && !joined ?
         'Event unavailable. Try again.' : hint}</span>
+      {joined && march.protection && <div className="tsc-protection" aria-label="Pajisjet mbrojtëse">
+        <span data-equipped={march.protection.mask==='✓'}>Maskë {march.protection.mask}</span>
+        <span data-equipped={march.protection.goggles==='✓'}>Syze {march.protection.goggles}</span>
+        <span data-equipped={march.protection.gloves==='✓'}>Dorashka {march.protection.gloves}</span>
+      </div>}
       {joined && <progress aria-label="Rally progress" max={1} value={march.progress ?? 0}/>}
     </div>
     {!joined && hall &&
@@ -47,15 +53,16 @@ export function MarchBanner({game, march, hall}: Props & {hall?:{name:string;ent
 }
 
 type Bag=Pick<March,'kit'|'ammo'|'busy'|'throwSeconds'>;
-const count = (march:Bag, kind:March['kit']) => kind === 'pad' ? '∞' : march.ammo[kind];
+const count = (march:Bag, kind:March['kit']) => kind === 'pad' ? '∞' :
+  (kind === 'staff' || kind === 'bat') ? (march.ammo[kind] ? '∞' : 'Merr') : march.ammo[kind];
 
 // Reuse Career's quick rail and thumb layout. The event inventory belongs to
 // the current simulation and is never sent to the Career loadout or wallet.
 export function MarchGear({game, march, street=false}: {game:StreetCareerRuntime;march:Bag;street?:boolean}) {
   useEffect(()=>{
     const select=(e:KeyboardEvent)=>{
-      const slot=/^(?:Digit|Numpad)([1-6])$/.exec(e.code);
-      if (!slot || e.defaultPrevented || e.repeat || e.altKey || e.ctrlKey || e.shiftKey || e.metaKey ||
+      const slot=/^(?:Digit|Numpad)([1-8])$/.exec(e.code);
+      if (!slot || e.defaultPrevented || e.repeat || e.altKey || e.ctrlKey || e.metaKey ||
           e.target instanceof Element && e.target.closest('input,textarea,select,dialog,[contenteditable=true]')) return;
       game.selectMarchKit(swapOrder[Number(slot[1])-1]);
       e.preventDefault();
@@ -65,19 +72,19 @@ export function MarchGear({game, march, street=false}: {game:StreetCareerRuntime
   },[game]);
   const ready = count(march, march.kit) !== 0;
   return <div className="ts-weapon-switcher ts-weapon-quickhud tsc-carried-gear">
-    <section aria-label="Revolucion gear" className="tsc-carried-panel">
+    <section aria-label="Revolucion gear" className="tsc-carried-panel tsc-march-gear">
       <strong className="tsc-carried-count">
         {items[march.kit].title} · {count(march, march.kit)} · {march.throwSeconds ? `Lësho · ${march.throwSeconds}s` : march.busy ? 'In use' : ready ? 'Hold + drag' : 'Switch gear'}
       </strong>
       <div className="ts-weapon-rail" role="group" aria-label="Revolucion quick select">
         {street && <button type="button" aria-label="Return to Career gear" className="ts-weapon-all tsc-switch-kit"
-          onClick={()=>game.toggleStreetKit()}><span aria-hidden="true">⇄</span><small>Back</small></button>}
+          {...touchAction(()=>game.toggleStreetKit())}><span aria-hidden="true">⇄</span><small>Back</small></button>}
         {swapOrder.map((kind, i)=>{
           const {icon: Icon, title} = items[kind];
           const ammo = count(march, kind);
           return <button key={kind} type="button" data-kit={kind} aria-keyshortcuts={String(i+1)}
             title={title} aria-label={title+' · '+ammo} aria-pressed={march.kit===kind}
-            onClick={()=>game.selectMarchKit(kind)}>
+            {...touchAction(()=>game.selectMarchKit(kind))}>
             <Icon size={21}/>
             <span className="ts-weapon-slot-number" aria-hidden="true">{i+1}</span>
             <small className="ts-weapon-slot-ammo" aria-hidden="true">{ammo}</small>

@@ -15,7 +15,7 @@ export function rescueState() {
   return {knockedOut:0, withdrawn:false, limping:false, supportGrip:0, equipmentDropped:false,
     legHit:/** @type {import('./arcadePhysics.mjs').LegHit|null} */(null),
     extraction:0, careTime:0, recruitAt:0, routeAge:0, delivered:false,
-    boarding:0, shuttleSeat:false, shuttlePath:false, boardX:0, boardZ:0, boarded:false, leaving:false, boardRise:0, duck:0,
+    boarding:0, retiring:false, shuttleSeat:false, shuttlePath:false, boardX:0, boardZ:0, boarded:false, leaving:false, boardRise:0, duck:0,
     evac:/** @type {{patient:number,wing:number,grip:number}|null} */(null),
     crew:/** @type {number[]} */([]), rescueZ:0, retreating:false};
 }
@@ -67,7 +67,7 @@ function startRescue(s,a,hit) {
 
 function free(a,s) {
   const c=s.contact,v=a.duel;
-  return a.side<0 && !a.mounted && !a.withdrawn && !a.rescue && v && !v.gripHit && !a.boarding &&
+  return a.side<0 && !a.mounted && !a.withdrawn && !a.retiring && !a.rescue && v && !v.gripHit && !a.boarding &&
     !a.knockedOut && !a.limping && !a.held && !a.paired && !a.hidden && a.visible!==false &&
     !a.extinguishing && !v.flareCue && !a.injury && !a.eyeSting && !a.slipping && !a.relocating && !a.divert && !a.lightStep &&
     !v.withdraw && !v.rejoin && !v.action && !v.stun && !v.fall && !v.reaction && !v.reach &&

@@ -14,7 +14,7 @@ function street() {
 test('group tokens occupy their wind-up grip and clear on interruption or release',t=>{
   const fx=createArcadeEffects(), s=street();
   t.after(()=>fx.dispose());
-  for (const [kind,type] of [['ink','SphereGeometry'],['bloom','CapsuleGeometry'],['chalk','IcosahedronGeometry']]) {
+  for (const [kind,type] of [['ink','SphereGeometry'],['bloom','LatheGeometry'],['chalk','IcosahedronGeometry']]) {
     const mesh=fx.group.children.find(m=>m.geometry.type===type);
     for (const a of s.duel.actors) {
       a.duel.action={kind,author:a.id,group:true,phase:'wind',age:.14,charge:.42,...kits[kind]};

@@ -1,6 +1,7 @@
 import { closeLens, stepReport } from './reportage.mjs';
 import { stepCustody } from './custody.mjs';
 import { conditionStride, stepRecovery } from './recovery.mjs';
+import { supportWithdrawing } from './supportResponse.mjs';
 import { nearbyWave, nextWave, scheduleWater, waterImpact, waveSpeed } from './waveCue.mjs';
 import { collectSupplies } from './streetSupplies.mjs';
 import { stepDistricts } from './districtLife.mjs';
@@ -160,7 +161,7 @@ export function begin(stage, bonus = false, config = null) {
     trucks: bonus ? [] : createTrucks(stage, session && !session.config.practice ? session.config.district ?? 0 : undefined, session?.mode==='free', session?.config.career), previousTruck: '', waveRetry: 0, wet: 0, patrolAge: -1,
     clash: startClash(), view: startView(), contact, duel, resistTapped: false, resistHeld: false,
     slip: { age: -1, x: 0, z: 0 }, feedback: createResponse(),
-    gearPickups: bonus ? [] : gearFor(stage, !!session),
+    gearPickups: bonus ? [] : gearFor(stage, !!session, session?.config?.career),
     equipped: { mask: false, goggles: false, helmet: false, vest: false, motorbike: false },
     armor: 0, gearNotice: '', gearNoticeTime: 0,
     cheer: startCheerPickup(stage, !!session), neon: startNeon(),
@@ -225,6 +226,12 @@ function pressure(s, dt) {
   }
   for (const h of s.hazards) {
     const effect = effects[h.type];
+    // Fall back before a pending spray opens. Already flowing water
+    // continues on its original clock and consumes the same supply.
+    if (h.type==='water' && h.directed && h.age<0 && supportWithdrawing(s)) {
+      h.age=effect.life;
+      continue;
+    }
     // A close encounter can start during the warning as the truck keeps
     // its place with the group. Cancel only an overlapping pending spray.
     // Never redirect a marked patch or grant immunity to running water.
@@ -305,6 +312,7 @@ function walk(s, input, dt, streetMotor = false) {
   // Apply the rally's stamina and pickups without a second walk or lane clamp.
   if (streetMotor) {
     collectGear(s);
+    if (s.session?.config?.career) collectCheer(s);
     return;
   }
   const care=s.session?.field?.player;
@@ -359,7 +367,10 @@ function walk(s, input, dt, streetMotor = false) {
 function collectCheer(s) {
   if (!s.cheer.taken && distance(s.player, s.cheer) <= 1.65) {
     s.cheer.taken = true;
-    s.gearNotice = cheerItem.name + '  ·  Tap Cheer or press B';
+    if (s.session?.config?.career) {
+      s.duel.player.ammo.bat=1;
+      s.gearNotice='Shkop bejsbolli  ·  8';
+    } else s.gearNotice = cheerItem.name + '  ·  Tap Cheer or press B';
     s.gearNoticeTime = 2.4;
     notify(s, 'pickup');
   }

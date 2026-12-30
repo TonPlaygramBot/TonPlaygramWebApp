@@ -335,7 +335,7 @@ function trace(s, from, to, r, authorId, camera = false, stone = false) {
 
       const levelY = y - (actor.level || 0);
       const down = state?.fall > 0;
-      if (!down && state?.guard > .2 && !unavailableOfficer(actor)) {
+      if (!down && !actor.shieldLost && state?.guard > .2 && !unavailableOfficer(actor)) {
         const sn = Math.sin(state.facing), c = Math.cos(state.facing);
         const depth = u*sn - v*c, forward = du*sn - dv*c;
         if (depth > 0 && forward < 0) {

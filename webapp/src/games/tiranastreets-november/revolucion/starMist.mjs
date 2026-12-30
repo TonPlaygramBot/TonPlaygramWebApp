@@ -61,7 +61,7 @@ export function stepStarMist(s, dt) {
   if (active && !mist.glove.taken && distance2(mist.glove, s.player) <= touch ** 2) {
     mist.glove.taken = true;
     s.events.push('pickup');
-    s.gearNotice = 'Builder’s glove · Clear the mist';
+    s.gearNotice = s.session.config?.career ? 'Dorashkat · Kthim automatik i gazit' : 'Builder’s glove · Clear the mist';
     s.gearNoticeTime = 2.5;
   }
   // Positions belong to the simulation clock so rendering and touch
