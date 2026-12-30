@@ -296,6 +296,29 @@ function collarFor(avatar: Group, center: Vector3, scale: number,
     map.needsUpdate = true
   }
   if (socket) {
+    // The top collar ring follows the exact remeshed scalp jaw delta,
+    // in scanner metres. Fade toward the fixed shirt/shoulder rows.
+    const scalpTargets=socket.scalp.geometry.morphAttributes.position??[]
+    if(scalpTargets.length){
+      g.morphTargetsRelative=true
+      g.morphAttributes.position=scalpTargets.map(target=>{
+        const deltas=new Float32Array(pos.length)
+        for(let j=0;j<rings.length;j++){
+          for(let i=0;i<stride;i++){
+            const source=socket.start+i%sides,d=3*(j*stride+i)
+            // Ring spacing is not uniform, particularly under the chin.
+            // A linear physical-height blend avoids a concentrated pinch
+            // in the closely spaced shirt and jaw rows.
+            const bottom=pos[3*i+1],top=pos[3*((rings.length-1)*stride+i)+1]
+            const weight=top-bottom>1e-5?MathUtils.clamp((pos[d+1]-bottom)/(top-bottom),0,1):j/(rings.length-1)
+            deltas[d]=target.getX(source)*.001*weight
+            deltas[d+1]=target.getY(source)*.001*weight
+            deltas[d+2]=target.getZ(source)*.001*weight
+          }
+        }
+        const attribute=new Float32BufferAttribute(deltas,3);attribute.name=target.name;return attribute
+      })
+    }
     weldNeckNormals(socket, g, stride)
     matchNeckTint(socket.scalp, socket.start, g, map, stride, fit?.estimatedWidth&&atlas ? .030 : .016)
   }

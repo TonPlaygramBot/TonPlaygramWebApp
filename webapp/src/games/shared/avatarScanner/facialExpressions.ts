@@ -1,5 +1,6 @@
 import {BufferGeometry,Float32BufferAttribute,Mesh,Vector3,type Object3D} from 'three'
 import {oval} from './outline'
+import {facialTargetMeshes} from './oralAnatomy'
 
 // A bounded preview rig for the scanner's existing MediaPipe-indexed
 // portrait. These are estimated expressions, not expressions scanned from
@@ -112,10 +113,9 @@ export function facialPreview(model:Object3D):FacialPreview|null{
   'Soft squint':['eyeSquintLeft','eyeSquintRight']
  }
  if(found.morphTargetDictionary&&Object.keys(found.morphTargetDictionary).length){
-  const tracked=Object.values(names).flat(),mouth=model.getObjectByName('OralCavity') as Mesh|undefined
-  const surfaces=mouth?.isMesh?[found,mouth]:[found]
+  const tracked=Object.values(names).flat()
   let done=false
-  const weight=(name:string,value:number)=>{for(const m of surfaces){const i=m.morphTargetDictionary?.[name],weights=m.morphTargetInfluences;if(i!==undefined&&weights)weights[i]=value}}
+  const weight=(name:string,value:number)=>{for(const m of facialTargetMeshes(model,name)){const i=m.morphTargetDictionary?.[name],weights=m.morphTargetInfluences;if(i!==undefined&&weights)weights[i]=value}}
   const clear=()=>{for(const name of tracked)weight(name,0)}
   return {set(e,strength){
    if(done)return;clear();if(e==='Neutral')return

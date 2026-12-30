@@ -1,19 +1,21 @@
-import {BufferGeometry,Float32BufferAttribute,Mesh,MeshStandardMaterial,DoubleSide,Vector3,type Object3D} from 'three'
+import {BufferGeometry,Float32BufferAttribute,Mesh,MeshStandardMaterial,DoubleSide,Color,Vector3,type Object3D} from 'three'
 import {oval} from './outline'
 import {oralTopology} from './faceMesh'
+import {oralFit,jawAngleFor,jawSkin,makeOralAnatomy,jawMeshTarget,type OralFit} from './oralAnatomy'
 
 // These are bounded, estimated shape deformations of the person's scanned
 // surface, not recovered facial musculature. We deliberately omit eye look,
-// full eye closure, tongue/teeth-dependent consonants and articulated jaw
-// until dedicated anatomy is available. Only genuine supported names ship.
+// full eye closure and tongue/teeth-dependent consonants until contact is
+// validated. Dental anatomy is estimated, not recovered from a neutral photo.
 export const supportedFaceTargets=[
  'browInnerUp','browOuterUpLeft','browOuterUpRight','browDownLeft','browDownRight',
  'mouthSmileLeft','mouthSmileRight','mouthFrownLeft','mouthFrownRight',
  'eyeSquintLeft','eyeSquintRight',
- 'viseme_PP','viseme_aa','viseme_E','viseme_ih','viseme_oh','viseme_ou',
+ 'viseme_PP','viseme_aa','viseme_E','viseme_ih','viseme_oh','viseme_ou','jawOpen',
 ] as const
 type Target=typeof supportedFaceTargets[number]
-export type ScannedFaceRigReport={targets:string[],oralCavity:boolean}
+export type ScannedFaceRigReport={targets:string[],oralCavity:boolean};
+
 type Point={x:number,y:number}
 type Influence={at:Point,rx:number,ry:number,dx:number,dy:number,dz:number}
 const upper=[78,191,80,81,82,13,312,311,310,415,308]
@@ -46,12 +48,12 @@ function mouthParts(g:BufferGeometry){
  return {keep,cut,rim,inside:[...vertices]}
 }
 
-function oralCavity(g:BufferGeometry,parts:NonNullable<ReturnType<typeof mouthParts>>,width:number){
- const p=g.getAttribute('position'),points:number[]=[],source:number[]=[],back=new Map<number,number>(),front=new Map<number,number>()
+function oralCavity(g:BufferGeometry,parts:NonNullable<ReturnType<typeof mouthParts>>,width:number,depth=.105){
+ const p=g.getAttribute('position'),points:number[]=[],colors:number[]=[],source:number[]=[],frontTint=new Color('#623237'),backTint=new Color('#251018'),back=new Map<number,number>(),front=new Map<number,number>()
  function copy(i:number,deep:boolean){
   const map=deep?back:front,known=map.get(i);if(known!==undefined)return known
   const n=source.length;map.set(i,n);source.push(i)
-  points.push(p.getX(i),p.getY(i),p.getZ(i)-(deep?width*.105:0));return n
+  points.push(p.getX(i),p.getY(i),p.getZ(i)-(deep?width*depth:0));const color=deep?backTint:frontTint;colors.push(color.r,color.g,color.b);return n
  }
  const triangles:number[]=[]
  for(let k=0;k<parts.cut.length;k+=3){
@@ -62,13 +64,13 @@ function oralCavity(g:BufferGeometry,parts:NonNullable<ReturnType<typeof mouthPa
   triangles.push(x,y,v,x,v,u)
  }
  const geometry=new BufferGeometry()
- geometry.setAttribute('position',new Float32BufferAttribute(points,3));geometry.setIndex(triangles);geometry.computeVertexNormals()
- const mesh=new Mesh(geometry,new MeshStandardMaterial({color:0x321315,roughness:.94,side:DoubleSide}))
+ geometry.setAttribute('position',new Float32BufferAttribute(points,3));geometry.setAttribute('color',new Float32BufferAttribute(colors,3));geometry.setIndex(triangles);geometry.computeVertexNormals()
+ const mesh=new Mesh(geometry,new MeshStandardMaterial({vertexColors:true,roughness:.94,side:DoubleSide}))
  mesh.name='OralCavity'
  return {mesh,source}
 }
 
-function offsetFor(g:BufferGeometry,name:Target,allowOpen:boolean){
+function offsetFor(g:BufferGeometry,name:Target,allowOpen:boolean,fit:OralFit|null,scalp?:BufferGeometry){
  const attr=g.getAttribute('position'),idx=g.getIndex()
  if(!attr||attr.itemSize!==3||attr.count<468||attr.count>16000||!idx||idx.count%3)return null
  if(!Array.from(attr.array).every(Number.isFinite))return null
@@ -95,7 +97,9 @@ function offsetFor(g:BufferGeometry,name:Target,allowOpen:boolean){
   const [a,b]=left?[386,374]:[159,145],u=point(a),l=point(b),y=(u.y+l.y)/2
   add(a,.11,.065,0,.22*(y-u.y)/width,0);add(b,.11,.065,0,.22*(y-l.y)/width,0)
  }
- const speech=name.startsWith('viseme_')
+ const speech=name.startsWith('viseme_')||name==='jawOpen'
+ const angle=fit?jawAngleFor(name):0
+ if(name==='jawOpen'&&!angle)return null
  if(speech&&!allowOpen&&name!=='viseme_PP')return null
  // Aperture targets use the actual sampled inner-lip midline from both
  // curves; positive/negative displacement never crosses the opposite lip.
@@ -110,14 +114,14 @@ function offsetFor(g:BufferGeometry,name:Target,allowOpen:boolean){
  const parameters:Partial<Record<Target,[number,number,number]>>={
   viseme_PP:[-.94,-.02,.002],
   viseme_aa:[.075,0,0],viseme_E:[.044,.15,0],viseme_ih:[.027,.08,0],
-  viseme_oh:[.052,-.24,.014],viseme_ou:[.026,-.35,.021]
+  viseme_oh:[.052,-.24,.014],viseme_ou:[.026,-.35,.021],jawOpen:[.075,0,0]
  }
  const output=new Float32Array(attr.count*3)
  for(let i=0;i<attr.count;i++){
   const x=attr.getX(i),y=attr.getY(i)
   let rim=Infinity
   for(let j=0;j<outer.length;j++)rim=Math.min(rim,edgeDistance(x,y,outer[j],outer[(j+1)%outer.length]))
-  const taper=smooth((rim-width*.018)/(width*.075));if(!taper)continue
+  const taper=smooth((rim-width*.018)/(width*.075));if(!taper&&!angle)continue
   let dx=0,dy=0,dz=0
   for(const c of influences){
    const w=falloff(Math.hypot((x-c.at.x)/c.rx,(y-c.at.y)/c.ry))
@@ -131,37 +135,51 @@ function offsetFor(g:BufferGeometry,name:Target,allowOpen:boolean){
    // displacement stays small and local. Chin/scalp weld remains fixed.
    dx+=(x-m0)*round*local
    if(aperture<0)dy+=d*aperture*local
+   else if(angle){dy+=Math.sign(d)*width*(d<0?.016:.020)*openWeight}
    else dy+=Math.sign(d)*width*aperture*(d<0?.77:.23)*openWeight
    dz+=width*protrude*local
   }
   output[3*i]=clamp(dx,-width*.04,width*.04)*taper
-  output[3*i+1]=clamp(dy,-width*.07,width*.025)*taper
-  output[3*i+2]=clamp(dz,-width*.025,width*.025)*taper
+  const jaw=fit&&angle?jawSkin(fit,x,y,attr.getZ(i),angle):[0,0]
+  output[3*i+1]=clamp(dy,-width*.07,width*.025)*taper+jaw[0]
+  output[3*i+2]=clamp(dz,-width*.025,width*.025)*taper+jaw[1]
  }
- // Every single named target is conservatively checked against all
- // remaining exterior triangles; this is not proof of all combinations.
+ // Every target is checked on BOTH exterior surfaces. The same
+ // conservative factor scales the dental and cavity motion.
  let factor=1
+ const scalpAttr=scalp?.getAttribute('position'),scalpDelta=angle&&fit&&scalpAttr?new Float32Array(scalpAttr.count*3):null
+ if(scalpDelta&&scalpAttr&&fit)for(let i=0;i<scalpAttr.count;i++){
+  const [dy,dz]=jawSkin(fit,scalpAttr.getX(i),scalpAttr.getY(i),scalpAttr.getZ(i),angle)
+  scalpDelta[3*i+1]=dy;scalpDelta[3*i+2]=dz
+ }
  const a=new Vector3(),b=new Vector3(),c=new Vector3(),n=new Vector3(),m=new Vector3(),r=new Vector3(),d=new Vector3()
- const read=(v:Vector3,i:number,s=0)=>v.fromBufferAttribute(attr,i).addScaledVector(d.fromArray(output,i*3),s)
- function safe(s:number){
-  for(let i=0;i<idx!.count;i+=3){
-   const ia=idx!.getX(i),ib=idx!.getX(i+1),ic=idx!.getX(i+2)
+ function safe(geo:BufferGeometry,delta:Float32Array,s:number){
+  const p=geo.getAttribute('position'),indices=geo.getIndex()
+  if(!p||!indices||indices.count%3)return false
+  const read=(v:Vector3,i:number,t=0)=>v.fromBufferAttribute(p,i).addScaledVector(d.fromArray(delta,i*3),t)
+  for(let i=0;i<indices.count;i+=3){
+   const ia=indices.getX(i),ib=indices.getX(i+1),ic=indices.getX(i+2)
    read(a,ia);read(b,ib);read(c,ic);n.subVectors(b,a).cross(r.subVectors(c,a))
    const base=n.lengthSq();if(base<1e-10)continue
    read(a,ia,s);read(b,ib,s);read(c,ic,s);m.subVectors(b,a).cross(r.subVectors(c,a))
-   if(m.dot(n)<.35*base)return false
+   if(m.dot(n)<(name==='viseme_PP'&&fit? .10:.35)*base)return false
   }
   return true
  }
- while(factor>=1/64&&!safe(factor))factor*=.5
+ const valid=(k:number)=>safe(g,output,k)&&(!scalpDelta||!scalp||safe(scalp,scalpDelta,k))
+ if(angle&&!valid(1)){
+  // Search within the verified monotone neighborhood rather than abruptly
+  // halving a safe target; recheck intermediate interpolation poses.
+  let lo=0,hi=1
+  for(let i=0;i<7;i++){const mid=(lo+hi)/2;if(valid(mid)&&valid(mid*.5))lo=mid;else hi=mid}
+  factor=lo
+ }else while(factor>=1/64&&!valid(factor))factor*=.5
  if(factor<1/64||!output.some(v=>Math.abs(v*factor)>.12))return null
  for(let i=0;i<output.length;i++)output[i]*=factor
- if(speech&&name!=='viseme_PP'){
-  // Exclude a nearly inert open viseme if the actual sampled lip triangles
-  // leave too little geometric clearance after the safety reduction.
-  if(output[13*3+1]-output[14*3+1]<1.0)return null
- }
- return output
+ if(scalpDelta)for(let i=0;i<scalpDelta.length;i++)scalpDelta[i]*=factor
+ if(speech&&name!=='viseme_PP'&&output[13*3+1]-output[14*3+1]<1.0)return null
+ return {delta:output,angle,scale:factor,scalpDelta}
+
 }
 
 /** Install only on a newly created scanner head, before GLB persistence.
@@ -179,35 +197,60 @@ export function installScannedFacialRig(head:Object3D):ScannedFaceRigReport{
  const lipValid=lipGap.every(g=>Number.isFinite(g)&&g>=0&&g<width*.07)
  const parts=lipValid?mouthParts(original):null,g=original.clone()
  if(parts)g.setIndex(parts.keep)
- const position:Float32BufferAttribute[]=[],cavity=parts?oralCavity(original,parts,Math.abs(attr.getX(454)-attr.getX(234))):null
- const inside:Float32BufferAttribute[]=[]
+ const scalp=head.getObjectByName('Scalp') as Mesh|undefined
+ const scalpGeometry=scalp?.isMesh?scalp.geometry:undefined,sp=scalpGeometry?.getAttribute('position')
+ const coord=(x:number,y:number,z:number)=>[x,y,z].map(v=>v.toFixed(4)).join(',')
+ const seamKeys=new Set<string>()
+ if(sp)for(let i=0;i<sp.count;i++)seamKeys.add(coord(sp.getX(i),sp.getY(i),sp.getZ(i)))
+ // Never move an isolated facial rim: the matching scalp must be present.
+ const welded=!!sp&&oval.every(i=>seamKeys.has(coord(attr.getX(i),attr.getY(i),attr.getZ(i))))
+ const fit=parts&&welded?oralFit(original):null
+ const position:Float32BufferAttribute[]=[],cavity=parts?oralCavity(original,parts,width,fit? .20:.105):null
+ const anatomy=fit?makeOralAnatomy(fit):null
+ const inside:Float32BufferAttribute[]=[],scalpTargets:Float32BufferAttribute[]=[],lowerTargets:Float32BufferAttribute[]=[],tongueTargets:Float32BufferAttribute[]=[]
  // Keep detailed head exports within the existing 400k accessor budget.
- // Estimate conservatively before adding any targets, including the interior.
  const accessorCount=(geometry:BufferGeometry)=>Object.values(geometry.attributes).reduce((sum,a)=>sum+a.count,geometry.index?.count??0)
- let baseCount=0
- head.traverse(n=>{const mesh=n as Mesh;if(mesh.isMesh)baseCount+=accessorCount(mesh.geometry)})
- if(cavity)baseCount+=accessorCount(cavity.mesh.geometry)
- const targetCount=attr.count+(cavity?.source.length??0)
- const limit=Math.max(0,Math.floor((375000-baseCount)/targetCount))
- const ordered=limit<supportedFaceTargets.length?[...supportedFaceTargets.filter(n=>n.startsWith('viseme_')),...supportedFaceTargets.filter(n=>!n.startsWith('viseme_'))]:supportedFaceTargets
+ let used=0
+ head.traverse(n=>{const mesh=n as Mesh;if(mesh.isMesh)used+=accessorCount(mesh.geometry)})
+ if(cavity)used+=accessorCount(cavity.mesh.geometry)
+ if(anatomy)for(const mesh of Object.values(anatomy))used+=accessorCount(mesh.geometry)
+ const perTarget=attr.count+(cavity?.source.length??0)
+ const ordered:Target[]=['viseme_PP','viseme_aa','viseme_E','viseme_ih','viseme_oh','viseme_ou','jawOpen',
+  'mouthSmileLeft','mouthSmileRight','browInnerUp','browDownLeft','browDownRight',
+  'eyeSquintLeft','eyeSquintRight','browOuterUpLeft','browOuterUpRight','mouthFrownLeft','mouthFrownRight']
  for(const name of ordered){
-  if(position.length>=limit)break
-  const delta=offsetFor(g,name,!!cavity);if(!delta)continue
+  const built=offsetFor(g,name,!!cavity,fit,scalpGeometry);if(!built)continue
+  const {delta,angle,scale,scalpDelta}=built
+  const cost=perTarget+(scalpDelta?scalpDelta.length/3:0)+(angle&&anatomy?(anatomy.lower.geometry.getAttribute('position').count+anatomy.tongue.geometry.getAttribute('position').count):0)
+  if(used+cost>375000)continue
+  used+=cost
   const target=new Float32BufferAttribute(delta,3);target.name=name;position.push(target)
   if(cavity){
    const a=new Float32Array(cavity.source.length*3)
    cavity.source.forEach((i,j)=>a.set(delta.subarray(3*i,3*i+3),j*3))
    const b=new Float32BufferAttribute(a,3);b.name=name;inside.push(b)
   }
+  if(scalpDelta){const t=new Float32BufferAttribute(scalpDelta,3);t.name=name;scalpTargets.push(t)}
+  if(angle&&fit&&anatomy){
+   lowerTargets.push(jawMeshTarget(anatomy.lower,fit,angle,scale,name))
+   tongueTargets.push(jawMeshTarget(anatomy.tongue,fit,angle,scale,name))
+  }
  }
- if(!position.length){g.dispose();cavity?.mesh.geometry.dispose();cavity?.mesh.material.dispose();return {targets:[],oralCavity:false}}
+ const discardAnatomy=()=>{if(anatomy)for(const m of Object.values(anatomy)){m.geometry.dispose();m.material.dispose()}}
+ if(!position.length){g.dispose();cavity?.mesh.geometry.dispose();cavity?.mesh.material.dispose();discardAnatomy();return {targets:[],oralCavity:false}}
  g.morphAttributes.position=position;g.morphTargetsRelative=true
  face.geometry=g;face.updateMorphTargets()
- // Source geometry belonged to this freshly built scanner head.
  original.dispose()
  if(cavity){
   cavity.mesh.geometry.morphAttributes.position=inside;cavity.mesh.geometry.morphTargetsRelative=true;cavity.mesh.updateMorphTargets()
   face.parent!.add(cavity.mesh)
  }
+ if(scalpGeometry&&scalp&&scalpTargets.length){scalpGeometry.morphAttributes.position=scalpTargets;scalpGeometry.morphTargetsRelative=true;scalp.updateMorphTargets()}
+ if(anatomy&&lowerTargets.length){
+  anatomy.lower.geometry.morphAttributes.position=lowerTargets;anatomy.lower.geometry.morphTargetsRelative=true;anatomy.lower.updateMorphTargets()
+  anatomy.tongue.geometry.morphAttributes.position=tongueTargets;anatomy.tongue.geometry.morphTargetsRelative=true;anatomy.tongue.updateMorphTargets()
+  face.parent!.add(anatomy.upper,anatomy.lower,anatomy.tongue)
+ }else discardAnatomy()
+
  return {targets:position.map(a=>a.name),oralCavity:!!cavity}
 }
