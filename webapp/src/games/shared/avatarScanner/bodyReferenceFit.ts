@@ -39,13 +39,13 @@ export function combineTorso(front:BodyMask,back:BodyMask):TorsoReference|null{
  if(!a||!b||a.some((v,i)=>Math.abs(v-b[i])>Math.max(.015,v*.10)))return null
  return {spans:a.map((v,i)=>(v+b[i])/2) as [number,number,number],source:'generated-front-back'}
 }
-export async function referenceFromSheet(file:Blob):Promise<TorsoReference|null>{
+export async function referenceFromSheet(file:Blob,layout:'aiSheet'|'aiSheetExtended'='aiSheet'):Promise<TorsoReference|null>{
  const {decodePhoto}=await import('./scan')
  const src=await decodePhoto(file,4096)
  try{
   const masks:BodyMask[]=[]
   for(const i of [4,5]){
-   const {x,y,w,h}=photoBounds(src.width,src.height,'aiSheet',i)
+   const {x,y,w,h}=photoBounds(src.width,src.height,layout,i)
    const canvas=document.createElement('canvas')
    const inset=2
    canvas.width=w-2*inset;canvas.height=h-2*inset

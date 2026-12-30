@@ -19,7 +19,7 @@ const distance=(a:RGB,b:RGB)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2])
 
 // A bounded, transient silhouette against a plain wall. The scan must be
 // contiguous with the subject. Never put the rectangular photo into a GLB.
-function outline(image:HTMLCanvasElement){
+export function outline(image:HTMLCanvasElement){
  const scale=Math.min(1,640/Math.max(image.width,image.height))
  const w=Math.round(image.width*scale),h=Math.round(image.height*scale)
  if(Math.min(w,h)<140)return

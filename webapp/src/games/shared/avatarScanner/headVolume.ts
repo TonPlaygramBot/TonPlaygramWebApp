@@ -12,10 +12,10 @@ const {clamp,lerp,smoothstep}=MathUtils
 type Grid=ReturnType<typeof scalpGrid>
 export type RegisteredView={frame:Outline, u:Vector3,v:Vector3,w:Vector3, x:number,y:number, sx:number,sy:number,
   face?:[Float32Array,Float32Array],rim?:{x:number,y:number}[]}
-type View=RegisteredView & {detail?:ReturnType<typeof hairPatch>}
+type View=RegisteredView & {extra?:boolean;detail?:ReturnType<typeof hairPatch>}
 type Direction=Calibrated['direction']|'rear'
 export type Plane={axis:Vector3,limit:number}
-export type Shell={pos:number[],paint:Uint8ClampedArray,views:number,error:number[]}
+export type Shell={pos:number[],paint:Uint8ClampedArray,views:number,error:number[],profileViews?:number}
 
 // In the calibrated views the projected facial oval belongs to the portrait.
 // Exclude its entire span, with a margin, to avoid printing eyebrows or eyes
@@ -50,8 +50,12 @@ function behind(frame:Outline,reg:RearRegistration,top:number,breadth:number):Vi
 function support(view:View){
  const {frame,u,v,x,y,sx,sy}=view,edge:number[]=[]
  for(let j=3;j<Math.min(frame.h-2,y-4*sy);j++){
-  const span=frame.span(x,j)
-  if(!span||span.width<10*sx||span.width>235*sx)continue
+  // For steep profiles the projected eye-origin falls near/outside the forehead; use
+  // an interior cranial seed without changing the registered measurement origin.
+  const strong=!!view.extra&&Math.abs(view.w.x)>.70
+  const anchor=strong?x-45*sx*u.z:x
+  const span=frame.span(anchor,j)
+  if(!span||span.width<10*sx||span.width>(strong?275:235)*sx)continue
   edge.push((span.l-x)/sx,(y-j)/sy,(span.r-x)/sx,(y-j)/sy)
  }
  if(edge.length<4*55*sy)return []
@@ -64,7 +68,7 @@ function support(view:View){
   const limit=samples[2]
   if(limit>55&&limit<160)planes.push({axis:u.clone().multiplyScalar(a).addScaledVector(v,b),limit})
  }
- return planes.length>=15?planes:[]
+ return planes.length>=(view.extra&&Math.abs(view.w.x)>.70?14:15)?planes:[]
 }
 
 function projected(p:number[],i:number,n:Vector3){
@@ -472,7 +476,10 @@ function projectHair(grid:Grid,pos:number[],views:View[],ears:Surface['ears']){
     const margin=Math.max(3,5*view.sx)
     const inside=view.frame.inside
     const inset=inside(x-margin,y)&&inside(x+margin,y)&&inside(x,y-margin)&&inside(x,y+margin)
-    const weight=clear*smoothstep(incidence,.10,.82-.29*behind)*smoothstep(gap,3,3+12*view.sx)*(inset?1:.13)
+    // Steep profiles can place the helix above the predicted ear. Keep extra
+    // paint on the crown until a measured ear mask authorizes the mastoid.
+    const safeExtra=view.extra?smoothstep(p.y,30,48):1
+    const weight=safeExtra*clear*smoothstep(incidence,.10,.82-.29*behind)*smoothstep(gap,3,3+12*view.sx)*(inset?1:.13)
     red+=r*weight;green+=g*weight;blue+=b*weight;sum+=weight
    }
    if(!sum)continue
@@ -492,18 +499,20 @@ function projectHair(grid:Grid,pos:number[],views:View[],ears:Surface['ears']){
 export function mapHead(surface:MultiSurface,photos:Calibrated[],frames:Map<HTMLCanvasElement,Outline>,rear?:HTMLCanvasElement):Shell|undefined{
  const grid=scalpGrid(surface,'photo')
  const views:View[]=[],registered:(View & {direction:Direction})[]=[],planes:Plane[]=[]
- function add(view:View,direction:Direction,image?:HTMLCanvasElement){
+ let profileViews=0
+ function add(view:View,direction:Direction,image?:HTMLCanvasElement,extra=false){
+  view.extra=extra
   registered.push({...view,direction})
   const fitted=consistentPlanes(grid.pos,support(view))
   // A misregistered camera must not paint over a sound fit from other views.
   if(fitted.length>=12){
    if(image)view.detail=hairPatch(view,image,direction,surface.crown?.rise)
-   views.push(view);planes.push(...fitted)
+   views.push(view);planes.push(...fitted);if(extra)profileViews++
   }
  }
  for(const photo of photos){
   const frame=frames.get(photo.image)
-  if(frame)add(camera(photo,frame),photo.direction,photo.image)
+  if(frame)add(camera(photo,frame),photo.direction,photo.image,photo.extra)
  }
  const back=rear&&frames.get(rear)
  const reg=surface.rear?.registration
@@ -517,5 +526,5 @@ export function mapHead(surface:MultiSurface,photos:Calibrated[],frames:Map<HTML
  if(!fit)return
  const nape=fitNape({...grid,pos:fit.pos},views)
  const pos=views.some(v=>v.rim&&Math.abs(v.w.x)>.27)?fitTemples({...grid,pos:nape},surface.points):nape
- return {...fit,pos,views:views.length,paint:projectHair(grid,pos,views,surface.ears)}
+ return {...fit,pos,views:views.length,profileViews,paint:projectHair(grid,pos,views,surface.ears)}
 }

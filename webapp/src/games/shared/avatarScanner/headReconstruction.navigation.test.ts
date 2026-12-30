@@ -354,3 +354,9 @@ test('each jaw strip follows its own oblique image up to the ear without project
   expect(paint.some((v,i)=>i%4===1&&v===255)).toBe(false)
  }finally{input.face.dispose()}
 },30000)
+
+test('rejects duplicate-side supplemental angles rather than silently treating them as two profiles',()=>{
+ const primary=[photo(0,0),photo(-35,1),photo(35,2)]
+ expect(()=>reconstruct(primary,()=>{},undefined,[photo(-55,6),photo(-57,7)])).toThrow(/Extra profiles/)
+ expect(()=>reconstruct(primary,()=>{},undefined,[photo(-55,6)])).toThrow(/exactly two/)
+})
