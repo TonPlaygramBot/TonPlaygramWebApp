@@ -14,6 +14,7 @@ import type {MultiSurface} from './multiView'
 import {type Layout} from './photoLayout'
 import './avatarStudio.css'
 
+const BodyCoverageReview=lazy(()=>import('./BodyCoverageReview'))
 const HeadInspector=lazy(()=>import('./HeadInspector'))
 const PlayerPreview=lazy(()=>import('../../tiranastreets-november/PlayerPreview').then(m=>({default:m.PlayerPreview})))
 const modes={front:'Front only',separate:'Separate photos',collage:'Collage'}
@@ -253,5 +254,6 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
    </>}
   </>}
   {scope&&saved&&<button disabled={busy} onClick={remove}>Remove saved avatar</button>}
+  <Suspense fallback={null}><BodyCoverageReview enabled={consent&&!busy}/></Suspense>
  </main></div>
 }
