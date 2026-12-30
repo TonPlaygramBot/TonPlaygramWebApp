@@ -64,21 +64,44 @@ export function prepareBusWheels(root:T.Object3D){
 /** Compact an index partition without changing UVs, normals, colors or any
  * source triangle. Keeping only referenced vertices avoids duplicating the
  * complete car's buffers for each wheel. Instances then share these geometries. */
-function geometryPart(source:T.BufferGeometry,indices:number[]){
- const remap=new Map<number,number>(),vertices:number[]=[],out:number[]=[];
- for(const index of indices){let local=remap.get(index);if(local===undefined){local=vertices.length;vertices.push(index);remap.set(index,local);}out.push(local);}
+function geometryPart(source:T.BufferGeometry,runs:number[][],id:number,count:number,remap:Uint32Array,vertices:Uint32Array){
+ // Each part numbers vertices in first-use order. A zero slot is unused,
+ // so adjacent wheels can safely reference the same source vertex.
+ remap.fill(0);
+ let used=0,written=0;
+ const index=source.index;
+ const out=Math.min(remap.length,count)<=65535?new T.Uint16BufferAttribute(count,1):new T.Uint32BufferAttribute(count,1);
+ for(const [start,triangles,part]of runs){
+  if(part!==id)continue;
+  const end=(start+triangles)*3;
+  for(let i=start*3;i<end;i++){
+   const vertex=index?index.getX(i):i;
+   let slot=remap[vertex];
+   if(!slot){
+    vertices[used++]=vertex;
+    remap[vertex]=slot=used;
+   }
+   out.array[written++]=slot-1;
+  }
+ }
  const geometry=new T.BufferGeometry();
  for(const [name,attribute]of Object.entries(source.attributes)){
+  // Copy raw components, including normalized integers and interleaved data.
+  const src=attribute as T.InterleavedBufferAttribute;
+  const size=attribute.itemSize,stride=src.isInterleavedBufferAttribute?src.data.stride:size;
+  const offset=src.isInterleavedBufferAttribute?src.offset:0,input=attribute.array;
   const ArrayType=attribute.array.constructor as {new(length:number):T.TypedArray};
-  const array=new ArrayType(vertices.length*attribute.itemSize),copy=new T.BufferAttribute(array,attribute.itemSize,attribute.normalized);
-  for(let i=0;i<vertices.length;i++)for(let c=0;c<attribute.itemSize;c++){
-   // Access raw values to preserve normalized integer attributes exactly.
-   const src=attribute as T.InterleavedBufferAttribute;
-   array[i*attribute.itemSize+c]=src.isInterleavedBufferAttribute?src.data.array[vertices[i]*src.data.stride+src.offset+c]:attribute.array[vertices[i]*attribute.itemSize+c];
+  const array=new ArrayType(used*size);
+  for(let i=0;i<used;i++){
+   const from=vertices[i]*stride+offset,to=i*size;
+   for(let c=0;c<size;c++)array[to+c]=input[from+c];
   }
-  geometry.setAttribute(name,copy);
+  geometry.setAttribute(name,new T.BufferAttribute(array,size,attribute.normalized));
  }
- geometry.setIndex(out);geometry.computeBoundingBox();geometry.computeBoundingSphere();return geometry;
+ // Match BufferGeometry.setIndex(number[]): index 65535 is reserved for
+ // primitive restart. A large input can still yield a compact wheel.
+ geometry.setIndex(used<=65535&&out instanceof T.Uint32BufferAttribute?new T.Uint16BufferAttribute(out.array,1):out);
+ geometry.computeBoundingBox();geometry.computeBoundingSphere();return geometry;
 }
 
 /** Geometry partitions are prepared offline from the checked-in GLBs. Runtime
@@ -102,14 +125,17 @@ export function prepareModelWheels(root:T.Object3D,assetId:string){
  });
  root.updateMatrixWorld(true);
  for(const [name,partition]of Object.entries(layout.meshes)){
-  const mesh=meshes.get(name)!,original=mesh.geometry,index=original.index,groups=new Map<number,number[]>();
-  for(const [start,count,id]of partition.runs){
-   let indices=groups.get(id);if(!indices){indices=[];groups.set(id,indices);}
-   for(let i=start*3;i<(start+count)*3;i++)indices.push(index?index.getX(i):i);
-  }
+  const mesh=meshes.get(name)!,original=mesh.geometry,groups=new Map<number,number>();
+  // Count by manifest run, preserving group insertion order. A whole
+  // wheel only needs reparenting, with no scan of its index buffer.
+  for(const [,count,id]of partition.runs)groups.set(id,(groups.get(id)??0)+count*3);
   if(groups.size===1){const id=groups.keys().next().value!;if(id>=0)pivots[id].attach(mesh);continue;}
-  for(const [id,indices]of groups){
-   const part=mesh.clone(false);part.geometry=geometryPart(original,indices);part.name=`${mesh.name}-${id<0?'stationary':`wheel-${id}`}`;
+  const remap=new Uint32Array(original.getAttribute('position').count);
+  const vertices=new Uint32Array(Math.min(remap.length,Math.max(...groups.values())));
+  for(const [id,count]of groups){
+   const part=mesh.clone(false);
+   part.geometry=geometryPart(original,partition.runs,id,count,remap,vertices);
+   part.name=`${mesh.name}-${id<0?'stationary':`wheel-${id}`}`;
    mesh.parent!.add(part);part.updateMatrixWorld(true);if(id>=0)pivots[id].attach(part);
   }
   mesh.removeFromParent();original.dispose();

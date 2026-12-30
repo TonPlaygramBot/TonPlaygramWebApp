@@ -577,17 +577,19 @@ export class StreetRenderer extends CityRenderer {
   }
   protected override presentVehicle(
     actor: Actor,
-    state: State,
-    carId: string,
-    dt: number
+    car: State['cars'][number],
+    road: boolean,
+    driveable: boolean
   ) {
-    const vehicle=state.cars.find(c=>c.id===carId)||state.traffic.find(c=>c.id===carId);
-    if(vehicle)alignVehicle(actor.group,vehicle.heading+Math.PI);
+    if(road)alignVehicle(actor.group,car.heading+Math.PI);
     const transfer=this.vehicleTransfer;
-    poseVehicleDoors(actor.group,transfer?.car.id===carId?transfer:undefined);
-    const wheel = actor.group.getObjectByName('InteriorSteeringCylinder'),
-      car = state.cars.find((c) => c.id === carId);
-    if (wheel && car) {
+    poseVehicleDoors(actor.group,transfer?.car.id===car.id?transfer:undefined);
+    if(!driveable)return;
+    // A replacement model gets a new actor. Remember missing wheels too.
+    if(actor.interiorSteering===undefined)
+      actor.interiorSteering=actor.group.getObjectByName('InteriorSteeringCylinder') ?? null;
+    const wheel=actor.interiorSteering;
+    if (wheel) {
       if (wheel.userData.restZ === undefined)
         wheel.userData.restZ = wheel.rotation.z;
       wheel.rotation.z = wheel.userData.restZ - car.steering * 0.55;
