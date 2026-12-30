@@ -1,19 +1,38 @@
 // @vitest-environment node
 import {it,expect} from 'vitest';
+import {readFileSync} from 'node:fs';
 import * as T from 'three';
 import {AgedHousingLayer} from './AgedHousingLayer';
 import {AGED_HOUSING} from './housingRegistry.mjs';
-import {housingWestSurvey} from './housingWestSurvey.mjs';
+import {partitionFacadeRows, WEST_REVIEW_HOLDS} from './housingFacadeReview.mjs';
+import {housingWestSurvey,housingWestSource,westRowsForBake} from './housingWestSurvey.mjs';
 import {westRows,westSites} from './housingWestSites';
 import {HousingMetal} from './housingMetal';
 import {facadeEdges} from './sourceCore.mjs';
 
 it('matches the active map and avoids protected and hidden fronts',()=>{
-  expect(housingWestSurvey()).toEqual(westRows);
+  const sites=housingWestSurvey();
+  const {bakeable,pending}=westRowsForBake(sites);
+  expect(bakeable).toEqual(westRows);
+  expect(pending).toEqual([['1241934700','dhjetori',[1,2,4,7]]]);
+  expect(bakeable.length+pending.length).toBe(sites.length);
+  expect(westSites.has('1241934700')).toBe(false);
   expect(westSites.size).toBe(westRows.length);
   expect(westRows.length).toBeGreaterThan(85);
   expect(new Set(westRows.map(([,district])=>district)).size).toBe(4);
 },30000);
+
+it('requires review of changed or missing held candidates and never hides unreviewed rows',()=>{
+  const row=WEST_REVIEW_HOLDS[0].row;
+  expect(()=>partitionFacadeRows([],WEST_REVIEW_HOLDS)).toThrow(/Missing facade review candidate/);
+  expect(()=>partitionFacadeRows([[row[0],row[1],[1,2]]],WEST_REVIEW_HOLDS)).toThrow(/geometry changed/);
+  expect(()=>partitionFacadeRows([row], [...WEST_REVIEW_HOLDS,...WEST_REVIEW_HOLDS])).toThrow(/Duplicate/);
+  const fresh=['fresh','kavaja',[0]];
+  expect(westRowsForBake([fresh,row])).toEqual({bakeable:[fresh],pending:[row]});
+  expect(()=>westRowsForBake([row,row])).toThrow(/Duplicate facade survey candidate/);
+  // The offline generator must not promote a held row.
+  expect(housingWestSource()).toBe(readFileSync(new URL('./housingWestSites.ts',import.meta.url),'utf8'));
+});
 
 it('keeps upper shutters inside a bay, opposite its AC, on either winding',()=>{
   const seen=new Set();
