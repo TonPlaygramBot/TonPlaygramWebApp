@@ -6,6 +6,7 @@ import {CivicConversationSelector,CIVIC_NAMES,civicEdonAllowed} from './civicDia
 import {CivicDialogueRuntime,civicSpeakers,type CivicDialogueAudioPort} from './CivicDialogueRuntime'
 import {OfficerAnnouncements} from './OfficerAnnouncements'
 import {parseCivicVoiceBank,parseOfficerVoiceBank} from '../../../shared/characterFace/civicVoiceBank'
+import {civicCaptionMotion} from '../../../shared/characterFace/civicCaptionMotion'
 const bank=(kind:'civic'|'officer')=>JSON.parse(readFileSync(new URL('../../../../../public/assets/character-voice/'+kind+'-alignment.json',import.meta.url),'utf8'))
 const civic=parseCivicVoiceBank(bank('civic')),officer=parseOfficerVoiceBank(bank('officer'))
 function source(){
@@ -95,4 +96,56 @@ it('procedural officer notices use bounded cadence, megaphone warning only, and 
  expect(audio.playCivicDialogue.mock.calls[1]).toEqual([officer[5].audio,p,1,false])
  runtime.update('custody',p,60);expect(audio.playCivicDialogue).toHaveBeenCalledTimes(2)
  runtime.update(null,null,61);expect(runtime.caption).toBeUndefined();runtime.dispose()
+})
+
+it('mirrors only exact approved clip id, text and timing, without audio fields',()=>{
+ expect(civic).toHaveLength(12)
+ for(const l of civic){
+  const timing=civicCaptionMotion(l.id,l.text)
+  expect(timing).toEqual({id:l.id,text:l.text,duration:l.duration,cues:l.cues})
+  expect(timing).not.toHaveProperty('audio')
+  expect(civicCaptionMotion(l.id,l.text+'!')).toBeUndefined()
+ }
+ expect(civicCaptionMotion('line-01',civic[0].text)).toBeUndefined()
+ expect(civicCaptionMotion(undefined,civic[0].text)).toBeUndefined()
+})
+it('animates actual available speech morphs during the default silent Turi caption and clears on reduced motion, completion and stop',()=>{
+ const group=new T.Group(),listener=new T.Group(),turi=new T.Group()
+ listener.position.x=1;listener.userData.civicDialogueGuestId='venue-guest-1';listener.userData.civicDialogueReady=true;group.add(listener)
+ const mesh=new T.Mesh(new T.BoxGeometry(),new T.MeshBasicMaterial())
+ mesh.morphTargetDictionary={jawOpen:0};mesh.morphTargetInfluences=[0];turi.add(mesh)
+ const speakers=civicSpeakers([group],turi),fetch=vi.fn(),loadBank=vi.fn(async()=>civic)
+ const runtime=new CivicDialogueRuntime(undefined,loadBank)
+ vi.stubGlobal('fetch',fetch)
+ try{
+  for(const t of [0,2.1,4,4.9])runtime.update('leisure',speakers,viewer,t,false)
+  expect(runtime.caption).toEqual({speaker:'Turi',text:'Pak ujë, të lutem.',voiced:false})
+  runtime.update('leisure',speakers,viewer,5.1,false)
+  expect(mesh.morphTargetInfluences[0]).toBeGreaterThan(.1)
+  runtime.update('leisure',speakers,viewer,5.12,true)
+  expect(mesh.morphTargetInfluences[0]).toBe(0)
+  runtime.update('leisure',speakers,viewer,5.45,false)
+  expect(mesh.morphTargetInfluences[0]).toBeGreaterThan(.2)
+  runtime.update('leisure',speakers,viewer,6.85,false)
+  expect(mesh.morphTargetInfluences[0]).toBe(0)
+  expect(runtime.caption).toBeUndefined()
+  expect(turi.userData.civicDialogueRole).toBeUndefined()
+  expect(listener.userData.civicDialogueRole).toBeUndefined()
+  expect(loadBank).not.toHaveBeenCalled();expect(fetch).not.toHaveBeenCalled()
+  runtime.stop();expect(mesh.morphTargetInfluences[0]).toBe(0)
+ }finally{runtime.dispose();vi.unstubAllGlobals()}
+})
+it('clears silent facial motion when the same actor leaves the scene or the clock rewinds',()=>{
+ const g=new T.Group();guest('venue-guest-1',1,g)
+ const turi=new T.Group(),m=new T.Mesh(new T.BoxGeometry(),new T.MeshBasicMaterial())
+ m.morphTargetDictionary={jawOpen:0};m.morphTargetInfluences=[0];turi.add(m)
+ const r=new CivicDialogueRuntime(),s=civicSpeakers([g],turi)
+ for(const t of [0,2.1,4,4.9,5.1])r.update('leisure',s,viewer,t,false)
+ expect(m.morphTargetInfluences[0]).toBeGreaterThan(0)
+ r.update('leisure',s.filter(a=>a.id!=='turi'),viewer,5.12,false)
+ expect(m.morphTargetInfluences[0]).toBe(0)
+ expect(r.caption).toBeUndefined()
+ r.update('leisure',s,viewer,1,false)
+ expect(m.morphTargetInfluences[0]).toBe(0)
+ r.dispose()
 })
