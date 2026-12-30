@@ -103,6 +103,25 @@ export type FacialPreview={set:(expression:FacialExpression,strength:number)=>vo
 export function facialPreview(model:Object3D):FacialPreview|null{
  const found=model.getObjectByName('Portrait') as Mesh|undefined
  if(!found?.isMesh)return null
+ // New scans and GLBs already carry named targets. Use their actual
+ // dictionary rather than replacing geometry or overwriting speech weights.
+ const names:Record<Shape,string[]>={
+  'Soft smile':['mouthSmileLeft','mouthSmileRight'],
+  'Raised brows':['browInnerUp','browOuterUpLeft','browOuterUpRight'],
+  'Focused brows':['browDownLeft','browDownRight'],
+  'Soft squint':['eyeSquintLeft','eyeSquintRight']
+ }
+ if(found.morphTargetDictionary&&Object.keys(found.morphTargetDictionary).length){
+  const tracked=Object.values(names).flat(),mouth=model.getObjectByName('OralCavity') as Mesh|undefined
+  const surfaces=mouth?.isMesh?[found,mouth]:[found]
+  let done=false
+  const weight=(name:string,value:number)=>{for(const m of surfaces){const i=m.morphTargetDictionary?.[name],weights=m.morphTargetInfluences;if(i!==undefined&&weights)weights[i]=value}}
+  const clear=()=>{for(const name of tracked)weight(name,0)}
+  return {set(e,strength){
+   if(done)return;clear();if(e==='Neutral')return
+   for(const name of names[e])weight(name,Number.isFinite(strength)?Math.min(1,Math.max(0,strength)):0)
+  },dispose(){if(done)return;clear();done=true}}
+ }
  const original=found.geometry,geometry=original.clone()
  let disposed=false,prepared=false
  const shapeIndices=new Map<Shape,number>()

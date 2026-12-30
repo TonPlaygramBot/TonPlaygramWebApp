@@ -5,9 +5,14 @@ import topology from './topology'
 // Use the same subdivision at the face boundary and on the scalp. Keep
 // landmark indices stable for the camera fit and the portrait UV atlas.
 export const rimSegments=4
+const innerLip=[78,191,80,81,82,13,312,311,310,415,308,324,318,402,317,14,87,178,88,95]
+const innerLipSet=new Set(innerLip)
+export type OralTopology={triangles:Uint8Array}
+const oralTopologies=new WeakMap<BufferGeometry,OralTopology>()
+export function oralTopology(geometry:BufferGeometry){return oralTopologies.get(geometry)}
 type Edge={a:number,b:number,id:number,bound:number,uses:number,dz:number}
 
-function subdivide(points:Vector3[],uv:number[],triangles:number[],rim:number[],budget=0){
+function subdivide(points:Vector3[],uv:number[],triangles:number[],rim:number[],budget=0,oral?:Uint8Array){
  const count=points.length,edges=new Map<number,Edge>()
  const normals=points.map(()=>new Vector3())
  const ab=new Vector3(),ac=new Vector3(),normal=new Vector3()
@@ -77,7 +82,7 @@ function subdivide(points:Vector3[],uv:number[],triangles:number[],rim:number[],
   uv.push((uv[2*a]+uv[2*b])*.5,(uv[2*a+1]+uv[2*b+1])*.5)
  }
  const mid=(a:number,b:number)=>edges.get(key(a,b))!.id
- const refined:number[]=[]
+ const refined:number[]=[],oralResult:number[]=[]
  // Rotate each partial split into the same winding. In a two-edge split
  // choose the shorter diagonal of the remaining quad to avoid slivers.
  function two(a:number,b:number,c:number,x:number,y:number){
@@ -87,6 +92,7 @@ function subdivide(points:Vector3[],uv:number[],triangles:number[],rim:number[],
   else refined.push(a,x,c,x,y,c)
  }
  for(let i=0;i<triangles.length;i+=3){
+  const before=refined.length
   const a=triangles[i],b=triangles[i+1],c=triangles[i+2]
   const x=mid(a,b),y=mid(b,c),z=mid(c,a)
   if(x>=0&&y>=0&&z>=0)refined.push(a,x,z,x,b,y,z,y,c,x,y,z)
@@ -97,25 +103,28 @@ function subdivide(points:Vector3[],uv:number[],triangles:number[],rim:number[],
   else if(y>=0)refined.push(b,y,a,y,c,a)
   else if(z>=0)refined.push(c,z,b,z,a,b)
   else refined.push(a,b,c)
+  for(let j=before;j<refined.length;j+=3)oralResult.push(oral?.[i/3]??0)
  }
- return {triangles:refined,rim:budget?rim:rim.flatMap((a,i)=>[a,mid(a,rim[(i+1)%rim.length])]),candidates}
+ return {triangles:refined,oral:Uint8Array.from(oralResult),rim:budget?rim:rim.flatMap((a,i)=>[a,mid(a,rim[(i+1)%rim.length])]),candidates}
 }
 
 export function faceMesh(landmarks:Vector3[],atlas:number[],facePixels=0){
  const points=landmarks.slice(),uv=atlas.slice()
  let triangles=topology.faces,rim=oval
+ let oral=Uint8Array.from({length:triangles.length/3},(_,i)=>triangles.slice(i*3,i*3+3).every(v=>innerLipSet.has(v))?1:0)
  for(let n=1;n<rimSegments;n*=2){
-  const next=subdivide(points,uv,triangles,rim)
-  triangles=next.triangles;rim=next.rim
+  const next=subdivide(points,uv,triangles,rim,0,oral)
+  triangles=next.triangles;rim=next.rim;oral=next.oral
  }
  // A third full pass would quadruple the geometry even for a blurry crop.
  // Cap the added geometry at 6,144 triangles for this single exported head.
  const budget=Math.min(3072,Math.floor((facePixels-144)*20))
- const extra=budget>0?subdivide(points,uv,triangles,rim,budget):undefined
+ const extra=budget>0?subdivide(points,uv,triangles,rim,budget,oral):undefined
  const geometry=new BufferGeometry()
  geometry.setAttribute('position',new Float32BufferAttribute(points.flatMap(p=>p.toArray()),3))
  geometry.setAttribute('uv',new Float32BufferAttribute(uv,2))
  geometry.setIndex(extra?.triangles??triangles)
+ oralTopologies.set(geometry,{triangles:extra?.oral??oral})
  geometry.computeVertexNormals()
  if(extra){
   // Asymmetric fans can bias the normal at a new midpoint. Blend it

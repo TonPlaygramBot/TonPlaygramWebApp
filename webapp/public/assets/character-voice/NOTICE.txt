@@ -1,0 +1,18 @@
+TonPlayGram Albanian voice evaluation, prerecorded local dialogue.
+Synthesized from original project test sentences, not recordings of named characters.
+
+Voice model: sq_AL-edon-medium, rhasspy/piper-voices revision 8906ee3
+ONNX SHA-256: d919777edf1c22d4cd34a34eae4f2e41fd5d3882c0d778d5c90b1832a079b912
+https://huggingface.co/rhasspy/piper-voices/tree/main/sq/sq_AL/edon/medium
+Per-voice model card identifies the dataset and pretrained base as CC0;
+the official repository declares MIT. Single speaker, 22,050 Hz.
+https://huggingface.co/rhasspy/piper-voices/blob/main/sq/sq_AL/edon/medium/MODEL_CARD
+Dataset attribution: https://huggingface.co/edonseki/folsh.ai
+
+Synthesis tool: Piper TTS 1.9.3, GPL-3.0, used separately offline.
+https://github.com/OHF-Voice/piper1-gpl
+No Piper executable, Python library, model weights, external inference API
+or GPL code is bundled into the game client. Sample-aligned timings are
+outputs of the standalone synthesis tool; viseme mapping is original code.
+No speaker identity or voice cloning is claimed. Pronunciation and perceived
+naturalness are not yet verified by a native-language listener.
