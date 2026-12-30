@@ -12,7 +12,7 @@ import {saveDirections} from './inspectionCamera'
 import {captureReview,type CaptureReview} from './captureReview'
 import type {MultiSurface} from './multiView'
 import {type Layout} from './photoLayout'
-import {AI_REFERENCE_PROMPT,AI_REFERENCE_PANELS,AI_EXTENDED_PROMPT,AI_EXTENDED_PANELS,AI_REAR_PAIR_PROMPT} from './aiReferencePrompt'
+import {AI_REFERENCE_PROMPT,AI_REFERENCE_PANELS,AI_EXTENDED_PROMPT,AI_EXTENDED_PANELS,AI_REAR_PAIR_PROMPT,AI_COMPLETE_PANELS,AI_COMPLETE_PROMPT} from './aiReferencePrompt'
 import type {TorsoReference,BodyFitReport} from './bodyReferenceFit'
 import type {FullAvatarDownload} from './fullAvatar'
 import './avatarStudio.css'
@@ -57,9 +57,11 @@ export default function AvatarStudio(props:Props){
 }
 function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
  const [mode,setMode]=useState<Mode>('front'),[layout,setLayout]=useState<Layout>('grid')
- const [extended,setExtended]=useState(true)
- const aiLayout=extended?'aiSheetExtended':'aiSheet'
- const aiPrompt=extended?AI_EXTENDED_PROMPT:AI_REFERENCE_PROMPT
+ const [precision,setPrecision]=useState<6|8|12>(12)
+ const extended=precision===8,completeSheet=precision===12
+ const aiLayout=completeSheet?'aiSheetComplete':extended?'aiSheetExtended':'aiSheet'
+ const aiPrompt=completeSheet?AI_COMPLETE_PROMPT:extended?AI_EXTENDED_PROMPT:AI_REFERENCE_PROMPT
+ const aiPanels=completeSheet?AI_COMPLETE_PANELS:extended?AI_EXTENDED_PANELS:AI_REFERENCE_PANELS
  const [rear,setRear]=useState(3),[body,setBody]=useState<string>('turi')
  const [photos,setPhotos]=useState(empty),[consent,setConsent]=useState(false)
  const [rearPair,setRearPair]=useState<File|null>(null),[rearCopy,setRearCopy]=useState('')
@@ -147,7 +149,7 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
   try{
    const {scanSet}=await import('./scan')
    const surface=await scanSet(photos.slice(0,count) as File[],m=>{if(current())setMessage(m)},
-    mode==='ai'?{layout:aiLayout,rear:3}:mode==='collage'?{layout,rear}:undefined,controller.signal,mode==='ai'?rearPair??undefined:undefined)
+    mode==='ai'?{layout:aiLayout,rear:3}:mode==='collage'?{layout,rear}:undefined,controller.signal,mode==='ai'&&!completeSheet?rearPair??undefined:undefined)
    if(!current()){surface.face.dispose();return}
    const style=surface.crown||surface.rear&&surface.shell?'photo':hair==='photo'?'short':hair
    setHair(style)
@@ -218,20 +220,20 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
    setConsent(e.target.checked);if(!e.target.checked){setPhotos(empty());setRearPair(null)}
   }}/> {mode==='ai'?'I own or have permission to use this likeness and understand the generated views are estimates. Import processing stays on this device.':'These are my own photos. Processing stays on this device.'}</label>
   {mode==='ai'&&<section className="tpg-ai-reference">
-   <strong>One photo → one {extended?'eight':'six'}-view sheet</strong>
-   <div className="tpg-studio-modes" role="group" aria-label="AI sheet precision">{[true,false].map(value=><button type="button" key={String(value)} aria-pressed={extended===value} disabled={busy} onClick={()=>{if(extended!==value){setExtended(value);setPhotos(empty());setCopyStatus('')}}}>{value?'8 views · more detail':'6 views · standard'}</button>)}</div>
+   <strong>One photo → Sheet 1 · {precision} neutral views</strong>
+   <div className="tpg-studio-modes" role="group" aria-label="AI sheet precision">{([12,8,6] as const).map(value=><button type="button" key={value} aria-pressed={precision===value} disabled={busy} onClick={()=>{if(precision!==value){setPrecision(value);setPhotos(empty());setRearPair(null);setCopyStatus('')}}}>{value===12?'12 views · complete':value===8?'8 views · more detail':'6 views · standard'}</button>)}</div>
    <p>Attach your original photo to an image AI of your choice, paste this prompt, then upload its single resulting sheet below. No automatic upload, API or payment is required by TonPlayGram.</p>
-   <div className="tpg-ai-reference-grid" style={extended?{gridTemplateColumns:"repeat(4,minmax(0,1fr))"}:undefined} aria-label="Required panel order">{(extended?AI_EXTENDED_PANELS:AI_REFERENCE_PANELS).map((label,i)=><span key={label}>{i+1}. {label}</span>)}</div>
+   <div className="tpg-ai-reference-grid" style={precision>=8?{gridTemplateColumns:"repeat(4,minmax(0,1fr))"}:undefined} aria-label="Required panel order">{aiPanels.map((label,i)=><span key={label}>{i+1}. {label}</span>)}</div>
    <textarea ref={promptBox} aria-label="AI reference prompt" rows={5} readOnly value={aiPrompt}/>
    <button type="button" disabled={busy} onClick={copyReferencePrompt}>Copy reference prompt</button><small role="status">{copyStatus}</small>
-   <small>{extended?'Two stronger profile views improve side texture, ears and scalp when they align reliably.':'Four head panels feed the head fit.'} The two full-body panels support a bounded torso-width fit on compatible rigged bodies. Clothing, depth and other dimensions still use the body template; generated views are estimates.</small>
+   <small>{completeSheet?'Eight head views include both rear-oblique angles. Full-body front/back feed the existing bounded torso fit; the two side body panels are reserved for more detailed body fitting. Expression and oral sheets are separate in the head review.':extended?'Two stronger profile views improve side texture, ears and scalp when they align reliably.':'Four head panels feed the head fit.'} Generated views are estimates; clothing and unmeasured anatomy still depend on the rig.</small>
   </section>}
   <div className={'tpg-studio-photos '+(mode==='ai'?'collage':mode)}>
-   {(mode==='ai'?[extended?'Eight-view AI reference sheet':'Six-view AI reference sheet']:mode==='collage'?['Four views in one image']:directions.slice(0,mode==='front'?1:4)).map((label,i)=>
+   {(mode==='ai'?[completeSheet?'Twelve-view neutral reference sheet':extended?'Eight-view AI reference sheet':'Six-view AI reference sheet']:mode==='collage'?['Four views in one image']:directions.slice(0,mode==='front'?1:4)).map((label,i)=>
     <PhotoSlot key={label} label={label} slot={mode==='separate'?i+1:undefined} file={photos[i]} disabled={!consent||busy}
      onChange={file=>setPhotos(prev=>prev.map((f,j)=>j===i?file:f))}/>)}
   </div>
-  {mode==='ai'&&<details className="tpg-ai-reference">
+  {mode==='ai'&&!completeSheet&&<details className="tpg-ai-reference">
    <summary>Two views behind the ears · optional neck detail</summary>
    <small>Generate this additional two-panel image from the same authorized photo. Approximate rear-left and rear-right 135°; preserve the complete hairline, ears, exposed neck and collar.</small>
    <textarea ref={rearPrompt} aria-label="AI rear-pair prompt" readOnly rows={4} value={AI_REAR_PAIR_PROMPT}/>

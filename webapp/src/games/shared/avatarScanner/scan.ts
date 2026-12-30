@@ -29,6 +29,7 @@ function crop(source:HTMLCanvasElement,collage:Collage,i:number){
 }
 export async function scanSet(files:Blob[],progress:Progress,collage?:Collage,signal?:AbortSignal,rearPair?:Blob):Promise<MultiSurface>{
  const plan=inputPlan(files.length,collage)
+ if(plan.embeddedRear&&rearPair)throw Error('The 12-view sheet already includes the two rear-oblique panels.')
  const checkpoint=()=>{if(signal?.aborted)throw new Error('Scan cancelled.')}
  checkpoint()
  progress('Preparing local face analysis…')
@@ -82,20 +83,26 @@ export async function scanSet(files:Blob[],progress:Progress,collage?:Collage,si
    // A rear view has no facial landmarks. Never paint a second face there.
    if((await landmarks(rear)).length)throw Error('A face is visible in the back view. Choose the panel showing the back of your head.')
   }
-  if(rearPair){
+  if(rearPair||plan.embeddedRear){
    progress('Registering the two views behind the ears…')
-   pairSource=await decodePhoto(rearPair,4096)
+   if(rearPair)pairSource=await decodePhoto(rearPair,4096)
    for(const i of [0,1]){
-    checkpoint();const {x,y,w,h}=rearPairBounds(pairSource.width,pairSource.height,i),image=sheet(w,h);pairTiles.push(image)
-    image.getContext('2d',{willReadFrequently:true})!.drawImage(pairSource,x,y,w,h,0,0,w,h)
+    checkpoint()
+    let image:HTMLCanvasElement
+    if(plan.embeddedRear)image=await frame(plan.embeddedRear[i])
+    else{
+     const {x,y,w,h}=rearPairBounds(pairSource!.width,pairSource!.height,i);image=sheet(w,h)
+     image.getContext('2d',{willReadFrequently:true})!.drawImage(pairSource!,x,y,w,h,0,0,w,h)
+    }
+    pairTiles.push(image)
     const detected=await landmarks(image)
     if(detected.length>1)throw Error('Rear panel '+(i+1)+' must show one head.')
     if(detected.length===1){let pose:ReturnType<typeof measure>|undefined;try{pose=measure({image,points:detected[0],index:i})}catch{}
      if(pose&&Math.abs(pose.yaw)<64)throw Error('Rear panel '+(i+1)+' shows too much of the front of the face. Turn behind the ear about 135°.')
     }
-    const fit=fitRear(image),frame=outline(image)
-    if(!fit.registration||!frame)throw Error('Use clear rear-oblique photos with the full head, ears and neck visible.')
-    oblique.push({image,registration:fit.registration,frame,sign:i===0?1:-1})
+    const fit=fitRear(image),outlineFrame=outline(image)
+    if(!fit.registration||!outlineFrame)throw Error('Use clear rear-oblique photos with the full head, ears and neck visible.')
+    oblique.push({image,registration:fit.registration,frame:outlineFrame,sign:i===0?1:-1})
    }
   }
   progress(photos.length===1?'Estimating depth and side views…':'Aligning your views…')

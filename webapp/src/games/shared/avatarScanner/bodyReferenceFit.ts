@@ -1,7 +1,7 @@
 // Bounded, clothed torso fit from the two generated full-body panels.
 // This is projected silhouette fitting, not anatomy/height estimation.
 import {MathUtils,Box3,Vector3,SkinnedMesh,type Object3D} from 'three'
-import {photoBounds} from './photoLayout'
+import {photoBounds,bodyReferencePanels} from './photoLayout'
 import {bodyPhotoMask} from './bodyPhotoMask'
 import type {BodyMask} from './bodySilhouette'
 const stations=[.36,.42,.46] as const
@@ -39,12 +39,12 @@ export function combineTorso(front:BodyMask,back:BodyMask):TorsoReference|null{
  if(!a||!b||a.some((v,i)=>Math.abs(v-b[i])>Math.max(.015,v*.10)))return null
  return {spans:a.map((v,i)=>(v+b[i])/2) as [number,number,number],source:'generated-front-back'}
 }
-export async function referenceFromSheet(file:Blob,layout:'aiSheet'|'aiSheetExtended'='aiSheet'):Promise<TorsoReference|null>{
+export async function referenceFromSheet(file:Blob,layout:'aiSheet'|'aiSheetExtended'|'aiSheetComplete'='aiSheet'):Promise<TorsoReference|null>{
  const {decodePhoto}=await import('./scan')
  const src=await decodePhoto(file,4096)
+ const masks:BodyMask[]=[]
  try{
-  const masks:BodyMask[]=[]
-  for(const i of [4,5]){
+  for(const i of bodyReferencePanels(layout)){
    const {x,y,w,h}=photoBounds(src.width,src.height,layout,i)
    const canvas=document.createElement('canvas')
    const inset=2
@@ -60,9 +60,8 @@ export async function referenceFromSheet(file:Blob,layout:'aiSheet'|'aiSheetExte
    }finally{canvas.width=canvas.height=1}
   }
   const fit=combineTorso(masks[0],masks[1])
-  masks.forEach(m=>m.data.fill(0))
   return fit
- }finally{src.width=src.height=1}
+ }finally{masks.forEach(m=>m.data.fill(0));src.width=src.height=1}
 }
 const joint=(name:string)=>name.toLowerCase().replace(/[^a-z0-9]/g,'').replace(/^mixamorig\d*/,'')
 export type BodyFitReport={applied:boolean;estimated:boolean;before?:(number|null)[];after?:(number|null)[];target?:number[];release:()=>void}
