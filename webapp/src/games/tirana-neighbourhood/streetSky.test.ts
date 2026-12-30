@@ -112,3 +112,19 @@ it('projects the existing bars in front of the room and keeps sky, blinds and em
     sky.densityMap.value.dispose();
   }
 });
+
+it('binds Career rain only to exposed panes, reusing the existing clock without another sampler',()=>{
+  const weather={value:new T.Vector2(1,.2)},paneRain={value:.75},time={value:12};
+  linkStreetSky(weather,{paneRain,time});
+  const pane=new T.MeshStandardMaterial();
+  pane.userData.tiranaStreetGlass=true;
+  pane.userData.streetGlassWeather=weather;
+  installUpperGlass(pane,true);
+  const s=compile(pane);
+  expect(s.uniforms.paneRain).toBe(paneRain);
+  expect(s.uniforms.paneTime).toBe(time);
+  expect(s.fragmentShader).toContain('#define TIRANA_PANE_RAIN');
+  expect(s.fragmentShader).toContain('paneRain*openGlass*exposed*(1.-shade)');
+  expect(pane.customProgramCacheKey()).toContain('rain-trails-v1');
+  pane.dispose();
+});

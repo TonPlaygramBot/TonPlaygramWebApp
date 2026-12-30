@@ -1,4 +1,5 @@
-import {MeshStandardMaterial,ShaderChunk,type IUniform,type WebGLRenderer} from 'three';
+import {radianceGLSL} from './skyRelief.mjs';
+import {MeshStandardMaterial,type WebGLProgramParametersWithUniforms,ShaderChunk,type IUniform,type WebGLRenderer} from 'three';
 
 // Keep the probe and the GLB owned by their respective scenes. A material
 // prepared in a loader may render on another canvas later.
@@ -32,6 +33,25 @@ uniform float cityCloud, cityNight, cityDusk;
     return mix(ambient, sky * 1.55 + sunTint * (disk*4.2), openSky * (.92-.45*roughness)) * envMapIntensity;
 `);
 
+// Share one exposure atlas with the dome. Keep the mobile PMREM, including
+// its lower hemisphere and occlusion. No extra scene pass on wet streets.
+const careerIBL=radianceGLSL+vehicleIBL.replace('float solar =',`
+    sky *= mix(1.,skyRelief(reflectVec,citySun),.73*gloss);
+    float solar =`);
+export function bindSky(shader:WebGLProgramParametersWithUniforms,renderer:WebGLRenderer,careerOnly=true) {
+  const sky=skies.get(renderer);
+  if(!sky || !source.includes(original) || (careerOnly && !sky.skyRadiance))return;
+  const relief=sky.skyRadiance && renderer.capabilities?.maxTextures>=16;
+  Object.assign(shader.uniforms,{
+    cityZenith:sky.top,cityHorizon:sky.horizon,citySun:sky.sunDirection,
+    cityCloud:sky.cloud,cityNight:sky.night,cityDusk:sky.twilight
+  });
+  if(relief)Object.assign(shader.uniforms,{
+    skyRadiance:sky.skyRadiance, skyMix:sky.skyMix, skyWeight:sky.skyWeight
+  });
+  shader.fragmentShader=shader.fragmentShader.replace('#include <envmap_physical_pars_fragment>',relief?careerIBL:vehicleIBL);
+}
+
 export function followVehicleSky(material:MeshStandardMaterial){
   if(installed.has(material)||material.envMap||!source.includes(original))return;
   installed.add(material);
@@ -39,13 +59,7 @@ export function followVehicleSky(material:MeshStandardMaterial){
   material.customProgramCacheKey=()=>key+':street-vehicle-sky-1';
   material.onBeforeCompile=function(shader,renderer){
     previous.call(this,shader,renderer);
-    const sky=skies.get(renderer);
-    if(!sky)return;
-    Object.assign(shader.uniforms,{
-      cityZenith:sky.top,cityHorizon:sky.horizon,citySun:sky.sunDirection,
-      cityCloud:sky.cloud,cityNight:sky.night,cityDusk:sky.twilight
-    });
-    shader.fragmentShader=shader.fragmentShader.replace('#include <envmap_physical_pars_fragment>',vehicleIBL);
+    bindSky(shader,renderer,false);
   };
   material.needsUpdate=true;
 }

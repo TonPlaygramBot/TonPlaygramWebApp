@@ -148,7 +148,7 @@ export class CityRenderer {
   disposed = false;
   readonly landscape: LandscapeVisuals;
   readonly atmosphere: CinematicAtmosphere;
-  protected readonly streetGlassWeather={value:new THREE.Vector2()};
+  protected readonly streetGlassWeather={value:new THREE.Vector2(),wetness:{value:0}};
   private surfaceMaterials=new EnvironmentMaterials(true, true);
   protected readonly staticView?:StaticCityView;
   private readonly centralReliefQuality={value:0,careerDetail:false};
@@ -234,7 +234,8 @@ export class CityRenderer {
       this.staticView=new StaticCityView();
       for(const mesh of this.landscape.channelBatches)this.staticView.add(mesh);
     }
-    this.atmosphere=new CinematicAtmosphere(this.scene,this.renderer,undefined,true);
+    this.atmosphere=new CinematicAtmosphere(this.scene,this.renderer,undefined,true,careerDetail);
+    if(careerDetail)this.atmosphere.puddles.drainage=(seconds,rain)=>this.urbanRoads.updateDrainage(seconds,rain);
     if(this.renderer.capabilities.maxTextures>=16)linkStreetSky(this.streetGlassWeather,this.atmosphere.skyUniforms);
     this.outdoorEnvironment=new OutdoorEnvironment(this.scene,this.renderer,this.atmosphere.skyUniforms);
     this.forces.configure(this.renderer);
@@ -1523,7 +1524,9 @@ export class CityRenderer {
       this.camera.updateProjectionMatrix();
     }
     this.facades?.update(target, dt, this.quality === "battery", this.camera);
-    this.atmosphere.update(this.clock,this.camera,this.quality === "battery");
+    this.atmosphere.update(this.clock,this.camera,this.quality === "battery",
+      this.careerDetail ? groundHeight(this.camera.position.x,this.camera.position.z) : 0);
+    if(this.careerDetail)this.streetGlassWeather.wetness.value=this.atmosphere.current.wetness;
     this.bikeFleet.setLampNight(this.atmosphere.current.night);
     // Shared by the existing ordinary window draws, with no new clock/pass.
     this.streetGlassWeather.value.set(this.atmosphere.current.cloud,this.atmosphere.current.night);

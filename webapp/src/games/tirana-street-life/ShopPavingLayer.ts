@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {lightPavers,thresholdOwners,ThresholdLamps,type ThresholdLighting} from './thresholdLighting';
 import {pavementHeight,SIDEWALK_HEIGHT} from '../tiranastreets/shared/streetLayout.mjs';
 import {planterFoot,shopPlanterGeometry} from './outdoorCafeGeometry';
 import {shopPlanterMaterial} from './shopPlanterFinish';
@@ -9,7 +10,7 @@ import {shopPavingRows as allRows} from './barrikadaPaving.mjs';
 import {BARRIKADA} from './barrikadaData.mjs';
 
 type Planter={x:number;y:number;z:number;yaw:number};
-type Site={x:number;z:number;row:Joint;finish:number;pot?:Planter};
+type Site={x:number;z:number;row:Joint;finish:number;pot?:Planter;front?:ThresholdLighting['fronts'][number]};
 type Table={x:number;z:number;yaw:number};
 
 // Use the same ramp for the mesh and the furniture above it.
@@ -41,8 +42,9 @@ const MAX_VERTICES=4096, MAX_INDICES=12288;
 
 // One near-field batch. Coordinates in metres in the shop frame keep the
 // courses parallel to the facade even when the road is on a slight diagonal.
-function limestone(){
+function limestone(weather?:ThresholdLighting['weather']){
  const m=new T.MeshStandardMaterial({color:0x66645e,roughness:.89,flatShading:true});
+ m.customProgramCacheKey=()=>weather?'tirana-shop-pavers-weather-v1':'tirana-shop-pavers-v1';
  m.onBeforeCompile=shader=>{
   const varying='varying vec2 vPaver; varying vec2 vFinish;\n';
   shader.vertexShader='attribute vec2 pavingFinish;\n'+varying+shader.vertexShader.replace('#include <uv_vertex>',
@@ -77,6 +79,7 @@ function limestone(){
    diffuseColor.rgb*=1.-.34*sill*detail;
    diffuseColor.rgb*=.72+.28*smoothstep(.05,.76,vPaver.y);
   `);
+  if(weather)lightPavers(shader,weather);
  };
  return m;
 }
@@ -86,17 +89,25 @@ export class ShopPavingLayer {
  private readonly uv=new T.BufferAttribute(new Float32Array(MAX_VERTICES*2),2).setUsage(T.DynamicDrawUsage);
  private readonly finish=new T.BufferAttribute(new Float32Array(MAX_VERTICES*2),2).setUsage(T.DynamicDrawUsage);
  private readonly indices=new T.BufferAttribute(new Uint16Array(MAX_INDICES),1).setUsage(T.DynamicDrawUsage);
- readonly mesh=new T.Mesh(this.geometry,limestone());
+ readonly mesh:T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>;
+ private readonly lamps?:ThresholdLamps;
  private readonly near:ReturnType<typeof nearbyIndex<Site>>;
  private readonly pots=new T.InstancedMesh(shopPlanterGeometry(),shopPlanterMaterial(),24);
- private readonly flowers=new ShopPlanterFlowers(this.mesh,this.pots);
+ private readonly flowers:ShopPlanterFlowers;
  private readonly shape=new T.Object3D();
  private lastX=Infinity;
  private lastZ=Infinity;
  private battery=false;
  private disposed=false;
  constructor(blocked?:((x:number,z:number,pad?:number)=>boolean)|null,
-    occupied?:(x:number,z:number)=>boolean){
+    occupied?:(x:number,z:number)=>boolean,lighting?:ThresholdLighting){
+  this.mesh=new T.Mesh(this.geometry,limestone(lighting?.weather));
+  this.flowers=new ShopPlanterFlowers(this.mesh,this.pots);
+  const owner=lighting&&thresholdOwners(lighting.fronts);
+  if(lighting){
+   this.lamps=new ThresholdLamps(MAX_VERTICES);
+   this.geometry.setAttribute('shopLamp',this.lamps.field);
+  }
   const pots=new Map<Joint,Planter>();
   for(const [x,z,yaw,index] of SHOP_PLANTERS){
    if(occupied?.(x,z))continue;
@@ -126,7 +137,7 @@ export class ShopPavingLayer {
    }
    // Adjacent shop bays share a street palette within a short block.
    const finish=BARRIKADA.includes(row)?0:Math.abs(Math.floor(x/52)+Math.floor(z/52)*7)%3;
-   sites.push({x,z,row,finish,pot:pots.get(row)});
+   sites.push({x,z,row,finish,pot:pots.get(row),front:owner?.(row)});
   }
   this.near=nearbyIndex(sites);
   this.geometry.setAttribute('position',this.position);
@@ -151,14 +162,19 @@ export class ShopPavingLayer {
   }
   return top;
  }
- update(viewer:{x:number;z:number},battery:boolean){
-  if(this.disposed||this.battery===battery&&Math.hypot(viewer.x-this.lastX,viewer.z-this.lastZ)<6)return;
+ update(viewer:{x:number;z:number},battery:boolean,minute?:number,fraction=0){
+  if(this.disposed)return;
+  if(this.battery===battery&&Math.hypot(viewer.x-this.lastX,viewer.z-this.lastZ)<6){
+   this.lamps?.update(minute,fraction);
+   return;
+  }
+  this.lamps?.begin();
   this.lastX=viewer.x;this.lastZ=viewer.z;this.battery=battery;
   let count=0,vertices=0;
   this.pots.count=0;
-  for(const {row,finish,pot} of this.near(viewer,battery?110:195,battery?46:124)){
+  for(const {row,finish,pot,front} of this.near(viewer,battery?110:195,battery?46:124)){
    const [x,z,yaw,depth,slope,,patches]=row;
-   const s=Math.sin(yaw),c=Math.cos(yaw);
+   const start=vertices,s=Math.sin(yaw),c=Math.cos(yaw);
    for(const [coords,holes,tris] of patches){
     const n=coords.length/2;
     if(vertices+2*n>MAX_VERTICES||count+tris.length+6*n>MAX_INDICES)continue;
@@ -197,6 +213,13 @@ export class ShopPavingLayer {
     }
     vertices+=n*2;
    }
+   if(vertices>start)this.lamps?.append(start,vertices,front,c,s);
+  }
+  if(this.lamps){
+   const attr=this.lamps.field;
+   this.lamps.update(minute,fraction,true);
+   attr.clearUpdateRanges();
+   if(vertices){attr.addUpdateRange(0,vertices*4);attr.needsUpdate=true;}
   }
   this.pots.visible=this.pots.count>0;
   if(this.pots.visible){

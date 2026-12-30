@@ -156,6 +156,7 @@ export type State = {
   phase: string;
   missionId: string;
   mode: string;
+  careerWeather?: {rain:number;wetness:number;snow?:number;hail?:number;gust?:number;windX?:number;windZ?:number};
   players: Record<string, Player>;
   cars: Car[];
   traffic: (Car & {

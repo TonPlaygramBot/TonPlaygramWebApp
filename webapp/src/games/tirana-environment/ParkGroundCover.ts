@@ -46,6 +46,9 @@ export function flushParkGroundCover(mesh:T.InstancedMesh,count:number){
 export class ParkGroundCover {
   readonly group=new T.Group();
   private patches: Bounded[]=[];
+  // A single runner's local window. Independent of the camera, streaming
+  // radius and graphics profile, including when a GLB or texture is late.
+  private footWindow?: {x:number;z:number;patches:Bounded[]};
   private meshes: T.InstancedMesh[]=[];
   private source?: T.Group;
   private career?: CareerGrass;
@@ -62,6 +65,7 @@ export class ParkGroundCover {
   }
 
   add(rings: Ring[][], y: number) {
+    this.footWindow=undefined;
     for (const polygon of rings) {
       if (!polygon[0]?.length) continue;
       let minX=Infinity, maxX=-Infinity, minZ=Infinity, maxZ=-Infinity;
@@ -97,6 +101,15 @@ export class ParkGroundCover {
 
   private nearby(x:number,z:number,radius:number){
     return this.patches.filter(p=>p.minX<=x+radius&&p.maxX>=x-radius&&p.minZ<=z+radius&&p.maxZ>=z-radius);
+  }
+
+  containsLawn(x:number,z:number){
+    if(this.retired || !Number.isFinite(x+z))return false;
+    const region=this.footWindow;
+    if(!region || Math.abs(x-region.x)>6 || Math.abs(z-region.z)>6)
+      this.footWindow={x,z,patches:this.nearby(x,z,7)};
+    // The same cut-outs as the blades, with a shoe-sized edge clearance.
+    return this.levelAt(this.footWindow!.patches,x,z,.14)!==undefined;
   }
 
   private levelAt(nearby:Bounded[],x:number,z:number,margin:number){

@@ -102,6 +102,7 @@ export class CityAudio {
     this.sound.loop('turbine', 115 + Math.abs(j?.speed ?? 0) * 2, (jet?.gain ?? 0) * .075, 1800, 'sawtooth', jet?.pan);
   }
   updateSoloAmbience(state: State, p: Player, eyeY: number, weather: AmbientWeather) {
+    this.sound.weatherThunder(state.elapsed,state.mode==='solo'?weather:undefined,!!p.carId||!!p.aircraftId);
     if (state.elapsed >= this.ambienceAt && state.elapsed - this.ambienceAt < AMBIENCE_INTERVAL) return;
     this.ambienceAt = state.elapsed;
     this.rain = Number.isFinite(weather.rain) ? Math.min(1,Math.max(0,weather.rain)) : 0;

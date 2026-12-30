@@ -61,7 +61,7 @@ export function installSignSpill(mesh:T.InstancedMesh,material:T.MeshStandardMat
  material.userData.nightIntensity=.94;
  material.emissiveIntensity=0;
  const base=material.onBeforeCompile, key=material.customProgramCacheKey();
- material.customProgramCacheKey=()=>key+'-sign-spill-v1';
+ material.customProgramCacheKey=()=>key+'-sign-spill-v2';
  material.onBeforeCompile=(shader,renderer)=>{
   base.call(material,shader,renderer);
   const varyings='varying vec2 vSignSpill;\n';
@@ -70,6 +70,20 @@ export function installSignSpill(mesh:T.InstancedMesh,material:T.MeshStandardMat
    vSignSpill=vec2(signSpill.x+position.y*length(instanceMatrix[1].xyz),signSpill.y);
   `);
   shader.fragmentShader=varyings+shader.fragmentShader.replace('#include <emissivemap_fragment>',`
+   // TransitFinish supplies the metre scale of this same box draw.
+   // Restrict the recessed seal and polished return to mapped sign
+   // surrounds. Filter out the centimetre detail before it can shimmer.
+   if(vSignSpill.y>0. && vUnit.z>.499 && vFinish<.5){
+    vec2 edge=(.5-abs(vUnit.xy))*vExtent.xy;
+    float d=min(edge.x,edge.y);
+    float pixel=max(.0005,fwidth(d));
+    float trim=(1.-smoothstep(.009,.034,pixel))*smoothstep(.026,.063,min(vExtent.x,vExtent.y));
+    float seal=1.-smoothstep(.006-pixel,.011+pixel,d);
+    float bevel=1.-smoothstep(.001,.005+pixel,abs(d-.013));
+    float upper=step(edge.y,edge.x)*step(.0,vUnit.y);
+    diffuseColor.rgb*=1.+trim*(-.43*seal+bevel*(.24-.39*upper));
+    roughnessFactor=mix(roughnessFactor,.34,trim*bevel);
+   }
    float falloff=1.+8.*abs(vSignSpill.x);
    totalEmissiveRadiance*=(diffuseColor.rgb+.055)*vSignSpill.y/(falloff*falloff);
   `);

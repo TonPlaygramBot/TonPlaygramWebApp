@@ -320,7 +320,7 @@ export function redSignalGap(car,time,civilianAmber=false){
 // Keep the nearest physical gap for the movement clamp, but let an upcoming
 // stop still limit cruise speed behind a moving queue. Only the civilian
 // lane follower opts into this look-ahead.
-export function trafficDecision(car,vehicles,pedestrians,time,civilianAmber=false,anticipateStops=false,mode){
+export function trafficDecision(car,vehicles,pedestrians,time,civilianAmber=false,anticipateStops=false,mode,weather){
   const shape=vehicleSize(car),fx=-Math.sin(car.heading),fz=-Math.cos(car.heading);
   let gap=redSignalGap(car,time,civilianAmber),reason=Number.isFinite(gap)?'signal':'',leaderSpeed=0;
   const roundabout=roundaboutGap(car,time);if(roundabout<gap){gap=roundabout;reason='traffic-officer';}
@@ -355,7 +355,14 @@ export function trafficDecision(car,vehicles,pedestrians,time,civilianAmber=fals
       if(d<gap){gap=d;reason='pedestrian';leaderSpeed=0;}
     }
   }
-  let target=followingSpeed(car.cruise,car.speed,gap,leaderSpeed);
+  // Rain queues use more road per driver without growing the fleet. Leave up
+  // to .55 extra seconds behind a moving car, tapering to zero at a standstill
+  // so stopped queues close normally. Never relax the real stop or crossing gap.
+  const load=weather&&mode==='solo'&&civilianDriver(car)
+    ? Math.min(1,Math.max(0,weather.rain||0,(weather.snow||0)*1.45,(weather.hail||0)*1.7)) : 0;
+  const cruise=load ? car.cruise*(1-.26*load) : car.cruise;
+  const buffer=load && reason==='vehicle' ? Math.max(0,car.speed-1)*.55*load : 0;
+  let target=followingSpeed(cruise,car.speed,gap-buffer,leaderSpeed);
   if(anticipateStops&&leaderSpeed>0&&Number.isFinite(stopGap))
     target=Math.min(target,followingSpeed(car.cruise,car.speed,stopGap));
   return {gap,reason,target};
@@ -513,7 +520,7 @@ export function updateTraffic(state,dt,onImpact){
     if(through&&link?.bendHeading!=null&&d<3)desired+=turn(link.bendHeading-desired)*(1-d/3);
     const refresh=close||!car.awareness||state.elapsed>=car.awarenessAt;
     const nearbyPeople=refresh?people.near(car.x,car.z,50):[];
-    if(refresh){car.awareness=trafficDecision(car,vehicles.near(car.x,car.z,55),nearbyPeople,state.elapsed,true,civilian,state.mode);car.awarenessAt=state.elapsed+.25;}
+    if(refresh){car.awareness=trafficDecision(car,vehicles.near(car.x,car.z,55),nearbyPeople,state.elapsed,true,civilian,state.mode,state.careerWeather);car.awarenessAt=state.elapsed+.25;}
     const decision=car.awareness;
     let target=cornerSpeed(turn(desired-car.heading),decision.target),junctionGap=Infinity;
     if ((civilian || plan) && car.cityPace !== undefined) target = Math.min(target, car.cityPace);

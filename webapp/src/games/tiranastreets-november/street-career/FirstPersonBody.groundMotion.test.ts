@@ -609,3 +609,35 @@ test('Hija ordinary Walk stop resets only after a complete idle between interrup
     stop(.12,13);expect(weight(actor.idle!)).toBeCloseTo(1,6);
   }finally{rig.dispose();mixer.stopAllAction();mixer.uncacheRoot(group);}
 });
+
+test('Career wet turns brace both arms and slow foot cadence without moving planted toes or changing the rig',async()=>{
+  const gltf=await loadHija();
+  const group=normalizePlayableHuman(clone(gltf.scene)),bones=humanoidBones(group);
+  const mixer=new T.AnimationMixer(group),rig=new FirstPersonBody(new T.Scene());
+  const clips=Object.fromEntries(gltf.animations.map(clip=>[clip.name,mixer.clipAction(clip)]));
+  const actor={model:'local-player',group,mixer,clips,idle:clips.Idle,walk:clips.Walk,run:clips.Run} as Actor;
+  const player={x:0,z:0,speed:9,health:100,lastDamage:-100,weapon:'',nextShot:0} as Player;
+  const body=createBody();
+  body.travelZ=-9;
+  try{
+    for(let i=0;i<30;i++){
+      player.z-=9/60;
+      rig.update(actor,player,body,(i+1)/60,1/60,undefined,false);
+    }
+    const sample=(skid:number)=>{
+      body.lawnSkid=skid;
+      rig.update(actor,player,body,.5,0,undefined,false);
+      const point=(key:string)=>bones.get(key)!.getWorldPosition(new T.Vector3());
+      return {rate:clips.Run.getEffectiveTimeScale(),wrists:['lefthand','righthand'].map(point),
+        toes:['lefttoebase','righttoebase'].map(point)};
+    };
+    const dry=sample(0),skid=sample(.8),restored=sample(0);
+    expect(skid.rate).toBeLessThan(dry.rate);
+    expect(restored.rate).toBeCloseTo(dry.rate,6);
+    for(const side of [0,1]){
+      expect(skid.wrists[side].distanceTo(dry.wrists[side])).toBeGreaterThan(.04);
+      expect(skid.toes[side].distanceTo(dry.toes[side])).toBeLessThan(.001);
+      expect(restored.wrists[side].distanceTo(dry.wrists[side])).toBeLessThan(.001);
+    }
+  }finally{rig.dispose();mixer.stopAllAction();mixer.uncacheRoot(group);}
+},60000);

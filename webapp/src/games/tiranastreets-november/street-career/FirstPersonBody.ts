@@ -508,6 +508,9 @@ export class FirstPersonBody {
     const neutralIdleFade=!!this.turiLookImpact&&!this.neutralRunEpisode&&!royale&&unarmed&&measuredGround&&!moving&&next===actor.idle&&this.activeMotion===next&&
       b.interaction==='free'&&!b.action&&!b.guard&&!b.aim&&!b.crouched&&!b.resting&&
       !car&&!craft&&!glide&&!p.aircraftId&&!p.carId&&!p.arrest&&p.health>0;
+    const skid=!royale && !march && !car && !craft && !glide && !b.action && !b.aim && !b.guard &&
+      b.grounded && !b.crouched && !b.resting && b.interaction==='free' && p.health>0 &&
+      (!p.arrest || p.arrest.phase==='pursuit') && replayImpactAge===undefined ? b.lawnSkid ?? 0 : 0;
     for (const action of this.motionActions) {
       if (!action) continue;
       const clip = action.getClip(), name = clip.name;
@@ -519,7 +522,10 @@ export class FirstPersonBody {
         turiGroundCadence(speed,name,clip.duration):undefined;
       const outgoingCadence=neutralIdleFade&&action===actor.walk&&!runningClip&&locomotion&&action!==next&&action.enabled&&
         action.isScheduled()&&action.getEffectiveWeight()>0 ? authoredCadence : undefined;
-      action.setEffectiveTimeScale(moving && locomotion ? (unarmed ? authoredCadence ?? groundCadence(speed,runningClip) :
+      // Spend a fraction of the stride in a skid, keeping the foot down
+      // longer as the capsule slides. Mixer fades stay on the normal clock.
+      action.setEffectiveTimeScale(moving && locomotion ? (1-.33*skid)*(unarmed ?
+        authoredCadence ?? groundCadence(speed,runningClip) :
         T.MathUtils.clamp(speed / (runningClip ? 5.4 : 1.45), .15, 2.3)) : outgoingCadence ?? 1);
     }
     actor.mixer?.update(dt);
@@ -1110,6 +1116,21 @@ export class FirstPersonBody {
     }
     this.lowPose?.relax(onGround && !firstPerson && !royale && unarmed && !a && !b.guard &&
       !b.aim && !p.arrest && replayImpactAge===undefined, !!b.resting, b.y, dt, moving || !crouch);
+    if (skid>.001 && freeArms && moving) {
+      // Spread the free wrists from their current animated positions, then
+      // solve inside each rig's measured reach. Do not rotate the camera or
+      // overwrite a weapon grip, a held item or the other mode's arm IK.
+      const spread=firstPerson ? .35 : .51;
+      for (const side of ['left','right'] as const) {
+        const hand=this.bones.get(side+'hand');
+        if (!hand) continue;
+        const lateral=side==='left' ? -spread : spread;
+        this.contactScratch.set(p.x-Math.cos(yaw)*lateral+Math.sin(yaw)*.29,b.y+b.eye*.81,
+          p.z+Math.sin(yaw)*lateral+Math.cos(yaw)*.29);
+        hand.getWorldPosition(this.contactPalm).lerp(this.contactScratch,skid);
+        solveHumanoidLimb(root,this.bones,side,this.contactPalm,false,true);
+      }
+    }
     if (config && !craft) void this.loadWeapon(p.weapon, config.model,true);
     const current = display ?? this.models.get(p.weapon);
     if (this.mounted!==current) {

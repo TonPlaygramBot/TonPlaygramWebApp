@@ -89,7 +89,9 @@ export function urbanLightLevel(environment,kind='street') {
   const hour=environment.hour??12;
   if(kind==='business')return dark*(hour>=6&&hour<23?1:.16);
   if(kind==='apartment')return dark*(hour<5?.28:1);
-  return dark;
+  // Earlier, gradual switch-on beneath heavy cloud. Other modes and the
+  // independent apartment / shop schedules retain the original envelope.
+  return Math.max(dark,environment.streetLight??0);
 }
 
 // Improve useful reach of the same fixed light pool. Fixture and shadow counts stay unchanged.

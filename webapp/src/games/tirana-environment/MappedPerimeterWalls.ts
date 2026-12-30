@@ -107,8 +107,22 @@ export class MappedPerimeterWalls {
   private readonly probe = new T.Object3D();
   private retired=false;
   private readonly hasPaving:boolean;
+  private readonly career:boolean;
+
+  // Single shared material for both LODs. Slab caps absorb moisture,
+  // whereas a painted grille keeps a much tighter reflected highlight.
+  private exterior(m:T.MeshStandardMaterial,kind:'masonry'|'metal'|'wood'){
+    if(!this.career)return;
+    m.userData.environmentSurface=true;
+    m.userData.wallFinish=kind;
+  }
 
   constructor(world:Pick<typeof WORLD,'roads'|'buildings'|'water'>, options:StreetDetailOptions & {paving?:PavingSource}={}){
+    this.career=!!options.careerDetail;
+    this.exterior(this.material,'masonry');
+    this.exterior(this.fenceMaterials['wire-mesh'],'metal');
+    this.exterior(this.fenceMaterials['metal-rail'],'metal');
+    this.exterior(this.fenceMaterials['wood-rail'],'wood');
     this.hasPaving=!!options.paving;
     const excluded=options.track?ribbonExclusion(options.track):undefined;
     this.cells=mappedPerimeterCells(world,excluded);
@@ -150,6 +164,7 @@ export class MappedPerimeterWalls {
     let finish=this.finishes.get(style);
     if(!finish){
       finish={geometry:wallUnit(style),material:wallFinish(style)};
+      this.exterior(finish.material,'masonry');
       this.finishes.set(style,finish);
     }
     const far=new T.InstancedMesh(this.shell,this.material,panels.length*2);
@@ -199,6 +214,7 @@ export class MappedPerimeterWalls {
       near:yardGateGeometry(true),far:yardGateGeometry(false),
       material:new T.MeshStandardMaterial({vertexColors:true,roughness:.68,metalness:.14})
     };
+    this.exterior(finish.material,'metal');
     const near=new T.InstancedMesh(finish.near,finish.material,leaves.length);
     const far=new T.InstancedMesh(finish.far,finish.material,leaves.length);
     const node=this.probe,origin=cell.root.position;

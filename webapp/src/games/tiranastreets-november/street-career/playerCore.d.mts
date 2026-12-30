@@ -12,9 +12,10 @@ export function stepMotor(
   state: Pick<import('../shared/engine.mjs').State, 'mode' | 'elapsed'>,
   player: import('../shared/engine.mjs').Player,
   body: import('./StreetSimulation.mjs').BodyState,
-  intent: Pick<import('./StreetSimulation.mjs').StreetIntent, 'yaw' | 'pitch' | 'x' | 'y' | 'fast'>,
+  intent: Pick<import('./StreetSimulation.mjs').StreetIntent, 'yaw' | 'pitch' | 'x' | 'y' | 'fast'> & {fire?:boolean},
   dt: number,
   world: Pick<import('./spatialCore.mjs').StreetWorld, 'move' | 'surface' | 'clearance'>,
   emit: (event: string) => void,
-  damage: (amount: number) => void
+  damage: (amount: number) => void,
+  lawnSaturation?: number
 ): void;

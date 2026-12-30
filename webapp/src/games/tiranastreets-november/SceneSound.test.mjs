@@ -384,3 +384,46 @@ test('an empty gesture produces fabric and air, and contact is separate recorded
   assert.ok(context.sources.every(s=>s.buffer===sound.recordings.get('game-cues')));
   assert.equal(sound.foleyBuffers.size,0);
 });
+
+const lightning={strike:3,bearing:.27,flash:.75,storm:.9,rain:.95};
+const afterFlash={...lightning,flash:0};
+test('Career thunder follows one strike, pans at arrival and rolls off inside the vehicle',async t=>{
+  const {sound,context}=await mixer(t);
+  for(let i=0;i<45;i++)sound.weatherThunder(i/60,lightning,false);
+  sound.weatherThunder(1.35,afterFlash,false);
+  assert.equal(sound.activeVoices,0);
+  sound.setListener({x:91,z:-15},Math.PI);
+  sound.weatherThunder(1.4,afterFlash,false);
+  for(let i=0;i<30;i++)sound.weatherThunder(1.4+i/60,lightning,false);
+  assert.equal(sound.activeVoices,2);
+  const [onset,tail]=context.sources;
+  assert.ok(tail.startArgs[0]>onset.startArgs[0]);
+  assert.ok(tail.next.frequency.value<onset.next.frequency.value);
+  assert.ok(onset.next.next.next.pan.value<-.6);
+  sound.setListener({x:10,z:10},0);
+  sound.weatherThunder(26,{...lightning,strike:4},true);
+  sound.weatherThunder(27.4,{...afterFlash,strike:4},true);
+  const cabin=context.sources[2];
+  assert.ok(cabin.next.next.next.pan.value>.6);
+  assert.ok(cabin.next.frequency.value<onset.next.frequency.value);
+  assert.ok(cabin.next.next.gain.events[1][0]<onset.next.next.gain.events[1][0]);
+  assert.equal(sound.activeVoices,4);
+});
+test('no queued thunder survives pause, mute, loss of Career scope or a timeline gap',async t=>{
+  const {sound}=await mixer(t);
+  sound.weatherThunder(0,lightning,false);
+  sound.setVolume(0);
+  sound.setVolume(1);
+  sound.weatherThunder(.1,lightning,false);
+  sound.weatherThunder(1.4,afterFlash,false);
+  sound.weatherThunder(5,{...lightning,strike:4},false);
+  sound.suspend();
+  await sound.unlock();
+  sound.weatherThunder(6.4,{...afterFlash,strike:4},false);
+  sound.weatherThunder(7,{...lightning,strike:5},false);
+  sound.weatherThunder(8,undefined,false);
+  sound.weatherThunder(8.4,{...afterFlash,strike:5},false);
+  sound.weatherThunder(9,{...lightning,strike:6},false);
+  sound.weatherThunder(35,afterFlash,false);
+  assert.equal(sound.activeVoices,0);
+});

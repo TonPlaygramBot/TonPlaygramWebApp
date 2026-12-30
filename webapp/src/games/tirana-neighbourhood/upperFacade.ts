@@ -1,7 +1,7 @@
 import {bindStreetSky, streetSkyGLSL, streetSkyKey} from './streetSky';
 import { Vector2, type MeshStandardMaterial } from 'three';
 
-export type StreetGlassWeather={value:Vector2};
+export type StreetGlassWeather={value:Vector2;wetness?:{value:number}};
 const clearGlassWeather:StreetGlassWeather={value:new Vector2()};
 export const streetGlassWeatherUniform=(m:MeshStandardMaterial):StreetGlassWeather=>
   m.userData.streetGlassWeather??clearGlassWeather;
@@ -222,6 +222,25 @@ vec4 tiranaPane(vec2 uvPane, vec2 pixel, float style, float seed, vec3 glassBase
       float highlight = mix(.29,-.27,upper)*bevel*(1.-tiranaGlassWeather.y);
       framePaint *= 1.+trim*(highlight-.78*seal);
       tint *= 1.-trim*.5*seal;
+      #ifdef TIRANA_PANE_RAIN
+      // Keep beads in individual pane coordinates. A narrow bright meniscus
+      // trails each migrating drop, fading before it becomes subpixel.
+      float wetGlass=paneRain*openGlass*exposed*(1.-shade)*(1.-smoothstep(.006,.018,aa));
+      if(wetGlass>.015) {
+        vec2 sheet=fract(uvPane*vec2(2.,1.));
+        float column=sheet.x*13.;
+        float key=fract((floor(column)+.37*seed+step(.5,uvPane.x)*.45)*.618034);
+        float x=(fract(column)-.19-key*.62)/26.;
+        float age=fract(paneTime*(.18+.36*key)+key*17.);
+        float y=sheet.y-.968+.963*age;
+        float trail=(1.-smoothstep(.0009,.0034+aa,abs(x)))*smoothstep(-.008,.005,y)
+          *(1.-smoothstep(.012,.21,y));
+        float bead=1.-smoothstep(.002,.006+aa,length(vec2(x,y*.61)));
+        float glint=(.036*trail+.21*bead)*wetGlass*smoothstep(.0,.12,age)
+          *(1.-smoothstep(.82,1.,age))*smoothstep(.27,.84,key);
+        tint+=glint*(vec3(.08,.10,.13)+paneHorizon);
+      }
+      #endif
     }
   #endif
   return vec4(mix(framePaint,tint,openGlass),openGlass*exposed*(1.-shade)*(1.-.46*curtain)*contact);

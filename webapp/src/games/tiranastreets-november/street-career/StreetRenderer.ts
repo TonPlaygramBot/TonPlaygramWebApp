@@ -722,7 +722,8 @@ export class StreetRenderer extends CityRenderer {
         state.mode==='solo',
         this.qualitySetting==='high'&&this.quality==='high',autoState,
         this.careerDetail && state.mode==='solo' && !lobby && !replay && !this.royaleInsertion ? this : undefined,
-        state.mode==='solo'?claimedBodies:undefined
+        state.mode==='solo'?claimedBodies:undefined,
+        this.careerDetail && state.mode==='solo' && !lobby && !replay && !this.royaleInsertion ? this.atmosphere.current : undefined
       );
     // The fictional civic cast is a separate, read-only presentation layer
     // inside the existing city square. Never attach likenesses to actors in
@@ -824,6 +825,7 @@ export class StreetRenderer extends CityRenderer {
       this.gpuTimer ??= new CareerGpuTimer(this.renderer.getContext());
     } else if (this.gpuTimer) this.stopGpuTiming();
     try {
+      if(this.careerDetail)this.atmosphere.reducedMotion=this.calmRoundView;
       super.render(state ? { ...state, traffic:traffic!, npcs: forces,jet } : null, id, dt, lobby);
     } finally {
       this.footPose=undefined;

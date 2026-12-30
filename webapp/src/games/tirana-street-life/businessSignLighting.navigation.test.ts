@@ -31,6 +31,11 @@ it('lights the sign and its own trim on the existing draws and clears the same s
   expect(racing['meshes'].get('box')!.geometry.hasAttribute('signSpill')).toBe(false);
   expect(racing['labels'].geometry.getAttribute('instanceShopPower').itemSize).toBe(1);
   expect(racing['labels'].geometry.hasAttribute('instanceNearRow')).toBe(false);
+  const shader={...T.ShaderLib.standard,uniforms:{}} as T.WebGLProgramParametersWithUniforms;
+  (boxes.material as T.MeshStandardMaterial).onBeforeCompile(shader,{} as T.WebGLRenderer);
+  expect(shader.vertexShader).toContain('vExtent=vec3(length(instanceMatrix');
+  expect(shader.fragmentShader).toContain('vSignSpill.y>0. && vUnit.z>.499 && vFinish<.5');
+  expect(shader.fragmentShader).toContain('roughnessFactor=mix(roughnessFactor,.34,trim*bevel)');
   const row=labels.geometry.getAttribute('instanceNearRow');
   const peak=()=>Math.max(...Array.from({length:boxes.count},(_,i)=>spill.getY(i)));
   for(const [i,[hour,night,expected]] of [[12,0,1],[21,1,1],[21.99,1,.66912],[22,1,.06],[10,0,1]].entries()){

@@ -13,3 +13,17 @@ export function footprintIndex(buildings,size=80,padding=0){
  }
  return (x,z)=>cells.get(`${Math.floor(x/size)}:${Math.floor(z/size)}`)||[];
 }
+
+// Roadside clearance and reflected skylines read the same immutable city
+// footprints. Preserve the original clearance grid and its 2 m bounds pad.
+// A different map gets its own index. No city is imported by this module.
+const streetGrids=new WeakMap();
+export const STREET_CELL=80;
+export function streetBuildingGrid(buildings){
+ let query=streetGrids.get(buildings);
+ if(!query){
+  query=footprintIndex(buildings,STREET_CELL,2);
+  streetGrids.set(buildings,query);
+ }
+ return query;
+}

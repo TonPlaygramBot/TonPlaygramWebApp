@@ -83,6 +83,7 @@ export function cancelActions(p, b) {
   b.aim = false;
   b.guard = false;
   b.sprint = false;
+  if (b.lawnSkid) b.lawnSkid=0;
   b.jumpUntil = -1;
   b.vx = 0;
   b.vz = 0;
@@ -92,11 +93,12 @@ export function cancelActions(p, b) {
   b.combat = p.weapon ? 'ready' : 'unarmed';
   b.interaction = p.health <= 0 ? 'dead' : p.aircraftId ? 'flying' : p.carId ? 'driving' : 'free';
 }
-export function stepMotor(state, p, b, intent, dt, world, emit, damage) {
+export function stepMotor(state, p, b, intent, dt, world, emit, damage, lawnSaturation=0) {
   b.yaw = intent.yaw;
   b.pitch = intent.pitch;
   p.heading = b.yaw;
   if (b.interaction !== 'free') {
+    if (b.lawnSkid) b.lawnSkid=0;
     b.vx = b.vz = 0;
     b.travelX = b.travelZ = 0;
     return;
@@ -126,6 +128,12 @@ export function stepMotor(state, p, b, intent, dt, world, emit, damage) {
     !b.guard &&
     b.stamina > 1;
   const motion=state.mode==='royale-local-3d'?ROYALE_FOOT_MOTION:MOTOR;
+  // Only a fast plant loses traction. Reduce control authority BEFORE
+  // the capsule sweep; never add a post-collision drift or a random fall.
+  const freeStride=(lawnSaturation || b.lawnSkid) && state.mode==='solo' && b.grounded &&
+    !b.aim && !b.guard && !intent.fire && !b.action && !b.crouched;
+  const gripLoss=freeStride && (sprint && m*MOTOR.sprint>MOTOR.run || p.speed>MOTOR.run+.1) ?
+    Math.min(1,Math.max(0,(p.speed-MOTOR.walk)/(MOTOR.run-MOTOR.walk)))*lawnSaturation : 0;
   const speed = b.crouched ? motion.crouch : sprint ? motion.sprint : motion.run;
   const vx =
       ((Math.cos(b.yaw) * intent.x - Math.sin(b.yaw) * intent.y) * speed) / l,
@@ -136,7 +144,7 @@ export function stepMotor(state, p, b, intent, dt, world, emit, damage) {
   const dx = vx - b.vx,
     dz = vz - b.vz,
     delta = Math.hypot(dx, dz),
-    maxDelta = (m ? motion.accel : motion.brake) * dt;
+    maxDelta = (m ? motion.accel : motion.brake) * dt * (1-.46*gripLoss);
   if (delta <= maxDelta) {
     b.vx = vx;
     b.vz = vz;
@@ -157,6 +165,17 @@ export function stepMotor(state, p, b, intent, dt, world, emit, damage) {
   b.travelX = (p.x - oldX) / dt;
   b.travelZ = (p.z - oldZ) / dt;
   p.speed = Math.hypot(p.x - oldX, p.z - oldZ) / dt;
+  if (gripLoss || b.lawnSkid) {
+    // The body braces most during an abrupt stop or a turn. A blocked
+    // capsule stops the skid immediately; standing against a wall cannot
+    // build a delayed release. Never disturb the camera or aiming ray.
+    const demand=gripLoss*(.14+.86*Math.min(1,delta/MOTOR.run));
+    const old=b.lawnSkid||0;
+    // Paving restores normal grip immediately. Ease only the wrists and
+    // stride back over several frames, with no drag on the controls.
+    const brace=old+(demand-old)*-Math.expm1(-dt*(demand>old ? 23 : 14));
+    b.lawnSkid=freeStride && p.speed>MOTOR.walk && brace>.001 ? brace : 0;
+  }
   b.gait += p.speed * dt * 2.6;
   if (sprint && p.speed > 1) {
     b.stamina = Math.max(0, b.stamina - MOTOR.sprintDrain * dt);
