@@ -61,3 +61,42 @@ export function uploadRetailBatch(mesh:InstancedMesh,...fields:BufferAttribute[]
  if(mesh.instanceColor)activeRange(mesh.instanceColor,mesh.count);
  for(const field of fields)activeRange(field,mesh.count);
 }
+
+// The street selection runs at 5 Hz even for a stationary camera (shutters,
+// clocks and animation continue). Keep only the active prefix per attribute.
+// An unchanged version leaves any pending upload in Three intact.
+export class RetailChanges {
+ private readonly seen=new WeakMap<BufferAttribute,{count:number;data:Float32Array}>();
+
+ private upload(field:BufferAttribute,count:number) {
+  const length=count*field.itemSize;
+  const values=field.array;
+  let last=this.seen.get(field);
+  if(!length || !(values instanceof Float32Array)){
+   if(last)last.count=0;
+   activeRange(field,count);
+   return;
+  }
+  if(last && last.count===length){
+   let i=0;
+   while(i<length && last.data[i]===values[i])i++;
+   if(i===length)return;
+  }
+  if(!last||last.data.length<length){
+   // Geometric growth avoids allocating for every new shop on approach.
+   const capacity=Math.min(values.length,Math.max(length,(last?.data.length??0)*2));
+   last={count:0,data:new Float32Array(capacity)};
+   this.seen.set(field,last);
+  }
+  last.data.set(values.subarray(0,length));
+  last.count=length;
+  activeRange(field,count);
+ }
+
+ commit(mesh:InstancedMesh,...fields:BufferAttribute[]) {
+  mesh.visible=mesh.count>0;
+  this.upload(mesh.instanceMatrix,mesh.count);
+  if(mesh.instanceColor)this.upload(mesh.instanceColor,mesh.count);
+  for(const field of fields)this.upload(field,mesh.count);
+ }
+}

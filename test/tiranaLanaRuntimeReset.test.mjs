@@ -1,3 +1,4 @@
+import * as neutralPair from '../webapp/src/games/tiranastreets-november/street-career/neutralDetailPairPolicy.mjs';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createRequire} from 'node:module';
@@ -27,7 +28,12 @@ const js=ts.transpileModule(readFileSync(src,'utf8'),{compilerOptions:{module:ts
 function loadRuntime(){
   // Exercise the actual TS runtime construction/replacement and simulation,
   // with only browser, renderer and storage plumbing mocked.
+  const foot={};
+  const source=readFileSync(new URL('./FootPresentation.ts',src),'utf8');
+  runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports:foot});
   const imports={
+    './FootPresentation':foot,
+    './neutralDetailPairPolicy.mjs':neutralPair,
     '../battle-royale/royaleSupply.mjs':royaleSupply,
     '../battle-royale/royaleReplay.mjs':royaleReplay,
     '../battle-royale/royaleStarter.mjs':royaleStarter,
@@ -44,6 +50,7 @@ function loadRuntime(){
     './StreetInput':{StreetInput:class{setEnabled(){} releaseAll(){}}},
     './StreetRenderer':{StreetRenderer:class{
       renderer={domElement:{addEventListener:noop}};
+      humans={setNeutralDetailPreference:noop};
       setQuality(){} setRoute(){}
     }},
     '../audio':{CityAudio:class{}},

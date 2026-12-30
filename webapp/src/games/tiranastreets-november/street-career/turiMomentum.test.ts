@@ -48,7 +48,7 @@ test('momentum follows acceleration in world space, counterbalances the head and
 });
 
 test('lean is bounded, frame-rate independent and does not carry across a cut or teleport',()=>{
-  const outputs = [30,60,120].map(rate=>{
+  const outputs = [30,60,90,120].map(rate=>{
     const frame = fixture();
     for(let i=0;i<rate/10;i++)frame(11,0,1/rate);
     const paused = frame(0,0,0).chest.x;
@@ -62,4 +62,32 @@ test('lean is bounded, frame-rate independent and does not carry across a cut or
     return paused;
   });
   outputs.forEach(output=>expect(output).toBeCloseTo(outputs[0],6));
+});
+
+test('the chest builds load progressively through a turn and a blocked stop at every refresh rate',()=>{
+  const samples = [30,60,90,120].map(rate=>{
+    const frame = fixture();
+    const hold = (x:number,z:number,frames:number) => {
+      for(let i=1;i<frames;i++)frame(x,z,1/rate);
+      return frame(x,z,1/rate).chest;
+    };
+    hold(0,-6.2,3*rate);
+    const first=frame(6.2,0,1/rate);
+    if(rate===90){
+      expect(first.chest.x).toBeGreaterThan(.003);
+      expect(first.chest.x).toBeLessThan(.01);
+    }
+    const turn=hold(6.2,0,rate/10-1);
+    expect(turn.x).toBeGreaterThan(.07);
+    expect(turn.z).toBeCloseTo(turn.x,5);
+    hold(6.2,0,9*rate/10);
+    const brake=hold(0,0,rate/10);
+    expect(brake.x).toBeLessThan(-.08);
+    expect(hold(0,0,2*rate).distanceTo(new Vector3(0,1,0))).toBeLessThan(1e-5);
+    return {turn,brake};
+  });
+  for(const pose of samples){
+    expect(pose.turn.distanceTo(samples[0].turn)).toBeLessThan(1e-6);
+    expect(pose.brake.distanceTo(samples[0].brake)).toBeLessThan(1e-6);
+  }
 });

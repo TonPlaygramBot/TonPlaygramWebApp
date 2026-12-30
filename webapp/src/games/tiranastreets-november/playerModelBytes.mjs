@@ -28,18 +28,44 @@ export function createPlayerByteCache({maxBytes = 24 * MiB, maxEntries = 2, ttl 
     let bytes;
     const reader = response.body?.getReader();
     if (reader) {
-      const chunks = []; let length = 0;
+      // A GLB carries its decoded length in the first 12 bytes. The HTTP
+      // length can describe a compressed transfer or be absent. Copy into
+      // the final buffer as we stream instead of retaining all the chunks
+      // alongside a second 11+ MB allocation when Career starts.
+      const header = new Uint8Array(12);
+      let model, length = 0;
       try {
         for (;;) {
-          const part = await reader.read();
-          if (part.done) break;
-          length += part.value.byteLength;
-          if (length > limit) {await reader.cancel(); throw Error('Character exceeds the 24 MB mobile budget.');}
-          chunks.push(part.value);
+          const {done, value} = await reader.read();
+          if (done) break;
+          let offset = 0;
+          if (!model) {
+            offset = Math.min(header.length - length, value.byteLength);
+            header.set(value.subarray(0, offset), length);
+            length += offset;
+            if (length < header.length) continue;
+            const view = new DataView(header.buffer);
+            const size = view.getUint32(8, true);
+            if (size > limit || value.byteLength > limit) {
+              await reader.cancel();
+              throw Error('Character exceeds the 24 MB mobile budget.');
+            }
+            if (view.getUint32(0, true) !== 0x46546c67 || view.getUint32(4, true) !== 2 || size < 20) {
+              await reader.cancel();
+              throw Error('Character file is not a complete GLB 2.0 model.');
+            }
+            model = new Uint8Array(size);
+            model.set(header);
+          }
+          if (length + value.byteLength - offset > model.length) {
+            await reader.cancel();
+            throw Error('Character file is not a complete GLB 2.0 model.');
+          }
+          model.set(offset ? value.subarray(offset) : value, length);
+          length += value.byteLength - offset;
         }
-        const combined = new Uint8Array(length); let offset = 0;
-        for (const chunk of chunks) {combined.set(chunk, offset); offset += chunk.byteLength;}
-        bytes = combined.buffer;
+        if (!model || length !== model.length) throw Error('Character file is not a complete GLB 2.0 model.');
+        bytes = model.buffer;
       } finally {reader.releaseLock();}
     } else bytes = await response.arrayBuffer();
     if (signal.aborted) throw aborted();

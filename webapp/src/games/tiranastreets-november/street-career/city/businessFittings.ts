@@ -4,6 +4,7 @@ import { furnishGarage } from './garage';
 import { furnishLobby } from './lodging';
 import { furnishWash } from './washFittings';
 import { tradeDisplay } from './tradeDisplays';
+import { fitBackbar } from './shopBackbar';
 import { localWelcome, fitLocalShop, localAccent, localTable, localBackdrop } from './localShop';
 
 // The dialogue describes the simulated scene, never a real inventory or price.
@@ -139,9 +140,16 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
   // Seam contact under the back counter and skirtings.
   part('shade', 0x2a1610, 0, 0.007, -1.225, 4.8, 0.001, 0.54);
   // Wall panels, a sign high enough to clear a standing attendant, and POS.
+  const laminate = kind === 'pharmacy' || kind === 'tech' || kind === 'grocery';
   if (!localBackdrop(r, door)) {
-    box(0x815538, 0, 1.49, -3.24, 3.08, 2.98, 0.1);
-    for (let i = -13; i <= 13; i++) box(0x4d291d, i * 0.11, 1.48, -3.18, 0.014, 2.96, 0.018);
+    box(laminate ? 0xc5cec9 : 0x815538, 0, 1.49, -3.24, 3.08, 2.98, 0.1);
+    if (laminate) {
+      for (const side of [-1, 1])
+        part('glow', 0xe4ffff, side * 1.455, 1.501, -3.171, 0.025, 2.96, 0.043);
+    } else {
+      for (let i = -13; i <= 13; i++) box(0x4d291d, i * 0.11, 1.48, -3.18, 0.014, 2.96, 0.018);
+    }
+    fitBackbar(r, kind, accent);
     box(ink, 0, 2.21, -3.12, 2.74, 0.52, 0.1);
     r.sign(bakery ? 'BYREKTORE' : door.name || tradeWelcome(door)[0], 0, 2.21, -3.064, 2.68, 0.46, bakery);
     lamp(0, 1.94, -3.12, 2.52, 0.042);
@@ -152,15 +160,26 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
     for (let j = 0; j < 11; j++) box(ink, -2.265, 2.1 + j * 0.04, 0.3, 0.031, 0.019, 0.59);
   }
   box(ink, 0, 0.48, -1.5, 4.56, 0.96, 0.52);
-  for (let i = -19; i <= 19; i++) box(accent, i * 0.115, 0.52, -1.22, 0.104, 0.79, 0.05);
-  box(brass, 0, 0.14, -1.19, 4.5, 0.028, 0.018);
-  part('wood', ivory, 0, 1, -1.5, 4.68, 0.09, 0.64);
+  if (laminate) {
+    for (let i = -2; i <= 2; i++) {
+      const x = i * 0.9;
+      box(accent, x, 0.52, -1.22, 0.892, 0.79, 0.05);
+      box(0xeeeae1, x, 0.478, -1.197, 0.892, 0.583, 0.026);
+    }
+    if (kind === 'pharmacy') {
+      box(accent, 0, 0.478, -1.176, 0.428, 0.149, 0.025);
+      box(accent, 0, 0.478, -1.172, 0.149, 0.428, 0.025);
+    }
+    box(0xe4e9e6, 0, 1, -1.5, 4.68, 0.09, 0.64);
+  } else {
+    for (let i = -19; i <= 19; i++) box(accent, i * 0.115, 0.52, -1.22, 0.104, 0.79, 0.05);
+    box(brass, 0, 0.14, -1.19, 4.5, 0.028, 0.018);
+    part('wood', ivory, 0, 1, -1.5, 4.68, 0.09, 0.64);
+  }
   lamp(0, 0.947, -1.2, 4.48, 0.025);
   r.footprint(0, -1.5, 4.68, 0.64);
   const register = fitLocalShop(r, door) ? 1.76 : 0.83;
-  box(ink, register, 1.14, -1.44, 0.095, 0.19, 0.1);
-  box(ink, register, 1.306, -1.43, 0.49, 0.29, 0.049, -0.18);
-  box(0x616563, register, 1.28, -1.398, 0.07, 0.035, 0.01, -0.18);
+  registerStand(r, register, !service);
 
   function plant(x: number, z: number, y: number, flowers = false) {
     round(0xb16951, x, y + 0.135, z, 0.31, 0.27);
@@ -214,6 +233,7 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
   if (plan?.counter) {
     plan.counter(kit);
   } else if (display) {
+    r.contact(-1.29, 1.045, -1.46, 1.5, 0.421);
     box(ink, -1.29, 1.083, -1.46, 1.73, 0.07, 0.53);
     part('glass', 0xaddae2, -1.29, 1.281, -1.461, 1.72, 0.36, 0.527);
     for (const x of [-2.14, -0.44])
@@ -248,6 +268,7 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
     for (const y of [0.95, 1.45, 1.95, 2.45]) {
       wood(side * 2.035, y, -3.076, 0.91, 0.047, 0.37);
       lamp(side * 2.035, y - 0.035, -2.925, 0.83, 0.029);
+      if (y < 2.4) r.contact(side * 2.035, y + 0.0235, -3.05, 0.613, 0.18);
       if (y < 2.4)
         for (let j = -2; j <= 2; j++) {
           if (kind === 'bar' || kind === 'cafe') bottle(side * 2.035 + j * 0.155, y + 0.03, -3.052, pick());
@@ -316,18 +337,20 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
           round(ink, x, 0.025, z, 0.44, 0.047);
           for (const dir of [-1, 1]) {
             chair(x, z + dir * 0.577, dir, bakery ? 0xe8b237 : accent);
-            round(ivory, x, 0.807, z + dir * 0.185, kind === 'dining' ? 0.264 : 0.144, 0.019);
-            if (kind !== 'dining') round(0xf3ddbf, x, 0.866, z + dir * 0.185, 0.091, 0.101);
-            else {
-              box(ivory, x + dir * 0.224, 0.799, z + dir * 0.185, 0.099, 0.008, 0.21);
-              for (const dx of [-0.022, 0.022])
-                part('metal', 0xc6ccc9, x + dir * 0.224 + dx, 0.808, z + dir * 0.185, 0.016, 0.008, 0.174);
-            }
+            placeSetting(r, kind, x, z + dir * 0.175, dir);
           }
+          // Folded napkins between the place settings, next to the wall.
+          const holder = x + side * 0.332;
+          r.contact(holder, 0.793, z, 0.132, 0.213);
+          box(ink, holder, 0.849, z, 0.117, 0.112, 0.181);
+          box(brass, holder, 0.892, z, 0.12, 0.017, 0.184);
+          for (const dir of [-1, 1])
+            box(ivory, holder + dir * 0.019, 0.927, z, 0.018, 0.069, 0.142, 0, 0, -dir * 0.248);
           r.footprint(x, z, 0.945, 1.645);
           box(ink, x, 2.812, z, 0.015, 0.545, 0.015);
           round(accent, x, 2.454, z, 0.381, 0.217);
-          round(light, x, 2.333, z, 0.326, 0.031);
+          round(brass, x, 2.345, z, 0.386, 0.022);
+          round(light, x, 2.323, z, 0.326, 0.03);
         }
       }
       if (food && !bakery) {
@@ -367,6 +390,18 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
       wood(x, y, 0.778, 0.648, 0.046, 3.516);
       lamp(side * 2.023, y - 0.03, 0.778, 0.027, 3.382);
       if (y > 2.2) continue;
+      if (kind !== 'apparel') {
+        for (const dz of [-0.09, 1.642]) r.contact(x, y + 0.023, dz, 0.312, 1.25);
+      }
+      if (kind === 'grocery' || kind === 'pharmacy' || kind === 'produce') {
+        // Stock cards clip over the lip of the shelf, below the products.
+        box(ink, side * 1.984, y, 0.778, 0.017, 0.048, 3.462);
+        for (let i = 0; i < 4; i++) {
+          const dz = -0.936 + (i + 0.5) * 0.8535;
+          box(ivory, side * 1.971, y, dz, 0.013, 0.079, 0.201);
+          box(kind === 'pharmacy' ? accent : brass, side * 1.962, y, dz, 0.009, 0.026, 0.158);
+        }
+      }
       if (kind === 'apparel') {
         // Run the rail through the hanging hooks, clear of the upper shelf.
         part('metal', brass, x, y + 0.995, 0.778, 0.025, 0.025, 3.44);
@@ -375,7 +410,7 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
         const z = -0.936 + ((i + 0.5) * 3.414) / count;
         const color = pick();
         const h = 0.23 + r.random() * 0.154;
-        const top = y + 0.026;
+        const top = y + 0.023;
         switch (kind) {
           case 'apparel':
             box(color, x, top + 0.56, z, 0.412, 0.702, 0.103);
@@ -396,11 +431,27 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
             box(color, x + side * 0.109, top + 0.108, z, 0.117, 0.126, 0.142);
             box(ivory, x, top + 0.019, z, 0.414, 0.038, 0.164);
             break;
-          case 'tech':
+          case 'tech': {
             box(ink, x, top + 0.195, z, 0.06, 0.287, 0.417, 0, 0, -side * 0.12);
-            box(0x416479, x - side * 0.035, top + 0.195, z, 0.012, 0.25, 0.371, 0, 0, -side * 0.12);
-            box(ink, x, top + 0.025, z, 0.197, 0.05, 0.202);
+            const screen = [0x34506a, 0x3f787e, 0x734975][Math.floor(i / 2)];
+            r.part('glow', screen, x - side * 0.035, top + 0.199, z, 0.012, 0.25, 0.371, 0, 0, -side * 0.12);
+            box(ink, x - side * 0.058, top + 0.091, z, 0.009, 0.031, 0.372, 0, 0, -side * 0.12);
+            for (let j = -1; j <= 1; j++)
+              box(
+                j ? ivory : color,
+                x - side * 0.064,
+                top + 0.093,
+                z + j * 0.033,
+                0.008,
+                0.017,
+                0.018,
+                0,
+                0,
+                -side * 0.12
+              );
+            box(ink, x, top + 0.029, z, 0.197, 0.058, 0.202);
             break;
+          }
           case 'produce':
             box(0x64452b, x, top + 0.066, z, 0.515, 0.131, 0.257);
             for (const v of [-0.148, 0, 0.148])
@@ -412,15 +463,28 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
               bottle(x, top, z, color);
               break;
             }
-          // fall through to boxed stock
+            // A folded box with a crimped top and printed panel.
+            box(color, x, top + h / 2, z, 0.253, h, 0.194);
+            box(ivory, x, top + h, z, 0.257, 0.02, 0.198);
+            box(ivory, x - side * 0.13, top + h * 0.54, z, 0.009, 0.135, 0.166);
+            box(color, x - side * 0.136, top + h * 0.6, z, 0.009, 0.034, 0.124);
+            break;
+          case 'pharmacy': {
+            const band = [0x238070, 0x358094, 0xc5833c, 0x6576a9][Math.floor(i / 3)];
+            const boxHeight = 0.183 + (Math.floor(i / 3) % 2) * 0.11;
+            const px = x - side * 0.158;
+            box(ivory, x, top + boxHeight / 2, z, 0.31, boxHeight, 0.213);
+            box(band, px, top + boxHeight * 0.666, z, 0.011, 0.063, 0.212);
+            box(0x5b6463, px, top + 0.044, z, 0.009, 0.016, 0.116);
+            break;
+          }
           case 'books':
           case 'workshop':
-          case 'pharmacy':
           case 'deli': {
             const width = kind === 'books' ? 0.113 : 0.217;
-            box(kind === 'pharmacy' ? ivory : color, x, top + h / 2, z, 0.294, h, width);
+            box(color, x, top + h / 2, z, 0.294, h, width);
             box(
-              kind === 'pharmacy' ? accent : ivory,
+              ivory,
               x - side * 0.149,
               top + h * 0.632,
               z,
@@ -439,4 +503,75 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
     }
   }
   r.build();
+}
+
+function placeSetting(r: BusinessRoom, kind: BusinessKind, x: number, z: number, dir: number) {
+  const { box } = r;
+  const d = kind === 'dining' ? 0.264 : 0.153;
+  r.contact(x, 0.793, z, d * 0.9, d * 0.9);
+  r.part('round', kind === 'bar' ? 0x683c24 : ivory, x, 0.803, z, d, 0.02, d);
+  if (kind === 'dining') {
+    const fork = x + dir * 0.201;
+    r.part('round', 0xe8d8bf, x, 0.814, z, 0.21, 0.005, 0.21);
+    box(ivory, fork, 0.797, z, 0.098, 0.008, 0.211);
+    for (const dx of [-0.022, 0.022])
+      r.part('metal', 0xc6ccc9, fork + dx, 0.805, z, 0.013, 0.008, 0.166);
+    r.part('metal', 0xc6ccc9, fork + 0.022, 0.806, z - dir * 0.058, 0.029, 0.008, 0.086);
+    return;
+  }
+  if (kind === 'gelato') {
+    r.part('round', 0x548a8f, x, 0.864, z, 0.125, 0.102, 0.125);
+    for (const dx of [-0.029, 0.029])
+      r.part('fruit', dx < 0 ? 0xf1a8a4 : 0xffe1a4, x + dx, 0.925, z, 0.071, 0.068, 0.077);
+    box(ivory, x + dir * 0.048, 0.966, z, 0.012, 0.117, 0.015, 0, 0, -dir * 0.384);
+    return;
+  }
+  if (kind === 'bar') {
+    r.part('round', dir < 0 ? 0xb06620 : 0x8a4326, x, 0.905, z, 0.094, 0.184, 0.094);
+    r.part('round', ivory, x, 1.007, z, 0.095, 0.02, 0.095);
+    return;
+  }
+  r.part('round', ivory, x, 0.858, z, 0.097, 0.09, 0.097);
+  r.part('round', 0x643411, x, 0.904, z, 0.084, 0.004, 0.084);
+  r.part('fruit', 0xe0b784, x, 0.907, z, 0.052, 0.005, 0.042);
+  if (kind === 'cafe') {
+    r.part('ring', ivory, x - dir * 0.06, 0.865, z, 0.057, 0.063, 0.06);
+  } else {
+    // Other food rooms only need the existing box batch for a square grip.
+    for (const y of [0.846, 0.888]) box(ivory, x - dir * 0.062, y, z, 0.042, 0.011, 0.016);
+    box(ivory, x - dir * 0.078, 0.867, z, 0.01, 0.046, 0.016);
+  }
+}
+
+function registerStand(r: BusinessRoom, x: number, reader: boolean) {
+  const { box } = r;
+  r.contact(x, 1.045, -1.44, 0.33, 0.211);
+  box(ink, x, 1.056, -1.44, 0.326, 0.022, 0.195);
+  box(ink, x, 1.15, -1.44, 0.095, 0.182, 0.1);
+  box(ink, x, 1.306, -1.43, 0.49, 0.29, 0.049, -0.18);
+  box(0x616563, x, 1.28, -1.398, 0.07, 0.035, 0.01, -0.18);
+  for (const dx of [-0.131, 0.131])
+    for (let j = 0; j < 4; j++)
+      box(0x101617, x + dx, 1.324 + 0.015 * j, -1.407 - j * 0.0027, 0.093, 0.007, 0.006, -0.18);
+  if (!reader) return;
+  // Tilt the keypad and customer display together around the reader's base.
+  const px = x + 0.398;
+  r.contact(px, 1.045, -1.38, 0.153, 0.198);
+  box(0x151b22, px, 1.083, -1.387, 0.139, 0.076, 0.161);
+  box(ink, px, 1.146, -1.346, 0.147, 0.206, 0.048, -0.55);
+  r.part('glow', 0x94d2cb, px, 1.21, -1.354, 0.112, 0.062, 0.008, -0.55);
+  for (let i = 0; i < 4; i++) {
+    const dy = 0.006 - i * 0.025;
+    for (let j = 0; j < 3; j++)
+      box(
+        i < 3 ? ivory : [0xc03626, 0xe0b649, 0x2c9d73][j],
+        px + (j - 1) * 0.037,
+        1.161 + dy * Math.cos(0.55),
+        -1.322 - dy * Math.sin(0.55),
+        0.029,
+        0.018,
+        0.009,
+        -0.55
+      );
+  }
 }

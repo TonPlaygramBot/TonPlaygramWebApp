@@ -26,6 +26,8 @@ export function createBrandArtworkCache(maxConcurrent=4,maxCached=32,createImage
   let resolve!:(image:HTMLImageElement|null)=>void;
   const result=new Promise<HTMLImageElement|null>(r=>{resolve=r;});pending.set(url,result);queue.push({url,resolve});pump();return result;
  };
- return {load,stats:()=>({active,queued:queue.length,cached:cached.size})};
+ return {load,peek:(url:string)=>cached.get(url),stats:()=>({active,queued:queue.length,cached:cached.size})};
 }
-export const loadBrandArtwork=createBrandArtworkCache().load;
+const artwork=createBrandArtworkCache();
+export const loadBrandArtwork=artwork.load;
+export const peekBrandArtwork=artwork.peek;

@@ -27,6 +27,25 @@ function textureRequests() {
   return requests;
 }
 
+it('shares the floor shadow batch with countertop contacts without blocking the aisle', () => {
+  const room = new BusinessRoom(13, vi.fn());
+  room.footprint(-2, 0, 0.5, 1);
+  room.contact(0, 1.045, 0, 0.33, 0.211);
+  room.build();
+  try {
+    expect(room.clear(0, 0)).toBe(true);
+    expect(room.group.children).toHaveLength(1);
+    const batch = room.group.getObjectByName('shop-shade') as T.InstancedMesh;
+    expect(batch.count).toBe(2);
+    const matrix = new T.Matrix4();
+    batch.getMatrixAt(1, matrix);
+    expect(matrix.elements[13]).toBeGreaterThan(1.045);
+    expect(matrix.elements[13]).toBeLessThan(1.048);
+  } finally {
+    room.dispose();
+  }
+});
+
 it('only loads finishes for built batches and preserves floor, tint and movement offline', () => {
   const requests = textureRequests();
   const invalidate = vi.fn();

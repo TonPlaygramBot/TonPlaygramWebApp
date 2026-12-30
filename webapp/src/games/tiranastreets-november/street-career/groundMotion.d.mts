@@ -1,4 +1,4 @@
-export type GroundMotion = {speed:number;moving:boolean;running:boolean};
+export type GroundMotion = {speed:number;endSpeed?:number;moving:boolean;running:boolean};
 export function groundMotion(previous:GroundMotion|undefined, sample:{
   speed:number;travelX:number;travelZ:number;free:boolean;dt:number;
 }):GroundMotion;

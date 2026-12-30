@@ -58,6 +58,11 @@ export class BusinessRoom {
     this.blocks.push({ x, z, w: w / 2 + 0.21, d: d / 2 + 0.21 });
     this.part('shade', 0x2a1610, x, 0.005, z, w * 1.55, 0.001, d * 1.48);
   }
+  // Use the floor contact mask for stock and equipment too, without
+  // creating collision boxes or rendering an additional shadow pass.
+  contact(x: number, surface: number, z: number, w: number, d: number) {
+    this.part('shade', 0x281d17, x, surface + 0.0015, z, w * 1.4, 0.001, d * 1.35);
+  }
   clear(x: number, z: number) {
     return (
       Math.abs(x) < 2.45 &&

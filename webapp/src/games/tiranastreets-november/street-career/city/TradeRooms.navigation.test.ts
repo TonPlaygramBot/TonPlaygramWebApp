@@ -2,6 +2,7 @@
 import { Box3, InstancedMesh, Matrix4, Vector3 } from 'three';
 import { expect, it, vi } from 'vitest';
 import { BusinessRoom } from './BusinessRoom';
+import { fitBackbar } from './shopBackbar';
 import { tradeDisplay } from './tradeDisplays';
 
 function desk(trade: string) {
@@ -90,5 +91,54 @@ it('uses specific stock and staff hints under the same broad signage', () => {
   ]) {
     expect(desk(a).instances).not.toEqual(desk(b).instances);
     expect(tradeDisplay(a)?.welcome).not.toEqual(tradeDisplay(b)?.welcome);
+  }
+});
+
+it.each([
+  'cafe',
+  'bar',
+  'bakery',
+  'dining',
+  'pharmacy',
+  'tech',
+  'apparel',
+  'grocery',
+  'produce',
+  'deli',
+  'gelato'
+] as const)('keeps the %s work bays behind the attendant and below the sign', (kind) => {
+  const room = new BusinessRoom(7, vi.fn());
+  try {
+    fitBackbar(room, kind, 0x41735e);
+    room.build();
+    const left = new Box3(),
+      right = new Box3(),
+      part = new Box3();
+    const matrix = new Matrix4();
+    let triangles = 0;
+    for (const mesh of room.group.children) {
+      if (!(mesh instanceof InstancedMesh)) throw new Error('Unbatched fitting');
+      triangles += (mesh.count * mesh.geometry.index!.count) / 3;
+      if (mesh.name === 'shop-shade') continue;
+      mesh.geometry.computeBoundingBox();
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, matrix);
+        part.copy(mesh.geometry.boundingBox!).applyMatrix4(matrix);
+        (matrix.elements[12] < 0 ? left : right).union(part);
+      }
+    }
+    expect(left.max.x).toBeLessThan(-0.3);
+    expect(right.min.x).toBeGreaterThan(0.3);
+    for (const bounds of [left, right]) {
+      expect(bounds.min.x).toBeGreaterThan(-1.55);
+      expect(bounds.max.x).toBeLessThan(1.55);
+      expect(bounds.max.y).toBeGreaterThan(1.6);
+      expect(bounds.max.y).toBeLessThan(1.93);
+      expect(bounds.min.z).toBeGreaterThan(-3.19);
+      expect(bounds.max.z).toBeLessThan(-2.7);
+    }
+    expect(triangles).toBeLessThan(4000);
+  } finally {
+    room.dispose();
   }
 });

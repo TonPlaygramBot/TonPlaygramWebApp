@@ -2,6 +2,25 @@ import {expect,test} from 'vitest';
 import * as T from 'three';
 import {TuriMotionFade} from './turiMotionFade';
 
+test('a 90 Hz stop eases out of the stride and into idle without changing the fade duration',()=>{
+  const mixer=new T.AnimationMixer(new T.Group()),fade=new TuriMotionFade();
+  const actions=['Walk','Idle'].map(name=>mixer.clipAction(new T.AnimationClip(name,1,[])));
+  const [walk,idle]=actions;
+  let current=fade.advance(actions,undefined,walk,.18);
+  const weights=[];
+  for(let i=0;i<17;i++){
+    current=fade.advance(actions,current,idle,1/90);
+    mixer.update(1/90);
+    weights.push(idle.getEffectiveWeight());
+    expect(idle.getEffectiveWeight()+walk.getEffectiveWeight()).toBeCloseTo(1,6);
+  }
+  expect(weights[0]).toBeLessThan(.015);
+  expect(weights[15]).toBeGreaterThan(.999);
+  expect(weights[15]).toBeLessThan(1);
+  expect(weights[16]).toBe(1);
+  expect(walk.isRunning()).toBe(false);
+});
+
 test.each([1,2,3,9])('a reversed transition keeps the sampled pose and settles in 180 ms (%i steps per 90 ms)',steps=>{
   const root=new T.Group(),mixer=new T.AnimationMixer(root),fade=new TuriMotionFade();
   const actions=['Idle','Walk','Run'].map((name,x)=>mixer.clipAction(new T.AnimationClip(name,1,[

@@ -54,6 +54,7 @@ import {neutralDetailPairPartner} from './neutralDetailPairPolicy.mjs';
 import {beginCityFrame,FramePacer} from '../renderSettings';
 import {waitForInitialLocalDetail,type InitialLocalDetailOutcome} from './initialLocalDetail';
 import {PausedRenderBudget} from './pausedRenderBudget.mjs';
+import {FootPresentation} from './FootPresentation';
 import {fixedStepBudget} from '../shared/frameBudget.mjs';
 import {WORLD} from '../shared/world.mjs';
 import {buildMapGraph,findMapRoute} from '../map/mapCore.mjs';
@@ -255,6 +256,7 @@ export class StreetCareerRuntime {
   initialLocalDetailOutcome:InitialLocalDetailOutcome='not-needed';
   private raf = 0;
   private last = 0;
+  private readonly foot = new FootPresentation();
   private accumulator = 0;
   private uiAt = 0;
   private routeAt = -Infinity;
@@ -475,6 +477,7 @@ export class StreetCareerRuntime {
     this.routeAt = -Infinity;
     this.routeRefresh.clear();
     this.eventAt = 0;
+    this.foot.reset();
     this.accumulator = 0;
     this.trackDispatch();
   }
@@ -484,7 +487,7 @@ export class StreetCareerRuntime {
     this.marches?.clear();
     this.cityAt=-Infinity;
     this.route=[];this.destination=null;this.followedStop=undefined;this.routeNotice='';this.renderer.setRoute([]);
-    this.routeAt=-Infinity;this.routeRefresh.clear();this.input.releaseAll();this.accumulator=0;
+    this.routeAt=-Infinity;this.routeRefresh.clear();this.input.releaseAll();this.foot.reset();this.accumulator=0;
     this.trackDispatch();
     return true;
   }
@@ -575,6 +578,7 @@ export class StreetCareerRuntime {
     this.simulation.resume();
     this.marches?.resume(this.settings.volume);
     this.streetKit?.resume(this.settings.volume);
+    this.foot.reset();
     this.accumulator = 0;
     this.last = 0;
     void this.audio.unlock().catch(() => {});
@@ -592,6 +596,7 @@ export class StreetCareerRuntime {
     this.marches?.pause();
     this.streetKit?.pause();
     this.simulation.pause();
+    this.foot.reset();
     this.accumulator = 0;
     this.audio.suspend();
     this.radio.setContext(false, this.settings.volume);
@@ -1114,8 +1119,18 @@ export class StreetCareerRuntime {
       this.simulation.setIntent(intent);
       const budget = fixedStepBudget(this.accumulator, dt);
       this.accumulator = budget.remainder;
-      for (let step = 0; step < budget.steps && !this.paused; step++)
+      // A high cap alone is not evidence of a high-refresh display. Keep
+      // direct presentation at 60 Hz and on stalls, menus and replays.
+      const eligible = this.settings.targetFps>60 && dt===delta &&
+        this.state.mode==='solo' && this.state.phase==='active' &&
+        !this.storyPreview && !this.royalePreview && !this.marches?.joined && !document.hidden;
+      if (!eligible) this.foot.reset();
+      const smooth = eligible && this.foot.pace(delta);
+      for (let step = 0; step < budget.steps && !this.paused; step++) {
+        if (smooth && step===budget.steps-1)
+          this.foot.begin(this.simulation,this.settings.walkingView,budget.step);
         this.stepSimulation(budget.step);
+      }
       if (this.state.phase === 'finished'&&!this.royalePreview) {
         const complete = campaign.resolve(this.profile, this.state, 'local');
         if (complete) {
@@ -1171,6 +1186,8 @@ export class StreetCareerRuntime {
           this.renderer.incomingRound=this.rubberFocus();
           this.marches?.draw(dt);
           this.streetKit?.draw();
+          this.renderer.footPose = dt>0 && this.settings.targetFps>60 && !this.marches?.joined
+            ? this.foot.sample(this.simulation,this.settings.walkingView,this.accumulator) : undefined;
           this.renderer.render(this.state,'local',dt,false);
         }
         this.renderDelta = 0;
