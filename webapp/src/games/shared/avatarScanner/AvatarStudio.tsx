@@ -16,6 +16,7 @@ import {type Layout} from './photoLayout'
 import ReferencePackPrompt from './ReferencePackPrompt'
 import {AI_REFERENCE_PROMPT,AI_REFERENCE_PANELS,AI_EXTENDED_PROMPT,AI_EXTENDED_PANELS,AI_REAR_PAIR_PROMPT,AI_COMPLETE_PANELS,AI_COMPLETE_PROMPT} from './aiReferencePrompt'
 import type {TorsoReference,BodyFitReport} from './bodyReferenceFit'
+import {makeTorsoFitProfile,restoreTorsoFitReference} from './torsoFitProfile'
 import type {FullAvatarDownload} from './fullAvatar'
 import './avatarStudio.css'
 
@@ -106,6 +107,7 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
  const [capture,setCapture]=useState<CaptureReview>()
  const [generatedPreview,setGeneratedPreview]=useState(false),[copyStatus,setCopyStatus]=useState('')
  const [bodyReference,setBodyReference]=useState<TorsoReference|null>(null)
+ const savedFitBody=useRef<string|null>(null)
  const [fitReport,setFitReport]=useState<BodyFitReport|null>(null)
  const [fullReady,setFullReady]=useState(false)
  const viewRenderer=useRef<WebGLRenderer|null>(null)
@@ -132,6 +134,7 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
  const suggestion=raw.current?.bodyMatch
  function chooseBody(id:string){
   if(selected.id===id)return
+  if(savedFitBody.current&&savedFitBody.current!==id){savedFitBody.current=null;setBodyReference(null)}
   setReviewed(false);setBody(id);setMessage('Opening preview…')
  }
  const count=mode==='separate'?(photos[3]?4:3):1
@@ -174,7 +177,9 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
    const result=await parseHead(value.blob)
    if(!mounted.current||scope!==avatarScope(accountId)||initial!==revision.current){disposeHead(result);return}
    install(result);encoded.current=value.blob;setOutfit(normalizeTuriOutfit(value.outfit));setUseCareer(value.enabled)
-   setBody(avatarBody(value.body).id)
+   const id=avatarBody(value.body).id,restored=restoreTorsoFitReference(value.torsoFit,id)
+   setBody(id);setBodyReference(restored);savedFitBody.current=restored?id:null
+   if(restored)setGeneratedPreview(true)
    setMessage('Your saved avatar is on this device.')
   }).catch(()=>{if(mounted.current&&initial===revision.current)setMessage('Could not open your saved avatar. Try a new scan.')})
   return()=>{
@@ -202,7 +207,7 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
    let nextReference:TorsoReference|null=null
    if(mode==='ai'){try{nextReference=await (await import('./bodyReferenceFit')).referenceFromSheet(photos[0]!,aiLayout)}catch{}}
    if(!current())return
-   setBodyReference(nextReference)
+   savedFitBody.current=null;setBodyReference(nextReference)
    if(surface.bodyMatch)setBody(surface.bodyMatch.id)
    raw.current=surface;setPhotos(empty());setRearPair(null);setMessage('')
    setShowTools(false);setShowFormats(false);setMessage('Opening preview…');top()
@@ -215,7 +220,8 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
   try{
    const blob=encoded.current??await exportHead(head)
    if(!mounted.current||scope!==avatarScope(accountId))return
-   await saveAvatarHead(scope,{blob,outfit,body:selected.id,enabled:useCareer})
+   const torsoFit=fitReport?.applied?makeTorsoFitProfile(bodyReference,selected.id):null
+   await saveAvatarHead(scope,{blob,outfit,body:selected.id,enabled:useCareer,...(torsoFit?{torsoFit}:{})})
    if(scope!==avatarScope(accountId))return
    // A previously selected public guest would override the new local
    // profile on the next lobby visit. Only switch after an opted-in save.
@@ -243,7 +249,7 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
   try{
    await removeAvatarHead(scope)
    if(mounted.current){
-    setSaved(false);install(null);raw.current=null;setCapture(undefined);setGeneratedPreview(false);setBodyReference(null);setBody('turi');setUseCareer(false);setOutfit('original')
+    setSaved(false);install(null);raw.current=null;savedFitBody.current=null;setCapture(undefined);setGeneratedPreview(false);setBodyReference(null);setBody('turi');setUseCareer(false);setOutfit('original')
     setConsent(false);setPhotos(empty());setRearPair(null);setMode('front');setShowFormats(false);top()
     setMessage('Personal avatar removed. Turi is restored for the next game.')
    }
@@ -344,6 +350,7 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
    {previewFailed&&!reviewed&&!busy&&<button onClick={()=>setRetry(v=>v+1)}>Reload preview</button>}
    <label className="tpg-studio-consent"><input type="checkbox" checked={useCareer} disabled={busy} onChange={e=>setUseCareer(e.target.checked)}/>Use my avatar in local Tirana Career</label>
    <button className="tpg-studio-primary" disabled={!reviewed||busy} onClick={save}>Save on this device</button>
+   <small>Save keeps the head and any fitted torso measurements on this device, not the original photos or full model. Solo Career uses the fit only with the matching verified body; otherwise it keeps the original proportions.</small>
 
    <div className="tpg-studio-actions">
     <button disabled={busy} onClick={goBack}><ArrowLeft size={16}/>Photos</button>
@@ -389,7 +396,7 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
     <span>Neck width · {raw.current.neck?(raw.current.neck.estimatedWidth?'Estimated width':raw.current.neck.rear?'Back sampled':'Front sampled'):'Estimated'}</span>
     {raw.current.neck?.views?<span>Neck texture · {raw.current.neck.views} {raw.current.neck.views===1?'view':'views'}</span>:null}
    </div>}
-   {fullReady&&<><button disabled={!reviewed||busy} onClick={downloadFull}>Download full rigged avatar (GLB)</button><small>Includes the fitted body, head and available authored clips with base template clothing. Local Career save still uses its existing head and body selection.</small></>}
+   {fullReady&&<><button disabled={!reviewed||busy} onClick={downloadFull}>Download full rigged avatar (GLB)</button><small>Includes the fitted body, head and available authored clips with base template clothing. The local save keeps just the head and bounded fit measurements, not this full GLB.</small></>}
 
     {scope&&saved&&<button className="tpg-studio-remove" disabled={busy} onClick={remove}>Remove saved avatar</button>}
    </div>}
