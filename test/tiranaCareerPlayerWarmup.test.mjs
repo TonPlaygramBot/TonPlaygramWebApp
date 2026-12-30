@@ -89,3 +89,39 @@ test('leaving during warmup releases the only download and allows a fresh attemp
   requests[1].resolve(new Response(null, {status:503}));
   assert.equal(await retry, false);
 });
+
+test('stream the player into one owned buffer with a split GLB header and compressed HTTP length', async t => {
+  const source = Uint8Array.from({length:61},(_,i)=>i);
+  const header = new DataView(source.buffer);
+  header.setUint32(0,0x46546c67,true);
+  header.setUint32(4,2,true);
+  header.setUint32(8,source.byteLength,true);
+  const cache = createPlayerByteCache({fetcher: async () => new Response(new ReadableStream({
+    start(controller) {
+      let at=0;
+      for(const end of [0,1,3,11,12,14,41,61]) {
+        controller.enqueue(source.subarray(at,end));
+        at=end;
+      }
+      controller.close();
+    }
+  }),{headers:{'content-length':'45'}})});
+  t.after(()=>cache.clear());
+  const bytes = await cache.load('actor');
+  assert.deepEqual(new Uint8Array(bytes),source);
+  source.fill(0);
+  assert.equal(new Uint8Array(bytes)[60],60);
+  assert.equal(bytes,await cache.load('actor'));
+});
+
+test('reject oversized, incomplete and excess decoded model bytes before caching', async () => {
+  for(const [size,length] of [[25*1024*1024,32],[31,32],[33,32],[32,9],[0,32]]){
+    const header=new DataView(new ArrayBuffer(32));
+    header.setUint32(0,0x46546c67,true);
+    header.setUint32(4,2,true);
+    header.setUint32(8,size,true);
+    const cache=createPlayerByteCache({fetcher: async()=>new Response(header.buffer.slice(0,length))});
+    await assert.rejects(cache.load('actor'),/24 MB|complete GLB/);
+    assert.equal(cache.byteLength,0);
+  }
+});

@@ -30,6 +30,8 @@ it('lights the sign and its own trim on the existing draws and clears the same s
   expect(layer.group.children.length).toBe(racing.group.children.length);
   expect(racing['meshes'].get('box')!.geometry.hasAttribute('signSpill')).toBe(false);
   expect(racing['labels'].geometry.getAttribute('instanceShopPower').itemSize).toBe(1);
+  expect(racing['labels'].geometry.hasAttribute('instanceNearRow')).toBe(false);
+  const row=labels.geometry.getAttribute('instanceNearRow');
   const peak=()=>Math.max(...Array.from({length:boxes.count},(_,i)=>spill.getY(i)));
   for(const [i,[hour,night,expected]] of [[12,0,1],[21,1,1],[21.99,1,.66912],[22,1,.06],[10,0,1]].entries()){
    for(const m of registry.materials){
@@ -37,6 +39,7 @@ it('lights the sign and its own trim on the existing draws and clears the same s
    }
    layer.setRetailTime(hour);
    layer.update(i,shop,i%2===0);
+   expect(row.getX(0)>0).toBe(i%2!==0);
    expect(power.getY(0)).toBe(1);
    expect(power.getX(0)).toBeCloseTo(expected,4);
    expect(peak()).toBeCloseTo(expected,4);

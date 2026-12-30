@@ -49,6 +49,51 @@ async function loadHija(){
   return loader.parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength),'');
 }
 
+test('Career keeps the same stride and toe positions across a walk, run, sprint turn and stop at 30–120 Hz',async()=>{
+  const gltf=await loadHija();
+  const samples=[30,60,90,120].map(hz=>{
+    const group=normalizePlayableHuman(clone(gltf.scene)),bones=humanoidBones(group);
+    const mixer=new T.AnimationMixer(group),rig=new FirstPersonBody(new T.Scene());
+    const clips=Object.fromEntries(gltf.animations.map(clip=>[clip.name,mixer.clipAction(clip)]));
+    const actor={model:'local-player',group,mixer,clips,idle:clips.Idle,walk:clips.Walk,run:clips.Run} as Actor;
+    const player={x:0,z:0,speed:0,health:100,lastDamage:-100,weapon:'',nextShot:0} as Player;
+    const body=createBody(),dt=1/hz;
+    let time=0;
+    const step=(x:number,z:number,frames:number)=>{
+      body.travelX=x;body.travelZ=z;player.speed=Math.hypot(x,z);
+      for(let i=0;i<frames;i++){
+        player.x+=x*dt;player.z+=z*dt;time+=dt;
+        rig.update(actor,player,body,time,dt,undefined,false);
+      }
+    };
+    const sample=(clip:T.AnimationAction)=>{
+      expect(clip.getEffectiveWeight()).toBeCloseTo(1,6);
+      return {
+        phase:clip.time/clip.getClip().duration,
+        toes:['lefttoebase','righttoebase'].map(key=>bones.get(key)!.getWorldPosition(new T.Vector3()))
+      };
+    };
+    try{
+      step(0,0,hz/5);
+      step(0,-MOTOR.walk,hz);
+      const walk=sample(clips.Walk);
+      step(0,-MOTOR.run,hz);
+      const run=sample(clips.Run);
+      step(MOTOR.sprint,0,hz);
+      const sprint=sample(clips.Run);
+      step(0,0,hz/5);
+      expect(clips.Idle.getEffectiveWeight()).toBeCloseTo(1,6);
+      expect(clips.Run.isRunning()).toBe(false);
+      return [walk,run,sprint];
+    }finally{rig.dispose();mixer.stopAllAction();mixer.uncacheRoot(group);}
+  });
+  for(const poses of samples)poses.forEach(({phase,toes},i)=>{
+    const reference=samples[0][i];
+    expect(Math.abs(phase-reference.phase)).toBeLessThan(.001);
+    toes.forEach((toe,j)=>expect(toe.distanceTo(reference.toes[j])).toBeLessThan(.01));
+  });
+},30000);
+
 // Check the entire deformed boot surface independently of the small runtime
 // support sample. A stable ankle can still leave the toes buried.
 function measureBoots(group:T.Object3D,floor:number,soles:number[]){

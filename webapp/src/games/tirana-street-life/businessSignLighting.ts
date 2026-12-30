@@ -3,16 +3,32 @@ import type {StreetPart,StreetSign} from './streetModels.mjs';
 
 // The second component is a mask. Bus timetables, posters and shelter maps
 // share this atlas but keep the original, uniform lighting.
-export function careerSignFace(shader:T.WebGLProgramParametersWithUniforms){
- const varyings='varying vec2 vSignPower; varying vec4 vSignFace;\n';
- shader.vertexShader=varyings+'attribute vec4 instanceAtlas; attribute vec2 instanceShopPower;\n'+
+export function careerSignFace(shader:T.WebGLProgramParametersWithUniforms,nearby:{value:T.Texture|null}){
+ shader.uniforms.nearbyLetters=nearby;
+ const varyings='varying vec2 vSignPower; varying vec4 vSignFace; varying float vNearRow;\n';
+ shader.vertexShader=varyings+'attribute float instanceNearRow; attribute vec4 instanceAtlas; attribute vec2 instanceShopPower;\n'+
   shader.vertexShader.replace('#include <uv_vertex>',`
    #include <uv_vertex>
    vSignPower=instanceShopPower;
+   vNearRow=instanceNearRow;
    vMapUv=uv*instanceAtlas.zw+instanceAtlas.xy;
    vSignFace=vec4(uv,instanceAtlas.zw);
   `);
- shader.fragmentShader=varyings+shader.fragmentShader.replace('#include <emissivemap_fragment>',`
+ shader.fragmentShader='uniform sampler2D nearbyLetters;\n'+varyings+shader.fragmentShader
+  .replace('#include <map_fragment>',`
+   #include <map_fragment>
+   // Sample the original ink again at higher density only where the
+   // projected size needs it. Gradients stay valid across the LOD fade.
+   vec2 inkUV=vec2(.025,.03)+vSignFace.xy*vec2(.95,.94);
+   inkUV.y=(4.-vNearRow+inkUV.y)*.25;
+   vec2 du=dFdx(inkUV), dv=dFdy(inkUV);
+   float nearMix=1.-smoothstep(6.,12.,length(vViewPosition));
+   if(vNearRow>.5 && nearMix>0.){
+     vec3 ink=textureGrad(nearbyLetters,inkUV,du,dv).rgb;
+     diffuseColor.rgb=mix(diffuseColor.rgb,ink,nearMix);
+   }
+  `)
+  .replace('#include <emissivemap_fragment>',`
    // The map and emissive map are the same sRGB atlas. Use the second read
    // for light diffused around the strokes, keeping the ink itself sharp.
    vec3 face=diffuseColor.rgb;

@@ -39,6 +39,7 @@ import type {RoyaleSupplyView} from '../battle-royale/royaleSupply.mjs';
 import type { Actor } from '../cityBaseRenderer';
 import { FirstPersonBody, type MarchPose } from './FirstPersonBody';
 import {poseVehicleDoors,poseVehicleTransfer,sampleVehicleTransfer} from './vehicleTransfer.mjs';
+import type { FootPresentation } from './FootPresentation';
 import type { StreetSimulation } from './StreetSimulation.mjs';
 import { DEFAULT_SETTINGS, type StreetSettings } from './settings';
 import { direction3 } from './spatialCore.mjs';
@@ -212,6 +213,7 @@ export class StreetRenderer extends CityRenderer {
   royaleReplay?: import('../battle-royale/royaleReplay.mjs').RoyaleReplayFrame;
   private cameraInsidePlayer = false;
   private readonly pavement = new WalkingPavement(this);
+  footPose?:ReturnType<FootPresentation['sample']>;
   private readonly walkingEye = new T.Vector3();
   private get eyeView() { return !['shoulder','wide'].includes(this.settings.walkingView) || !!this.simulation?.body.aim || !!this.simulation?.access?.binoculars; }
   get thirdPersonOnFoot() { return !this.eyeView && !this.cameraInsidePlayer; }
@@ -348,9 +350,12 @@ export class StreetRenderer extends CityRenderer {
     }
     const chute=sim.access.parachute as {open:boolean;steer?:number;brake?:number};
     const glide=isRoyaleCanopy(state.mode,chute.open);
+    const foot = !car && !this.marchPose && !this.vehicleTransfer ? this.footPose : undefined;
+    const at = foot ?? p;
+    const y = foot?.y ?? sim.body.y;
     const rise = !car && !p.carId && !chute.open && sim.body.grounded
-      ? this.pavement.update(p.x, sim.body.y, p.z, dt) : this.pavement.reset();
-    const pose = rise ? { ...sim.body, y: sim.body.y + rise } : sim.body;
+      ? this.pavement.update(at.x, y, at.z, dt) : this.pavement.reset();
+    const pose = rise || foot ? { ...sim.body, y:y+rise, gait:foot?.gait ?? sim.body.gait } : sim.body;
     const firstPerson=car ? this.vehicleView==='cockpit' : !glide&&(this.eyeView||this.cameraInsidePlayer);
     // Keep the motor and camera on their committed view. Only a visible
     // third-person avatar needs the seated pose as an animation endpoint.
@@ -365,7 +370,7 @@ export class StreetRenderer extends CityRenderer {
     // and street collider remain on the pavement throughout the transfer.
     const step=!firstPerson && escort?.door;
     this.bodyRig.update(actor, march?{...p,weapon:'',speed:escort?.speed??retreat?.speed??p.speed,
-      x:step ? step.x : p.x,z:step ? step.z : p.z}:p,
+      x:step ? step.x : p.x,z:step ? step.z : p.z}:foot?{...p,x:foot.x,z:foot.z}:p,
       march?{...pose,...march.travel,yaw,y:pose.y+(step ? escort.rise : 0),guard:march.guard}:pose, state.elapsed, dt, transfer?.car??car,
       firstPerson,undefined,glide?chute:undefined,state.mode==='royale-local-3d',this.royalePickupTimes.get(state),undefined,march,
       // setEyeView commits the final mask after frameIncomingRound tests
@@ -482,19 +487,23 @@ export class StreetRenderer extends CityRenderer {
     } else {
       this.flightHeading = undefined;this.flightId=undefined;
       const rise = this.pavement?.lift ?? 0;
+      const foot = !this.marchPose && !this.vehicleTransfer ? this.footPose : undefined;
+      const at = foot ?? p, eyeY=(foot?.y ?? b.y)+b.eye+rise;
       if(this.eyeView){
         this.followCamera?.reset();
         this.cameraInsidePlayer=false;
-        this.camera.position.set(p.x, b.y + b.eye + rise, p.z);
+        this.camera.position.set(at.x, eyeY, at.z);
         const look = direction3(this.yaw, this.pitch);
-        this.camera.lookAt(p.x + look.x, b.y + b.eye + rise + look.y, p.z + look.z);
+        this.camera.lookAt(at.x + look.x, eyeY + look.y, at.z + look.z);
       }else{
         const cars=sim.cars(),wide=this.settings.walkingView==='wide';
         const eye=sim.eye(),direction=direction3(this.yaw,this.pitch);
         const range=Math.min(250,WEAPON_BY_ID.get(p.weapon)?.range||60);
-        const aimTarget=traceShot(sim.world,eye,direction,range,cars,state.npcs).hit.point;
-        // Raise the visual anchor before camera collision probes.
-        const anchor = rise ? this.walkingEye.set(eye.x, eye.y + rise, eye.z) : eye;
+        const anchor = rise || foot ? this.walkingEye.set(at.x, eyeY, at.z) : eye;
+        // Unarmed shoulder views should focus along the same smooth ray as
+        // the camera. Weapon targeting still uses the committed motor eye.
+        const origin=foot&&!p.weapon ? anchor : eye;
+        const aimTarget=traceShot(sim.world,origin,direction,range,cars,state.npcs).hit.point;
         this.followCamera.update(this.camera,{
           key:`walk:${this.settings.walkingView}`,
           anchor,yaw:this.yaw,pitch:this.pitch-.10,lookPitch:this.pitch,aimTarget,
@@ -801,6 +810,7 @@ export class StreetRenderer extends CityRenderer {
     try {
       super.render(state ? { ...state, traffic:traffic!, npcs: forces,jet } : null, id, dt, lobby);
     } finally {
+      this.footPose=undefined;
       this.suspension.restore();
       this.gpuTimer?.end();
     }

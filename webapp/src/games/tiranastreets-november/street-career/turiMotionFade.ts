@@ -1,4 +1,4 @@
-import type {AnimationAction} from 'three';
+import {MathUtils,type AnimationAction} from 'three';
 import {stridePhase} from './groundMotion.mjs';
 
 const fadeSeconds=.18;
@@ -32,10 +32,15 @@ export class TuriMotionFade {
       this.finish(actions,next);
       return next;
     }
-    // Removing the same fraction of the remaining distance and time gives
-    // a linear fade at any frame rate. An interruption needs no pose history.
-    const step=dt/this.remaining;
+    // Ease the transfer back to standing. Starting a stride keeps its
+    // calibrated linear takeoff so the leading shoe clears the ground.
+    // Use only this frame's fraction of the remaining curve on reversal.
+    const stopping=next.getClip().name==='Idle';
+    const before=this.remaining;
     this.remaining-=dt;
+    const step=stopping
+      ? 1-MathUtils.smoothstep(this.remaining,0,fadeSeconds)/MathUtils.smoothstep(before,0,fadeSeconds)
+      : dt/before;
     for(const action of actions){
       if(!action.enabled||!action.isScheduled())continue;
       const weight=action.getEffectiveWeight();

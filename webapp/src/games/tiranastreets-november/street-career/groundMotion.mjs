@@ -3,17 +3,31 @@ import {MOTOR} from './playerCore.mjs';
 
 const finite = value => Number.isFinite(value) ? value : 0;
 const clamp = (n,min,max) => Math.min(max,Math.max(min,n));
+// Authoring used the end of each 60 Hz simulation step for foot contact.
+// Normalize the integral to that reference so existing boot contacts hold.
+const envelope = rate => ({rate,scale:(rate/60)/Math.expm1(rate/60)});
+const acceleration = envelope(22), braking = envelope(30);
 export function groundMotion(previous, {speed: reported, travelX, travelZ, free, dt}) {
   if (!free) return {speed:0,moving:false,running:false};
   const actual = clamp(Math.min(finite(reported),Math.hypot(finite(travelX),finite(travelZ))),0,MOTOR.sprint);
   const seconds = clamp(finite(dt),0,.1);
-  const old = finite(previous?.speed);
-  const speed = actual === 0 ? 0 : actual + (old - actual)*Math.exp(-(actual>old?22:30)*seconds);
-  const moving = speed > (previous?.moving ? .08 : .16);
+  if (!actual) return {speed:0,moving:false,running:false};
+  if (!seconds && previous) return previous;
+  // The mixer advances a whole frame at the supplied cadence. Integrate the
+  // speed envelope over that frame so acceleration doesn't add extra stride
+  // phase at lower refresh rates. Use the end speed for the next step and
+  // the existing walk/run thresholds. Blocked movement still stops at once.
+  const old = finite(previous?.endSpeed ?? previous?.speed);
+  const {rate,scale} = actual>old ? acceleration : braking;
+  const decay = rate*seconds;
+  const blend = -Math.expm1(-decay);
+  const endSpeed = old + (actual-old)*blend;
+  const speed = decay ? actual + (old-actual)*scale*blend/decay : old;
+  const moving = endSpeed > (previous?.moving ? .08 : .16);
   // A full normal walk stays on the walk clip. Allow the analog stick to
   // decelerate through the transition without toggling between clips.
-  const running = moving && speed > (previous?.running ? MOTOR.walk+.04 : MOTOR.walk+.28);
-  return {speed,moving,running};
+  const running = moving && endSpeed > (previous?.running ? MOTOR.walk+.04 : MOTOR.walk+.28);
+  return {speed,endSpeed,moving,running};
 }
 
 export function groundCadence(speed, runningClip) {

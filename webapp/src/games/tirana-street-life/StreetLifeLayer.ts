@@ -6,7 +6,7 @@ import {stopMount} from './stopMount';
 import type {PavingSource} from '../tirana-neighbourhood/raisedPaving';
 import {finish,transitFinish} from './TransitFinish';
 import type {PublicSeat} from './SeatedResidents';
-import {retailCapacity,uploadRetailBatch} from './retailBatches';
+import {retailCapacity,RetailChanges,uploadRetailBatch} from './retailBatches';
 import {reviewedRetailSites} from './reviewedRetailSites.mjs';
 import {finishShop,paintShopFace,type ShopFace} from './ReviewedShopFinish';
 import {finishNineShop,paintNineSign,signSlots} from './NineShopFinish';
@@ -47,8 +47,9 @@ import {WORLD} from '../tiranastreets/shared/world.mjs';
 import {pointInUrbanBounds} from '../tiranastreets/shared/urbanBounds.mjs';
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
 import * as T from 'three';
-import {signReferenceFor,referencedAdvertising,SIGN_REFERENCES} from './signReferences.mjs';
-import {loadBrandArtwork} from './brandArtworkCache';
+import {signReferenceFor,referencedAdvertising,SIGN_REFERENCES,type SignReference} from './signReferences.mjs';
+import {CloseShopSigns} from './CloseShopSigns';
+import {loadBrandArtwork,peekBrandArtwork} from './brandArtworkCache';
 import {STREET_LIFE,type StreetLifeData,type Storefront} from './registry.mjs';
 import {buildStreetModel,nearbyIndex,type StreetPart} from './streetModels.mjs';
 import {reviewedPetroFrontage} from './reviewedPetroFrontage.mjs';
@@ -67,6 +68,75 @@ type Sign=ShopFace & {brand?:string;poster?:string;todiMark?:string};
 type TradeSign=NonNullable<ReturnType<typeof tradeSignFor>>;
 type Model=Point&{spill?:number;portal?:BusinessDoor;site?:BusinessSite;mount?:ReturnType<typeof stopMount>;seat?:PublicSeat;projecting?:ReturnType<typeof projectingSign>;cover?:Cover;clothVisible?:boolean;counter?:Counter;trim?:Part[];display?:WindowPlan;kit?:{name:string;width:number};tradeSign?:TradeSign;id:string;yaw:number;type:string;parts:Part[];signs:Sign[]};
 type Data=Pick<StreetLifeData,'storefronts'|'stops'|'fuel'|'advertising'>;
+
+function paintSign(ctx:CanvasRenderingContext2D,s:Sign,x:number,y:number,span:number){
+   ctx.fillStyle=s.bg;ctx.fillRect(x,y,256*span,48*span);ctx.fillStyle=s.fg;
+   ctx.font='600 27px Arial';ctx.textAlign='center';ctx.textBaseline='middle';
+   if(s.observed||s.fitted){
+    ctx.save();ctx.translate(x,y);ctx.scale(span,span);paintShopFace(ctx,0,0,s);ctx.restore();return;
+   }
+   if(s.arcade){ctx.save();ctx.translate(x,y);ctx.scale(span,span);paintNineSign(ctx,0,0,s);ctx.restore();return;}
+   if(s.busMark){drawBusMark(ctx,x,y,s.bg,s.fg);return;}
+   if(s.westMark){drawWestSign(ctx,x,y);return;}
+   if(s.todiMark){drawTodiSign(ctx,x,y,s.todiMark,s.text);return;}
+   if(s.caption==='LINJAT'){
+    const stop=s.platform&&platformDirectory().byNode.get(s.platform);
+    const ratio=s.s[0]/s.s[1];
+    ctx.save();ctx.translate(x,y);
+    if(stop&&s.diagramX!==undefined)drawShelterPair(ctx,stop,ratio);
+    else if(stop)drawPlatformBoard(ctx,stop,ratio);
+    else {ctx.scale(span,span);drawCentralLines(ctx,0,0,s.text,ratio);}
+    ctx.restore();return;
+   }
+   if(s.caption){
+    // Canvas cells are wide for fascia. Correct the narrow projecting plate's
+    // aspect in texture space rather than stretching the finished typography.
+    const xScale=(256/48)/(s.s[0]/s.s[1]),maxWidth=230/xScale;
+    ctx.save();ctx.translate(x+128,y);ctx.scale(xScale,1);
+    const words=s.text.split(' ');
+    if(!s.frontage&&s.text.length>9&&words.length>1){
+     const split=Math.ceil(words.length/2);ctx.font='bold 12px Arial';
+     ctx.fillText(words.slice(0,split).join(' '),0,12,maxWidth);ctx.fillText(words.slice(split).join(' '),0,25,maxWidth);
+    }else{
+     ctx.font='bold 23px Arial';
+     const measured=ctx.measureText(s.text).width;
+     if(measured>maxWidth)ctx.font=`bold ${Math.max(10,23*maxWidth/measured)}px Arial`;
+     ctx.fillText(s.text,0,19,maxWidth);
+    }
+    ctx.font='bold 9px Arial';ctx.fillText(s.caption,0,38,maxWidth);ctx.restore();
+   }else if(s.brand||span!==1||!paintGenericFasciaText(ctx,x,y,s.text,s.s[0],s.s[1])){
+    ctx.fillText(s.text,x+128,y+24,240);
+   }
+   if(s.text==='TIRANË'){ctx.globalAlpha=.16;for(let k=0;k<8;k++)ctx.fillRect(x+k*32,y+35,18,13);ctx.globalAlpha=1;}
+}
+
+function paintBrand(ctx:CanvasRenderingContext2D,sign:Sign,reference:SignReference,image:HTMLImageElement,x:number,y:number,span:number){
+     const [sx,sy,sw,sh]=reference.crop??[0,0,image.naturalWidth,image.naturalHeight];
+     if(!sw||!sh)return;
+     ctx.save();ctx.scale(span,span);
+     ctx.fillStyle=reference.background;ctx.fillRect(x,y,256,48);
+     const physicalRatio=sign.s[0]/sign.s[1],ratio=(sw/sh)*256/48/physicalRatio;
+     const h=Math.min(40,232/ratio),w=h*ratio;
+     if(('keepName' in reference&&reference.keepName)||(sign.arcade&&sw/sh<2.25&&physicalRatio>6)){
+      const iw=Math.min(48,w),ih=iw/ratio;
+      ctx.save();
+      ctx.drawImage(image,sx,sy,sw,sh,x+15,y+24-ih/2,iw,ih);
+      ctx.fillStyle=reference.foreground;ctx.font='bold 25px Arial';ctx.textAlign='left';ctx.textBaseline='middle';
+      ctx.fillText(sign.text,x+28+iw,y+24,205-iw);
+      ctx.restore();
+     }else ctx.drawImage(image,sx,sy,sw,sh,x+(256-w)/2,y+(48-h)/2,w,h);
+     ctx.restore();
+}
+
+function paintNearby(ctx:CanvasRenderingContext2D,sign:Sign){
+ if(sign.brand){
+  const ref=signReferenceFor(sign.text);
+  const image=ref&&peekBrandArtwork(ref.logo);
+  if(!ref||!image)return false;
+  paintBrand(ctx,sign,ref,image,0,0,1);
+ }else paintSign(ctx,sign,0,0,1);
+ return true;
+}
 
 /** Three standard geometry draws, one optional parasol batch and a sign-atlas draw. Packaged brand artwork
  * updates the shared atlas asynchronously. Nearest objects win. */
@@ -96,6 +166,8 @@ export class StreetLifeLayer {
  private near:(p:Point,r:number,n:number)=>Model[];
  private nearTodi?:(p:Point,r:number,n:number)=>Model[];
  private nearArterial?:(p:Point,r:number,n:number)=>Model[];
+ private closeSigns?:CloseShopSigns;
+ private readonly commitBatch:typeof uploadRetailBatch;
  private signSpill?:T.InstancedBufferAttribute;
  private shelterGlass?:T.InstancedBufferAttribute;
  private surfaces?:ReturnType<typeof transitFinish>;
@@ -111,6 +183,8 @@ export class StreetLifeLayer {
  private surface?:T.InstancedMesh;private surfaceMap?:T.Texture;private surfacePhoto?:T.Texture[];private surfaceRequested=false;
  private material:T.MeshStandardMaterial;private glassMaterial:T.MeshStandardMaterial;private signMaterial:T.MeshStandardMaterial;
  constructor(data:Data=STREET_LIFE,options:StreetDetailOptions&{paving?:PavingSource;streetGlassWeather?:StreetGlassWeather}={},private labelsOnly=false,tradesOnly=false,regionalMarkets?:ReadonlyMap<string,number>){
+  const changes=options.careerDetail?new RetailChanges():undefined;
+  this.commitBatch=changes?changes.commit.bind(changes):uploadRetailBatch;
   this.group.name='Tirana:mapped-storefronts-stops-and-fuel';
   const blocked=options.track?ribbonExclusion(options.track):null;
   const models:Model[]=[],todiConnectors:Model[]=[];
@@ -317,44 +391,7 @@ export class StreetLifeLayer {
   signs.forEach((s,i)=>{
    const {slot,span}=cells[i];
    const x=(slot%columns)*256,y=Math.floor(slot/columns)*48;
-   ctx.fillStyle=s.bg;ctx.fillRect(x,y,256*span,48*span);ctx.fillStyle=s.fg;
-   ctx.font='600 27px Arial';ctx.textAlign='center';ctx.textBaseline='middle';
-   if(s.observed||s.fitted){
-    ctx.save();ctx.translate(x,y);ctx.scale(span,span);paintShopFace(ctx,0,0,s);ctx.restore();return;
-   }
-   if(s.arcade){ctx.save();ctx.translate(x,y);ctx.scale(span,span);paintNineSign(ctx,0,0,s);ctx.restore();return;}
-   if(s.busMark){drawBusMark(ctx,x,y,s.bg,s.fg);return;}
-   if(s.westMark){drawWestSign(ctx,x,y);return;}
-   if(s.todiMark){drawTodiSign(ctx,x,y,s.todiMark,s.text);return;}
-   if(s.caption==='LINJAT'){
-    const stop=s.platform&&platformDirectory().byNode.get(s.platform);
-    const ratio=s.s[0]/s.s[1];
-    ctx.save();ctx.translate(x,y);
-    if(stop&&s.diagramX!==undefined)drawShelterPair(ctx,stop,ratio);
-    else if(stop)drawPlatformBoard(ctx,stop,ratio);
-    else {ctx.scale(span,span);drawCentralLines(ctx,0,0,s.text,ratio);}
-    ctx.restore();return;
-   }
-   if(s.caption){
-    // Canvas cells are wide for fascia. Correct the narrow projecting plate's
-    // aspect in texture space rather than stretching the finished typography.
-    const xScale=(256/48)/(s.s[0]/s.s[1]),maxWidth=230/xScale;
-    ctx.save();ctx.translate(x+128,y);ctx.scale(xScale,1);
-    const words=s.text.split(' ');
-    if(!s.frontage&&s.text.length>9&&words.length>1){
-     const split=Math.ceil(words.length/2);ctx.font='bold 12px Arial';
-     ctx.fillText(words.slice(0,split).join(' '),0,12,maxWidth);ctx.fillText(words.slice(split).join(' '),0,25,maxWidth);
-    }else{
-     ctx.font='bold 23px Arial';
-     const measured=ctx.measureText(s.text).width;
-     if(measured>maxWidth)ctx.font=`bold ${Math.max(10,23*maxWidth/measured)}px Arial`;
-     ctx.fillText(s.text,0,19,maxWidth);
-    }
-    ctx.font='bold 9px Arial';ctx.fillText(s.caption,0,38,maxWidth);ctx.restore();
-   }else if(s.brand||span!==1||!paintGenericFasciaText(ctx,x,y,s.text,s.s[0],s.s[1])){
-    ctx.fillText(s.text,x+128,y+24,240);
-   }
-   if(s.text==='TIRANË'){ctx.globalAlpha=.16;for(let k=0;k<8;k++)ctx.fillRect(x+k*32,y+35,18,13);ctx.globalAlpha=1;}
+   paintSign(ctx,s,x,y,span);
   });
   this.atlas=new T.CanvasTexture(canvas);this.atlas.colorSpace=T.SRGBColorSpace;this.atlas.anisotropy=2;
   const usedBrands=new Set(signs.map(s=>s.brand).filter(Boolean));
@@ -363,23 +400,9 @@ export class StreetLifeLayer {
     if(this.dead||!image)return;
     signs.forEach((sign,i)=>{
      if(sign.brand!==reference.id)return;
-     const [sx,sy,sw,sh]=reference.crop??[0,0,image.naturalWidth,image.naturalHeight];
-     if(!sw||!sh)return;
      const {slot,span}=cells[i];
      const x=(slot%columns)*256/span,y=Math.floor(slot/columns)*48/span;
-     ctx.save();ctx.scale(span,span);
-     ctx.fillStyle=reference.background;ctx.fillRect(x,y,256,48);
-     const physicalRatio=sign.s[0]/sign.s[1],ratio=(sw/sh)*256/48/physicalRatio;
-     const h=Math.min(40,232/ratio),w=h*ratio;
-     if(('keepName' in reference&&reference.keepName)||(sign.arcade&&sw/sh<2.25&&physicalRatio>6)){
-      const iw=Math.min(48,w),ih=iw/ratio;
-      ctx.save();
-      ctx.drawImage(image,sx,sy,sw,sh,x+15,y+24-ih/2,iw,ih);
-      ctx.fillStyle=reference.foreground;ctx.font='bold 25px Arial';ctx.textAlign='left';ctx.textBaseline='middle';
-      ctx.fillText(sign.text,x+28+iw,y+24,205-iw);
-      ctx.restore();
-     }else ctx.drawImage(image,sx,sy,sw,sh,x+(256-w)/2,y+(48-h)/2,w,h);
-     ctx.restore();
+     paintBrand(ctx,sign,reference,image,x,y,span);
     });
     this.atlas.needsUpdate=true;
    });});
@@ -416,14 +439,16 @@ export class StreetLifeLayer {
   this.signMaterial=new T.MeshStandardMaterial({map:this.atlas,roughness:.7,emissiveMap:this.atlas,emissive:0xffffff,emissiveIntensity:options.careerDetail?0:.18,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
   this.signMaterial.userData.environmentLight='business';
   this.signMaterial.userData.nightIntensity=1.4;
-  this.signMaterial.onBeforeCompile=options.careerDetail?careerSignFace:shader=>{
+  if(options.careerDetail)this.closeSigns=new CloseShopSigns(384);
+  this.signMaterial.onBeforeCompile=options.careerDetail?shader=>careerSignFace(shader,this.closeSigns!.texture):shader=>{
    shader.vertexShader='attribute vec4 instanceAtlas; attribute float instanceShopPower; varying float vShopPower;\n'+shader.vertexShader;
    shader.vertexShader=shader.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\nvShopPower=instanceShopPower;\n#ifdef USE_MAP\nvMapUv=vMapUv*instanceAtlas.zw+instanceAtlas.xy;\n#endif\n#ifdef USE_EMISSIVEMAP\nvEmissiveMapUv=vEmissiveMapUv*instanceAtlas.zw+instanceAtlas.xy;\n#endif');
    shader.fragmentShader='varying float vShopPower;\n'+shader.fragmentShader.replace(
     '#include <emissivemap_fragment>','#include <emissivemap_fragment>\ntotalEmissiveRadiance*=vShopPower;');
   };
-  this.signMaterial.customProgramCacheKey=()=>options.careerDetail?'tirana-career-signs-v1':'tirana-street-atlas-v2';
+  this.signMaterial.customProgramCacheKey=()=>options.careerDetail?'tirana-career-signs-v2':'tirana-street-atlas-v2';
   const geometry=new T.PlaneGeometry(1,1);geometry.setAttribute('instanceAtlas',new T.InstancedBufferAttribute(new Float32Array(384*4),4).setUsage(T.DynamicDrawUsage));
+  if(this.closeSigns)geometry.setAttribute('instanceNearRow',this.closeSigns.row);
   const fields=options.careerDetail?2:1;
   geometry.setAttribute('instanceShopPower',new T.InstancedBufferAttribute(new Float32Array(384*fields),fields).setUsage(T.DynamicDrawUsage));
   this.labels=new T.InstancedMesh(geometry,this.signMaterial,384);this.labels.count=0;this.labels.frustumCulled=false;this.labels.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(this.labels);
@@ -511,6 +536,7 @@ export class StreetLifeLayer {
   const selected=this.near(viewer,battery?100:185,this.labelsOnly?(battery?24:48):(battery?40:96));
    if(this.nearArterial)selected.push(...this.nearArterial(viewer,battery?76:145,battery?4:12));
    if(this.nearTodi)selected.push(...this.nearTodi(viewer,battery?45:70,22));
+  this.closeSigns?.begin();
   this.projecting?.begin();
   this.windows?.begin();
   this.doors.length=0;
@@ -604,6 +630,7 @@ export class StreetLifeLayer {
    for(const s of model.signs){
     if(s.brand&&!this.requestedBrands.has(s.brand)){this.requestedBrands.add(s.brand);this.brandRequests.get(s.brand)?.();}
     if(this.labels.count>=384)break;const n=this.labels.count++,a=s.atlas!;
+    if(business&&!battery)this.closeSigns?.consider(n,s,distance);
     const tile=s.poster?this.posters.slots.get(s.poster):undefined;
     this.dummy.position.fromArray(s.p);
     // Undo the quarter-turn used for horizontal posters in the strip.
@@ -660,18 +687,21 @@ export class StreetLifeLayer {
   this.counters?.end();
   this.tradeSigns?.end();
   this.cloth?.end();
-  if(this.awning)uploadRetailBatch(this.awning);
-  if(this.surface)uploadRetailBatch(this.surface,this.surface.geometry.getAttribute('instanceSurface') as T.InstancedBufferAttribute);
+  if(this.awning)this.commitBatch(this.awning);
+  if(this.surface)this.commitBatch(this.surface,this.surface.geometry.getAttribute('instanceSurface') as T.InstancedBufferAttribute);
   this.meshes.forEach((mesh,shape)=>{
-    if(shape==='box'&&this.surfaces&&this.signSpill)uploadRetailBatch(mesh,this.surfaces.tags,this.signSpill);
-    else if(shape==='box'&&this.surfaces)uploadRetailBatch(mesh,this.surfaces.tags);
-    else if(shape==='glass'&&this.shelterGlass)uploadRetailBatch(mesh,this.shelterGlass);
-    else uploadRetailBatch(mesh);
+    if(shape==='box'&&this.surfaces&&this.signSpill)this.commitBatch(mesh,this.surfaces.tags,this.signSpill);
+    else if(shape==='box'&&this.surfaces)this.commitBatch(mesh,this.surfaces.tags);
+    else if(shape==='glass'&&this.shelterGlass)this.commitBatch(mesh,this.shelterGlass);
+    else this.commitBatch(mesh);
   });
-  uploadRetailBatch(this.labels,uv,power);
+  if(this.closeSigns){
+   this.closeSigns.finish(paintNearby);
+   this.commitBatch(this.labels,uv,power,this.closeSigns.row);
+  }else this.commitBatch(this.labels,uv,power);
  }
  retire(){this.dead=true;}
- dispose(){if(this.disposed)return;this.disposed=true;this.dead=true;this.brandRequests.clear();this.requestedBrands.clear();this.group.removeFromParent();this.windows?.dispose();this.lettering?.dispose();this.counters?.dispose();this.tradeSigns?.dispose();this.outdoorCafes?.dispose();this.shopPaving?.dispose();
+ dispose(){if(this.disposed)return;this.disposed=true;this.dead=true;this.closeSigns?.dispose();this.brandRequests.clear();this.requestedBrands.clear();this.group.removeFromParent();this.windows?.dispose();this.lettering?.dispose();this.counters?.dispose();this.tradeSigns?.dispose();this.outdoorCafes?.dispose();this.shopPaving?.dispose();
   this.surfaces?.material.dispose();
   this.projecting?.dispose();
   this.cloth?.dispose();
