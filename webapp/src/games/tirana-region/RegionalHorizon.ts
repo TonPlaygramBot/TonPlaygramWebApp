@@ -69,6 +69,78 @@ const fragmentShader=`
   }
 `;
 
+// Pages follow the original painter order. The skirt is displaced vertically
+// in the shader so it always stays in the draw. These are immutable DEM data,
+// independent of the animated street meshes and of the sun shadow pass.
+function ringPages(positions:Float32Array,relief:Int8Array,indices:Uint16Array,start:number,end:number){
+  const pages=[];
+  const vertex=new T.Vector3();
+  for(let i=start;i<end;i+=48*6){
+    const stop=Math.min(i+48*6,end);
+    const bounds=new T.Box3();
+    let skirt=false;
+    for(let j=i;j<stop;j++){
+      const k=indices[j];
+      if(relief[4*k+3]===-127){skirt=true;break;}
+      bounds.expandByPoint(vertex.fromArray(positions,3*k));
+    }
+    // Give float shader transforms a little room at the clip boundary.
+    pages.push({start:i,end:stop,bounds:skirt ? null : bounds.expandByScalar(.5),visible:false});
+  }
+  return pages;
+}
+
+class HorizonView {
+  readonly index:T.BufferAttribute;
+  private readonly pages;
+  private readonly clip=new T.Matrix4();
+  private readonly previous=new T.Matrix4();
+  private readonly frustum=new T.Frustum();
+  private quality=-1;
+  private count=0;
+
+  constructor(positions:Float32Array,relief:Int8Array,private readonly source:Uint16Array,fullCount:number){
+    this.pages=[ringPages(positions,relief,source,0,fullCount),
+                ringPages(positions,relief,source,fullCount,source.length)];
+    this.index=new T.BufferAttribute(new Uint16Array(fullCount),1).setUsage(T.DynamicDrawUsage);
+  }
+
+  select(camera:T.Camera,world:T.Matrix4,eye:T.Vector3,detailed:boolean){
+    // Match mat3(modelViewMatrix) * (position - observer), not the ordinary
+    // street frustum. The shader replaces clip Z, so near/far never reject a hill.
+    const clip=this.clip.multiplyMatrices(camera.matrixWorldInverse,world);
+    const m=clip.elements;
+    clip.setPosition(-(m[0]*eye.x+m[4]*eye.y+m[8]*eye.z),
+                     -(m[1]*eye.x+m[5]*eye.y+m[9]*eye.z),
+                     -(m[2]*eye.x+m[6]*eye.y+m[10]*eye.z));
+    clip.premultiply(camera.projectionMatrix);
+    const quality=detailed?0:1;
+    let changed=this.quality!==quality;
+    if(!changed && clip.equals(this.previous))return this.count;
+    this.previous.copy(clip);
+    this.quality=quality;
+    const frustum=this.frustum.setFromProjectionMatrix(clip);
+    frustum.planes[4].constant=frustum.planes[5].constant=Infinity;
+    const pages=this.pages[quality];
+    for(const page of pages){
+      const visible=!page.bounds || frustum.intersectsBox(page.bounds);
+      if(visible!==page.visible){page.visible=visible;changed=true;}
+    }
+    if(changed){
+      let n=0;
+      const out=this.index.array;
+      for(const page of pages)if(page.visible){
+        for(let i=page.start;i<page.end;i++)out[n++]=this.source[i];
+      }
+      this.count=n;
+      this.index.clearUpdateRanges();
+      this.index.addUpdateRange(0,n);
+      this.index.needsUpdate=true;
+    }
+    return this.count;
+  }
+}
+
 /** Camera-relative background for both Tirana games. Absolute metres above
  * sea level are for this visual layer only. No road or collision geometry. */
 export class RegionalHorizon {
@@ -79,7 +151,7 @@ export class RegionalHorizon {
   private mesh?:T.Mesh<T.BufferGeometry,T.ShaderMaterial>;
   private fullCount=0;
   private dead=false;
-  constructor(){
+  constructor(private readonly cullRings=false){
     this.group.name='Tirana:regional-DEM-horizon';
     this.group.userData.attribution=TERRAIN_ATTRIBUTION;
     this.group.visible=false;
@@ -90,7 +162,8 @@ export class RegionalHorizon {
     const geometry=new T.BufferGeometry();
     geometry.setAttribute('position',new T.BufferAttribute(positions,3));
     geometry.setAttribute('relief',new T.BufferAttribute(relief,4,true));
-    geometry.setIndex(new T.BufferAttribute(indices,1));
+    const view=this.cullRings ? new HorizonView(positions,relief,indices,fullCount) : undefined;
+    geometry.setIndex(view?.index ?? new T.BufferAttribute(indices,1));
     const material=new T.ShaderMaterial({
       vertexShader,fragmentShader,depthWrite:false,
       uniforms:{
@@ -110,6 +183,10 @@ export class RegionalHorizon {
       // camera between those updates to keep parallax and eye height smooth.
       this.group.worldToLocal(camera.getWorldPosition(this.observer));
       this.observer.y+=cityAltitude(this.observer.x,this.observer.z);
+      if(view){
+        const count=view.select(camera,mesh.matrixWorld,this.observer,material.uniforms.detailed.value);
+        geometry.setDrawRange(0,count);
+      }
       // Street weather is evaluated after the city tick. Read its current
       // fog and sun here so time-of-day changes apply on the same frame.
       if(host!==scene){
@@ -141,7 +218,7 @@ export class RegionalHorizon {
     this.observer.set(viewer.x,viewer.y+cityAltitude(viewer.x,viewer.z),viewer.z);
     const geometry=this.mesh!.geometry;
     this.mesh!.material.uniforms.detailed.value=!battery;
-    geometry.setDrawRange(battery?this.fullCount:0,battery?geometry.index!.count-this.fullCount:this.fullCount);
+    if(!this.cullRings)geometry.setDrawRange(battery?this.fullCount:0,battery?geometry.index!.count-this.fullCount:this.fullCount);
   }
   dispose(){
     if(this.dead)return;

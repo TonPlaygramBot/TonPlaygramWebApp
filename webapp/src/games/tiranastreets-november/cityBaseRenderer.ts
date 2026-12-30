@@ -244,6 +244,7 @@ export class CityRenderer {
       this.scene.add(this.roadContacts.mesh);
       this.staticView=new StaticCityView(this.sunlight);
       this.urbanRoads.streetView=this.staticView;
+      this.staticView.rails=this.landscape.infrastructure;
       for(const mesh of this.landscape.channelBatches)this.staticView.add(mesh);
     }
     this.atmosphere=new CinematicAtmosphere(this.scene,this.renderer,undefined,true,careerDetail);
