@@ -185,12 +185,14 @@ test('Career officers close in and use arrest spray without a gun or a new air s
   assert.ok(s.effects.some(e=>e.kind==='pepper-spray'));
 });
 
-test('jobs and free roam share the same six-item bag and the bank job needs no firearm',()=>{
+test('jobs and free roam share the same Career bag and the bank job needs no firearm',()=>{
   const sim=scene(),bag=sim.streetKit=new CareerKitSimulation();
   const bank=sim.economy.sites.find(x=>x.kind==='bank');
   assert.equal(sim.economy.startRobbery(bank),false);
   assert.equal(sim.beginMission('first-shift'),true);
   assert.equal(bag.select(STARTER_WEAPON),false);
+  assert.ok(bag.select('staff'));
+  assert.equal(bag.ammo.staff,1);
   assert.ok(bag.select('chalk'));
   sim.syncPlayerWeapons();
   assert.equal(sim.player.weapon,'');

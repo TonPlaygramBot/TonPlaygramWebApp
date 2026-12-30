@@ -22,6 +22,7 @@ export class CityInput {
       e.target instanceof HTMLSelectElement
     )
       return;
+    const key = e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && e.key.length === 1 ? e.key.toLowerCase() : e.key;
     if (
       [
         "ArrowUp",
@@ -40,7 +41,7 @@ export class CityInput {
         "h",
         "Escape",
         "Shift",
-      ].includes(e.key)
+      ].includes(key)
     ) {
       e.preventDefault();
       this.keys.add(e.key.toLowerCase());

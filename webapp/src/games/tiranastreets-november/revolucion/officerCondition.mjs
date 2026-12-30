@@ -2,7 +2,7 @@ import { debit } from './impactCost.mjs';
 
 // Free Protest uses the crowd's 0..100 resolve. The legacy chapter actors have
 // a different range and never enter this path. No second health meter.
-const fatigue = { pad:22, chalk:36, ink:36, bloom:16, flare:44, nova:24 };
+const fatigue = { pad:22, staff:30, bat:30, chalk:36, ink:36, bloom:16, flare:44, nova:24 };
 // Withdraw before the actor reaches complete exhaustion. A return restores
 // 66 resolve, with a separate grace period and a lower exit threshold.
 const floor = 45;

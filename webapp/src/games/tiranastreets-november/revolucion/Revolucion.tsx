@@ -834,7 +834,7 @@ export default function Revolucion({ onExit, career }: { onExit: () => void; car
   </div>;
   const kitHelp = <div className="rv-kit-help">
     <p lang="sq">3, 4 dhe 5 zgjedhin Gurin, Flakën dhe Fishekzjarrët. Për shfaqjet artistike hap Kit ose përdor Shift me të njëjtat taste. 6 zgjedh Laser, 7 Llastiqe me guralecë dhe B brohoritjen me shkopin e mbledhur.</p>
-    <p lang="sq">Prek «Pajisje» ose rrëshqit nga butoni dhe lësho mbi zgjedhjen tënde pa ndalur lojën. Z për prekje, X për gurin, C për llastiqen me guralecë, G për Bloom, Y për fishekzjarrët dhe N për Flakën. Tërhiq Vepro për drejtimin. Me tastierë përdor Enter për veprimin, R për mbrojtje, Q për shmangie dhe T për ta hequr pajisjen.</p>
+    <p lang="sq">Prek «Pajisje» ose rrëshqit nga butoni dhe lësho mbi zgjedhjen tënde pa ndalur lojën. Z për prekje, X për gurin, C për llastiqen me guralecë, G për kanaçen e bojës, Y për fishekzjarrët dhe N për Flakën. Tërhiq Vepro për drejtimin. Me tastierë përdor Enter për veprimin, R për mbrojtje, Q për shmangie dhe T për ta hequr pajisjen.</p>
     <p lang="sq">Kur ke vend në inventar, afrohu te gurët ose shishet në rrugë për të marrë furnizime. Gjatë arrestimit prek ose mbaj Rezisto (H).</p>
   </div>;
   return <main className="rv" data-simple={simple} data-focus-play={focused} data-kit-active={kit} aria-label="Tirana 27 Revolucion">

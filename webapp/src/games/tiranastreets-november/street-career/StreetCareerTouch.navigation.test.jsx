@@ -269,7 +269,7 @@ it('joins and leaves on the street with the same camera, joystick, inventory and
   expect(byLabel('Stamina').value).toBe(32);
   expect(byLabel('Health').value).toBe(78);
   expect(byLabel('Rally progress').value).toBe(.45);
-  expect(host.querySelectorAll('[data-kit]')).toHaveLength(6);
+  expect(host.querySelectorAll('[data-kit]')).toHaveLength(8);
   button('Route to rally point');
   expect(game.setDestination).toHaveBeenCalledWith(march.target);
   button('Llastiqe · 16');
@@ -300,6 +300,60 @@ it('joins and leaves on the street with the same camera, joystick, inventory and
   expect(game).toBe(runtime);
   key('KeyT');
   expect(game.marchInput).toHaveBeenCalledTimes(6);
+}));
+
+
+it('switches both rails with a second thumb during pursuit and Shift+sprint',()=>cityHud(async(host,show,runtime)=>{
+  const touch=(selector,id,type='pointerdown',x=50)=>{
+    const el=host.querySelector(selector);
+    el.setPointerCapture??=vi.fn();
+    const event=new MouseEvent(type,{bubbles:true,cancelable:true,detail:1,clientX:x,clientY:10});
+    Object.defineProperties(event,{pointerId:{value:id},pointerType:{value:'touch'},isPrimary:{value:id===1}});
+    act(()=>el.dispatchEvent(event));
+  };
+  const sprintKey=(code,key)=>act(()=>window.dispatchEvent(new KeyboardEvent('keydown',{
+    code,key,bubbles:true,cancelable:true,shiftKey:true
+  })));
+  const player=runtime.state.players.local;
+  player.arrest={phase:'pursuit'};
+  player.inventory.ak47VolleyAttack={ammo:1,reserve:5};
+  player.carriedSlots=['ak47VolleyAttack',null,null];
+  runtime.carryWeapon=vi.fn(()=>true);
+  runtime.action=vi.fn(()=>true);
+  runtime.toggleStreetKit=vi.fn();
+  show();
+  host.querySelector('.tsc-stick').getBoundingClientRect=()=>({left:0,top:0,width:100,height:100});
+  touch('.tsc-stick',1);
+  touch('[aria-keyshortcuts="1"]',2);
+  touch('[aria-keyshortcuts="1"]',2,'click');
+  expect(runtime.action.mock.calls).toEqual([['equip:ak47VolleyAttack']]);
+  touch('[aria-keyshortcuts="2"]',3);
+  const item='[aria-label^="Assign "]';
+  touch(item,4);
+  touch(item,4,'pointerup',81);
+  expect(runtime.carryWeapon).not.toHaveBeenCalled();
+  touch(item,5);
+  touch(item,5,'pointerup');
+  expect(runtime.carryWeapon).toHaveBeenCalledWith(1,'ak47VolleyAttack');
+  sprintKey('Digit1','!');
+  expect(runtime.action).toHaveBeenCalledTimes(2);
+  touch('[aria-label="Use Revolucion gear"]',6);
+  expect(runtime.toggleStreetKit).toHaveBeenCalledOnce();
+  show({...march,joined:true,ammo:{...march.ammo,staff:0,bat:0}});
+  touch('[data-kit="ink"]',7);
+  touch('[data-kit="ink"]',7,'click');
+  touch('[aria-label="Bisht lopate · Merr"]',8);
+  touch('[aria-label="Shkop bejsbolli · Merr"]',9);
+  expect(input.touch.y).toBe(1);
+  show({...march,joined:true,ammo:{...march.ammo,staff:1,bat:1}});
+  expect(host.querySelector('[aria-label="Bisht lopate · ∞"]')).toBeTruthy();
+  touch('.tsc-stick',1,'pointerup');
+  sprintKey('ShiftLeft','Shift');
+  sprintKey('KeyW','W');
+  sprintKey('Digit7','&');
+  sprintKey('Digit8','*');
+  expect(runtime.selectMarchKit.mock.calls).toEqual([['ink'],['staff'],['bat'],['staff'],['bat']]);
+  expect(input.readStreet(0,0,false)).toMatchObject({y:1,fast:true});
 }));
 
 it('routes to the approaching end of a march and displays the same distance',()=>cityHud(async(host,show,runtime)=>{
@@ -460,7 +514,7 @@ it('swaps the free-roam bag and Revolucion rail without opening a mission, pausi
     expect(game.toggleStreetKit).toHaveBeenCalledTimes(1);
     show({kit:'chalk',ammo:{chalk:6,ink:5,flare:2,nova:3,bloom:1},busy:false});
     expect(host.querySelector('.tsc-stick')).toBe(stick);
-    expect(host.querySelectorAll('button[data-kit]')).toHaveLength(6);
+    expect(host.querySelectorAll('button[data-kit]')).toHaveLength(8);
     expect(host.querySelector('[data-action="march-fire"]')).toBeTruthy();
     expect(host.querySelector('[aria-label="Leave Revolucion"]')).toBeNull();
     act(()=>host.querySelector('[data-kit="nova"]').click());
@@ -482,7 +536,7 @@ it('swaps the free-roam bag and Revolucion rail without opening a mission, pausi
     act(()=>host.querySelector('[aria-label^="Assign Adaptive Combat Rifle"]').click());
     expect(game.carryWeapon).toHaveBeenCalledWith(1,'adaptiveCombatRifleAttack');
     show({kit:'ink',ammo:{chalk:6,ink:5,flare:2,nova:3,bloom:1},busy:false},chapter.id);
-    expect(host.querySelectorAll('button[data-kit]')).toHaveLength(6);
+    expect(host.querySelectorAll('button[data-kit]')).toHaveLength(8);
     expect(host.querySelector('[data-action="march-fire"]')).toBeTruthy();
     expect(game.paused).toBe(false);
   } finally {
@@ -499,5 +553,5 @@ it('hides item controls only for the duration of an escort without removing Leav
   expect(host.querySelector('[data-action="march-fire"],[data-kit]')).toBeNull();
   show({...march,joined:true,escorted:false,canJoin:false});
   expect(host.querySelector('[data-action="march-fire"]')).toBeTruthy();
-  expect(host.querySelectorAll('[data-kit]')).toHaveLength(6);
+  expect(host.querySelectorAll('[data-kit]')).toHaveLength(8);
 }));

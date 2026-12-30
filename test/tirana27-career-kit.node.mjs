@@ -103,10 +103,10 @@ test('one bag follows Turi through a march, pause, cancelled gestures and explic
   run(32,true);
   kit.fireEdge('cancel');
   run(30);
-  assert.equal(kit.ammo.ink,16);
+  assert.equal(kit.ammo.ink,32);
   run(1,true);
   run(42);
-  assert.equal(kit.ammo.ink,15);
+  assert.equal(kit.ammo.ink,31);
   m.join(m.target(),0,0);
   kit.join(m);
   assert.equal(kit.active,false);
@@ -118,7 +118,7 @@ test('one bag follows Turi through a march, pause, cancelled gestures and explic
   kit.leave(m);
   assert.equal(kit.kit,'flare');
   assert.equal(kit.active,false);
-  assert.equal(kit.ammo.ink,14);
+  assert.equal(kit.ammo.ink,30);
   kit.select('chalk');
   run(10,true);
   kit.pause();
@@ -199,5 +199,65 @@ test('Flaka stops civilian traffic including motorbikes, keeps a local burn and 
     assert.ok(!car.burning && car.charred && car.destroyed);
     assert.equal(state.effects.filter(e=>e.kind==='vehicle-disabled').length,1);
     assert.equal(state.effects.filter(e=>e.kind==='vehicle-explosion').length,0);
+  }
+});
+
+for (const kind of ['staff','bat']) test(kind+' pickup stays in the same bag, hits once inside reach and respects nearby cover',()=>{
+  for (const [z,cover,hit] of [[-1.18,false,true],[-2.2,false,false],[-1.18,true,false]]) {
+    const {kit,sim,state,run,provoked}=street();
+    const actor={id:'pedestrian',kind:'walker',x:0,y:5,z,health:100};
+    state.npcs.push(actor);
+    if (cover) sim.world=new StreetWorld([{id:'kiosk:cover',baseY:5,h:2.6,fixture:true,
+      p:[[-2,-.72],[2,-.72],[2,-.80],[-2,-.80]]}],false);
+    assert.deepEqual([kit.ammo.ink,kit.ammo.flare,kit.ammo[kind]],[32,12,0]);
+    assert.ok(kit.select(kind));
+    run(1,true);
+    run(10);
+    assert.equal(actor.health,100);
+    assert.equal(kit.hands().open,false);
+    assert.ok(kit.hands().left);
+    run(50);
+    assert.equal(kit.ammo[kind],1);
+    assert.equal(kit.duel.shots.length,0);
+    assert.equal(provoked.length,hit?1:0);
+    assert.equal(actor.health,hit?82:100);
+    assert.equal(state.effects.filter(e=>e.kind==='hit' && e.objectId==='kiosk:cover').length,cover?1:0);
+    const m=new CareerMarch(openCityEvents(0)[0],30);
+    m.join(m.target(),0,0);
+    kit.join(m);
+    assert.equal(m.kit,kind);
+    assert.equal(m.state.duel.player.ammo,kit.ammo);
+    m.leave();
+    kit.leave(m);
+    assert.equal(kit.ammo[kind],1);
+  }
+});
+
+test('the mapped shelter stops a hit on its glazing and keeps the entrance clear',()=>{
+  const panels=Array.from(careerFixtureSolids(WORLD)).filter(s=>s.id.startsWith('shelter:'));
+  assert.ok(panels.length>=4 && panels.length%4===0);
+  const world=new StreetWorld(panels.slice(0,4),false);
+  const back=panels[1], [a,b,c]=back.p;
+  const center={x:(a[0]+c[0])/2,z:(a[1]+c[1])/2,y:back.baseY+1};
+  const d=Math.hypot(b[0]-a[0],b[1]-a[1]);
+  const dir={x:(b[1]-a[1])/d,y:0,z:(a[0]-b[0])/d};
+  const from={x:center.x-1.4*dir.x,y:center.y,z:center.z-1.4*dir.z};
+  assert.equal(world.cast(from,dir,1).kind,'air');
+  const hit=world.cast(from,dir,2);
+  assert.equal(hit.objectId,back.id);
+  const {sim}=street();
+  sim.combat.streetImpact(hit,'flare',dir);
+  assert.ok(sim.combat.fixtureFires.has(back.id));
+});
+
+test('Career fireworks and flare give one civilian reaction per volley',()=>{
+  for (const kind of ['nova','flare']) {
+    const {kit,state,run,provoked}=street();
+    const npc={id:1,kind:'walker',x:0,y:5,z:-1.8,health:100};
+    state.npcs.push(npc);
+    kit.select(kind);
+    run(1,true);run(110);
+    assert.equal(provoked.length,1);
+    assert.equal(npc.health,kind==='nova'?91:86);
   }
 });

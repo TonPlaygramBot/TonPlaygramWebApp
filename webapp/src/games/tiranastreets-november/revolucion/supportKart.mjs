@@ -3,6 +3,7 @@ import { clearPath, sweep } from './arcadePhysics.mjs';
 import { toLocal, toWorld } from './cityWalk.mjs';
 import { eligible, noPatient, patient } from './fieldTeams.mjs';
 import { exposed, patrolAuthor, patrolImpact, pressBetween } from './patrolImpact.mjs';
+import { supportAdvancing, supportWithdrawing, witnessedAttack } from './supportResponse.mjs';
 import { toptaniIndex } from './toptani.mjs';
 import { capsuleRestY, launchKartMist, mistRadius, signalDuration } from './mistLight.mjs';
 
@@ -137,8 +138,7 @@ function drive(s,k,goal,dt) {
   k.distance+=step;
 }
 
-// A glance at a bystander, an equipped item or an ordinary call is never
-// enough. Only the visible part of a committed attack opens a warning.
+// An equipped item, wind-up or feint is not a committed attack.
 function attacking(s,id) {
   const action=(id===-1 ? s.duel.player : s.duel.actors[id].duel).action;
   if (id===-1 && s.session.pushTime>.25) return true;
@@ -170,25 +170,42 @@ function clearLanding(s,x,z) {
   return true;
 }
 
-function warn(s,k,other) {
+const pushing=a=>a.surge>0 || a.closing && a.challenge;
+
+function warn(s,k,other,advancing) {
   if (k.kind==='gas' && s.duel.light.phase!=='idle') return;
   let best=Infinity;
-  for (let i=-1;i<s.duel.actors.length;i++) {
-    if (i===other.targetId || !attacking(s,i)) continue;
+  function consider(i,cover=false) {
+    if (i===other.targetId) return;
     const a=exposed(s,i);
-    if (!a) continue;
+    if (!a) return;
     const distance=(a.x-k.x+rearShoulder.x)**2+(a.z-k.z+rearShoulder.z)**2;
-    if (distance>=best || !visible(s,k,i,a)) continue;
-    if (k.kind==='gas' && !clearLanding(s,a.x,a.z)) continue;
+    if (distance>=best || !visible(s,k,i,a)) return;
+    if (k.kind==='gas' && !clearLanding(s,a.x,a.z)) return;
     // When either passenger could respond, leave the right flank to
     // the closer kart. Never assign the same person to both at once.
-    if (k.kind==='gas' && !other.disabled && !other.cooldown && other.targetId===null &&
+    if (k.kind==='gas' && !other.disabled && !other.fire && !other.charred &&
+        !other.cooldown && other.targetId===null && (!cover || pushing(a)) &&
         (a.x-other.x+rearShoulder.x)**2+(a.z-other.z+rearShoulder.z)**2<distance &&
-        visible(s,other,i,a)) continue;
+        visible(s,other,i,a)) return;
     best=distance;
     k.targetId=i;
     k.targetX=a.x;
     k.targetZ=a.z;
+  }
+  // Resolve confirmed contacts first, even if a nearer throwing animation
+  // is still playing. Retain the old visibility and physical sweep tests.
+  if (s.session.config?.career) for (const e of s.duel.effects) {
+    if (witnessedAttack(s,e)) consider(e.author);
+  }
+  if (k.targetId===null) for (let i=-1;i<s.duel.actors.length;i++) {
+    if (attacking(s,i)) consider(i);
+  }
+  // A moving line can cover its front. Rubber rounds require an active
+  // challenge, and neither crew singles out a passive player.
+  if (advancing && k.targetId===null) for (const a of s.duel.actors) {
+    if (a.faction==='marcher' && !a.retreating && !a.pole && !a.aiding && !a.receiving &&
+        (pushing(a) || k.kind==='gas' && a.chanting)) consider(a.id,true);
   }
   if (k.targetId===null) return;
   k.phase='aim';
@@ -246,6 +263,14 @@ function launch(s,k) {
     from.focus=rubberFocus(s,from);
     k.cooldown=6;
   }
+  if (s.session.config?.career) {
+    // Only a launched shot sounds. Replace the generic capsule cue so
+    // gas and rubber each spend exactly one voice at the real muzzle.
+    const {sounds,light}=s.duel;
+    if (k.kind==='gas') light.chime=null;
+    if (sounds.length>=24) sounds.shift();
+    sounds.push({kind:'quadLaunch',result:'chime',material:'',x:from.x,z:from.z});
+  }
   k.age=0;
   k.phase='flight';
   k.recoil=1;
@@ -302,7 +327,8 @@ function patrol(s,dt) {
     for (const a of crowd.agents) if (a.mounted) pair[Math.floor(seat++/2)].riders.push(a.id);
   }
   const pair=field.supportKarts;
-  const hold=!Number.isFinite(rear) || crowd.line?.time>0 || s.contact.risk || s.contact.respite ||
+  const hold=!Number.isFinite(rear) || crowd.line?.time>0 || supportWithdrawing(s) ||
+    s.contact.risk || s.contact.respite ||
     director.event==='calm' || director.event==='disperse' ||
     camera.kind==='spectator' || camera.kind==='overview';
   for (const k of pair) {
@@ -321,7 +347,7 @@ function patrol(s,dt) {
     if (k.cooldown>0 || outOfLine) continue;
     if (k.phase!=='aim') {
       k.phase='idle';
-      warn(s,k,k===pair[0] ? pair[1] : pair[0]);
+      warn(s,k,k===pair[0] ? pair[1] : pair[0],supportAdvancing(s));
     }
     if (k.phase!=='aim') continue;
     // Aim only where the attack was witnessed. A sidestep can beat the

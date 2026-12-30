@@ -1,3 +1,4 @@
+import {unavailableOfficer} from './evacuation.mjs';
 import {mistRadius} from './mistLight.mjs';
 import {clearPath, sweep} from './arcadePhysics.mjs';
 
@@ -72,14 +73,20 @@ export function readLightCues(crowd, frame, nearby) {
   const s = frame.blockers;
   if (s?.session?.mode !== 'free' || !s.duel || s.tour?.walking || s.paused || s.outcome) return;
   const d = s.duel, now = frame.time;
-  const cloud = d.light?.phase==='cloud' && d.light.age<.65 && (d.light.age===0 || crowd.tick%6===0);
+  // A returned canister keeps its original expiry. Only the landing
+  // tick asks the active line to make room, including an older plume.
+  const returned=s.session.config?.career && d.light?.phase==='cloud' && d.light.reflected &&
+    d.light.age===d.light.cloudAge;
+  const cloud = returned || d.light?.phase==='cloud' && d.light.age<.65 && (d.light.age===0 || crowd.tick%6===0);
   if (!cloud && !d.zones.length && !d.effects.length && !d.shots.length) return;
-  function cue(source, radius, ring) {
+  function cue(source, radius, ring, officers=false) {
     // Effect IDs and actor IDs are different namespaces. In particular
     // the point supplied to the grid must have no observer ID.
     const point = {x:source.x, y:Math.max(.25,source.y), z:source.z};
     function watch(a) {
-      if (a.faction !== 'marcher' || occupied(a) ||
+      const responder=officers && a.unit==='fnsh' && !unavailableOfficer(a) && !a.extinguishing &&
+        !a.fallingBack && !a.responding && !a.rush && a.id!==s.contact?.ownerId;
+      if ((a.faction !== 'marcher' && !responder) || occupied(a) ||
           a.id === s.contact?.marcherId || a.duel?.action || a.duel?.reach || a.duel?.fall ||
           a.duel?.stun || a.state === 'stumble' || a.state === 'recover') return;
       const old = a.lightStep;
@@ -109,7 +116,7 @@ export function readLightCues(crowd, frame, nearby) {
   }
   // A soft gap opens around the glowing ring, then the original goals
   // resume. Reuse the same local grid, visibility and sidestep budget.
-  if (cloud) cue({x:d.light.x,y:.22,z:d.light.z},mistRadius+.65,true);
+  if (cloud) cue({x:d.light.x,y:.22,z:d.light.z},mistRadius+.65,true,returned);
   for (const z of d.zones) {
     if (z.kind === 'flare' && !z.cosmetic && z.age >= 0 && z.age < z.life && z.radius > 0 &&
         (!z.age || crowd.tick % 6 === 0)) cue(z,z.radius+.85,true);

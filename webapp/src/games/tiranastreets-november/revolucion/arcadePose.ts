@@ -6,7 +6,7 @@ import type { OfficerSpray } from './officerSpray';
 import { sprayTiming } from './sprayTiming.mjs';
 import { batonFrame } from './officerBaton.mjs';
 import { humanoidBones, solveHumanoidLimb } from '../street-career/humanoidRig.mjs';
-import { arcadeGrip, fallPose, inkGesture, novaFrame, posing } from './arcadeGrip.mjs';
+import { isClub, arcadeGrip, fallPose, inkGesture, novaFrame, posing, staffFrame } from './arcadeGrip.mjs';
 import { bodyFrame, expressionFrame } from './responseBeat.mjs';
 import { contestFrame, joinWeight, panelFrame, warningWeight, type streetPose } from './ensemblePose.mjs';
 import { respiteTime, type startContact } from './contact.mjs';
@@ -22,7 +22,7 @@ type Action = {
 };
 export type ArcadePose = {
   pitch?: number, panelHit?: number, novaBrace?: number, selected?: string | null, action?: Action | null, guard?: number, panelDown?: boolean, reach?: number,
-  contactSpan?: number, softContact?: boolean,
+  shieldLost?: boolean, shieldShock?: number, contactSpan?: number, contactSide?: number, contactZone?: string, softContact?: boolean,
   stun?: number, fall?: number, reaction?: number, dx?: number, dz?: number
 };
 type State = ArcadePose | undefined | null;
@@ -234,6 +234,7 @@ export function createArcadePose(
   function arcade(state: State, calm: boolean, contact?: OfficerContact, id = -1, street?: ReturnType<typeof streetPose>, mistRange=1.4) {
     restore();
     const dropped=!!street?.dropped;
+    if (shield && state?.shieldLost) shield.visible=false;
     if (dropped) {
       if (shield) shield.visible=false;
       if (holster) holster.visible=false;
@@ -276,7 +277,7 @@ export function createArcadePose(
     if (!state) return;
     const action = state.action ?? batonAction;
     const kind = action?.kind ?? state.selected;
-    const pad = kind === 'pad', ink = kind === 'ink';
+    const pad = kind === 'pad', ink = kind === 'ink', staff = isClub(kind);
     const nova = kind === 'nova', flare = kind === 'flare', toss = flare || kind === 'chalk';
     const glyph = ink ? inkGesture(state) : undefined;
     const stick = nova ? novaFrame(state,calm) : undefined;
@@ -332,6 +333,8 @@ export function createArcadePose(
       Math.max(Math.sin(Math.PI*smoothstep(state.reaction ?? 0,0,.4)),
         .48*Math.sin(Math.PI*smoothstep(state.stun ?? 0,0,.35)));
     const motion = calm ? 0 : 1;
+    const sideHit=officer && state.contactSpan ? motion*react*(state.contactSide ?? 0) : 0;
+    const roll=state.contactZone==='arm' ? .17*sideHit:state.contactZone==='leg'?-.105*sideHit:0;
     const yaw = group.rotation.y;
     const x = (state.dx ?? 0)*Math.cos(yaw) - (state.dz ?? 0)*Math.sin(yaw);
     const z = (state.dz ?? 0)*Math.cos(yaw) + (state.dx ?? 0)*Math.sin(yaw);
@@ -341,7 +344,7 @@ export function createArcadePose(
     // NPCs enter directly from their walk cycle. Ease their hands in as
     // the windup starts; an equipped player already holds the prop.
     const carry = action && !state.selected ? joinWeight(action) : kind ? 1 : 0;
-    const panelActive = shield && !dropped && (sling || guard || state.panelDown || state.panelHit || signal || carry);
+    const panelActive = shield && !state.shieldLost && !dropped && (sling || guard || state.panelDown || state.panelHit || signal || carry);
     const seat = panelActive ? panelFrame(panelPose,state,calm,x,signal,carry).seat : 0;
     // Ease each participant's weight over the feet. A flash can pulse
     // several times without restarting the long transition into the action.
@@ -453,10 +456,10 @@ export function createArcadePose(
     // The two torsos counter-rotate on the shared resistance beat. The
     // hand targets below move together even as the shoulders turn away.
     tilt(chest,.025*guard+.042*seat-.035*breath-.058*body.catch,
-      motion*(swing*.14+.08*reach+.126*warning-.15*retreat+(paired ? -.22 : .13)*effort+.151*x*(body.catch-body.settle))+.074*x*seat,
-      (-.055*wind*(1-release)+.074*cover-.056*retreat)*motion-.046*transfer);
+      motion*(swing*.14+.08*reach+.126*warning-.15*retreat+(paired ? -.22 : .13)*effort+.151*x*(body.catch-body.settle))+.074*x*seat-.72*roll,
+      (-.055*wind*(1-release)+.074*cover-.056*retreat)*motion-.046*transfer+roll);
     tilt(head,lean*.4-z*recoil*.35-.067*seat-motion*(.12*held+.095*fatigue+.15*finish),
-      (-.11*swing-.081*warning+.14*retreat+.095*paired)*motion, .15*x*recoil-.8*balance);
+      (-.11*swing-.081*warning+.14*retreat+.095*paired)*motion, .15*x*recoil-.8*balance-.42*roll);
     // The chest follows the impact after the first head turn. Move the
     // shoulders before solving the wrists, keeping the panel hand attached.
     if (gait || run || steady || settle || unwind) {
@@ -540,9 +543,11 @@ export function createArcadePose(
     if (shield && panelActive) {
       // Set an absolute centre instead of adding another lift to the base
       // animation. Both wrists solve against this same transformed panel.
-      shield.position.set(panelPose.x, panelPose.y-.22*fall*motion-.055*tug,
+      const shock=state.shieldShock ?? 0;
+      const kick=shock>0 ? motion*Math.sin((.22-shock)*61)*shock/.22 : 0;
+      shield.position.set(panelPose.x+.033*kick, panelPose.y-.22*fall*motion-.055*tug,
         panelPose.z+motion*(-.055*press+.044*released*separate));
-      shield.rotation.set(panelPose.pitch-.32*fall*motion,panelPose.yaw,panelPose.roll,'YXZ');
+      shield.rotation.set(panelPose.pitch-.32*fall*motion,panelPose.yaw+.14*kick,panelPose.roll-.09*kick,'YXZ');
       if (sling) {
         // Sling the shield behind the torso to free either inside arm.
         shield.position.lerp(aim.set(-.045*inward*walking,.91-.035*crouch-hobble,.34),sling);
@@ -564,7 +569,7 @@ export function createArcadePose(
       const support = sign < 0;
       const lift = smoothstep(crown,support ? .23 : .065,1);
       const catching = support ? 0 : palm;
-      const hold = support && !(ink || nova) ? 0 : carry;
+      const hold = support && !(ink || nova || staff) ? 0 : carry;
       const lit = rig === 'turi' && stick && hold && !guard && !signal && !fall;
       // A lowered panel stays on the support arm. The other arm rejoins
       // the second handle smoothly as the panel rises.
@@ -574,7 +579,7 @@ export function createArcadePose(
       const batonHand=!support && (ready || holster && strike);
       const linked=walking && sign===inward;
       const sprayHand=!support && draw && emitter;
-      const freeArm=sling || dropped || batonHand || sprayHand;
+      const freeArm=sling || dropped || state.shieldLost || batonHand || sprayHand;
       const seated = shield && !freeArm && !hold && !signal && !guard && !support && stance < .01;
       const panelHand = shield && !freeArm && !hold && (support || !signal && !protect && (guard || stance < .01));
       const second = panelActive && !support ? smoothstep(guard,0,.20) : 1;
@@ -595,6 +600,10 @@ export function createArcadePose(
           } else {
             point.set(grip.right+.098,grip.height-.036,-grip.forward+.048+.026*glyph.charge);
           }
+        } else if (hold && grip && staff) {
+          const shaft=staffFrame(state),band=support ? .18 : 0;
+          point.set(grip.right+shaft.right*band+sign*.041,
+            grip.height+shaft.height*band-.046,-grip.forward-shaft.forward*band+.042);
         } else if (hold && grip && stick) {
           // The original festival pose separates the hands along the stick.
           // Follow the same light band through pitch, lift and each beat.
@@ -788,7 +797,7 @@ export function createArcadePose(
         continue;
       }
       const open = 1-.86*active*(1-release);
-      const gripCurl = pad ? .26 : glyph ? support ? .8 : .6-.53*glyph.open :
+      const gripCurl = staff ? .87 : pad ? .26 : glyph ? support ? .8 : .6-.53*glyph.open :
         nova ? (support ? .83 : .88)-.029*light : toss ? (flare ? .75 : .54)*open : .54;
       const curl = sprayHand ? .78*smoothstep(draw,0,.07) : extinguisher ? .79 : batonHand ? .92 : linked || crouch ? .36 : variant ? variant === 'jab' ? .89 : support ? .32 : .04 :
         hold && !signal && !guard ? gripCurl : held ? .42 : paired ? .33*effort :

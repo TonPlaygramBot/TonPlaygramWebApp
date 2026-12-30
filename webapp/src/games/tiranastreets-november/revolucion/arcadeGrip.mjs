@@ -10,6 +10,8 @@ const smooth = value => {
 const mix = (a,b,t) => a + (b-a) * t;
 const carry = {
   pad: [.35, 1.15, .30],
+  staff: [.225, 1.18, .40],
+  bat: [.225, 1.18, .40],
   chalk: [.145, 1.244, .47],
   flare: [.144, 1.278, .477],
   nova: [.131, 1.235, .325],
@@ -62,6 +64,32 @@ export function novaFrame(state, calm = false) {
     height:Math.sin(pitch), forward:Math.cos(yaw)*Math.cos(pitch)};
 }
 
+// Both hands, the visible wood and the swept segment share the same frame.
+// The pivot lies .13 m above the bottom end of the 1.16 m handle.
+/** @returns {kind is 'staff'|'bat'} */
+export function isClub(kind) { return kind==='staff' || kind==='bat'; }
+export const staffReach=1.03;
+export const batReach=.82;
+export function staffFrame(pose) {
+  const a=pose.action;
+  const wind=a ? smooth(a.age/a.wind) : 0;
+  const across=a ? smooth((a.age-a.wind)/a.active) : 0;
+  const settle=a ? smooth((a.age-a.wind-a.active)/(a.follow+a.recovery)) : 0;
+  const swing=(wind-2*across)*(1-settle);
+  const drive=wind*(1-settle);
+  const tilt=mix(.79,Math.max(-.87,Math.min(.64,pose.pitch??0))+.12*swing,drive);
+  const yaw=.86*swing-.18*(1-drive);
+  return {right:Math.sin(yaw)*Math.cos(tilt),height:Math.sin(tilt),forward:Math.cos(yaw)*Math.cos(tilt),
+    swing,drive};
+}
+
+export function staffTip(hand,pose) {
+  const length=(pose.action?.kind ?? pose.selected)==='bat' ? batReach : staffReach;
+  const v=staffFrame(pose),c=Math.cos(pose.facing),s=Math.sin(pose.facing);
+  return {x:hand.x+length*(s*v.forward+c*v.right),y:hand.y+length*v.height,
+    z:hand.z+length*(s*v.right-c*v.forward)};
+}
+
 export function arcadeGrip(pose, calm = false) {
   const action = pose?.action;
   const kind = action?.kind ?? pose?.selected;
@@ -75,6 +103,11 @@ export function arcadeGrip(pose, calm = false) {
     return { right:x + .017*hold,
       height:y + .31*angle + (angle < 0 ? .093*tuck : 0) + .059*hold + .043*pulse,
       forward:z + .108*angle - tuck*(angle < 0 ? .039 : .145) + .036*hold + .009*pulse };
+  }
+  if (isClub(kind)) {
+    const {swing,drive}=staffFrame(pose);
+    return {right:x+.133*swing-.20*drive, height:y+.12*swing+(.08+.23*Math.max(-.87,Math.min(.64,pose.pitch??0)))*drive,
+      forward:z+.154*drive-.17*Math.abs(swing)};
   }
   if (!action) return {right:x, height:y, forward:z};
   const {age, wind, active, follow, recovery} = action;

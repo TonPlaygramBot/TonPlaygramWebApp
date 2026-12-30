@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {begin} from '../webapp/src/games/tiranastreets-november/revolucion/campaign.mjs';
 import {preset} from '../webapp/src/games/tiranastreets-november/revolucion/session.mjs';
-import {finishArcade} from '../webapp/src/games/tiranastreets-november/revolucion/arcade.mjs';
+import {careerKits,finishArcade} from '../webapp/src/games/tiranastreets-november/revolucion/arcade.mjs';
 import {fixedClock,tick} from '../webapp/src/games/tiranastreets-november/revolucion/fixedClock.mjs';
 import {pressureOfficer,recoverOfficer} from '../webapp/src/games/tiranastreets-november/revolucion/officerCondition.mjs';
 import {stepOfficerFire} from '../webapp/src/games/tiranastreets-november/revolucion/officerFire.mjs';
@@ -107,3 +107,67 @@ test('shield and treatment immunity prevent the delayed debit, and low health st
   recoverOfficer(weak.a,3);
   assert.equal(weak.v.health,1);
 });
+
+test('Career distinguishes a covered torso from a side hit relative to the officer facing the player',()=>{
+  const {s,v,a}=scene(),d=s.duel;
+  const action={id:++d.serial,kind:'chalk',author:-1,targets:[]};
+  a.yaw=Math.PI;
+  d.shots.push({kind:'chalk',x:a.x+.29,y:1.22,z:a.z+.9,vx:0,vy:0,vz:-66,gravity:0,age:0,life:1,action});
+  const armor=v.armor;
+  finishArcade(s,tick);
+  assert.equal(d.last.material,'body');
+  assert.equal(v.contactZone,'arm');
+  assert.equal(v.contactSide,-1);
+  assert.equal(v.health,88);
+  assert.equal(v.armor,armor);
+  assert.ok(v.contactSpan>0);
+  const base=scene();
+  base.shot('chalk',1.2);
+  assert.equal(base.v.contactZone,'vest');
+  assert.equal(base.v.health,100);
+});
+
+function swing(kind,pitch,guard) {
+  const match=scene(),{s,v,a}=match,d=s.duel,p=d.player;
+  Object.assign(s.player,{x:0,z:-8.85});
+  Object.assign(s.session.camera,{yaw:0,pitch});
+  finishArcade(s,tick);
+  if (guard) Object.assign(v.brain.ward,{active:true,age:.25,hold:.45});
+  else v.panelRest=1;
+  v.guard=a.shield=guard?1:0;
+  p.selected=kind;
+  p.ammo[kind]=1;
+  p.action={...careerKits[kind],kind,id:++d.serial,author:-1,targets:[],age:.25,
+    phase:'wind',spent:false,resolved:false,charge:0,hand:null};
+  for (let i=0;i<15 && !d.last;i++) finishArcade(s,tick);
+  return match;
+}
+
+for (const kind of ['staff','bat']) {
+  test(kind+' · the struck surface decides between visor fracture and an ordinary arm reaction',()=>{
+    const {s,a,v}=swing(kind,.57,false);
+    assert.equal(s.duel.last.head,true);
+    assert.equal(a.helmetBroken,true);
+    assert.equal(v.contactZone,'helmet');
+    assert.equal(v.armor,2);
+    assert.equal(s.session.crowd.kit.drops.length,0);
+    const arm=swing(kind,0,false);
+    assert.equal(arm.v.contactZone,'arm');
+    assert.equal(arm.v.health,82);
+    assert.ok(!arm.a.helmetBroken && !arm.a.shieldLost);
+  });
+  test(kind+' · the wrists recoil before one shield drops and the same officer runs to his van',()=>{
+    const {s,a,v}=swing(kind,.57,true);
+    assert.equal(s.duel.last.result,'blocked');
+    assert.ok(v.shieldShock>0 && !a.shieldLost && !a.retiring && !a.helmetBroken);
+    const drops=s.session.crowd.kit.drops;
+    assert.equal(drops.length,0);
+    for (let i=0;i<65;i++) finishArcade(s,tick);
+    assert.equal(drops.length,1);
+    assert.equal(drops[0].shieldOnly,true);
+    assert.ok(a.retiring && a.shieldLost && !a.knockedOut && !a.equipmentDropped);
+    assert.deepEqual([a.shield,v.guard,v.shieldShock,v.health,v.armor],[0,0,0,100,20]);
+    assert.equal(s.duel.player.ammo[kind],1);
+    assert.equal(s.session.crowd.line.retirements.filter(b=>b.id===a.id).length,1);
+  });
+}

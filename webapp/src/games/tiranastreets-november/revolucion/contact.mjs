@@ -8,7 +8,7 @@ import { waterContact } from './waterCycle.mjs';
 import { clearPath } from './arcadePhysics.mjs';
 import { facesContact, nearbyActors, openContact } from './crowdSim.mjs';
 import { recognized } from './marchIdentity.mjs';
-import { observeContact, responseRange, stepResponse } from './officerResponse.mjs';
+import { cordonRange, observeContact, responseRange, stepResponse } from './officerResponse.mjs';
 import { batonLimit, startBaton, stepBaton } from './batonSequence.mjs';
 import { unavailableOfficer } from './evacuation.mjs';
 import { breakFree, releasePlayer, respiteTime, stopSpray } from './contactRelease.mjs';
@@ -59,9 +59,10 @@ export function startContact(stage, firstStop) {
     baton: startBaton(), pepper: { ownerId:-1, age:0, range:0 },
     respite: 0, releasedId: -1, alert: false, pressedIn: false, alertRest: 0, approachId: -1, approachTime: 0,
     identifiedUntil:0, incidentAt: -10, observedAt: -10, observedSerial: -1, observedBy: -1,
-    responders: /** @type {{id:number,lead:boolean,x:number,z:number,speed:number,delay:number}[]} */ ([]),
+    responders: /** @type {{id:number,lead:boolean,x:number,z:number,dx:number,dz:number,speed:number,delay:number}[]} */ ([]),
     marcherIndex: -1, marcherRisk: 0, marcherTug: 0, marcherEffort: 0,
     attending: -1, detained: 0, recovery: 0,
+    intercept: /** @type {{id:number,target:number,x:number,z:number,speed:number}|null} */ (null),
     phase: 'idle', marcherPhase: 'idle', stepX:0, stepZ:0, ownerId: -1, attendingId: -1, marcherId: -1,
     cohesion: 0, tension: 0,
     followers: Array.from({ length: crowdSize }, (_, i) => ({
@@ -402,6 +403,7 @@ export function resetLiveContact(s) {
   c.incidentAt = c.observedAt = -10;
   c.observedSerial = c.observedBy = -1;
   c.responders.length = 0;
+  c.intercept=null;
 }
 
 // The crowd owns the 0–100 stamina values until finishArcade copies them
@@ -457,6 +459,31 @@ function tenseScene(u) {
     u.director.event !== 'calm' && u.director.event !== 'disperse';
 }
 
+// Reserve at most one officer for a marcher in the two-metre proximity
+// cell. A player encounter takes priority. This only moves the responder;
+// the existing continuous-contact test still owns the capture timer.
+function approachMarcher(s,available) {
+  const u=s.session,c=s.contact,agents=u.crowd.agents;
+  if (c.ownerId>=0 || c.approachId>=0 || c.responders.length || u.crowd.line?.recallPatrols) return;
+  let best=4,chosen,person;
+  for (const a of agents) {
+    if (a.unit!=='fnsh' || !(a.nearMarcher>=0) || a.inTransit || a.rush || a.stamina<22 ||
+        a.duel.brain?.ward?.active || a.duel.brain?.target===-1 || !available(a)) continue;
+    if ((a.x-s.player.x)**2+(a.z-s.player.z)**2<=cordonRange**2) continue;
+    const p=agents[a.nearMarcher];
+    if (p?.faction!=='marcher' || !available(p) || p.aiding || p.receiving || p.relocating) continue;
+    const d=(p.x-a.x)**2+(p.z-a.z)**2;
+    if (d>=best || !validPair(s,a,p,2)) continue;
+    best=d;
+    chosen=a;
+    person=p;
+  }
+  if (!chosen) return;
+  const gap=Math.max(.78,Math.sqrt(best)),t=.78/gap;
+  c.intercept={id:chosen.id,target:person.id,speed:4.8,
+    x:person.x+t*(chosen.x-person.x),z:person.z+t*(chosen.z-person.z)};
+}
+
 // One nearby pair can enter a separate encounter on the same clock as
 // Turi. Bind both IDs and validate the contact again after every move.
 // The break and relief periods keep a crowded scene from locking
@@ -467,7 +494,9 @@ function crowdAttempt(s, dt) {
   const tense = tenseScene(u);
   const free = u.mode === 'free';
   const active = free || (s.duel.engaged && tense);
-  if (c.recovery || !active || u.director.event === 'calm' ||
+  const career=free && u.config?.career;
+  c.intercept=null;
+  if (c.recovery || !active || career && u.crowd.line?.recallPatrols || !career && u.director.event === 'calm' ||
       u.director.event === 'disperse' || u.camera.kind === 'spectator') {
     if (c.attendingId >= 0) clearPair(s);
     return;
@@ -476,6 +505,7 @@ function crowdAttempt(s, dt) {
     a.state !== 'stumble' && a.state !== 'recover' && !unavailable(a.duel) && !a.duel.action;
   let a = agents[c.attendingId], p = agents[c.marcherId];
   if (c.attendingId < 0) {
+    if (career) approachMarcher(s,available);
     // A sustained contact can cross its threshold and part again between
     // two AI updates. Sample the live contact on the same simulation tick.
     if (!u.crowd.metrics.contacts || (!free && u.crowd.tick % 6)) return;
@@ -495,7 +525,8 @@ function crowdAttempt(s, dt) {
           officer.duel.brain?.target === -1 || c.responders.some(r=>r.id===officer.id) || !available(officer)) continue;
       // Continuous contact is measured for one pair. Passing a neighbour
       // cannot contribute time to somebody else's warning.
-      const sustained = free && officer.contactTime >= .36;
+      const intercept=c.intercept?.id===officer.id && c.intercept.target===officer.nearMarcher;
+      const sustained = free && (officer.contactTime >= .36 || intercept);
       const local = s.duel.engaged && (officer.duel.brain?.pressure || u.tension >= 48 && officer.tension >= 55);
       if (!tense && !local && !sustained) continue;
       if (!s.duel.engaged && !sustained && officer.unit !== 'fnsh') continue;
@@ -503,11 +534,13 @@ function crowdAttempt(s, dt) {
         if (officer.playerPress || officer.stamina < 22 || officer.duel.brain?.ward?.active || officer.duel.rejoin > 0) continue;
         // Two neighbours can both be touching different people. Only the
         // actual partner recorded by crowd movement owns this contact.
-        const other = agents[officer.contactId];
-        if (other?.id === officer.contactId) consider(officer,other);
+        const partner=intercept ? officer.nearId : officer.contactId;
+        const other = agents[partner];
+        if (other?.id === partner) consider(officer,other);
       } else nearbyActors(u.crowd,officer,1.15, other => consider(officer,other));
     }
     if (!p) return;
+    c.intercept=null;
     c.attending = c.attendingId = a.id;
     c.marcherIndex = c.marcherId = p.id;
     a.paired = p.paired = true;
@@ -557,18 +590,20 @@ function alertOwner(s,dt,previous) {
       !career && (u.director.event === 'calm' || u.director.event === 'disperse') ||
       u.camera.kind === 'spectator' || u.camera.kind === 'overview' || u.dash ||
       unavailable(s.duel.player) || s.slip.age >= 0 && s.slip.age < 1.1) return -1;
-  if (s.duel.engaged && u.crowd.agents.some(a => a.duel.brain?.playerRest > 0)) return -1;
+  if (!career && s.duel.engaged && u.crowd.agents.some(a => a.duel.brain?.playerRest > 0)) return -1;
   // A visible approach is separate from contact. No reach, progress or
   // distress until the original close-range test passes on a later tick.
-  const approachRange = c.observedBy>=0 ? responseRange : 3, warningRange = 1.45;
+  const following = career && u.crowd.agents[previous]?.unit==='fnsh';
+  const approachRange = c.observedBy>=0 || following ? responseRange : career ? cordonRange : 3;
+  const warningRange = 1.45;
   let best = warningRange ** 2, id = -1, candidate = -1, nearest = approachRange ** 2;
   nearbyActors(u.crowd,p,career || tense || c.observedBy>=0 ? approachRange : warningRange,a => {
-    if (a.faction !== 'police' || a.id===c.attendingId || a.fallingBack || a.extinguishing || unavailableOfficer(a) ||
-        c.responders.some(r=>!r.lead && r.id===a.id)) return;
+    if (a.faction !== 'police' || a.id===c.attendingId || career && a.inTransit || a.fallingBack || a.extinguishing || unavailableOfficer(a) ||
+        !(career && a.unit==='fnsh') && c.responders.some(r=>!r.lead && r.id===a.id)) return;
     const v = a.duel, b = v.brain;
     const witnessed = c.observedBy===a.id;
     const d = (p.x-a.x)**2 + (p.z-a.z)**2;
-    const close = career && a.unit==='fnsh' && d<=2.55**2 && !a.slipping && !a.distress;
+    const close = career && a.unit==='fnsh' && d<=(a.id===previous ? responseRange : cordonRange)**2 && !a.slipping && !a.distress;
     const pressedIn = close || a.playerPress >= (u.tension >= 60 && a.tension >= 60 ? .28 : .42);
     if ((!close && !tense && !witnessed && a.playerPress<.14) || a.paired || a.stamina < 22 || v.rejoin > 0 ||
         v.action || v.reach || b?.rest || !close && !witnessed && b?.challenge || b?.ward?.active ||
@@ -576,7 +611,7 @@ function alertOwner(s,dt,previous) {
     // Reserve the original walker if still eligible. A closer neighbour
     // entering actual warning range has priority over a distant approach.
     const priority = a.id === previous ? -1 : d;
-    if (d >= warningRange ** 2 || !pressedIn && !tense && !witnessed) {
+    if (d >= (close ? 1.24 : warningRange) ** 2 || !pressedIn && !tense && !witnessed) {
       if (id >= 0 || priority > nearest ||
           !close && !facesContact(-a.yaw,a,p) || !validPair(s,a,p,approachRange)) return;
       candidate = a.id;
@@ -615,6 +650,10 @@ function attempt(s,dt) {
   if (recovering(s, dt)) {
     c.approachTime = 0;
     return;
+  }
+  if (u.config.career && u.crowd.line?.recallPatrols) {
+    c.approachTime=0;
+    return releasePlayer(c);
   }
   const pushed = u.crowd.metrics.pushedId;
   const reply = c.ownerId < 0 && pushed < 0 ? replyOwner(s,dt) : -1;

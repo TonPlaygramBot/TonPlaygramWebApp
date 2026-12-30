@@ -2,10 +2,10 @@ import { useEffect, useId, useRef, useState, type ReactNode, type PointerEvent }
 import { ArrowLeftRight, Backpack, Footprints, Heart, Shield, Trophy, X } from 'lucide-react';
 import { touchAction } from '../touchActions';
 import { captureCityPointer } from '../captureCityPointer';
-import { arcadeCamera, chainWindow, kits, novaPulses, type Kit, type startArcade } from './arcade.mjs';
+import { arcadeCamera, chainWindow, careerKits as kits, novaPulses, type Kit, type startArcade } from './arcade.mjs';
 import { dragScale } from './SessionLook';
 import { statusLabel } from './streetStatus.mjs';
-import { items, swapOrder } from './arcadeItems';
+import { careerItems as items, items as legacyItems, swapOrder } from './arcadeItems';
 import './arcadeBar.css';
 
 export {items} from './arcadeItems';
@@ -305,7 +305,7 @@ export function ArcadeBar({ view, story, send, children, camera, browsing, inter
         <button type="button" aria-label="Close kit" onClick={() => setOpen(false)}><X size={18} /></button>
       </header>
       <div>
-        {(Object.keys(items) as Kit[]).map(kind => {
+        {(Object.keys(legacyItems) as Kit[]).map(kind => {
           const item = items[kind];
           const n = count(view, kind);
           return <button key={kind} type="button" data-kit={kind} disabled={busy || !n} aria-keyshortcuts={item.key}

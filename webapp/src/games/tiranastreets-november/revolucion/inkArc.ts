@@ -72,7 +72,7 @@ export function createInkArc() {
   function update(s:March, calm:boolean, offset?: THREE.Vector3) {
     const p = s.duel?.player;
     const a = p?.action;
-    group.visible = !!p && (a?.kind ?? p.selected)==='ink' && !p.fall && !p.reach &&
+    group.visible = !!p && !p.gloveBusy && (a?.kind ?? p.selected)==='ink' && !p.fall && !p.reach &&
       !(p.guard>.2) && !!(a || p.ammo.ink);
     if (!group.visible) return;
     vertices = indices = 0;

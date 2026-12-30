@@ -7,7 +7,9 @@ import { debit } from './impactCost.mjs';
 import { ignition } from './vehicleFire.mjs';
 import { seats, quadCentre } from './quadSeats.mjs';
 import { careerKneeHit, knockDown, legInjury, unavailableOfficer } from './evacuation.mjs';
-import { arcadeGrip } from './arcadeGrip.mjs';
+import { isClub, arcadeGrip,staffTip } from './arcadeGrip.mjs';
+import { loseShield } from './equipmentDrops.mjs';
+import { withdrawToVan } from './vanWithdrawal.mjs';
 import { createVan } from './parkedVan.mjs';
 import { sweep, clearPath, exposedHelper } from './arcadePhysics.mjs';
 import { answer, cancelNovaReply, giveColours, groupContact, invite, newChorus, reprise } from './crowdChorus.mjs';
@@ -32,12 +34,16 @@ export const kits = {
   flare: { wind: .41, active: .17, follow: .29, recovery: .49, cost: 12, points: 0, balance: 0, radius: .11 },
   nova:  { wind: .23, active: novaPulses*pulseInterval, follow: .18, recovery: .46, cost: 16, points: 0, balance: 23, radius: .075 }
 };
-/** @typedef {keyof typeof kits} Kit */
+// Both melee items belong to Career only. Keep the original six
+// entries for legacy games, NPC loadouts and the challenge generator.
+const club={wind:.26,active:.21,follow:.2,recovery:.3,cost:14,points:18,balance:32,radius:.055};
+export const careerKits = {...kits,staff:club,bat:club};
+/** @typedef {keyof typeof careerKits} Kit */
 /** @typedef {{x:number,y:number,z:number}} Spot */
-/** @typedef {{id:number,author:number,kind:Kit,age:number,ignition?:number,skin?:number,releasing?:boolean,phase:'wind'|'active'|'follow'|'recover',charge:number,wind:number,active:number,follow:number,recovery:number,spent:boolean,resolved:boolean,targets:number[],time:number,hand:Spot|null,group?:boolean,round?:number,lead?:boolean,point?:Spot,combo?:number,pulses?:number,novaBeat?:number,volley?:{id:number,scored:boolean},variant?:'press'|'jab'|'feint'|'mist'}} Action */
+/** @typedef {{id:number,author:number,kind:Kit,age:number,attackOrigin?:{x:number,z:number},ignition?:number,skin?:number,releasing?:boolean,phase:'wind'|'active'|'follow'|'recover',charge:number,wind:number,active:number,follow:number,recovery:number,spent:boolean,resolved:boolean,targets:(number|string)[],time:number,hand:Spot|null,group?:boolean,round?:number,lead?:boolean,point?:Spot,combo?:number,pulses?:number,novaBeat?:number,volley?:{id:number,scored:boolean},variant?:'press'|'jab'|'feint'|'mist'}} Action */
 /** @typedef {ReturnType<typeof pose>} ArcadePose */
 /** @typedef {{x:number,z:number,facing:number,life:number,panelZ?:number}} PaintMark */
-/** @typedef {{id:number,author:number,age:number,kind:Kit,material:string,result:string,dx:number,dz:number,target:number|null,time:number,points:number,novaBeat?:number,airburst?:boolean,head?:boolean,leg?:boolean,group?:boolean,pebble?:boolean,paint?:PaintMark,variant?:'press'|'jab'|'feint'|'mist',vehicle?:number,van?:boolean,drone?:boolean,obstacle?:number,panelReset?:boolean} & Spot} Effect */
+/** @typedef {{id:number,author:number,age:number,kind:Kit,attackOrigin?:{x:number,z:number},material:string,result:string,dx:number,dz:number,nx?:number,nz?:number,target:number|null,time:number,points:number,novaBeat?:number,airburst?:boolean,head?:boolean,leg?:boolean,group?:boolean,pebble?:boolean,paint?:PaintMark,variant?:'press'|'jab'|'feint'|'mist',vehicle?:number,van?:boolean,drone?:boolean,obstacle?:number,panelReset?:boolean} & Spot} Effect */
 /** @typedef {{age:number,kind:Kit,vx:number,vy:number,vz:number,gravity:number,life:number,action:Action,resting:boolean} & Spot} Shot */
 /** @typedef {{type:string,kind?:Kit|null,x?:number,y?:number}} Command */
 const clamp = n => Math.max(0, Math.min(100, n));
@@ -46,16 +52,16 @@ const isFirst = s => s.session ? s.session.camera.kind === 'first' : s.view.enab
 
 export function pose(facing) {
   return {
-    careerLighter:false, selected: /** @type {Kit|null} */ (null), action: /** @type {Action|null} */ (null),
+    careerLighter:false, gloveBusy:false, selected: /** @type {Kit|null} */ (null), action: /** @type {Action|null} */ (null),
     brain: /** @type {import('./arcadeMind.mjs').ArcadeBrain|undefined} */ (undefined),
     surge: /** @type {import('./surgeZone.mjs').Surge | undefined} */ (undefined),
     gripHit: /** @type {{head:boolean, legHit:import('./arcadePhysics.mjs').LegHit|null}|null} */ (null),
     withdraw:0, flareCue:0, flareAge:0, flareSources:/** @type {number[]} */ ([]), rejoin:0, groupLoad:0, volleyLoad:0,
-    contactSpan:0, softContact:false, panelHit:0, novaBrace:0, lastRound:0, yieldTime:0, yieldX:0, yieldZ:0,
-    painted: false, turn: 0, panelTags: 0, panelRest: 0, guard: 0, panelDown: false, reach: 0, reaction: 0, dx: 0, dz: 0, stun: 0, fall: 0, immunity: 0,
+    contactSpan:0, contactSide:0, contactZone:'', softContact:false, panelHit:0, novaBrace:0, lastRound:0, yieldTime:0, yieldX:0, yieldZ:0,
+    shieldShock:0, shieldLost:false, painted: false, turn: 0, panelTags: 0, panelRest: 0, guard: 0, panelDown: false, reach: 0, reaction: 0, dx: 0, dz: 0, stun: 0, fall: 0, immunity: 0,
     dash: 0, cooldown: 0, slow: 0, rest: 0, facing, pitch: 0, health: 100, armor: 0, stamina: 100, balance: 100, morale: 80,
     prevX: /** @type {number|undefined} */ (undefined), prevZ: /** @type {number|undefined} */ (undefined),
-    ammo: { chalk: 12, ink: 16, bloom: 5, flare: 6, nova: novaStock }
+    ammo: /** @type {{chalk:number,ink:number,bloom:number,flare:number,nova:number,staff?:number,bat?:number}} */ ({ chalk: 12, ink: 16, bloom: 5, flare: 6, nova: novaStock })
   };
 }
 
@@ -91,7 +97,7 @@ export function startArcade(session, contact) {
     obstacleClock: 0, obstacleWave: 0,
     yaw: 0, pitch: -.045, commands: /** @type {Command[]} */ ([]),
     shots: /** @type {Shot[]} */ ([]), effects: /** @type {Effect[]} */ ([]),
-    sounds: /** @type {Effect[]} */ ([]), last: /** @type {Effect|null} */ (null),
+    sounds: /** @type {(Effect|{kind:'quadLaunch',result:'chime',material:'',x:number,z:number})[]} */ ([]), last: /** @type {Effect|null} */ (null),
     zones: /** @type {Array<Spot & {author:number,id:number,age:number,life:number,radius:number,cosmetic?:boolean,kind?:'flare',attached?:'vehicle'|'bin',owner?:string,yaw?:number}>} */ ([]),
     bob:false, shake:false
   };
@@ -128,6 +134,11 @@ function report(s, a, result, contact, points = 0, canAffect = true) {
     }
   }
   const e = { id:a.id, kind:a.kind, author:a.author, variant:a.variant, age:0, time:s.elapsed, points, ...(a.group ? {group:true} : {}), ...contact, result };
+  if (s.session?.config?.career && (result==='hit' || result==='blocked')) {
+    // Melee actions (including the staff) resolve without a release.
+    const actor=a.author===-1 ? s.player : d.actors[a.author];
+    if (a.author===-1 || actor?.faction==='marcher') e.attackOrigin=a.attackOrigin ?? {x:actor.x,z:actor.z};
+  }
   if (a.novaBeat != null) e.novaBeat = a.novaBeat;
   if (d.pebbles && a.kind === 'ink') e.pebble = true;
   if (first && canAffect) noteIncident(s,e);
@@ -156,7 +167,7 @@ function report(s, a, result, contact, points = 0, canAffect = true) {
 
 function interrupt(s, actor, state) {
   const a = state.action;
-  if (!a || a.spent && a.kind !== 'pad' && a.kind !== 'nova') return;
+  if (!a || a.spent && a.kind !== 'pad' && !isClub(a.kind) && a.kind !== 'nova') return;
   if (!a.resolved && !(a.kind === 'nova' && a.spent))
     report(s, a, 'interrupted', {x:actor.x,y:1,z:actor.z,dx:0,dz:0,material:'',target:null});
   state.action = null;
@@ -191,8 +202,8 @@ export function commandArcade(s, command) {
 const gestures = /** @type {const} */ (['press', 'jab', 'feint', 'mist']);
 
 function start(s, state, author, kind) {
-  const spec = kits[kind];
-  if (!spec || (author>=0 && (state.painted || unavailableOfficer(s.duel.actors[author]))) ||
+  const spec = s.session?.config?.career ? careerKits[kind] : kits[kind];
+  if (!spec || state.gloveBusy || (author>=0 && (state.painted || unavailableOfficer(s.duel.actors[author]))) ||
       state.action || state.stun || state.rest || state.fall || state.dash ||
       state.stamina < spec.cost || state.reach > 0) return false;
   if (kind !== 'pad' && state.ammo[kind] <= 0) {
@@ -223,6 +234,7 @@ function start(s, state, author, kind) {
 }
 
 function select(s, kind) {
+  if(isClub(kind) && (!s.session?.config?.career || !s.duel.player.ammo[kind])) return;
   const d = s.duel, p = d.player, u = s.session;
   if (p.action && p.action.phase !== 'wind' || s.art || s.cheer.age >= 0 ||
       u?.item.phase === 'passing' || u?.camera.kind === 'overview') return;
@@ -388,7 +400,7 @@ function stoneFlight(duel,kind) {
 function dismount(s,action,c) {
   const k=s.session.field.supportKarts[c.quad];
   const burning=action.kind==='flare';
-  if (!burning && !(c.rider!=null && stoneFlight(s.duel,action.kind))) return;
+  if (!burning && !(c.rider!=null && (stoneFlight(s.duel,action.kind) || isClub(action.kind)))) return;
   const x=k.x-quadCentre;
   if (burning && !k.charred && !k.fire) k.fire=ignition({x,z:k.z,yaw:k.yaw},c);
   if (k.disabled) return;
@@ -417,6 +429,11 @@ function dismount(s,action,c) {
 function impact(s, action, c) {
   if (action.resolved) return;
   const d = s.duel;
+  if(c.cityContact){
+    c.cityContact();
+    delete c.cityContact;
+    return report(s,action,'hit',c);
+  }
   if (c.quad!=null) dismount(s,action,c);
   const blocked = c.material === 'shield';
   const a = c.target === -1 ? s.player : d.actors[c.target];
@@ -427,14 +444,23 @@ function impact(s, action, c) {
   if (a?.faction==='police' && unavailableOfficer(a) && (!helping || target.gripHit))
     return report(s,action,'hit',c,0,false);
   const canAffect = !target?.fall && !target?.withdraw && !target?.rejoin;
+  if (s.session?.config?.career && action.author===-1 && isClub(action.kind) &&
+      a?.faction==='police' && canAffect && !a.immune && !a.paired) {
+    if (blocked && a.unit==='fnsh' && !a.shieldLost && !a.equipmentDropped && !target.shieldShock) {
+      // Keep the panel under the wrists until the recoil ends. No second
+      // hit or frame callback can advance a separate disposal clock.
+      target.shieldShock=.22;
+      target.stun=Math.max(target.stun,.25);
+    } else if (!blocked && c.head) a.helmetBroken=true;
+  }
   const pebble = d.pebbles && action.kind === 'ink';
-  const kit = kits[pebble ? 'chalk' : action.kind];
+  const kit = careerKits[pebble ? 'chalk' : action.kind];
   const marked = c.quad!=null || markStreet(s,action,c);
   function consequence(first=true) {
     if (pressureOfficer(s,a,action,blocked)) interrupt(s,a,a.duel);
     if (helping) {
       if (first && canAffect && !blocked && !a.immune && !action.targets.includes(c.target) &&
-          (stoneFlight(d,action.kind) || action.kind==='flare' || action.kind==='nova'))
+          (stoneFlight(d,action.kind) || action.kind==='flare' || action.kind==='nova' || isClub(action.kind)))
         target.gripHit={head:!!c.head,legHit:c.legHit ?? null};
       return;
     }
@@ -515,6 +541,8 @@ function impact(s, action, c) {
     target.dx = c.dx;
     target.dz = c.dz;
     target.reaction = blocked ? .24 : .4;
+    target.contactZone='';
+    target.contactSide=0;
     if (blocked) {
       target.stamina = clamp(target.stamina - 9);
       if (!target.stamina) target.guard = 0;
@@ -537,7 +565,20 @@ function impact(s, action, c) {
       // Only the first unshielded upper contact from the swept collider
       // qualifies. Resolve armour once, before the existing rescue takes over.
       const upper = c.head && stoneFlight(d,action.kind) && canAffect && !a.immune && !a.paired;
-      points = debit(target,upper ? 3*power : power);
+      // Use the accepted surface and the actor's own facing. A shield
+      // has already intercepted the sweep above. A side or leg contact
+      // outside the padded vest must not also spend the vest's armour.
+      if (s.session?.config?.career && a.faction==='police' && canAffect && !a.immune &&
+          (stoneFlight(d,action.kind) || isClub(action.kind))) {
+        const lateral=(c.x-a.x)*Math.cos(target.facing)+(c.z-a.z)*Math.sin(target.facing);
+        const zone=c.head?'helmet':c.leg?'leg':c.rider==null && Math.abs(lateral)>.235?'arm':'vest';
+        target.contactZone=zone;
+        target.contactSide=c.legHit?.side ?? Math.sign(lateral);
+      }
+      if (target.contactZone==='arm' || target.contactZone==='leg') {
+        points=Math.min(target.health,power);
+        target.health-=points;
+      } else points = debit(target,upper ? 3*power : power);
       target.balance = clamp(target.balance - kit.balance);
       target.morale = clamp(target.morale - 5);
       if (!target.immunity || !target.health) {
@@ -578,11 +619,22 @@ function impact(s, action, c) {
   report(s, action, blocked ? 'blocked' : target || painted || marked ? 'hit' : 'miss', c, points,canAffect);
 }
 
+// The district and Career share one sweep. Resolve only the nearer surface.
+// Never leave callbacks in the effects, replay or saved district state.
+function careerSweep(s,from,to,radius,action,split=false){
+  const local=sweep(s,from,to,radius,action.author,split);
+  if(action.author!==-1 || !s.duel.hostSweep)return local;
+  return s.duel.hostSweep(from,to,local,action) ?? local;
+}
+
 function release(s, a, hand) {
   const d = s.duel;
   const actor = a.author < 0 ? s.player : d.actors[a.author];
+  // Save the launch patch, not a live reference to a moving thrower.
+  if (s.session?.config?.career && (a.author===-1 || actor.faction==='marcher'))
+    a.attackOrigin={x:actor.x,z:actor.z};
   const radius = kits[a.kind].radius;
-  const barrier = sweep(s,{x:actor.x,y:hand.y,z:actor.z},hand,radius,a.author,stoneFlight(d,a.kind));
+  const barrier = careerSweep(s,{x:actor.x,y:hand.y,z:actor.z},hand,radius,a,stoneFlight(d,a.kind));
   if (barrier) return impact(s,a,barrier);
   const center = a.point ?? arcadeCamera(s).center;
   const x = center.x-hand.x, y = center.y-hand.y, z = center.z-hand.z;
@@ -606,7 +658,8 @@ function fly(s, dt) {
     b.age += span;
     const next = { x:b.x+b.vx*span, y:b.y+(b.vy-b.gravity*span/2)*span, z:b.z+b.vz*span };
     b.vy -= b.gravity*span;
-    const c = sweep(s,b,next,kits[b.kind].radius,b.resting ? null : b.action.author,stoneFlight(s.duel,b.kind));
+    const c = b.resting ? sweep(s,b,next,kits[b.kind].radius,null,stoneFlight(s.duel,b.kind)) :
+      careerSweep(s,b,next,kits[b.kind].radius,b.action,stoneFlight(s.duel,b.kind));
     if (c && !b.resting) {
       impact(s,b.action,c);
       // Chalk becomes a harmless tumbling prop after the first contact.
@@ -653,7 +706,7 @@ export function advanceEscortShots(s,dt) {
 function animate(s, actor, p, dt) {
   const a = p.action;
   if (!a) return;
-  const kit = kits[a.kind];
+  const kit = careerKits[a.kind];
   const hold = a.author === -1 && a.kind === 'ink' && s.duel.held && !a.spent;
   if (hold) a.charge = Math.min(1, a.charge + dt / .85);
   advanceGesture(a,s.duel.held,dt);
@@ -662,20 +715,20 @@ function animate(s, actor, p, dt) {
     return;
   }
   if (!a.spent) {
-    if (p.stamina < kit.cost || (a.kind !== 'pad' && (p.ammo[a.kind] <= 0 || s.duel.shots.length >= (a.group ? 24 : 32)))) {
+    if (p.stamina < kit.cost || (a.kind !== 'pad' && !isClub(a.kind) && (p.ammo[a.kind] <= 0 || s.duel.shots.length >= (a.group ? 24 : 32)))) {
       interrupt(s,actor,p);
       return;
     }
     a.spent = true;
     if (a.lead) answer(s,actor,a,start);
-    else if (a.author===-1 && s.session?.mode==='free') invite(s,actor,a,arcadeCamera(s),start);
+    else if (!isClub(a.kind) && a.author===-1 && s.session?.mode==='free') invite(s,actor,a,arcadeCamera(s),start);
     else if (a.kind==='pad' && !a.group && actor.faction==='marcher' && !s.duel.chorus.last)
       invite(s,actor,a,null,start);
     p.stamina -= kit.cost;
     const hand = gripPoint(actor,{...p,action:{...a,age:a.wind}});
-    if (a.kind === 'pad') {
+    if (a.kind === 'pad' || isClub(a.kind)) {
       a.hand = hand;
-      const early = sweep(s,{x:actor.x,y:hand.y,z:actor.z},hand,.12,a.author);
+      const early = careerSweep(s,{x:actor.x,y:hand.y,z:actor.z},hand,.12,a);
       if (early) impact(s,a,early);
     } else {
       p.ammo[a.kind]--;
@@ -697,9 +750,16 @@ function animate(s, actor, p, dt) {
     if (!a.group) s.events.push('novaPulse');
     release(s,pulse,gripPoint(actor,p));
   }
+  if(isClub(a.kind) && !a.resolved){
+    const hand=gripPoint(actor,p);
+    const end=staffTip(hand,p);
+    const contact=phase<a.active && careerSweep(s,hand,end,kit.radius,a,true);
+    if(contact)impact(s,a,contact);
+    else if(phase>=a.active)report(s,a,'miss',{...end,target:null,dx:0,dz:0,material:''});
+  }
   if (a.kind === 'pad' && !a.resolved) {
     const hand = gripPoint(actor,p);
-    const touch = sweep(s,a.hand,hand,kit.radius,a.author);
+    const touch = careerSweep(s,a.hand,hand,kit.radius,a);
     if (touch) impact(s,a,touch);
     else if (phase >= a.active) report(s,a,'miss',{...hand,target:null,dx:0,dz:0,material:''});
     a.hand = hand;
@@ -851,6 +911,13 @@ export function finishArcade(s,dt) {
   for (const a of d.actors) {
     const v = a.duel;
     recover(v,dt);
+    if (v.shieldShock>0) {
+      v.shieldShock=approach(v.shieldShock,dt);
+      if (!v.shieldShock && !a.equipmentDropped && !a.shieldLost) {
+        loseShield(s,a);
+        withdrawToVan(s,a);
+      }
+    }
     if (v.withdraw || v.rejoin) recoverOfficer(a,dt);
     v.stamina = a.stamina*scale;
     v.morale = a.morale*scale;
@@ -883,7 +950,8 @@ export function finishArcade(s,dt) {
     reprise(s,start);
   }
   for (const a of d.actors) {
-    if (a.duel.panelRest > 0) a.duel.guard = a.shield = 0;
+    if (a.shieldLost || a.duel.panelRest > 0) a.duel.guard = a.shield = 0;
+    else if (a.duel.shieldShock>0 && !a.equipmentDropped) a.duel.guard=a.shield=1;
   }
   fly(s,dt);
   if (!observer || p.action?.spent) animate(s,s.player,p,dt);
@@ -899,7 +967,7 @@ export function finishArcade(s,dt) {
   for (const a of d.actors) {
     const v = a.duel;
     if (a.visible !== false && !a.held) affect(d,s,a,v,dt);
-    v.panelDown = a.faction === 'police' && !unavailableOfficer(a) && (d.partner === a.id || d.engaged) && v.guard <= .2;
+    v.panelDown = !a.shieldLost && a.faction === 'police' && !unavailableOfficer(a) && (d.partner === a.id || d.engaged) && v.guard <= .2;
     a.stamina = clamp(v.stamina - (v.guard ? dt*8 : 0))/scale;
     a.morale = v.morale/scale;
     if (u) a.balance = v.balance;

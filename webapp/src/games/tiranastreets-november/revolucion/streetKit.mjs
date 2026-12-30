@@ -1,6 +1,6 @@
 // A street run shares Turi's bag and the session clock. Marks live in the
 // current district frame. They never become encounter hits or spend stock.
-/** @typedef {import('./arcade.mjs').Kit | 'laser' | 'cheer'} Motif */
+/** @typedef {Exclude<import('./arcade.mjs').Kit,'staff'|'bat'> | 'laser' | 'cheer'} Motif */
 /** @typedef {{x:number,y:number,z:number,kind:Motif,time:number,yaw:number}} Mark */
 export const motifs = /** @type {const} */ ({
   pad:   {colour:'#72edc4', sides: 5},

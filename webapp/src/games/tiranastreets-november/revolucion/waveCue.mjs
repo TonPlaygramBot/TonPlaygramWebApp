@@ -1,4 +1,6 @@
 import { clearOutlet, sweep } from './arcadePhysics.mjs';
+import { regroupDuration } from './supportLine.mjs';
+import { supportAdvancing, supportWithdrawing, witnessedAttack } from './supportResponse.mjs';
 import { noteWater } from './recovery.mjs';
 import { readyTruck, waterDye } from './waterCycle.mjs';
 import { ringRadius } from './rallyGuide.mjs';
@@ -30,7 +32,7 @@ function eligible(a) {
 export function nearbyWave(s) {
   if (!live(s) || !Number.isFinite(s.nextEffect) || s.elapsed<s.waveRetry ||
       s.previousTruck && s.nextEffect-s.elapsed>interval-8 || s.contact.risk || s.contact.respite ||
-      s.session.crowd.line?.time || ['calm','disperse'].includes(s.session.director.event) ||
+      s.session.crowd.line?.time || supportWithdrawing(s) || ['calm','disperse'].includes(s.session.director.event) ||
       s.hazards.some(h=>h.type==='water')) return;
   let best, limit=waveRange**2, priority=0;
   // The front bays can reach the meeting point. Let Turi stop for a
@@ -40,7 +42,10 @@ export function nearbyWave(s) {
   const atCall=!s.tour?.contest?.zones[s.tour.district].owner && !u.pushTime && !s.duel.player.action &&
     (u.calling || u.guide || Math.hypot(p.vx,p.vz)<.5) &&
     Math.hypot(p.x-u.target.x,p.z-u.target.z)<=ringRadius;
-  const career=u.config.career;
+  const career=u.config.career, advancing=supportAdvancing(s);
+  // The crowd marks its front as retreating on the very tick the line
+  // moves. Open one fixed warning at that initial patch, never chase it.
+  const opening=advancing && u.crowd.line?.regroup>regroupDuration-.9;
   const available=s.slip.age<0 && !s.duel.player.fall && !u.field.player.rescue && !u.field.player.immune;
   function consider(t,p,rank) {
     const d=(p.x-t.x)**2+(p.z-t.z)**2;
@@ -57,16 +62,17 @@ export function nearbyWave(s) {
     // Read the short list of resolved hits once per truck. Its author may
     // already have lowered their arm, or be behind a closer bystander.
     if (career) for (const e of s.duel.effects) {
-      if (e.age<0 || e.age>=.65 || e.kind==='bloom' || (e.result!=='hit' && e.result!=='blocked') ||
-          u.crowd.agents[e.target]?.faction!=='police') continue;
+      if (!witnessedAttack(s,e)) continue;
       const actor=e.author===-1 ? p : u.crowd.agents[e.author];
       if (actor===p ? available : actor && eligible(actor)) consider(t,actor,2);
     }
     if ((!atCall || playerThreat) && available) consider(t,p,playerThreat);
     if (priority===2) continue;
     for (const a of s.session.crowd.agents) {
-      if ((a.duel?.action || a.surge>0 || a.closing && a.challenge) && eligible(a))
-        consider(t,a,career && a.duel?.action && a.duel.action.kind!=='bloom' ? 1 : 0);
+      const front=advancing && a.faction==='marcher' && !a.pole && !a.aiding && !a.receiving &&
+        !a.injury && (opening && a.retreating || !a.retreating && !a.dispersing);
+      if ((front || a.duel?.action || a.surge>0 || a.closing && a.challenge) && eligible(a))
+        consider(t,a,career && a.duel?.action && a.duel.action.kind!=='bloom' ? 1 : front ? .5 : 0);
     }
   }
   return best;

@@ -241,3 +241,36 @@ test('two actual rallies settle each district once and preserve Career jobs, con
   }
   assert.equal(city.news.length,sites.length+1);
 });
+
+test('a district strike reaches a real host surface once and never retains the host',()=>{
+  for (const site of sites) {
+    const {march,state,position,motion,player}=visit(site);
+    const hits=[];
+    const host={player:position,state:{cars:[],npcs:[]},cars:()=>[],
+      combat:{streetImpact:(hit,kind,dir)=>hits.push({hit,kind,dir})},
+      world:{cast(from,dir,length){
+        const distance=length*.5;
+        return {kind:'wall',objectId:'shelter:test',distance,
+          normal:{x:-dir.x,y:-dir.y,z:-dir.z},
+          point:{x:from.x+dir.x*distance,y:from.y+dir.y*distance,z:from.z+dir.z*distance}};
+      }}};
+    const step=()=>march.play(dt,position,motion,true,host);
+    assert.ok(march.join(position,motion.yaw,0));
+    step();
+    assert.ok(march.select('staff'));
+    step();
+    assert.equal(player.selected,'staff');
+    march.input('fire',true);
+    step();
+    march.input('fire',false);
+    for(let i=0;i<65;i++) step();
+    assert.equal(hits.length,1);
+    assert.equal(hits[0].kind,'staff');
+    assert.equal(hits[0].hit.objectId,'shelter:test');
+    assert.ok(Math.hypot(hits[0].hit.point.x-position.x,hits[0].hit.point.z-position.z)<.6);
+    assert.equal(state.duel.hostSweep,undefined);
+    assert.equal(march.host,undefined);
+    assert.equal(state.duel.last.cityContact,undefined);
+    assert.equal(player.ammo.staff,1);
+  }
+});

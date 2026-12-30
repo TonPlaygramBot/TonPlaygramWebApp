@@ -2,6 +2,7 @@ import { clearPath } from './arcadePhysics.mjs';
 import { districts } from './cityWalk.mjs';
 
 export const supplyLimits = {chalk:12, ink:16, flare:6};
+export const careerLimits = {...supplyLimits, ink:32, flare:12};
 const amount = {chalk:3, ink:4, flare:2};
 const label = {chalk:'Guri', ink:'Gurë të vegjël', flare:'Flaka'};
 
@@ -37,17 +38,18 @@ export function collectSupplies(s, dt) {
   if (!(dt > 0) || !t?.supplies || t.walking || t.ride?.active >= 0 || s.outcome ||
       s.session.camera.kind === 'spectator' || s.contact.risk || s.duel.player.fall) return;
   const stock = s.duel.player.ammo, remaining = t.supplies[t.district];
-  if (stock.chalk >= supplyLimits.chalk && stock.ink >= supplyLimits.ink && stock.flare >= supplyLimits.flare) return;
+  const limits = s.session?.config?.career ? careerLimits : supplyLimits;
+  if (stock.chalk >= limits.chalk && stock.ink >= limits.ink && stock.flare >= limits.flare) return;
   const row = supplySites[t.district];
   for (let i = 0; i < row.length; i++) {
     const item = row[i], kind = item.kind;
-    if (!remaining[i] || stock[kind] >= supplyLimits[kind] ||
+    if (!remaining[i] || stock[kind] >= limits[kind] ||
         (s.player.x-item.x)**2 + (s.player.z-item.z)**2 > 1.15**2 ||
         !clearPath(s, s.player, item)) continue;
-    const count = Math.min(remaining[i], supplyLimits[kind] - stock[kind]);
+    const count = Math.min(remaining[i], limits[kind] - stock[kind]);
     stock[kind] += count;
     remaining[i] -= count;
-    s.gearNotice = label[kind] + ' +' + count + '  ·  ' + stock[kind] + '/' + supplyLimits[kind];
+    s.gearNotice = label[kind] + ' +' + count + '  ·  ' + stock[kind] + '/' + limits[kind];
     s.gearNoticeTime = 1.65;
     s.events.push('pickup');
     return;

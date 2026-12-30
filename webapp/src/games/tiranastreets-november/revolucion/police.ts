@@ -5,7 +5,7 @@ import { createPepperSpray } from './fallenKit';
 import { spraySocket } from './equipmentDrops.mjs';
 import { createArcadePose } from './arcadePose';
 import { legScuff } from './legScuff';
-import { headwear, hoodie, type OfficerUnit } from './officerHeadwear';
+import { fracturedVisor, headwear, hoodie, type OfficerUnit } from './officerHeadwear';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -202,6 +202,8 @@ export async function loadPolice(signal = new AbortController().signal) {
     const outfits = {
       fnsh: headwear('fnsh'), shqiponjat: headwear('shqiponjat'), operacionalja: headwear('operacionalja')
     };
+    let fracture:THREE.MeshStandardMaterial|undefined;
+    materials.push(()=>{fracture?.map?.dispose();fracture?.dispose();});
     const blackTabs = nameTabs('OPERACIONALE');
     const redTabs = supportRig === fnsh ? nameTabs('SHQIPONJAT') : undefined;
     sources.push(...Object.values(outfits),blackTabs);
@@ -291,6 +293,9 @@ export async function loadPolice(signal = new AbortController().signal) {
       },
       officer(seed: number, unit: OfficerUnit = 'fnsh') {
         const { group, idle, walk } = uniformInstance(unit);
+        const screen = unit==='fnsh' ? group.getObjectByName('Clear face screen') as
+          THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial> | undefined : undefined;
+        const intact=screen?.material;
         const mixer = new THREE.AnimationMixer(group);
         instances.set(group, mixer);
         const stand = mixer.clipAction(idle).play();
@@ -317,7 +322,10 @@ export async function loadPolice(signal = new AbortController().signal) {
         let mark:ReturnType<typeof legScuff>|undefined;
         pose.update(0,0,0);
         return {
-          group, rescue:extra.rescue, walkDuration: walk.duration,
+          group, shield, rescue:extra.rescue, walkDuration: walk.duration,
+          helmet(broken:boolean) {
+            if (screen && intact) screen.material=broken ? (fracture ??= fracturedVisor(intact)) : intact;
+          },
           arcade(...args:Parameters<typeof extra.arcade>) {
             const hit=args[4]?.legHit;
             if (hit) (mark??=legScuff(group,materials))(hit);

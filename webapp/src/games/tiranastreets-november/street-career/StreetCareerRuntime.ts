@@ -454,6 +454,7 @@ export class StreetCareerRuntime {
   private newRun(id: string, difficulty: string, restore = false) {
     this.s65Trip?.reset();
     this.marches?.dispose();
+    this.pendingKit=undefined;
     this.streetKit?.dispose();
     this.streetKit=undefined;
     this.arcadeCue=undefined;
@@ -500,6 +501,7 @@ export class StreetCareerRuntime {
   }
   private switchMission(id:string,difficulty='normal',completedJob=false) {
     if(!this.simulation.beginMission(id,difficulty,completedJob))return false;
+    this.pendingKit=undefined;
     this.streetKit?.leave(this.marches?.joined ? this.marches.active : undefined);
     this.marches?.clear();
     this.refreshCareerWeapons();
@@ -611,6 +613,7 @@ export class StreetCareerRuntime {
     this.paused = true;
     this.renderer.suspendGameplayTiming();
     this.input.setEnabled(false);
+    this.pendingKit=undefined;
     this.marches?.pause();
     this.streetKit?.pause();
     this.simulation.pause();
@@ -714,11 +717,17 @@ export class StreetCareerRuntime {
       this.setSettings({walkingView:modes[(modes.indexOf(this.settings.walkingView)+1)%modes.length]});
     }
   }
+  // A valid Career swap can interrupt reload or a previous equip animation.
+  // Vaults, car doors and other committed actions keep ownership of the hands.
+  private get blocksGearSwap() {
+    const {body,streetKitOnly}=this.simulation;
+    return !!body.action && (!streetKitOnly || (body.action.kind!=='reload' && body.action.kind!=='equip'));
+  }
   carryWeapon(index:number,id:string) {
     const p=this.state.players.local;
     if(this.simulation.playerWeaponsBlocked||this.storyPreview||this.disposed||!this.ready||this.paused||p.health<=0||p.finished||p.failed||
        this.simulation.lanaSki?.current||this.simulation.arrest.locked||this.simulation.arrest.resisting||
-       this.simulation.body.action||p.carId||p.aircraftId)return false;
+       this.blocksGearSwap||p.carId||p.aircraftId)return false;
     const assigned=this.simulation.streetKitOnly ? assignCareerSlot(p,index,id) : assignCarriedSlot(p,index,id,WEAPON_BY_ID);
     if (!assigned) return false;
     return this.action(`equip:${id}`);
@@ -754,7 +763,8 @@ export class StreetCareerRuntime {
       /^(buy:|equip:)/.test(action) ||
       (this.paused && action === 'holster')
     ) {
-      if (this.simulation.lanaSki?.current || this.simulation.arrest.locked || this.simulation.arrest.resisting || this.simulation.body.action || this.state.players.local.carId || this.state.players.local.aircraftId)
+      if (this.simulation.lanaSki?.current || this.simulation.arrest.locked || this.simulation.arrest.resisting ||
+          (action.startsWith('equip:') ? this.blocksGearSwap : this.simulation.body.action) || this.state.players.local.carId || this.state.players.local.aircraftId)
         return false;
       const p=this.state.players.local;
       if(p.health<=0||p.finished||p.failed)return false;
@@ -773,8 +783,10 @@ export class StreetCareerRuntime {
       if(WEAPON_BY_ID.has(item)&&!this.state.players.local.inventory[item])return false;
       if(this.simulation.body.resting)this.simulation.body.resting=false;
       interact(this.state, 'local', action);
-      if (this.simulation.streetKitOnly && action.startsWith('equip:'))
+      if (this.simulation.streetKitOnly && action.startsWith('equip:')) {
+        this.simulation.body.action=null;
         this.simulation.body.guard=this.simulation.body.aim=false;
+      }
       if (this.paused) this.pausedRenderBudget.invalidate(performance.now());
       this.simulation.body.combat = this.state.players.local.weapon
         ? 'ready'
@@ -879,6 +891,7 @@ export class StreetCareerRuntime {
     this.emit();
   }
   private holsterStreetKit() {
+    this.pendingKit=undefined;
     this.streetKit?.holster();
     this.simulation.syncPlayerWeapons();
     this.input.releaseButton('fire');
@@ -974,6 +987,7 @@ export class StreetCareerRuntime {
         !this.marches || this.marches.joined ||
         !openCityEvents(Date.now(),this.profile.city).some(e=>e.serial===serial && e.phase==='riot') ||
         !this.marches.join(serial,p,this.paused,this.settings.volume)) return false;
+    this.pendingKit=undefined;
     this.streetKit?.join(this.marches.active!);
     this.simulation.syncPlayerWeapons(true);
     this.input.releaseButton('fire');
@@ -987,6 +1001,7 @@ export class StreetCareerRuntime {
   }
   leaveDistrict() {
     if (!this.marches?.joined) return;
+    this.pendingKit=undefined;
     this.streetKit?.leave(this.marches.active);
     this.marches.leave(true);
     this.afterDistrict();
@@ -1002,10 +1017,38 @@ export class StreetCareerRuntime {
   marchInput(key:'action'|'guard', held:boolean) {
     if (!this.paused && !this.disposed) this.marches?.active?.input(key,held);
   }
+  // Keep just the last thumb press through a committed throw or recovery.
+  // A request belongs to this exact bag and cannot follow a district change.
+  private pendingKit?:{owner:object;kind:string};
+  private finishKitSwap() {
+    const pending=this.pendingKit;
+    if (!pending) return;
+    const march=this.marches?.joined ? this.marches.active : undefined;
+    const owner=march ?? (this.streetKit?.active ? this.streetKit : undefined);
+    if (owner!==pending.owner || march?.escorted || march?.state.session?.field?.player.rescue) {
+      this.pendingKit=undefined;
+      return;
+    }
+    if (!(march ? march.state.duel : this.streetKit?.duel)?.player.action)
+      this.selectMarchKit(pending.kind);
+  }
   selectMarchKit(kind:string) {
+    this.pendingKit=undefined;
     if (this.paused || this.disposed) return false;
-    if (this.marches?.joined) return !!this.marches.active?.select(kind);
-    if (!this.canCarryKit || !this.streetKit?.select(kind)) return false;
+    if (this.marches?.joined) {
+      const march=this.marches.active;
+      if (!march || march.escorted || march.state.session?.field?.player.rescue) return false;
+      const action=march.state.duel.player.action;
+      if (!action || action.phase==='wind') return !!march.select(kind);
+      this.pendingKit={owner:march,kind};
+      return true;
+    }
+    if (!this.canCarryKit || !this.streetKit) return false;
+    if (this.streetKit.active && this.streetKit.duel.player.action?.spent) {
+      this.pendingKit={owner:this.streetKit,kind};
+      return true;
+    }
+    if (!this.streetKit.select(kind)) return false;
     this.simulation.syncPlayerWeapons();
     return true;
   }
@@ -1034,6 +1077,7 @@ export class StreetCareerRuntime {
       this.afterDistrict();
     }
     this.streetKit?.step(this.simulation,dt);
+    if (this.pendingKit) this.finishKitSwap();
     if(this.royalePreview){
       if(!this.royaleMatch&&this.royaleAnchor&&this.simulation.body.grounded&&!this.simulation.access.parachute.open){
         this.input.releaseChute();
@@ -1298,6 +1342,7 @@ export class StreetCareerRuntime {
     this.audio.destroy();
     this.radio.dispose();
     this.marches?.dispose();
+    this.pendingKit=undefined;
     this.streetKit?.dispose();
     this.streetKit=undefined;
     this.cityMarkers?.dispose();

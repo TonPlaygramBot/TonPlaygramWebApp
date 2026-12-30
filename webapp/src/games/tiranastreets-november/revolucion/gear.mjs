@@ -40,10 +40,19 @@ export function hasBonus(equipped, id) {
   return equipped[id] || (equipped.motorbike && coveredByMotorbike(id));
 }
 
-export function gearFor(stage, live = false) {
+// The original arcade pickup clears the mist. In Career it protects
+// the hands during a return, never the eyes or breathing.
+export function gloveFiltersMist(s) {
+  return !s.session?.config?.career && !!s.starMist?.glove.taken;
+}
+
+export function gearFor(stage, live = false, career = false) {
   const points = live ? squareLocations : locations[stage];
   return gear.map((item, i) => {
     const [x, z] = points[i];
-    return { ...item, x, z, taken: false };
+    const benefit = career && item.id === 'mask' ? 'Blocks spray · 50% less gas damage & stamina loss'
+      : career && item.id === 'goggles' ? 'Prevents gas eye irritation · 70% shorter spray blur'
+      : item.benefit;
+    return { ...item, benefit, x, z, taken: false };
   });
 }

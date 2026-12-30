@@ -8,6 +8,7 @@ import { unavailableOfficer } from './evacuation.mjs';
 // positions are destinations on the street. Only the original lead can
 // close the gap, and the ordinary contact clock still owns both hands.
 export const responseRange = 5.8;
+export const cordonRange = 3.15;
 const square = (a,b) => (a.x-b.x)**2+(a.z-b.z)**2;
 const watching = s => {
   const u=s.session, v=s.duel.player;
@@ -19,21 +20,34 @@ const watching = s => {
     u.director.event!=='disperse') && u.camera.kind!=='spectator' && u.camera.kind!=='overview';
 };
 
-function ready(s,a) {
+function ready(s,a,p=s.player) {
   const v=a?.duel;
   return v && !a.hidden && a.visible!==false && a.faction==='police' && !a.extinguishing && !unavailableOfficer(a) && !a.fallingBack && !a.dispersing && !a.relocating &&
     !a.paired && !a.held && !a.injury && !a.eyeSting && !a.slipping && !a.distress &&
     a.state!=='stumble' && a.state!=='recover' && a.stamina>=22 && a.balance>22 &&
     !v.withdraw && !v.rejoin && !v.reach && !v.painted && !v.stun && !v.fall &&
     !v.action && !v.reaction && !v.brain?.ward?.active && !v.brain?.rest && v.health>0 &&
-    square(a,s.player)<=responseRange**2 && openContact(s,a,s.player);
+    square(a,p)<=responseRange**2 && openContact(s,a,p);
+}
+
+// Called before the on-foot host hands over to the local encounter. Test
+// the actual post, not the direction of the player's or officer's camera.
+export function atCordon(s,p) {
+  const {crowd,config}=s.session;
+  return config.career && !crowd.line?.recallPatrols && crowd.agents.some(a=>
+    a.unit==='fnsh' && !a.inTransit && square(a,p)<=cordonRange**2 && ready(s,a,p));
 }
 
 // Recheck before movement, as a dodge, an obstacle or a change in health
 // may have occurred since the last completed contact tick.
 export function officerRun(s,a) {
   const c=s?.contact;
-  if (!c?.responders?.length || a.side>0 || c.ownerId===a.id) return;
+  if (!c || a.side>0 || c.ownerId===a.id) return;
+  if (c.intercept?.id===a.id && !s.session.crowd.line?.recallPatrols) {
+    const other=s.session.crowd.agents[c.intercept.target];
+    if (other && !other.held && !other.dispersing && !other.injury && ready(s,a,other)) return c.intercept;
+  }
+  if (!c.responders?.length) return;
   const run=c.responders.find(entry=>entry.id===a.id);
   if (run && !run.delay && watching(s) && ready(s,a)) return run;
 }
@@ -107,8 +121,8 @@ export function observeContact(s,dt) {
 function support(s,lead,ux,uz,side) {
   const p=s.player, c=s.contact;
   const close=s.session.config.career && lead.unit==='fnsh';
-  // Aim for a fixed spot off the lead's shoulder. No moving target or
-  // second pressure source. Leave the way back out of the gathering clear.
+  // Flank the lead without adding a second source of pressure.
+  // Keep the path back out of the gathering clear.
   const depth=close ? .52 : 1.6, width=close ? 1.14 : 1.8;
   const x=p.x+depth*ux+side*width*uz, z=p.z+depth*uz-side*width*ux;
   const goal={x,z,y:(p.level??0)+.5};
@@ -124,7 +138,8 @@ function support(s,lead,ux,uz,side) {
     best=distance;
     id=a.id;
   });
-  if (id>=0) c.responders.push({id,x,z,lead:false,speed:3.9,delay:.07*c.responders.length});
+  if (id>=0) c.responders.push({id,x,z,lead:false,dx:x-p.x,dz:z-p.z,
+    speed:close ? 4.7 : 3.9,delay:.07*c.responders.length});
 }
 
 // Hold one small team for the approach and warning. Never replace a
@@ -143,16 +158,30 @@ export function stepResponse(s,dt) {
   const ux=(lead.x-p.x)/length, uz=(lead.z-p.z)/length;
   if (group[0]?.id!==id) {
     group.length=0;
-    group.push({id,lead:true,x:lead.x,z:lead.z,speed:4.35,delay:0});
+    group.push({id,lead:true,x:lead.x,z:lead.z,dx:0,dz:0,speed:close ? 6.5 : 4.35,delay:0});
     support(s,lead,ux,uz,-1);
     support(s,lead,ux,uz,1);
   }
-  group[0].x=p.x+.98*ux;
-  group[0].z=p.z+.98*uz;
+  const stop=close ? .88 : .98;
+  group[0].x=p.x+stop*ux;
+  group[0].z=p.z+stop*uz;
   for (let i=group.length-1;i>0;i--) {
     const slot=group[i], a=agents[slot.id];
     if (!ready(s,a) || !openContact(s,a,lead) || !close && (square(slot,p)<2**2 ||
         square(a,p)<2**2)) group.splice(i,1);
-    else slot.delay=Math.max(0,slot.delay-dt);
+    else {
+      slot.delay=Math.max(0,slot.delay-dt);
+      if (close && c.approachId>=0) {
+        // Preserve the original lanes as the player passes. No crossing
+        // behind the lead, and no new sweep for each centimetre of travel.
+        const x=p.x+slot.dx, z=p.z+slot.dz;
+        if ((x-slot.x)**2+(z-slot.z)**2<.2**2) continue;
+        const goal={x,z,y:(p.level??0)+.5};
+        if (!sweep(s,{x:a.x,z:a.z,y:goal.y},goal,.33,null)) {
+          slot.x=goal.x;
+          slot.z=goal.z;
+        }
+      }
+    }
   }
 }

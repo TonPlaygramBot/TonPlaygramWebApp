@@ -1,15 +1,20 @@
+import {isClub} from '../../revolucion/arcadeGrip.mjs';
+import { careerLimits } from '../../revolucion/streetSupplies.mjs';
+import { marchSweep } from './kitContact.mjs';
 import {marchHands} from './marchHands.mjs';
 import { startContest } from '../../revolucion/districtContest.mjs';
+import { hasBonus } from '../../revolucion/gear.mjs';
 import { startLight } from '../../revolucion/mistLight.mjs';
 import { DistrictFlow } from './districtFlow.mjs';
 import { begin, step } from '../../revolucion/campaign.mjs';
 import { preset } from '../../revolucion/session.mjs';
+import { atCordon } from '../../revolucion/officerResponse.mjs';
 import { districts, toLocal, toWorld } from '../../revolucion/cityWalk.mjs';
 import { advanceDistrict, district, inDistrictFrame, leaveGathering, slideBay } from '../../revolucion/districtLife.mjs';
 import { mediaBay } from '../../revolucion/newsroom.mjs';
 import { vanPose, custodyBayFor } from '../../revolucion/parkedVan.mjs';
 import { hasRails, slideRails } from '../../revolucion/railCollision.mjs';
-import { commandArcade, cancelArcade, kits } from '../../revolucion/arcade.mjs';
+import { commandArcade, cancelArcade, careerKits as kits } from '../../revolucion/arcade.mjs';
 import { createResponse, strideScale } from '../../revolucion/playerResponse.mjs';
 import { leaveCustody } from '../../revolucion/custody.mjs';
 import { resetLiveContact } from '../../revolucion/contact.mjs';
@@ -34,6 +39,8 @@ export class CareerMarch {
     // Reuse the actual municipal container positions already drawn by
     // CityCompletionLayer. Small fixed litter baskets aren't rollable bins.
     s.duel.player.careerLighter=true;
+    Object.assign(s.duel.player.ammo,careerLimits,{staff:0,bat:0});
+    this.sweep=(from,to,local,action)=>marchSweep(this.host,event.district,from,to,local,action,s.session.field.streetCars);
     s.duel.mappedBins = containers.flatMap(fixture=>{
       const {x,z}=toLocal(event.district,fixture);
       return Math.abs(x)<=8 && z>=-69 && z<=2 ? [{fixture:fixture.id,x,z}] : [];
@@ -124,6 +131,8 @@ export class CareerMarch {
     if (!this.joined || this.escorted || this.state.session.field.player.rescue || !Object.hasOwn(kits,kind)) return false;
     const action = this.state.duel.player.action;
     if (action && action.phase !== 'wind') return false;
+    if (isClub(kind)) this.state.duel.player.ammo[kind]=1;
+    if (kind==='bat') this.state.cheer.taken=true;
     commandArcade(this.state,{type:'select',kind});
     this.kit = kind;
     return true;
@@ -161,6 +170,7 @@ export class CareerMarch {
     if (s.outcome==='arrested') s.outcome='';
     resetLiveContact(s);
     duel.light=startLight();
+    duel.player.gloveBusy=false;
     leaveGathering(s);
     this.ambient = s.tour.life.records[this.event.district];
     // Keep actor identities, ammunition, pickups, rounds and health.
@@ -179,6 +189,12 @@ export class CareerMarch {
   inFrame(host, distance) {
     this.ambient.distance = distance;
     return inDistrictFrame(this.ambient, host);
+  }
+
+  atCordon(position) {
+    // Match play(): local y is the ground point, not a visibility probe.
+    const {x,z}=toLocal(this.event.district,position);
+    return atCordon(this.state,{x,z});
   }
 
   inCrowd(position) {
@@ -238,6 +254,12 @@ export class CareerMarch {
     if (this.escorted) return 0;
     const s=this.state, p=s.duel.player;
     if (this.fall || p.stun || s.session.field.player.rescue) return 0;
+    // The host motor owns the player's steps. A genuine close press checks
+    // the stride only while the officer is still in contact. Guard and
+    // resistance can break that contact and restore the normal walk.
+    const c=s.contact, lead=s.session.crowd.agents[c.ownerId];
+    if (!this.guard && lead?.unit==='fnsh' && c.baton.assault && meters(lead,s.player)<=1.24)
+      return strideScale(s)*(c.baton.count ? .04 : c.baton.age>=0 ? .075 : .16);
     return strideScale(s) * (s.stagger ? .28 : this.guard ? .47 : p.action ? .52 : this.action ? .72 : 1);
   }
 
@@ -297,8 +319,18 @@ export class CareerMarch {
     if (!this.boarding) Object.assign(s.player,{x:local.x,z:local.z,vx:0,vz:0});
     const cars=this.parkedCars(sim);
     u.holdOpening = !u.rounds;
-    step(s,{x:motion.x,y:motion.y,sprint:motion.fast,action:this.action || this.tap,
-      actionTap:this.tap,guard:this.guard,resistHeld:this.guard},dt,true);
+    if (sim?.world?.cast && sim.combat?.streetImpact && sim.cars && sim.state?.npcs) {
+      this.host=sim;
+      s.duel.hostSweep=this.sweep;
+    }
+    try {
+      step(s,{x:motion.x,y:motion.y,sprint:motion.fast,action:this.action || this.tap,
+        actionTap:this.tap,guard:this.guard,resistHeld:this.guard},dt,true);
+    } finally {
+      s.duel.hostSweep=this.host=undefined;
+    }
+    const l=s.duel.light;
+    s.duel.player.gloveBusy=!!l?.reflected && (l.phase==='held' || l.phase==='return' && l.age<.20);
     if (s.slip.age===0) {
       this.splashX=s.player.vx;
       this.splashZ=s.player.vz;
@@ -361,6 +393,25 @@ export class CareerMarch {
   }
 
   // Same pose clock and palm centres as the emitted projectile and held prop.
+  // HUD only, never part of the fixed-step proximity checks. Directions
+  // are relative to this district camera, not to geographic north.
+  protection() {
+    const s=this.state, p=s.player;
+    const label=(active,item)=>{
+      if (active) return '✓';
+      if (!item) return '–';
+      const dx=item.x-p.x,dz=item.z-p.z;
+      const octant=Math.round((Math.atan2(dx,-dz)-s.session.camera.yaw)*4/Math.PI);
+      return '↑↗→↘↓↙←↖'[octant & 7]+Math.ceil(Math.hypot(dx,dz))+'m';
+    };
+    const glove=s.starMist?.glove;
+    return {
+      mask:label(hasBonus(s.equipped,'mask'),s.gearPickups.find(item=>item.id==='mask')),
+      goggles:label(hasBonus(s.equipped,'goggles'),s.gearPickups.find(item=>item.id==='goggles')),
+      gloves:label(glove?.taken,glove)
+    };
+  }
+
   hands() {
     const v = this.state.duel.player;
     if (this.escorted) {
@@ -369,6 +420,21 @@ export class CareerMarch {
         left:{right:-.095,height:1.06+lift,forward:.29},open:true};
     }
     if (!this.joined || v.guard || this.fall || this.state.session.field.player.rescue) return;
+    if (v.gloveBusy) {
+      const l=this.state.duel.light;
+      // Match the capsule during the catch. Start the follow-through
+      // from its actual release point, never chase the airborne capsule.
+      const held=l.phase==='held';
+      const t=held ? 0 : Math.min(1,l.age/.20);
+      const reach=Math.sin(t*Math.PI);
+      const dx=(held?l.x:l.fromX)-this.state.player.x;
+      const dz=(held?l.z:l.fromZ)-this.state.player.z;
+      const c=Math.cos(v.facing),sn=Math.sin(v.facing);
+      const x=dx*c+dz*sn,z=dx*sn-dz*c;
+      const h=(held?l.y:l.fromY)+.09*reach;
+      return {right:{right:Math.max(-.15,Math.min(.62,x)),height:Math.max(.79,Math.min(1.82,h)),
+        forward:Math.max(.10,Math.min(.8,z+.16*reach))},open:!held || l.age<.075};
+    }
     return marchHands(v);
   }
 }

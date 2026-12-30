@@ -45,18 +45,22 @@ test('irregular chalk chip tumbles and meets the pavement on rebound without a s
   assert.deepEqual(rotation(),calm);
 });
 
-test('festival wrapper is shared and both confetti and clouds fit their pools at peak load', t=>{
+test('paint tin is shared and both droplets and splashes fit their pools at peak load', t=>{
   const {duel,mesh,update,puffs}=fixture(t);
-  const capsule=mesh('CapsuleGeometry');
-  const map=capsule.material.map;
-  assert.ok(map.isDataTexture && map===capsule.material.emissiveMap);
+  const can=mesh('LatheGeometry');
+  const map=can.material.map;
+  assert.ok(map.isDataTexture && map.generateMipmaps);
+  assert.equal(can.name,'Kanaçe boje');
+  const profile=can.geometry.parameters.points;
+  assert.ok(profile[0].x===0 && profile.at(-1).x===0);
+  assert.ok(profile[4].x>profile[7].x && profile.at(-2).y<profile.at(-5).y);
   let released=0;
   map.addEventListener('dispose',()=>released++);
   t.after(()=>assert.equal(released,1));
   duel.shots=Array.from({length:8},()=>({...cue,vx:1,vy:.5,vz:2}));
   duel.effects=Array.from({length:16},(_,id)=>({...cue,id}));
   update();
-  assert.equal(capsule.count,8);
+  assert.equal(can.count,8);
   for (const batch of [puffs,mesh('OctahedronGeometry')]) {
     assert.equal(batch.count,batch.instanceMatrix.count);
     assert.ok(batch.instanceMatrix.array.every(Number.isFinite));
@@ -129,13 +133,16 @@ test('street grit settles after a short skip and dry dust drifts with the incomi
   assert.equal(puffs.count,0);
 });
 
-test('festival burst has a compact shield pop and a quiet single cloud under reduced motion', t=>{
+test('paint can leaves one patch with a compact shield splash and a quiet single cloud under reduced motion', t=>{
   const {duel,fx,mesh,update,puffs}=fixture(t);
   const flecks=mesh('OctahedronGeometry');
   const hit={...cue};
   duel.effects.push(hit);
   update();
   const full=flecks.count, size=puffs.instanceMatrix.array[0];
+  const pigment=fx.group.getObjectByName('Arcade · pigment');
+  assert.equal(pigment.count,1);
+  assert.equal(pigment.instanceMatrix.array[12],hit.x);
   Object.assign(hit,{material:'shield',result:'blocked'});
   update();
   assert.ok(flecks.count>0 && flecks.count<full);

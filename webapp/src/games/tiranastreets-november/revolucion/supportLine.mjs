@@ -4,7 +4,7 @@
 import {districts,toLocal,toWorld} from './cityWalk.mjs';
 import {routeFor} from './route.mjs';
 import {vanBayFor} from './parkedVan.mjs';
-import {rallyVan, stepWithdrawal} from './vanWithdrawal.mjs';
+import {rallyVan, stepWithdrawal, withdrawToVan} from './vanWithdrawal.mjs';
 import {refillSpan} from './waterCycle.mjs';
 
 const approaches = [
@@ -30,7 +30,7 @@ function gate(index) {
 }
 export function supportLine(index) {
   return {gate:gate(districts[index] ? index : 0), time:0, ready:true, stagger:0, age:0,
-    officersHurt:0, marchersHurt:0, departed:false, notice:'', regroup:0, regroupReady:true, recallPatrols:false,
+    officersHurt:0, officersOnFoot:0, marchersHurt:0, departed:false, notice:'', regroup:0, regroupReady:true, recallPatrols:false,
     advance:0, dispersed:false, joined:0, assembling:false, party:/** @type {number[]} */ ([])};
 }
 const wait=2, retreat=5, hold=8, total=wait+2*retreat+hold;
@@ -52,27 +52,46 @@ function strained(line,trucks) {
 
 // Count identities, not projectiles, and keep each side's threshold
 // independent. The two movements may overlap but never reset each other.
-function countInjuries(line,agents) {
-  line.marchersHurt=line.officersHurt=0;
+function injured(a) {
+  return a.knockedOut || a.limping || a.injury>0 || a.duel?.health<=48 || a.condition?.load>=.24 ||
+    a.duel?.withdraw>0 && a.duel.flareCue>0;
+}
+
+function countInjuries(line,agents,s) {
+  line.marchersHurt=line.officersHurt=line.officersOnFoot=0;
   for (const a of agents) {
     // Boarded patients are absent from the grid but still count as losses.
-    if (a.side<0 && a.withdrawn) { line.officersHurt++; continue; }
+    if (a.side<0 && a.withdrawn) {
+      if (!a.retiring) line.officersHurt++;
+      continue;
+    }
     if (a.hidden || a.visible===false || a.held || a.helper) continue;
-    if (a.knockedOut || a.limping || a.injury>0 || a.duel?.health<=48 || a.condition?.load>=.24 ||
-        a.duel?.withdraw>0 && a.duel.flareCue>0) {
+    // A temporary escort or medical assignment can have kept a disarmed
+    // officer in place when they first lost the shield.
+    if (a.shieldLost && !a.retiring && s.session?.config?.career && freeForLine(a,s,true)) withdrawToVan(s,a);
+    if (injured(a)) {
       if (a.side<0) line.officersHurt++;
       else line.marchersHurt++;
-    }
+    } else if (a.side<0 && !a.mounted && !a.inTransit) line.officersOnFoot++;
   }
 }
 
+export const regroupDuration=6;
 function retreatMarchers(line,agents,s,dt) {
   const outmatched=line.marchersHurt>5 || line.advance<0;
+  // Don't spend the remaining regroup timer walking away when the
+  // opposing line has yielded. Injured crowds still get their respite.
+  if (line.regroup && line.advance>0 && !outmatched) {
+    line.regroup=0;
+    line.regroupReady=true;
+    for (const a of agents) if (a.side>0) a.retreating=false;
+    return;
+  }
   if (!line.regroup) {
     if (!outmatched) line.regroupReady=true;
     if (!outmatched || !line.regroupReady) return;
     line.regroupReady=false;
-    line.regroup=6;
+    line.regroup=regroupDuration;
     if (!s.contact.risk) {
       s.notice='Turma tërhiqet për t’u rigrupuar';
       s.noticeTime=2.2;
@@ -195,6 +214,10 @@ function followVehicle(t,line,frame,dt) {
   run.progress=smooth(clamp(fraction,0,1));
   let z=t.homeZ-run.span*run.progress;
   if (!run.back && t.formation) z=Math.min(z,Math.max(t.formation.rear,t.formation.goal));
+  // The last runners may be recalled mid-manoeuvre. Keep the kerb
+  // accessible despite the taper at the end of the truck in keepInLane.
+  const door=line.retirements?.[0]?.stop;
+  if (door && door.x*t.x>0 && door.z<t.homeZ) z=Math.max(z,Math.min(t.homeZ,door.z+6.5));
   t.z+=clamp(z-t.z,-3*dt,3*dt);
 }
 
@@ -217,7 +240,15 @@ export function stepLine(crowd,frame,dt) {
   const zone=s?.session?.config?.career && s.tour?.contest?.zones[s.tour.district];
   const broken=zone?.owner==='marchers';
   if (s?.tour?.contest && !s.tour.walking && !s.duel?.practice) {
-    countInjuries(line,crowd.agents);
+    countInjuries(line,crowd.agents,s);
+    // A larger contingent still forms a cordon at the institution. When
+    // only a few healthy officers remain, bring them back to their own van.
+    if (zone && line.officersHurt>5 && line.officersOnFoot>0 && line.officersOnFoot<=4) {
+      for (const a of crowd.agents) {
+        if (a.side>0) break;
+        if (!a.retiring && !injured(a) && freeForLine(a,s,true)) withdrawToVan(s,a);
+      }
+    }
     // Read the existing district contest. Wait for a sustained lead and
     // let it recede before turning the formation back to its normal posts.
     if (zone) {
@@ -254,7 +285,7 @@ export function stepLine(crowd,frame,dt) {
   // Vehicle service alone only recalls its escorts. If the injury count
   // crosses the threshold mid-retreat, patrols join for the remaining time.
   if (line.time>0 && !line.recallPatrols && (broken || line.officersHurt>5) && s?.duel?.van) {
-    rallyVan(line,s.duel.van);
+    if (!line.retirements?.length) rallyVan(line,s.duel.van);
   }
   line.recallPatrols=line.time>0 && (line.recallPatrols || broken || line.officersHurt>5);
   line.age=total-line.time;
@@ -262,7 +293,7 @@ export function stepLine(crowd,frame,dt) {
   let left=0,right=0;
   for (const a of crowd.agents) {
     if (a.side>=0) continue;
-    a.fallingBack=line.time>0 && freeForLine(a,s,line.recallPatrols);
+    a.fallingBack=a.retiring && a.shuttlePath || line.time>0 && freeForLine(a,s,line.recallPatrols);
     if (!a.fallingBack) continue;
     if (a.shuttlePath) {
       a.surge=a.stance=0;

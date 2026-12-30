@@ -71,6 +71,43 @@ test('a distant material and bloom share air filtering and pan until their last 
   assert.ok(filters.every(f=>f.closed) && pans.every(p=>p.closed));
 });
 
+test('quad launches use one cached short report, distinct from the louder smoke burst at landing',t=>{
+  const {audio,frame,voices,buses,impact}=record(t,24000);
+  impact(0,'nova',8);
+  const pop=voices.at(-1);
+  frame.duel.sounds.push({kind:'quadLaunch',result:'chime',material:'',x:8,z:0});
+  audio.arcade(frame);
+  audio.arcade(frame);
+  assert.equal(voices.length,3);
+  const launch=voices.at(-1);
+  assert.equal(launch.buffer,pop.buffer);
+  assert.ok(launch.playbackRate.value<pop.playbackRate.value);
+  frame.duel.light={chime:{kind:'flare',x:8,z:0}};
+  audio.arcade(frame);
+  audio.arcade(frame);
+  assert.equal(voices.length,4);
+  assert.ok(signal(voices.at(-1)).length>signal(launch).length);
+  assert.ok(buses[1].gain.value>0 && buses[1].gain.value<buses[2].gain.value);
+  for(let i=0;i<24;i++)frame.duel.sounds.push({kind:'quadLaunch',result:'chime',material:'',x:8,z:0});
+  audio.arcade(frame);
+  assert.ok(voices.length<=12);
+  assert.equal(frame.duel.sounds.length,0);
+  audio.arcade();
+  assert.ok(voices.every(v=>v.stopped && v.disconnected));
+});
+
+test('a bat strike has its own short wooden timbre and reuses that clip',t=>{
+  const {impact,voices}=record(t,24000);
+  impact(1,'bat');
+  impact(2,'staff');
+  impact(3,'bat');
+  assert.equal(voices[1].buffer,voices[5].buffer);
+  const bat=signal(voices[1]),staff=signal(voices[3]);
+  assert.ok(rms(bat.subarray(0,960))>.02);
+  assert.notDeepEqual(bat.subarray(0,960),staff.subarray(0,960));
+  assert.ok(bat.every(n=>Number.isFinite(n) && Math.abs(n)<=1));
+});
+
 test('the twin ring answer and descending shimmer have distinct temporal envelopes',t=>{
   const {voices,impact}=record(t,24000);
   for(let i=0;i<3;i++) impact(i,'nova');

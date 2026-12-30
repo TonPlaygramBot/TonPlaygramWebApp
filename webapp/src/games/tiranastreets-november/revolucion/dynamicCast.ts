@@ -23,7 +23,7 @@ import type { loadCrowd } from './cast';
 import type { loadPolice } from './police';
 
 // The free-protest controller temporarily hides riders from the street.
-type Agent = CrowdAgent & { hidden?:boolean; visible?:boolean };
+type Agent = CrowdAgent & { hidden?:boolean; visible?:boolean; helmetBroken?:boolean; shieldLost?:boolean };
 type March = { tour?:{district:number}|null; contact?: OfficerContact & {approachId?:number}; duel?: { light: ReturnType<typeof startLight> }; elapsed: number; player: {x:number, z:number, vx:number, vz:number}; session?: ReturnType<typeof startSession> | null };
 type Person = ReturnType<Awaited<ReturnType<typeof loadCrowd>>['createPerson']>;
 type Officer = ReturnType<Awaited<ReturnType<typeof loadPolice>>['officer']>;
@@ -301,7 +301,7 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
       const equipped = a.unit==='fnsh' && !a.equipmentDropped && !a.knockedOut;
       // A walker arriving at a new district has left the old duel. Its
       // previous lowered panel must not override the new standing pose.
-      const panelActive = equipped && !posted && duel && (duel.panelDown || duel.guard || duel.panelHit || duel.action || cue.warn || duel.reach);
+      const panelActive = equipped && !a.shieldLost && !posted && duel && (duel.panelDown || duel.guard || duel.panelHit || duel.action || cue.warn || duel.reach);
       if (panelActive) {
         const side = duel.dx*Math.cos(yaw) - duel.dz*Math.sin(yaw);
         const reach = duel.reach ?? 0;
@@ -355,8 +355,8 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
       weights[(frame+1) % phases] = (phase-frame)*gait;
       weights[phases] = alert*(1-join);
       actor.setMorphAt(index,proxy);
-      if (equipped) {
-        if (batons) batons.setMatrixAt(batons.count++,panel.multiplyMatrices(transform.matrix,socket));
+      if (equipped && batons) batons.setMatrixAt(batons.count++,panel.multiplyMatrices(transform.matrix,socket));
+      if (equipped && !a.shieldLost) {
         if (a.boarding || cue.assist || cue.limping) panel.makeRotationY(Math.PI).setPosition(0,1.03,.299);
         else if (panelActive) {
           panel.makeRotationFromEuler(panelEuler.set(panelPose.pitch,panelPose.yaw,panelPose.roll,'YXZ'));
@@ -603,7 +603,10 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
     for (const entry of roster) {
       entry.balance?.restore();
       if ('seed' in entry.actor) entry.actor.outfit?.clear(true);
-      else entry.actor.arcade?.(null,false);
+      else {
+        entry.actor.helmet?.(false);
+        entry.actor.arcade?.(null,false);
+      }
       if (entry.skin) entry.skin.material = entry.wardrobe!;
       entry.actor.group.rotation.set(0,0,0,'XYZ');
       entry.actor.group.visible = false;
@@ -734,6 +737,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
     for (const entry of roster) {
       if (entry.owner >= 0 && !poses[entry.owner].selected) {
         if ('seed' in entry.actor) entry.actor.outfit?.clear();
+        else entry.actor.helmet?.(false);
         poses[entry.owner].slot = undefined;
         entry.owner = -1;
       }
@@ -849,6 +853,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       const {group} = actor;
       group.visible = true;
       if ('seed' in actor) actor.outfit?.cover?.(!openFace(a));
+      else actor.helmet?.(!!s.config?.career && !!a.helmetBroken);
       if ('seed' in actor) actor.outfit?.rinse(a.eyeSting && a.help && !a.rescue ? a.help : 0);
       if (a.wet || rain) wet.push(group);
       group.position.set(pose.x,floor+(custody?.rise ?? a.boardRise),pose.z);
@@ -951,6 +956,9 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         actor.arcade?.(a.duel,calm,travelling ? undefined : march.contact,a.id,cue,mistRange);
         if (fall) (entry.balance ??= balance(actor)).apply(fall);
       }
+      // Falls and the reduced-motion rescue pose can bypass the arcade
+      // overlay, which otherwise owns hiding the lost shield.
+      if (a.shieldLost && 'shield' in actor && actor.shield) actor.shield.visible=false;
       if (atLens || between) fade.fade(group);
     }
     // Resolve paired hands after all poses, independent of the order in

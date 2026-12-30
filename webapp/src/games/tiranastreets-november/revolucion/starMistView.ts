@@ -312,20 +312,27 @@ function liveMist(group: THREE.Group, fog: THREE.Texture, core: THREE.Mesh) {
       // Otherwise a lengthwise view stacks several translucent layers
       // over the band and washes out the pickup cue on narrow screens.
       const shiftX=.32*sin(view.yaw), shiftZ=-.32*cos(view.yaw);
-      curls.material.opacity = (reduced ? .37 : .61)*fade;
+      // Keep the same cards and screen coverage. Career smoke climbs faster
+      // and thickens over the vents. Legacy mist and reduced motion stay light.
+      const dense = smoke && !reduced;
+      const top = dense ? 1.78 : 1.46;
+      const bank = dense ? heading : view.yaw;
+      curls.material.opacity = (reduced ? .37 : grenade ? .84 : smoke ? .79 : .61)*fade;
       for (let i=0; i<(reduced ? 8 : 16); i++) {
         const side=i%2 ? 1 : -1, seed=Math.floor(i/2);
         const life=(time*.49+seed*.375)%1, swell=sin(PI*life);
         const eddy=life*2*PI+side*time*.72+seed*2.3;
-        const a=view.yaw+.43*sin(heading+PI*life)+side*.43*sin(eddy);
+        const a=bank+.43*sin(heading+PI*life)+side*.43*sin(eddy);
         const r=.39+growth*(1.31*life+.21*swell*cos(eddy));
         const high=seed%2;
-        const rise=.025+growth*(life*(high ? 1.46 : .53)+.23*sin(eddy)*swell);
+        const rise=.025+growth*(life*(high ? top : .53)+.23*sin(eddy)*swell);
         const size=(.67+1.58*growth)*(.04+.96*swell);
         // Lift the lower edge of rotated cards clear of the road.
         const y=Math.max(rise,.43*size-l.y);
+        const tint = dense ? (high ? 0xe6e8e5 : i%4 ? 0xb3bcbf : 0x8798a0) :
+          (high ? 0xecfaff : i%4 ? 0x80b4c6 : 0x5a8ca9);
         put(curls,shiftX+side*r*cos(a),y,shiftZ+side*r*sin(a),size,size*(high ? 1 : .69),
-          side*(life*PI+.45*cos(eddy)),high ? 0xecfaff : i%4 ? 0x80b4c6 : 0x5a8ca9);
+          side*(life*PI+.45*cos(eddy)),tint);
       }
       if (smoke) {
         // The jets originate in the street frame even when the camera
@@ -377,7 +384,7 @@ function liveMist(group: THREE.Group, fog: THREE.Texture, core: THREE.Mesh) {
       // No history buffer or frame interpolation; every drop is a sample
       // of this particular flight, including after a restart or camera cut.
       const descent=drone && l.phase==='arrive';
-      curls.material.opacity = smoke ? .66 : descent ? .53 : .45;
+      curls.material.opacity = smoke ? .79 : descent ? .53 : .45;
       for (let i=0;i<16;i++) {
         const back = (i+1)*(l.phase==='return' ? .019 : .033);
         if (back>age) break;
@@ -583,13 +590,14 @@ export function createStarMist(scene: THREE.Group) {
       }
       token.base.visible = token.vapour.visible = cloud;
       if (cloud) {
+        const dense=!reduced && (light.payload==='grenade' || light.payload==='triple');
         const expand=reduced ? 1 : 1-Math.exp(-age*5);
         token.base.scale.set(1.3+3.2*expand,.54+.95*expand,1);
         token.base.position.y=.13+.34*expand;
-        token.base.material.opacity = .42*fade;
+        token.base.material.opacity = (dense ? .56 : .42)*fade;
         token.vapour.scale.set(1.6+1.8*expand,1.22+1.03*expand,1);
         token.vapour.position.set(.24*cos(t)+.44*sin(view.yaw),.88,-.44*cos(view.yaw));
-        token.vapour.material.opacity = .32*fade;
+        token.vapour.material.opacity = (dense ? .42 : .32)*fade;
       }
       pool.payload(s);
       pool.updateLive(s,reduced,fade);
