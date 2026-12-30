@@ -9,6 +9,14 @@ Në rrugën `/games/tiranastreets?mode=ai&activity=street-career`, afrohu në k�
 - Referencat dhe autorët dokumentohen në [katalogun e fasadave](../tirana-city-shopfronts.md). Harta © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL 1.0. Për dy degët përdoren ngjyrat e regjistruara në `observedShops.ts`. Nuk janë importuar fotografi. Identiteti i tabelës në brendësi kërkon përputhjen e ID-së, emrit dhe llojit të biznesit.
 - Pozicioni i hyrjes vlerësohet nga harta. Mobilimi, produktet, ndriçimi dhe shenja në xham janë interpretime artistike. Referencat e fasadave nuk vërtetojnë inventarin ose planimetrinë e sotme të lokaleve.
 
+## Prova në Career me prekje
+
+Në Chromium 390 × 844 prova vendosi lojtarin në këmbë 1,5 m para hyrjes së Luara. Loja identifikoi hyrjen. Me **Hyr · Luara** u hap ndërfaqja e dyqanit. Me **Dil** simulimi vazhdoi në të njëjtat koordinata X/Z (-563,56555 / 304,36261) dhe butoni i hyrjes u shfaq sërish.
+
+Për këtë provë u anashkalua vetëm vizatimi 3D i rrugës në kopjen lokale të testit. Simulimi, përzgjedhja e derës dhe renderimi i brendshëm mbetën aktivë. Prova e plotë me rrugën të vizatuar tejkaloi kohën e pritjes në SwiftShader. Në paketën e përkohshme të provës mungonte aseti opsional i qiellit. Hyrja te Mon Amour nga rruga dhe performanca në telefon fizik mbeten për verifikim.
+
+<img src="luara-career.png" alt="Pamja e Luara në Career me komandat me prekje dhe butonin Dil" width="293">
+
 ## Pamjet
 
 Kuadrot janë nga `BusinessInterior.draw()` me dyert e hartës, personazhet dhe materialet e lojës. Prova e izoluar në Chromium me SwiftShader përdor të njëjtën kamerë, orë dhe përmasa në të dy versionet. Baza është `80a671ce`. Nuk janë matje të FPS në telefon.
