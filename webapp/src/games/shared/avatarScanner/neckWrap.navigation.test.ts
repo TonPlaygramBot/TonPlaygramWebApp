@@ -66,19 +66,21 @@ const pixel=(wrap:number[],row:number,col:number)=>{
 // Synthetic orthographic frames. The eye line may be cropped and scaled
 // differently in every photo. Paint receives millimetres in the image plane.
 function view(yaw:number,paint:(x:number,down:number)=>RGB|undefined,
- {depth=55,x=150,y=94,sx=1,sy=1,jaw=0,setback=0,roll=0}={}):RegisteredView{
+ {width=55,depth=55,x=150,y=94,sx=1,sy=1,jaw=0,setback=0,roll=0,pitch=0}={}):RegisteredView{
  const angle=yaw*Math.PI/180,s=Math.sin(angle),c=Math.cos(angle)
  const tilt=roll*Math.PI/180,a=Math.cos(tilt),b=Math.sin(tilt)
+ const cp=Math.cos(pitch*Math.PI/180),sp=Math.sin(pitch*Math.PI/180)
  const w=410,h=458
  const cx=(py:number)=>x+((17+setback)*s+b*(py-y)/sy)*sx/a
- const radius=sx*Math.hypot(55*c,depth*s)/a
+ const radius=sx*Math.hypot(width*c,depth*s)/a
  const inside=(px:number,py:number)=>Math.abs(px-cx(py))<=radius&&py>=0&&py<h
  const lo=new Float32Array(h).fill(w),hi=new Float32Array(h)
  // Face pixels can be identical to skin. A colour test alone cannot
  // distinguish them from the neck in the top rows.
  for(let j=0;j<y+jaw*sy;j++){lo[j]=0;hi[j]=w}
  return {
-  u:new Vector3(c*a,-b,-s*a),v:new Vector3(c*b,a,-s*b),w:new Vector3(s,0,c),
+  u:new Vector3(c*a+s*sp*b,-b*cp,-s*a+c*sp*b),
+  v:new Vector3(c*b-s*sp*a,a*cp,-s*b-c*sp*a),w:new Vector3(s*cp,sp,c*cp),
   x,y,sx,sy,face:yaw===180?undefined:[lo,hi],
   frame:{w,h,inside,
    span:(px,py)=>inside(px,py)?{l:cx(py)-radius,r:cx(py)+radius,width:2*radius}:undefined,
@@ -117,6 +119,59 @@ test('a detail just left of the front seam blends across sector 47 to 0 only onc
  expect(red(46)).toBe(red(0))
  expect(red(0)).toBeGreaterThan(red(1))
  expect(red(1)).toBe(skin[0])
+})
+
+// Four independent projections of an ellipse. The neck prior has a nominal
+// 55 mm radius, even when the actual transverse and sagittal radii differ.
+function registeredNeck(width:number,depth:number,tilted=false){
+ const front=view(tilted?7:0,()=>skin,{width,depth,sx:1.45,sy:1.33,roll:11,pitch:tilted?12:0})
+ const rear=view(180,()=>skin,{width,depth,sx:1.6,sy:1.12})
+ const left=view(31,()=>skin,{width,depth,sx:1.52,sy:1.5,roll:17,pitch:tilted?21:0})
+ const right=view(-44,()=>skin,{width,depth,sx:1.16,sy:1.32,roll:-14,x:208,pitch:tilted?-17:0})
+ return [front,rear,left,right]
+}
+
+function midRadius(views:RegisteredView[]){
+ const result=wrapNeck({...fit,rear:true},views,skin)!
+ const d=neckDepthAt(result.depthContour,result.depth,-102)
+ const at=(c:number)=>neckPoint(new Vector3(),0,c,-102,1,d,result.setback).z
+ return (at(1)-at(-1))/2
+}
+
+test.each([[51,60],[59,50],[53,58],[57,52],[55,55],[50,50],[60,60],[53,55],[57,55]])(
+ 'the actual mid-neck surface separates width %i from depth %i in rolled photos',(width,depth)=>{
+  expect(Math.abs(midRadius(registeredNeck(width,depth))-depth)).toBeLessThan(1)
+ })
+
+test('pitched and rolled views recover depth from whole pixel silhouette edges',()=>{
+ const views=registeredNeck(59,50,true)
+ for(const camera of views){
+  const span=camera.frame.span
+  camera.frame.span=(x,y)=>{
+   const p=span(x,y)
+   if(!p)return
+   // The live mask walks in whole pixels from the projected centre.
+   const l=x-Math.floor(x-p.l),r=x+Math.floor(p.r-x)
+   return {l,r,width:r-l}
+  }
+ }
+ expect(Math.abs(midRadius(views)-50)).toBeLessThan(1.5)
+})
+
+test('unregistered or inconsistent silhouettes preserve the existing profile estimate',()=>{
+ const [front,rear,left,right]=registeredNeck(59,50)
+ const fitDepth=(views:RegisteredView[],registered=true)=>wrapNeck({...fit,rear:registered},views,skin)!.depth
+ const prior=fitDepth([front,left,right])
+ expect(fitDepth([front,rear,left,right],false)).toBe(prior)
+ expect(fitDepth([front,rear,left])).toBe(fitDepth([front,left]))
+ const other=view(180,()=>skin,{width:53})
+ expect(fitDepth([front,other,left,right])).toBe(prior)
+ const covered=view(180,()=>[29,75,175],{width:59})
+ expect(fitDepth([front,covered,left,right])).toBe(prior)
+ const occluded=view(0,()=>skin,{width:59,jaw:120})
+ expect(fitDepth([occluded,rear,left,right])).toBe(prior)
+ const mismatched=view(-44,()=>skin,{width:59,depth:63})
+ expect(fitDepth([front,rear,left,mismatched])).toBe(fitDepth([front,left,mismatched]))
 })
 
 test('both oblique silhouettes strengthen the depth fit, clipped or clothed edges do not',()=>{

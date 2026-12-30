@@ -121,7 +121,19 @@ try{
    console.log('Detail zoom centred and angle preserved')
   }
  }
+ const geometry=page.getByRole('group',{name:'Inspect geometry'})
+ const views=mode==='front'?['Crown','Chin']:['L 90°','R 90°','Crown','Chin']
+ assert.deepEqual(await geometry.getByRole('button').allTextContents(),views)
+ for(const [i,view] of views.entries()){
+  await button(i===1?'Mesh':'Shape').click()
+  await button(view).click()
+  assert.equal(await button(view).getAttribute('aria-pressed'),'true')
+  assert.equal(await page.locator('.tpg-map-check').count(),0)
+  await takeMap('section-'+i)
+ }
+ await button('Photo').click()
  await button('Reset').click()
+ assert.equal(await angleButton('Front').getAttribute('aria-pressed'),'true')
  await button('Try on body').click()
  await map.waitFor({state:'detached'})
  console.log('3D map inspected before try-on')

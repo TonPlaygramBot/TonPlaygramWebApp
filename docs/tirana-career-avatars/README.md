@@ -1,5 +1,81 @@
 # Tirana 27 · Career and Avatar Studio
 
+## One surface from the jaw to the shoulders
+
+For the best fit, include the whole neck down to the collar, leave space above
+the hair and use the same camera distance for all four photos. The angled
+buttons match the measured photos. Use **L 90°**, **R 90°**, **Crown** and
+**Chin** to check the silhouette in Shape, then switch to Photo to inspect
+texture alignment. A straight side view already available in the first row
+doesn't need a second button. The extra views rotate the reconstruction.
+They cannot recover a hidden ear or skin under clothing.
+
+| Profile in the editor | Jaw in the editor |
+| --- | --- |
+| ![Left profile with measured angles retained](socket-studio.webp) | ![View below the chin with a closed inspection base](socket-jaw.webp) |
+
+### Matched captures
+
+| Previous build | Updated build |
+| --- | --- |
+| ![Collar intersecting the jaw behind the beard](socket-profile-before.webp) | ![Profile with a continuous transition under the ear](socket-profile-after.webp) |
+| ![Old crease across the nape](socket-back-before.webp) | ![Refitted back of the head and neck](socket-back-after.webp) |
+| ![Previous wireframe around the nose and lips](detail-mesh-before.webp) | ![Local refinement around the nose and lips](detail-mesh-after.webp) |
+
+These are local Chromium software WebGL tests using the bundled Turi model as
+the source of all four images. The editor captures use a 360 × 800 touch
+viewport. Each comparison uses the same landmarks, orthographic framing and
+lighting in the head preview scene after GLB export and reload. The third pair
+adds a diagnostic wireframe. Some hair and stubble still smear where the
+photos meet. Surfaces in shadow and the upper crown remain estimates.
+
+### What changed
+
+* Fit the side camera roll jointly with the turn and tilt. Reduce the effect
+  of isolated inconsistent landmarks after a stable fit. Localize silhouette
+  corrections near the tangent so a single view cannot flatten the crown.
+* Spend up to 3,072 extra vertices on curved facial features for sufficiently
+  detailed images. Keep the outside edge and shared UV boundaries fixed.
+* Use compatible front and rear widths with both side outlines to recover
+  depth on the curved neck. Missing or inconsistent observations retain the
+  anatomical estimate.
+* At preview or attachment, replace the covered underside of the supported
+  scalp grid with an opening. Match all 48 positions and normals to the top
+  of the animated neck. Sample the actual scalp and neck UVs and fade the
+  color correction over 16 mm. The head and neck keep separate draw meshes
+  for rigid and skinned animation. The saved head remains reusable across
+  bodies. Unknown topology retains the original collar. Detaching restores
+  the source geometry.
+
+### Measurements and checks
+
+| Check | Before | After |
+| --- | ---: | ---: |
+| Mean absolute error in mid-neck half-depth, 9 synthetic elliptical sections | 3.83 mm | 0.48 mm |
+| Worst error in the same sections | 8.46 mm | 0.93 mm |
+| Mean outline residual in 40 held-out directions on the rendered fixture | 2.73 mm | 1.99 mm |
+| Portrait triangles in the saved example | 14,368 | 19,048 |
+| Whole head GLB in bytes | 1,164,968 | 1,268,528 |
+
+The synthetic sections use the projected outline from four calibrated cameras
+and measure half the front-to-back span 102 mm below the eye reference.
+The outline check reuses the same four rendered views. Both measure model
+space error. Accuracy on real people needs independent reference measurements.
+
+After reopening the saved example, a local sweep checked the 48 boundary
+points at 30 phases of Idle, Walk and Run on each of the three bodies.
+All 12,960 point pairs agreed within 0.001 mm and no neck triangles inverted.
+The regression suite includes a smaller sweep of the real rigs with a
+generated test head and checks winding, area, edge pairing and disposal.
+
+Run from the repository root with dependencies and Chromium installed.
+Set `CHROMIUM_PATH` when using a system Chromium.
+
+```sh
+npm --prefix webapp run test:navigation -- shared/avatarScanner
+AVATAR_SCAN_GRADIENT=1 node webapp/scripts/avatar-scanner/studio-smoke.mjs separate
+```
+
 ## Inspecting the face, ears and neckline
 
 In Profile, open **Create your 3D avatar**. For a new scan, photograph the front,

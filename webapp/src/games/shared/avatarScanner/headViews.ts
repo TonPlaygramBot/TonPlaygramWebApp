@@ -1,5 +1,5 @@
 import {previewNeck} from './gameAdapter'
-import {directions,frameDirection,readDirections,type Direction} from './inspectionCamera'
+import {directions,frameDirection,readDirections,type InspectionView} from './inspectionCamera'
 import {Color,Group,DirectionalLight,HemisphereLight,OrthographicCamera,Scene,Vector2,
  type WebGLRenderer} from 'three'
 
@@ -11,7 +11,7 @@ export function headScene(head:Group){
  const pivot=new Group()
  pivot.add(model)
  const photos=readDirections(head)
- const frame=(view:Direction)=>frameDirection(pivot,view,photos)
+ const frame=(view:InspectionView)=>frameDirection(pivot,view,photos)
  const half=frame('Front')
  if(!(half>0&&Number.isFinite(half))){release?.();return}
  scene.background=new Color('#182838')

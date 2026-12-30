@@ -74,3 +74,62 @@ test('nearly closed lids and lips keep finite normals, atlas alignment and all p
   expect(min).toBeGreaterThan(.1)
  }finally{geometry.dispose()}
 })
+
+test('adaptive splits improve depth at the same projected locations without opening edges or shifting UVs',()=>{
+ const samples=template()
+ for(const p of samples)p.z=relief(p.x,p.y)
+ const base=faceMesh(samples,atlas(samples),144)
+ const fine=faceMesh(samples,atlas(samples),800)
+ try{
+  const original=base.geometry.getAttribute('position'),p=fine.geometry.getAttribute('position')
+  const uv=fine.geometry.getAttribute('uv'),ix=fine.geometry.index!.array
+  expect(fine.rim).toEqual(base.rim)
+  expect(p.count).toBe(original.count+3072)
+  expect(ix.length).toBe(base.geometry.index!.count+3072*6)
+  expect(p.array.slice(0,original.array.length)).toEqual(original.array)
+  expect(fine.geometry.getAttribute('normal').array.every(Number.isFinite)).toBe(true)
+  const directed=new Set<number>(),neighbors=new Map<number,number[]>()
+  const key=(a:number,b:number)=>a*p.count+b
+  for(let i=0;i<ix.length;i+=3)for(let j=0;j<3;j++){
+   const a=ix[i+j],b=ix[i+(j+1)%3]
+   directed.add(key(a,b))
+   if(a>=original.count&&b<original.count){
+    if(!neighbors.has(a))neighbors.set(a,[])
+    neighbors.get(a)!.push(b)
+   }
+  }
+  expect(directed.size).toBe(ix.length)
+  const boundary=new Set<number>()
+  for(const id of directed){
+   const a=Math.floor(id/p.count),b=id%p.count
+   if(!directed.has(key(b,a)))boundary.add(a)
+  }
+  expect(boundary).toEqual(new Set(base.rim))
+  // Find the old shared chord independently of the subdivision routine.
+  // Compare interpolated Z before and after to an analytic surface in mm.
+  let before=0,after=0,matched=0,error=0
+  for(let i=original.count;i<p.count;i++){
+   const x=p.getX(i),y=p.getY(i),ids=neighbors.get(i)!
+   error=Math.max(error,Math.abs(uv.getX(i)-.5-x/170),Math.abs(uv.getY(i)-.5-y/250))
+   chord:for(const a of ids)for(const b of ids){
+    if(a>=b||Math.hypot((p.getX(a)+p.getX(b))/2-x,(p.getY(a)+p.getY(b))/2-y)>1e-5)continue
+    const z=relief(x,y)
+    before+=((p.getZ(a)+p.getZ(b))/2-z)**2
+    after+=(p.getZ(i)-z)**2
+    matched++
+    break chord
+   }
+  }
+  expect(matched).toBe(p.count-original.count)
+  expect(error).toBeLessThan(1e-6)
+  expect(Math.sqrt(after/before)).toBeLessThan(.96)
+ }finally{base.geometry.dispose();fine.geometry.dispose()}
+})
+
+test('a flat high-resolution crop does not spend the detail budget',()=>{
+ const samples=template()
+ for(const point of samples)point.z=45
+ const {geometry}=faceMesh(samples,atlas(samples),2048)
+ try{expect(geometry.getAttribute('position').count).toBe(7257)}
+ finally{geometry.dispose()}
+})

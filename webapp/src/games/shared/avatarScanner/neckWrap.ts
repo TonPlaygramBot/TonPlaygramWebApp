@@ -150,21 +150,25 @@ export function neckSurfaceNormal(fit:NeckFit){
  }
 }
 
+function neckRow(v:RegisteredView,h:number){
+ const cx=v.x+v.sx*(v.u.y*h-17*v.u.z)
+ const y=v.y-v.sy*(v.v.y*h-17*v.v.z)
+ return {cx,y,span:v.frame.span(cx,y)}
+}
+
 // A horizontal image row cuts a rolled neck obliquely. Eliminate height
 // from the two projection equations to get its actual X and Z supports.
-function profile(v:RegisteredView,fit:NeckFit,skin:number[]){
+function profile(v:RegisteredView,fit:NeckFit,skin:number[],widthBias=0){
  if(!v.face||Math.abs(v.w.x)<.32||v.v.y<.75)return
  const sign=Math.sign(v.w.x),ux=v.w.z/v.v.y,uz=Math.abs(v.w.x)/v.v.y
  const edges:{rx:number,edge:number}[]=[],centers:number[]=[]
  const bands:number[][]=levels.map(()=>[])
  for(let h=-82;h>=-124;h-=2){
-  const cx=v.x+v.sx*(v.u.y*h-17*v.u.z)
-  const y=v.y-v.sy*(v.v.y*h-17*v.v.z)
-  const span=v.frame.span(cx,y)
+  const {cx,y,span}=neckRow(v,h)
   if(!span)continue
   const near=sign>0?span.r:span.l,far=sign>0?span.l:span.r
   if(!read(v,near-sign*5*v.sx,y,skin))continue
-  const edge=sign*(near-cx)/v.sx,rx=55*neckWidthAt(fit.contour,h)*ux
+  const edge=sign*(near-cx)/v.sx,rx=(55*neckWidthAt(fit.contour,h)+widthBias)*ux
   if(edge<Math.hypot(rx,35*uz)||edge>Math.hypot(rx,78*uz)+16*uz)continue
   if(h>=-110)edges.push({rx,edge})
   if(read(v,far+sign*5*v.sx,y,skin)){
@@ -186,8 +190,47 @@ function profile(v:RegisteredView,fit:NeckFit,skin:number[]){
  return {sign,uz,edges,shift,center,bands}
 }
 
+// At a shallow turn, a millimetre of lateral error can cost several
+// millimetres of depth. Recover the lateral radius independently from
+// the registered rear and the nearly frontal shot at matching heights.
+// Only correct a stable offset. Preserve the measured anatomical taper.
+function crossCalibration(views:RegisteredView[],fit:NeckFit,skin:number[]){
+ if(!fit.rear||views.length<4)return
+ const front=views.find(v=>v.face&&v.w.z>.9&&Math.abs(v.w.x)<.22)
+ const rear=views.find(v=>!v.face&&v.w.z<-.99)
+ if(!front||!rear)return
+ function radius(v:RegisteredView,h:number){
+  const {cx,y,span}=neckRow(v,h)
+  if(!span||Math.abs((span.l+span.r)/2-cx)>12*v.sx||
+     !read(v,span.l+5*v.sx,y,skin)||!read(v,span.r-5*v.sx,y,skin))return
+  const half=(span.r-span.l)*v.v.y/(2*v.sx)
+  return Math.sqrt(half*half-(55*v.w.x)**2)/Math.abs(v.w.z)
+ }
+ const residuals:number[]=[]
+ for(let h=-94;h>=-110;h-=2){
+  const f=radius(front,h),r=radius(rear,h)
+  if(!f||!r||Math.abs(f-r)>3)continue
+  const bias=(f+r)/2-55*neckWidthAt(fit.contour,h)
+  if(Math.abs(bias)<=6)residuals.push(bias)
+ }
+ if(residuals.length<5)return
+ const bias=median(residuals)
+ if(residuals.filter(d=>Math.abs(d-bias)<1.5).length<5)return
+ const profiles=views.map(v=>profile(v,fit,skin,bias))
+ function middle(sign:number){
+  const band=profiles.find(p=>p?.sign===sign)?.bands[1]
+  if(!band||band.length<5)return
+  const value=median(band)
+  if(band.filter(d=>Math.abs(d-value)<3).length>=5)return value
+ }
+ const l=middle(1),r=middle(-1)
+ if(!l||!r||Math.abs(l-r)>4)return
+ return {profiles,radius:(l+r)/2}
+}
+
 function fitProfiles(views:RegisteredView[],fit:NeckFit,skin:number[]){
- const profiles=views.map(v=>profile(v,fit,skin))
+ const calibration=crossCalibration(views,fit,skin)
+ const profiles=calibration?.profiles??views.map(v=>profile(v,fit,skin))
  // A single off-centre or tilted photo must not move the whole neck.
  const left=profiles.find(p=>p?.sign===1),right=profiles.find(p=>p?.sign===-1)
  const displacement=left&&right?clamp(Math.min(left.shift,right.shift),0,16):0
@@ -206,16 +249,29 @@ function fitProfiles(views:RegisteredView[],fit:NeckFit,skin:number[]){
  }
  const prior=Math.sqrt(fit.width)
  const measured=samples.length?samples.reduce((a,b)=>a+b,0)/samples.length:prior
- const depth=clamp(lerp(prior,measured,confidence*(samples.length>1?.66:.35)),.84,1.16)
+ let depth=clamp(lerp(prior,measured,confidence*(samples.length>1?.66:.35)),.84,1.16)
+ let projected=55*depth
+ if(calibration){
+  // The fitted surface is not a 55 mm cylinder. Invert the actual
+  // mid-neck section, including its asymmetric setback and depth gain.
+  const point=new Vector3()
+  const radius=(d:number)=>{
+   const at=(c:number)=>neckPoint(point,0,c,-levels[1],1,d,setback).z
+   return (at(1)-at(-1))/2
+  }
+  const base=radius(1),gain=(radius(1.16)-base)/.16
+  depth=clamp(lerp(prior,1+(calibration.radius-base)/gain,.86),.84,1.16)
+  projected=radius(depth)
+ }
  // Register each exposed side to its own edge. Do not store camera
  // corrections in the model or let one photo offset the other.
  const offsets=profiles.map(p=>{
   if(!p)return 0
-  const residual=p.edges.map(({rx,edge})=>edge-setback*p.uz-Math.hypot(rx,55*depth*p.uz))
+  const residual=p.edges.map(({rx,edge})=>edge-setback*p.uz-Math.hypot(rx,projected*p.uz))
   return p.sign*clamp(median(residual),-10,10)
  })
  // Fit taper only when opposite views agree on at least two sections.
- // The shared depth stays the size prior so changes cannot translate the neck.
+ // Keep the measured middle fixed when four views support it.
  const sections=levels.map((_,i)=>{
   const a=left?.bands[i],b=right?.bands[i]
   if(!a||!b||a.length<4||b.length<4)return
@@ -226,7 +282,7 @@ function fitProfiles(views:RegisteredView[],fit:NeckFit,skin:number[]){
  const seen=sections.filter((d):d is number=>d!==undefined)
  let depthContour:number[]|undefined
  if(seen.length>=2&&Math.max(...seen)-Math.min(...seen)>.75){
-  const mean=seen.reduce((s,v)=>s+v,0)/seen.length
+  const mean=calibration?.radius??seen.reduce((s,v)=>s+v,0)/seen.length
   depthContour=sections.map(d=>clamp(depth+clamp(((d??mean)-mean)*.7,-4,4)/55,.84,1.16))
  }
  return {depth,setback,offsets,depthContour}

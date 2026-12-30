@@ -1,0 +1,97 @@
+import {BufferGeometry,Float32BufferAttribute,Group,MathUtils,Mesh,Vector3} from 'three'
+
+// The underside of scalpGrid is a continuous UV patch, with the chin on
+// column 72. Keep its outer border exactly and replace its concealed centre
+// by an opening with the same 48 angular samples as the fitted neck.
+const C=144,R=50,stride=C+1,sides=48
+const {lerp}=MathUtils
+
+export function openNeckSocket(head:Group){
+ const scalp=head.getObjectByName('Scalp') as Mesh|undefined
+ if(!scalp?.isMesh||scalp.parent?.name!=='HeadGeometry')return
+ if(scalp.parent.scale.toArray().some(scale=>Math.abs(scale-.001)>1e-7))return
+ const source=scalp.geometry,p=source.getAttribute('position'),n=source.getAttribute('normal'),uv=source.getAttribute('uv')
+ const index=source.index
+ if(!index||index.count!==6*C*R||p?.count!==stride*(R+1)||uv?.count!==p.count||n?.count!==p.count)return
+ const faces:number[]=[]
+ for(let j=0;j<R;j++)for(let i=0;i<C;i++){
+  const k=6*(j*C+i),a=j*stride+i,b=a+stride
+  // Foreign or reordered GLBs keep the ordinary fitted collar.
+  if(index.getX(k)!==a||index.getX(k+1)!==a+1||index.getX(k+2)!==b||
+   index.getX(k+3)!==a+1||index.getX(k+4)!==b+1||index.getX(k+5)!==b)return
+  if(i<48||i>=96||j<2||j>=38)faces.push(a,a+1,b,a+1,b+1,b)
+ }
+ const pos=Array.from(p.array),tex=Array.from(uv.array),normals=Array.from(n.array)
+ const corners=[[72,2],[48,2],[48,20],[48,38],[72,38],[96,38],[96,20],[96,2],[72,2]]
+ function perimeter(i:number){
+  const k=Math.floor(i/6),[x,y]=corners[k],[u,v]=corners[k+1]
+  return {x:lerp(x,u,i%6/6),y:lerp(y,v,i%6/6),dx:(u-x)/6,dy:(v-y)/6}
+ }
+ // Sample the existing triangles, including the scan's actual jaw depth.
+ // No texture reprojection or modification of the reusable head GLB.
+ function sample(x:number,y:number){
+  const col=Math.floor(x),row=Math.floor(y),a=row*stride+col
+  const s=x-col,t=y-row
+  // Use the very same interpolation for the original photo-baked normals,
+  // including the blended light under the ear and around the nape.
+  for(const field of [pos,normals])for(let k=0;k<3;k++){
+   const j=3*a+k,b=j+3*stride
+   field.push(s+t<=1?(1-s-t)*field[j]+s*field[j+3]+t*field[b]:
+    (s+t-1)*field[b+3]+(1-t)*field[j+3]+(1-s)*field[b])
+  }
+  tex.push(x/C,1-y/R)
+ }
+ // Join each strip by advancing the nearer parameter midpoint. The
+ // rectangular boundary has 3 or 4 edges per section, the oval has 1.
+ function strip(outer:number[],inner:number[]){
+  const na=outer.length-1,nb=inner.length-1
+  let i=0,j=0
+  while(i<na||j<nb){
+   faces.push(outer[i],inner[j])
+   if((2*i+1)*nb<=(2*j+1)*na)faces.push(outer[++i])
+   else faces.push(inner[++j])
+  }
+ }
+ const layers=6
+ for(let layer=1;layer<=layers;layer++){
+  const count=layer===layers?1:2,first=pos.length/3
+  for(let i=0;i<sides;i++){
+   const {x,y,dx,dy}=perimeter(i)
+   for(let k=0;k<count;k++){
+    const angle=2*Math.PI*(i+k/count)/sides,s=Math.sin(angle),c=Math.cos(angle)
+    // Follow the lower mandible into the mastoid and back up to the nape.
+    const u=72-(20-1.8*c)*s,v=18-12*c-s*s*(2.5+1.5*c)
+    sample(lerp(x+dx*k/count,u,layer/layers),lerp(y+dy*k/count,v,layer/layers))
+   }
+   const arc=(base:number,n:number)=>Array.from({length:n+1},(_,k)=>base+(i*n+k)%(sides*n))
+   const steps=Math.abs(dx)+Math.abs(dy)
+   const edge=layer===1
+    ?Array.from({length:steps+1},(_,k)=>y*stride+x+k*(dy*stride+dx)/steps)
+    :arc(first-2*sides,2)
+   strip(edge,arc(first,count))
+  }
+ }
+ const start=pos.length/3-sides
+ const ring=Array.from({length:sides},(_,i)=>new Vector3().fromArray(pos,3*(start+i)))
+ if(ring.some(v=>!Number.isFinite(v.lengthSq())||v.y> -24||v.y< -145))return
+ const g=new BufferGeometry()
+ g.setAttribute('position',new Float32BufferAttribute(pos,3))
+ g.setAttribute('uv',new Float32BufferAttribute(tex,2))
+ g.setAttribute('normal',new Float32BufferAttribute(normals,3))
+ g.setIndex(faces)
+ g.normalizeNormals()
+ scalp.geometry=g
+ return {scalp,start,ring,dispose(){scalp.geometry=source;g.dispose()}}
+}
+
+export function weldNeckNormals(socket:NonNullable<ReturnType<typeof openNeckSocket>>,neck:BufferGeometry,stride:number){
+ const a=socket.scalp.geometry.getAttribute('normal'),b=neck.getAttribute('normal')
+ const top=b.count-stride,u=new Vector3(),v=new Vector3()
+ for(let i=0;i<sides;i++){
+  const id=socket.start+i
+  u.fromBufferAttribute(a,id).add(v.fromBufferAttribute(b,top+i)).normalize()
+  a.setXYZ(id,u.x,u.y,u.z)
+  b.setXYZ(top+i,u.x,u.y,u.z)
+  if(i===0&&stride>sides)b.setXYZ(top+sides,u.x,u.y,u.z)
+ }
+}

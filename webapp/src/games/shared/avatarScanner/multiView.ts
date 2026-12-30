@@ -37,8 +37,10 @@ function project(pose:Pose,pt:Vector3){
 // independent of phone resolution, crop, distance and small amounts of roll.
 export function fitCamera(shape:Vector3[],obs:Vector3[]){
  const base:number[]=shape.map((v,i)=>anchors.has(i)?3.6:rim.has(i)?.32:v.y< -48&&Math.abs(v.x)<34?.46:1)
- let weights=base.slice(),pose!:Pose
- for(let round=0;round<5;round++){
+ const weights=base.slice(),quality=base.slice(),errors=new Float64Array(468)
+ const inlierMM=4.2,rounds=5
+ let pose!:Pose
+ for(let round=0;round<rounds;round++){
   const center=new Vector3(),origin=new Vector3()
   let sum=0
   for(let i=0;i<468;i++){
@@ -66,16 +68,30 @@ export function fitCamera(shape:Vector3[],obs:Vector3[]){
   const s=ab/aa
   if(!(s>.05)||w.z<=.12)throw Error('Turn slightly toward the camera so both eyes are visible.')
   const yaw=radToDeg(Math.atan2(-w.x,w.z))
-  const roll=radToDeg(Math.atan2(v.x,u.x))
+  // Yaw, then pitch, then roll (ZXY). Projected X also tilts with
+  // yaw × pitch. Projected Y contains only roll scaled by cos(pitch).
+  const roll=radToDeg(Math.atan2(-u.y,v.y))
   const pitch=radToDeg(Math.asin(clamp(w.y,-1,1)))
   pose={u,v,w,s,origin,center,yaw,roll,pitch,error:0}
-  let err=0
-  weights=base.map((g,i)=>{
+  let err=0,total=0,inliers=0
+  for(let i=0;i<468;i++){
    const e=project(pose,shape[i]).distanceTo(obs[i])/s
-   err+=weights[i]*e*e
-   return g*Math.min(1,4.2/Math.max(e,.001))
-  })
-  pose.error=Math.sqrt(err/sum)
+   errors[i]=e
+   if(e<=inlierMM)inliers++
+   err+=quality[i]*e*e
+   total+=quality[i]
+  }
+  pose.error=Math.sqrt(err/total)
+  if(round===rounds-1)break
+  // Once most landmarks agree, a few misplaced anchors must not
+  // rotate the entire profile. Fade only the last two solves, using
+  // a conservative 12–18 mm band to retain facial relief. Score
+  // the full photo with the original robust weights for rejection.
+  const support=round<2?0:smoothstep(inliers/468,.75,.90)
+  for(let i=0;i<468;i++){
+   quality[i]=base[i]*Math.min(1,inlierMM/Math.max(errors[i],.001))
+   weights[i]=quality[i]*(1-.9*support*smoothstep(errors[i],12,18))
+  }
  }
  return pose
 }

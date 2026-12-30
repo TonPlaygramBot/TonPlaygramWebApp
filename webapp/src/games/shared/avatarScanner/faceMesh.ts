@@ -5,9 +5,9 @@ import topology from './topology'
 // Use the same subdivision at the face boundary and on the scalp. Keep
 // landmark indices stable for the camera fit and the portrait UV atlas.
 export const rimSegments=4
-type Edge={a:number,b:number,id:number,bound:number,uses:number}
+type Edge={a:number,b:number,id:number,bound:number,uses:number,dz:number}
 
-function subdivide(points:Vector3[],uv:number[],triangles:number[],rim:number[]){
+function subdivide(points:Vector3[],uv:number[],triangles:number[],rim:number[],budget=0){
  const count=points.length,edges=new Map<number,Edge>()
  const normals=points.map(()=>new Vector3())
  const ab=new Vector3(),ac=new Vector3(),normal=new Vector3()
@@ -35,7 +35,7 @@ function subdivide(points:Vector3[],uv:number[],triangles:number[],rim:number[])
   if(edge){
    edge.uses++
    edge.bound=Math.min(edge.bound,bound)
-  }else edges.set(id,{a,b,id:count+edges.size,bound,uses:1})
+  }else edges.set(id,{a,b,id:-1,bound,uses:1,dz:0})
  }
  for(let i=0;i<triangles.length;i+=3){
   const a=triangles[i],b=triangles[i+1],c=triangles[i+2]
@@ -53,37 +53,85 @@ function subdivide(points:Vector3[],uv:number[],triangles:number[],rim:number[])
  // Cubic Hermite midpoint in Z. Each tangent predicts the change in depth
  // along the edge. Dampen near-grazing tangents instead of dividing by zero.
  const slope=(n:Vector3)=>-n.dot(ab)*n.z/(n.z*n.z+.05)
- for(const {a,b,id,bound,uses} of edges.values()){
-  const p=points[a].clone().lerp(points[b],.5)
-  if(uses===2){
+ const candidates:Edge[]=[]
+ for(const edge of edges.values()){
+  const {a,b,bound,uses}=edge
+  if(uses===2&&!(budget&&(border[a]||border[b]))){
    ab.subVectors(points[b],points[a])
-   p.z+=MathUtils.clamp((slope(normals[a])-slope(normals[b]))/8,-bound,bound)
+   edge.dz=MathUtils.clamp((slope(normals[a])-slope(normals[b]))/8,-bound,bound)
+   if(budget&&Math.abs(edge.dz)>.012&&ab.lengthSq()>1)candidates.push(edge)
   }
-  points[id]=p
+ }
+ // Refine the greatest departures from a straight chord, once per shared
+ // edge. Leave a flat patch flat and preserve both rings at the scalp.
+ if(budget){
+  candidates.sort((a,b)=>Math.abs(b.dz)-Math.abs(a.dz))
+  candidates.length=Math.min(budget,candidates.length)
+ }
+ for(const edge of budget?candidates:edges.values()){
+  const {a,b,dz}=edge
+  edge.id=points.length
+  const p=points[a].clone().lerp(points[b],.5)
+  p.z+=dz
+  points.push(p)
   uv.push((uv[2*a]+uv[2*b])*.5,(uv[2*a+1]+uv[2*b+1])*.5)
  }
  const mid=(a:number,b:number)=>edges.get(key(a,b))!.id
  const refined:number[]=[]
+ // Rotate each partial split into the same winding. In a two-edge split
+ // choose the shorter diagonal of the remaining quad to avoid slivers.
+ function two(a:number,b:number,c:number,x:number,y:number){
+  refined.push(x,b,y)
+  if(points[a].distanceToSquared(points[y])<points[x].distanceToSquared(points[c]))
+   refined.push(a,x,y,a,y,c)
+  else refined.push(a,x,c,x,y,c)
+ }
  for(let i=0;i<triangles.length;i+=3){
   const a=triangles[i],b=triangles[i+1],c=triangles[i+2]
   const x=mid(a,b),y=mid(b,c),z=mid(c,a)
-  refined.push(a,x,z,x,b,y,z,y,c,x,y,z)
+  if(x>=0&&y>=0&&z>=0)refined.push(a,x,z,x,b,y,z,y,c,x,y,z)
+  else if(x>=0&&y>=0)two(a,b,c,x,y)
+  else if(y>=0&&z>=0)two(b,c,a,y,z)
+  else if(z>=0&&x>=0)two(c,a,b,z,x)
+  else if(x>=0)refined.push(a,x,c,x,b,c)
+  else if(y>=0)refined.push(b,y,a,y,c,a)
+  else if(z>=0)refined.push(c,z,b,z,a,b)
+  else refined.push(a,b,c)
  }
- return {triangles:refined,rim:rim.flatMap((a,i)=>[a,mid(a,rim[(i+1)%rim.length])])}
+ return {triangles:refined,rim:budget?rim:rim.flatMap((a,i)=>[a,mid(a,rim[(i+1)%rim.length])]),candidates}
 }
 
-export function faceMesh(landmarks:Vector3[],atlas:number[]){
+export function faceMesh(landmarks:Vector3[],atlas:number[],facePixels=0){
  const points=landmarks.slice(),uv=atlas.slice()
  let triangles=topology.faces,rim=oval
  for(let n=1;n<rimSegments;n*=2){
   const next=subdivide(points,uv,triangles,rim)
   triangles=next.triangles;rim=next.rim
  }
+ // A third full pass would quadruple the geometry even for a blurry crop.
+ // Cap the added geometry at 6,144 triangles for this single exported head.
+ const budget=Math.min(3072,Math.floor((facePixels-144)*20))
+ const extra=budget>0?subdivide(points,uv,triangles,rim,budget):undefined
  const geometry=new BufferGeometry()
  geometry.setAttribute('position',new Float32BufferAttribute(points.flatMap(p=>p.toArray()),3))
  geometry.setAttribute('uv',new Float32BufferAttribute(uv,2))
- geometry.setIndex(triangles)
+ geometry.setIndex(extra?.triangles??triangles)
  geometry.computeVertexNormals()
+ if(extra){
+  // Asymmetric fans can bias the normal at a new midpoint. Blend it
+  // toward the two endpoint normals, except across a sharp fold.
+  const n=geometry.getAttribute('normal')
+  const u=new Vector3(),v=new Vector3(),m=new Vector3()
+  for(const {a,b,id} of extra.candidates){
+   u.fromBufferAttribute(n,a);v.fromBufferAttribute(n,b)
+   if(u.dot(v)<.5)continue
+   u.add(v).normalize()
+   m.fromBufferAttribute(n,id)
+   if(u.dot(m)<.5)continue
+   m.lerp(u,.85).normalize()
+   n.setXYZ(id,m.x,m.y,m.z)
+  }
+ }
  return {geometry,rim}
 }
 

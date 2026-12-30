@@ -3,11 +3,45 @@ import {expect,test} from 'vitest'
 import {Vector3} from 'three'
 import topology from './topology'
 import {faceMesh,rimSegments} from './faceMesh'
-import {fitTemples,mapHead} from './headVolume'
+import {fitShell,fitTemples,mapHead} from './headVolume'
 import {measure,type Calibrated} from './multiView'
 import type {Outline} from './outline'
 import {sourcePatch} from './sourcePatch'
 import {oval,scalpGrid,templeEdge,type Surface} from './portrait'
+
+test('a high grazing silhouette lifts the observed crown without creating a shelf in the hidden profile',()=>{
+ // A hemispherical crown with its duplicated UV meridian on the measured ridge.
+ const C=72,R=42,pos:number[]=[]
+ for(let j=0;j<=R;j++)for(let k=0;k<=C;k++){
+  const a=2*Math.PI*(k%C)/C,b=.5*Math.PI*j/R
+  const lateral=84*Math.sin(b)
+  pos.push(Math.sin(a)*lateral,28+84*Math.cos(b),-Math.cos(a)*lateral)
+ }
+ const planes=Array.from({length:11},(_,i)=>{
+  const t=(i-5)*.08
+  return {axis:new Vector3(Math.sin(t),0,Math.cos(t)),limit:84}
+ })
+ // A single oblique view sees 14 mm more volume behind the top of the head.
+ const axis=new Vector3(0,Math.SQRT1_2,-Math.SQRT1_2)
+ planes.push({axis,limit:84+28*axis.y+14})
+ const fit=fitShell({C,R,pos},planes)!
+ const lift=(k:number)=>{
+  const i=3*((R/2)*(C+1)+k)
+  return new Vector3().fromArray(fit.pos,i).sub(new Vector3().fromArray(pos,i)).dot(axis)
+ }
+ expect(lift(0)).toBeGreaterThan(12)
+ expect(Math.abs(lift(12))).toBeLessThan(.5) // 21 mm inside the observed edge
+ for(let k=1;k<18;k++){
+  expect(Math.abs(lift(k+1)+lift(k-1)-2*lift(k))).toBeLessThan(1)
+ }
+ const stride=3*(C+1)
+ for(let j=0;j<=R;j++){
+  const start=j*stride
+  expect(fit.pos.slice(start,start+3)).toEqual(fit.pos.slice(start+stride-3,start+stride))
+ }
+ expect(fit.pos.slice(0,stride)).toEqual(pos.slice(0,stride))
+ expect(fit.pos.slice(-stride)).toEqual(pos.slice(-stride))
+})
 
 test('the temples and jaw continue the portrait tangent without moving the neck or reversing a triangle',()=>{
  const points=topology.base.map(([x,y,z])=>new Vector3(10*x,10*(y-2.66),10*(z+2.43)))
