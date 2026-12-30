@@ -8,8 +8,6 @@ import {facialPreview,expressionNames,type FacialExpression} from './facialExpre
 import type {CaptureReview} from './captureReview'
 import ExpressionEvidencePanel from './ExpressionEvidencePanel'
 import OralReferencePanel from './OralReferencePanel'
-import type {ExpressionEvidence} from './expressionEvidence'
-import type {OralEvidence} from './oralEvidence'
 import {facialTargetMeshes} from './oralAnatomy'
 
 const modes=['Photo','Shape','Mesh'] as const
@@ -17,7 +15,7 @@ type Mode=typeof modes[number]
 
 // Mount instead of PlayerPreview until try-on. The model's geometry and maps
 // still belong to the studio. Only the collar and inspection materials are ours.
-export default function HeadInspector({head,capture,masterEvidence,onDiscardMaster}:{head:Group,capture?:CaptureReview,masterEvidence?:{expression?:ExpressionEvidence;oral?:OralEvidence};onDiscardMaster?:(kind:'expression'|'oral')=>void}){
+export default function HeadInspector({head,capture}:{head:Group,capture?:CaptureReview}){
  const mount=useRef<HTMLDivElement>(null)
  const [mode,setMode]=useState<Mode>('Photo')
  const [zoomed,setZoomed]=useState(false)
@@ -199,8 +197,8 @@ export default function HeadInspector({head,capture,masterEvidence,onDiscardMast
     value={intensity} onChange={e=>setIntensity(Number(e.target.value))} disabled={expression==='Neutral'}/></label>
    <small>Expressions are estimated from the neutral scan. Supported named shapes persist in new GLBs; the default pose remains neutral.</small>
   </div>}
-  {!failed&&<ExpressionEvidencePanel head={head} initialReport={masterEvidence?.expression} onDiscardInitialReport={()=>onDiscardMaster?.('expression')} onPreview={(target,strength)=>{setExpression('Neutral');setMeasured({target,strength,headId:head.uuid})}} onClear={()=>setMeasured(null)}/>}
-  {!failed&&<OralReferencePanel key={head.uuid} initialReport={masterEvidence?.oral} onDiscardInitialReport={()=>onDiscardMaster?.('oral')}/>}
+  {!failed&&<ExpressionEvidencePanel head={head} onPreview={(target,strength)=>{setExpression('Neutral');setMeasured({target,strength,headId:head.uuid})}} onClear={()=>setMeasured(null)}/>}
+  {!failed&&<OralReferencePanel key={head.uuid}/>}
   <small>{failed?'Head viewer unavailable. You can still try the body preview.':'Double-tap a detail for 3×. Tap twice again to fit. Drag to rotate or pinch to zoom. Hidden areas are estimated.'}</small>
  </>
 }

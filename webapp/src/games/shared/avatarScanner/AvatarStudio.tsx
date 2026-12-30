@@ -15,8 +15,7 @@ import type {MultiSurface} from './multiView'
 import {type Layout} from './photoLayout'
 import ReferencePackPrompt from './ReferencePackPrompt'
 import {MASTER_REFERENCE_PROMPT,MASTER_REFERENCE_PANELS} from './masterReference'
-import type {ExpressionEvidence} from './expressionEvidence'
-import type {OralEvidence} from './oralEvidence'
+import type {MasterBodyEvidence} from './masterBodyEvidence'
 import {AI_REFERENCE_PROMPT,AI_REFERENCE_PANELS,AI_EXTENDED_PROMPT,AI_EXTENDED_PANELS,AI_REAR_PAIR_PROMPT,AI_COMPLETE_PANELS,AI_COMPLETE_PROMPT} from './aiReferencePrompt'
 import type {TorsoReference,BodyFitReport} from './bodyReferenceFit'
 import {makeTorsoFitProfile,restoreTorsoFitReference} from './torsoFitProfile'
@@ -26,7 +25,7 @@ import './avatarStudio.css'
 const BodyCoverageReview=lazy(()=>import('./BodyCoverageReview'))
 const HeadInspector=lazy(()=>import('./HeadInspector'))
 const PlayerPreview=lazy(()=>import('../../tiranastreets-november/PlayerPreview').then(m=>({default:m.PlayerPreview})))
-const modes={front:'Front only',separate:'Separate photos',collage:'Collage',ai:'AI reference sheet',master:'28-view reference'}
+const modes={front:'Front only',separate:'Separate photos',collage:'Collage',ai:'AI reference sheet',master:'36-view full body'}
 const directions=['Front','Left · 30–45°','Right · 30–45°','Back']
 const empty=()=>Array<File|null>(4).fill(null)
 type Mode=keyof typeof modes
@@ -58,14 +57,14 @@ function Guide(){
  </svg>
 }
 
-function PhotoSlot({label,slot,file,disabled,onChange,hero}:{label:string;hero?:boolean;slot?:number;file:File|null;disabled:boolean;onChange:(file:File)=>void}){
+function PhotoSlot({label,slot,file,disabled,onChange,hero,showPreview=true}:{label:string;hero?:boolean;showPreview?:boolean;slot?:number;file:File|null;disabled:boolean;onChange:(file:File)=>void}){
  const [src,setSrc]=useState('')
  useEffect(()=>{
-  if(!file){setSrc('');return}
+  if(!file||!showPreview){setSrc('');return}
   const url=URL.createObjectURL(file)
   setSrc(url)
   return()=>URL.revokeObjectURL(url)
- },[file])
+ },[file,showPreview])
  return <label className="tpg-studio-photo">
   <input aria-label={label} aria-description={slot?'Photo '+slot:undefined} type="file" accept="image/*" disabled={disabled} onChange={e=>{
    const f=e.currentTarget.files?.[0]
@@ -109,7 +108,7 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
  const [inspect,setInspect]=useState(false)
  const [capture,setCapture]=useState<CaptureReview>()
  const [generatedPreview,setGeneratedPreview]=useState(false),[copyStatus,setCopyStatus]=useState('')
- const [masterEvidence,setMasterEvidence]=useState<{headId:string;expression?:ExpressionEvidence;oral?:OralEvidence;expressionError?:boolean;oralError?:boolean}|null>(null)
+ const [masterBodyReview,setMasterBodyReview]=useState<MasterBodyEvidence|null>(null)
  const [bodyReference,setBodyReference]=useState<TorsoReference|null>(null)
  const savedFitBody=useRef<string|null>(null)
  const [fitReport,setFitReport]=useState<BodyFitReport|null>(null)
@@ -166,7 +165,7 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
   }catch{setAngles([])}
  },[showTools,editingPhotos,inspect,reviewed,head])
  function install(next:Group|null,keep?:Surface,map=false){
-  setInspect(map);setEditingPhotos(false);setMasterEvidence(null)
+  setInspect(map);setEditingPhotos(false);setMasterBodyReview(null)
   const last=owned.current
   lastViews.current=null;encoded.current=null;owned.current=next;setHead(next);setReviewed(false);setAngles([]);setCloseUp(null)
   if(last)retired.current.push({group:last,keep})
@@ -200,35 +199,26 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
   const current=()=>mounted.current&&operation===revision.current&&scope===avatarScope(accountId)
   setBusy(true);setMessage('Opening local scanner…')
   try{
-   const {scanSet}=await import('./scan')
-   const master=mode==='master'
    const report=(m:string)=>{if(current())setMessage(m)}
-   let parts:Awaited<ReturnType<typeof import('./masterReference').splitMasterReference>>|undefined
-   if(master){report('Preparing 28 reference views on this device…');parts=await (await import('./masterReference')).splitMasterReference(photos[0]!,controller.signal)}
-   if(!current())return
-   const neutral=parts?.neutral
-   const surface=await scanSet(neutral?[neutral]:photos.slice(0,count) as File[],report,
-    master?{layout:'aiSheetComplete',rear:3}:mode==='ai'?{layout:aiLayout,rear:3}:mode==='collage'?{layout,rear}:undefined,controller.signal,mode==='ai'&&!completeSheet?rearPair??undefined:undefined)
+   if(mode==='master'){
+    setMasterBodyReview(null)
+    const bodyReview=await (await import('./masterBodyEvidence')).reviewFullBodyMaster(photos[0]!,report,controller.signal)
+    if(!current())return
+    setMasterBodyReview(bodyReview);setPhotos(empty())
+    setMessage('36-view body reference review finished. Original image released.')
+    return
+   }
+   const {scanSet}=await import('./scan')
+   const surface=await scanSet(photos.slice(0,count) as File[],report,
+    mode==='ai'?{layout:aiLayout,rear:3}:mode==='collage'?{layout,rear}:undefined,controller.signal,mode==='ai'&&!completeSheet?rearPair??undefined:undefined)
    if(!current()){surface.face.dispose();return}
    const style=surface.crown||surface.rear&&surface.shell?'photo':hair==='photo'?'short':hair
    setHair(style)
-   let next:Group
-   try{next=studioHead(surface,style,hue);install(next)}catch(e){surface.face.dispose();throw e}
-   setCapture(captureReview(surface,master||mode==='ai'?3:mode==='collage'?rear:undefined));setGeneratedPreview(master||mode==='ai')
-   savedFitBody.current=null;setBodyReference(null)
+   try{install(studioHead(surface,style,hue))}catch(e){surface.face.dispose();throw e}
+   setCapture(captureReview(surface,mode==='ai'?3:mode==='collage'?rear:undefined));setGeneratedPreview(mode==='ai')
    let nextReference:TorsoReference|null=null
-   if(master||mode==='ai'){try{nextReference=await (await import('./bodyReferenceFit')).referenceFromSheet(neutral??photos[0]!,master?'aiSheetComplete':aiLayout)}catch{}}
+   if(mode==='ai'){try{nextReference=await (await import('./bodyReferenceFit')).referenceFromSheet(photos[0]!,aiLayout)}catch{}}
    if(!current())return
-   raw.current=surface
-   if(parts){setPhotos(empty())
-    const evidence:{headId:string;expression?:ExpressionEvidence;oral?:OralEvidence;expressionError?:boolean;oralError?:boolean}={headId:next.uuid}
-    // Numerical reports only. The three temporary blobs die with this scan.
-    try{evidence.expression=await (await import('./expressionEvidence')).scanExpressionEvidence(parts.expression,next,report,controller.signal,'generated')}catch{evidence.expressionError=true}
-    if(!current())return
-    try{evidence.oral=await (await import('./oralEvidence')).scanOralEvidence(parts.oral,report,controller.signal,'generated')}catch{evidence.oralError=true}
-    if(!current())return
-    parts=undefined;setMasterEvidence(evidence)
-   }
    savedFitBody.current=null;setBodyReference(nextReference)
    if(surface.bodyMatch)setBody(surface.bodyMatch.id)
    raw.current=surface;setPhotos(empty());setRearPair(null);setMessage('')
@@ -298,20 +288,20 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
    <div className="tpg-scan-intro">
     <strong>{mode==='front'?'One photo is enough':modes[mode]}</strong>
     <p>{mode==='front'?'Face forward against a plain wall. Include your head, neck and shoulders.':
-     mode==='master'?'One reference image contains all 28 views. The scanner splits it and reviews them locally.':mode==='ai'?'Import a reference sheet you already have or prepare one below.':
+     mode==='master'?'One reference image shows 36 full-body angles. Review the projected outlines locally without changing a saved avatar.':mode==='ai'?'Import a reference sheet you already have or prepare one below.':
      'Keep both eyes visible in the side views. Include your neck and shoulders.'}</p>
    </div>
   <label className="tpg-studio-consent"><input type="checkbox" checked={consent} disabled={busy} onChange={e=>{
-   revision.current++;setConsent(e.target.checked);if(!e.target.checked){setPhotos(empty());setRearPair(null)}
+   revision.current++;setConsent(e.target.checked);if(!e.target.checked){setPhotos(empty());setRearPair(null);setMasterBodyReview(null)}
   }}/> {mode==='ai'||mode==='master'?'I own or have permission to use this likeness and understand the generated views are estimates. Import processing stays on this device.':'I’m using my own photos.'}</label>
-  {mode==='front'&&<button type="button" disabled={busy} onClick={()=>{setMode('master');setConsent(false);setPhotos(empty());setShowFormats(false);setMessage('')}}>Import one 28-view reference image</button>}
+  {mode==='front'&&<button type="button" disabled={busy} onClick={()=>{setMode('master');setConsent(false);setPhotos(empty());setShowFormats(false);setMessage('')}}>Import one 36-view full-body image</button>}
   {mode==='master'&&<section className="tpg-ai-reference">
-   <strong>One photo → one 28-view reference image</strong>
+   <strong>One photo → one 36-view full-body reference image</strong>
    <p>Attach your original photo to your image AI and copy this prompt. Generate one tall image, then upload it below. TonPlayGram does not upload the photo or use a paid AI.</p>
-   <textarea ref={promptBox} aria-label="28-view reference prompt" rows={5} readOnly value={MASTER_REFERENCE_PROMPT}/>
-   <button type="button" disabled={busy} onClick={copyReferencePrompt}>Copy 28-view prompt</button><small role="status">{copyStatus}</small>
-   <details><summary>28 panel order · 4 columns × 7 rows</summary><div className="tpg-ai-reference-grid" style={{gridTemplateColumns:"repeat(4,minmax(0,1fr))"}}>{MASTER_REFERENCE_PANELS.map((label,i)=><span key={i}>{i+1}. {label}</span>)}</div></details>
-   <small>12 neutral head/body views, 8 expressions, 8 mouth views. Expression and oral evidence is for review only, not new anatomy. The hidden features and clothes are estimates. Choose a high-resolution 4:7 image up to 24 MB and 32 megapixels.</small>
+   <textarea ref={promptBox} aria-label="36-view reference prompt" rows={5} readOnly value={MASTER_REFERENCE_PROMPT}/>
+   <button type="button" disabled={busy} onClick={copyReferencePrompt}>Copy 36-view prompt</button><small role="status">{copyStatus}</small>
+   <details><summary>36 panel order · 6 columns × 6 rows</summary><div className="tpg-ai-reference-grid" style={{gridTemplateColumns:"repeat(3,minmax(0,1fr))"}}>{MASTER_REFERENCE_PANELS.map((label,i)=><span key={i}>{i+1}. {label}</span>)}</div></details>
+   <small>24 waist-level views every 15°, 6 elevated views and 6 lowered views. Every tile must show the full body. This local review measures projected outlines and four cardinal paired widths/depths, not a complete mesh, garment texture or head reconstruction. Choose one 6 × 6 portrait-tile image up to 24 MB and 32 megapixels.</small>
   </section>}
   {mode==='ai'&&<section className="tpg-ai-reference">
    <strong>One photo → Sheet 1 · {precision} neutral views</strong>
@@ -324,9 +314,9 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
    <small>{completeSheet?'Eight head views include both rear-oblique angles. Full-body front/back feed the existing bounded torso fit; the two side body panels are reserved for more detailed body fitting. Expression and oral sheets are separate in the head review.':extended?'Two stronger profile views improve side texture, ears and scalp when they align reliably.':'Four head panels feed the head fit.'} Generated views are estimates; clothing and unmeasured anatomy still depend on the rig.</small>
   </section>}
   <div className={'tpg-studio-photos '+(mode==='ai'||mode==='master'?'collage':mode)}>
-   {(mode==='master'?['One 28-view reference image']:mode==='ai'?[completeSheet?'Twelve-view neutral reference sheet':extended?'Eight-view AI reference sheet':'Six-view AI reference sheet']:mode==='collage'?['Four views in one image']:directions.slice(0,mode==='front'?1:4)).map((label,i)=>
-    <PhotoSlot hero={mode==='front'} key={label} label={label} slot={mode==='separate'?i+1:undefined} file={photos[i]} disabled={!consent||busy}
-     onChange={file=>setPhotos(prev=>prev.map((f,j)=>j===i?file:f))}/>)}
+   {(mode==='master'?['One 36-view full-body reference image']:mode==='ai'?[completeSheet?'Twelve-view neutral reference sheet':extended?'Eight-view AI reference sheet':'Six-view AI reference sheet']:mode==='collage'?['Four views in one image']:directions.slice(0,mode==='front'?1:4)).map((label,i)=>
+    <PhotoSlot hero={mode==='front'} showPreview={mode!=='master'} key={label} label={label} slot={mode==='separate'?i+1:undefined} file={photos[i]} disabled={!consent||busy}
+     onChange={file=>{if(mode==='master')setMasterBodyReview(null);setPhotos(prev=>prev.map((f,j)=>j===i?file:f))}}/>)}
   </div>
   {mode==='ai'&&!completeSheet&&<details className="tpg-ai-reference">
    <summary>Two views behind the ears · optional neck detail</summary>
@@ -348,8 +338,16 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
 
    {mode==='front'&&<small className="tpg-scan-note">Side and back views are estimated.</small>}
    {(complete||mode!=='front')&&<button className="tpg-studio-primary" disabled={!scope||!consent||!complete||busy} onClick={scan}>
-    {busy?'Working…':'Create avatar'} <ArrowRight size={17}/></button>}
+    {busy?'Working…':mode==='master'?'Review 36 body views':'Create avatar'} <ArrowRight size={17}/></button>}
    {(message||!scope)&&<p role="status">{message||'Sign in to your account before scanning.'}</p>}
+    {mode==='master'&&masterBodyReview&&<div className="tpg-map-check" aria-label="36-body reference evidence">
+    <strong>{masterBodyReview.usableViews}/36 projected outlines reviewed</strong>
+    <div>{masterBodyReview.contourPoints} contour edge samples across the usable outlines.</div>
+    <small>Four cardinal waist views: {masterBodyReview.cardinalPairedWidths} agreeing width and {masterBodyReview.cardinalPairedDepths} depth stations.</small>
+    <details><summary>All 36 angle checks</summary>{masterBodyReview.views.map(v=><small key={v.elevation+v.angle}>{v.elevation} · {v.angle}°: {v.status==='reviewed'?v.observedStations+' contour stations':'outline unavailable'+(v.reason?' ('+v.reason+')':'')}</small>)}</details>
+    <small>Generated views are estimates and direction is not independently verified. This numerical review does not alter the avatar, reconstruct clothing/footwear or fit all 36 angles. Use the separate head/neutral scan for a playable avatar.</small>
+    <button type="button" disabled={busy} onClick={()=>setMasterBodyReview(null)}>Clear body evidence</button>
+   </div>}
    <small className="tpg-studio-privacy"><LockKeyhole size={14}/>Your photos stay on this device.</small>
    {head&&<button disabled={busy} onClick={goBack}><ArrowLeft size={16}/>Back to preview</button>}
    <button className="tpg-studio-secondary" type="button" disabled={busy} aria-expanded={showFormats} onClick={()=>setShowFormats(!showFormats)}>
@@ -358,7 +356,7 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
   <div className="tpg-studio-modes" aria-label="Photo format" role="group">
    {(Object.keys(modes) as Mode[]).map(v=><button aria-pressed={mode===v} key={v} disabled={busy} onClick={()=>{
     if(v!==mode){if(v==='ai'||v==='master'||mode==='ai'||mode==='master')setConsent(false);const keepFront=(v==='separate'&&mode==='front')||(v==='front'&&mode==='separate')
-     setPhotos(keepFront?[photos[0],null,null,null]:empty());setMode(v);setShowFormats(false);setRearPair(null);setMessage('');setCopyStatus('');setRearCopy('')}
+     setMasterBodyReview(null);setPhotos(keepFront?[photos[0],null,null,null]:empty());setMode(v);setShowFormats(false);setRearPair(null);setMessage('');setCopyStatus('');setRearCopy('')}
    }}>{modes[v]}</button>)}
   </div>
 
@@ -368,14 +366,7 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
    </>}
   </div>:<section className="tpg-studio-result">
    {generatedPreview&&<small>Generated views are estimates.</small>}
-   {!inspect&&masterEvidence&&masterEvidence.headId===head?.uuid&&<div className="tpg-map-check">
-    <strong>28-view reference review</strong>
-    <div>Neutral head scan complete. Body, expression and oral evidence were checked locally from the same upload.</div>
-    {masterEvidence.expression?<small>{masterEvidence.expression.panels.filter(p=>p.status==='calibrated').length} expression targets measured.</small>:<small>Expression evidence unavailable; neutral scan is unchanged.</small>}
-    {masterEvidence.oral?<small>{masterEvidence.oral.panels.filter(p=>p.status==='measured').length}/8 mouth views measured.</small>:<small>Oral evidence unavailable; neutral scan is unchanged.</small>}
-    <button type="button" disabled={busy} onClick={inspectHead}>Review expressions and mouth</button>
-   </div>}
-   {inspect&&<Suspense fallback={<p>Opening head map…</p>}><HeadInspector head={head} capture={capture} masterEvidence={masterEvidence&&masterEvidence.headId===head?.uuid?masterEvidence:undefined} onDiscardMaster={kind=>setMasterEvidence(previous=>previous?{...previous,[kind]:undefined}:null)}/></Suspense>}
+   {inspect&&<Suspense fallback={<p>Opening head map…</p>}><HeadInspector head={head} capture={capture}/></Suspense>}
 
    {inspect?<button className="tpg-studio-primary" disabled={busy} onClick={inspectHead}>Try on body</button>:<>
    <div className="tpg-studio-preview"><Suspense fallback={<p>Loading body…</p>}>

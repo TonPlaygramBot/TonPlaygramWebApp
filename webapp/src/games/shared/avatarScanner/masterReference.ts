@@ -1,35 +1,37 @@
-import {AI_COMPLETE_PANELS} from './aiReferencePrompt'
-import {EXPRESSION_REFERENCE_PANELS} from './expressionEvidence'
-import {ORAL_REFERENCE_PANELS} from './oralEvidence'
+// Fixed, body-only reference for one uploaded sheet. The requested angular
+// labels are capture instructions, not verified camera extrinsics.
+export const MASTER_BODY_VIEWS=[
+ ...Array.from({length:24},(_,i)=>({angle:i*15,elevation:'waist' as const})),
+ ...Array.from({length:6},(_,i)=>({angle:i*60,elevation:'elevated' as const})),
+ ...Array.from({length:6},(_,i)=>({angle:i*60,elevation:'lowered' as const}))
+] as const
+export const MASTER_REFERENCE_PANELS=MASTER_BODY_VIEWS.map(v=>v.elevation+' · '+v.angle+'°')
+export const MASTER_REFERENCE_PROMPT=`TONPLAYGRAM AVATAR — ONE 36-VIEW FULL-BODY REFERENCE IMAGE
+Use my ONE attached authorized original photograph. Generate exactly ONE high-resolution photorealistic image with six equal columns and six equal rows (36 equal portrait-format full-body panels). No borders, labels, titles, gaps, watermark, overlap or cropping. Prefer the largest supported native resolution; a reference image up to 32 megapixels, at most 24 MB, with 6 × 6 equal portrait tiles. Keep the same individual, original clothes and shoes, body proportions, visible face, skull, hair, ears, neck, skin texture, colors, uniform diffuse lighting and neutral grey contrasting background.
+Read left to right. Frontal view is 0°. The direction progresses around the subject’s anatomical left side at 90°, back at 180°, anatomical right at 270°, and back to the front.
+Rows 1–4 use the same waist/mid-height camera:
+Row 1: 0°, 15°, 30°, 45°, 60°, 75°.
+Row 2: 90°, 105°, 120°, 135°, 150°, 165°.
+Row 3: 180°, 195°, 210°, 225°, 240°, 255°.
+Row 4: 270°, 285°, 300°, 315°, 330°, 345°.
+Row 5: elevated camera looking slightly downward (about 15–20°): 0°, 60°, 120°, 180°, 240°, 300°.
+Row 6: lowered camera looking slightly upward (about 15–20°): 0°, 60°, 120°, 180°, 240°, 300°.
+All 36 tiles must show the entire body, head-to-toe, both complete hands and shoes, same relaxed A-pose, identical clothing, stable framing and perspective, neutral face and light-grey backdrop. Preserve clothing fabric, folds, seams, fasteners, sleeves, pants and shoes from all visible angles. No head close-ups, expressions, dental, tongue, torso-only or cropped views. Preserve visible details from the original image. Unseen anatomy/garments and generated views are estimates, not real captured photographs; real captured angles are preferred for precision. Return only ONE 6 × 6 image in exactly this order.`
 
-export const MASTER_REFERENCE_PANELS=[...AI_COMPLETE_PANELS,...EXPRESSION_REFERENCE_PANELS,...ORAL_REFERENCE_PANELS] as const
-export const MASTER_REFERENCE_PROMPT=`TONPLAYGRAM AVATAR — ONE 28-VIEW REFERENCE IMAGE
-Use my ONE attached authorized original photograph. Generate exactly ONE tall high-resolution photorealistic image with four equal columns and seven equal rows (28 square panels, width:height 4:7, ideally 4096 × 7168). No borders, labels, titles, gaps, watermark, overlap or cropping. Keep the same individual, original clothes and shoes, body proportions, visible face, skull, hair, ears, neck, skin texture, colors, lighting and neutral grey contrasting background. Use the largest supported native resolution; never claim upscaling creates observed detail.
-Read left to right:
-Row 1: Head front; head 35–45° left; head 35–45° right; back of head 180° (no face).
-Row 2: Head 55–60° left (both eyes partly visible); head 55–60° right; rear-left 135°; rear-right 135° (near ear from behind and nape).
-Row 3: Full body front A-pose; anatomical left side 90°; back 180°; anatomical right side 90°. Left means the subject’s anatomical left side is visible to the camera; right means the subject’s anatomical right side is visible, not the viewer’s left or right. Keep both hands and feet fully visible at equal scale.
-Row 4: neutral frontal head; natural relaxed A vowel; E/I lips moderately spread; O/U lips rounded.
-Row 5: M/B/P closed lips; F/V lower lip meeting top teeth; natural smile; closed-eye blink with neutral lips.
-Row 6: Natural smile with visible teeth; relaxed open A; head tilted up slightly showing upper teeth; head tilted down slightly showing lower teeth.
-Row 7: Tongue gently extended; tongue tip raised behind upper teeth (L); tongue tip between front teeth (TH/DH); F/V lip meeting upper teeth.
-Rows 1–2 show complete crown, ears and neck to collar. Row 3 shows entire body. Rows 4–7 are matched close-up faces including eyes, nose and mouth; keep natural expression, jaw and pose. Use consistent eye-level camera and diffuse light; no beautification or invented jewelry. Preserve visible features from the supplied photo. Anything not visible, including unseen skull and body shape, teeth, tongue, clothes and expressions, is an estimate, not a real captured photograph. Real captured angles are preferred for precision. Return only the ONE 4 × 7 image, exactly in this order.`
-
-const MAX_BYTES=24*1024*1024,MAX_IMAGE_PIXELS=32_000_000,MAX_BLOCK_PIXELS=8_000_000
-const blocks=[{key:'neutral',start:0,rows:3},{key:'expression',start:3,rows:2},{key:'oral',start:5,rows:2}] as const
-/** Split by rows before applying each existing scanner's image budget.
- * No tall canvas is ever allocated and no tile is independently stretched. */
-export function masterReferenceBlocks(width:number,height:number){
- const ratio=(width/4)/(height/7)
- if(!Number.isInteger(width)||!Number.isInteger(height)||width<1200||height<2100||
-    width>8192||height>8192||width*height>MAX_IMAGE_PIXELS||ratio<.9||ratio>1.1)
-  throw Error('Use one 4 × 7 reference image with equal square panels (at least 1200 × 2100, at most 32 megapixels).')
- return blocks.map(({key,start,rows})=>{
-  const y=Math.floor(start*height/7),h=Math.floor((start+rows)*height/7)-y
-  const scale=Math.min(1,4096/Math.max(width,h),Math.sqrt(MAX_BLOCK_PIXELS/(width*h)))
-  return {key,x:0,y,width,height:h,outputWidth:Math.floor(width*scale),outputHeight:Math.floor(h*scale)}
- })
+const MAX_BYTES=24*1024*1024,MAX_IMAGE_PIXELS=32_000_000
+export function validateMasterDimensions(width:number,height:number){
+ const ratio=width/height
+ if(!Number.isInteger(width)||!Number.isInteger(height)||width<1536||height<1800||
+    width>8192||height>8192||width*height>MAX_IMAGE_PIXELS||ratio<.60||ratio>1.05)
+  throw Error('Use one 6 × 6 full-body sheet (36 equal portrait panels, at least 1536 × 1800, at most 32 megapixels).')
 }
+export function masterTileBounds(width:number,height:number,index:number){
+ validateMasterDimensions(width,height)
+ if(!Number.isInteger(index)||index<0||index>=36)throw Error('Choose one of the 36 panels.')
+ const col=index%6,row=Math.floor(index/6),x=Math.floor(width*col/6),y=Math.floor(height*row/6)
+ return {x,y,w:Math.floor(width*(col+1)/6)-x,h:Math.floor(height*(row+1)/6)-y}
+}
+
 // Check the encoded dimensions before decoding. A small compressed file can
 // otherwise allocate far more memory than the 32 MP reference budget.
 export function masterImageDimensions(bytes:Uint8Array,mime:string):[number,number]{
@@ -68,38 +70,21 @@ export function masterImageDimensions(bytes:Uint8Array,mime:string):[number,numb
  }
  return bad()
 }
-export type MasterReferenceParts={neutral:Blob;expression:Blob;oral:Blob}
-export async function splitMasterReference(file:Blob,signal?:AbortSignal):Promise<MasterReferenceParts>{
+
+/** Work with a decoded source, but never allocate a 36-tile canvas. A caller
+ * consumes individual source crops before the image and object URL are released. */
+export async function withMasterReferenceImage<T>(file:Blob,signal:AbortSignal|undefined,consume:(img:HTMLImageElement)=>Promise<T>):Promise<T>{
  if(file.size<=0||file.size>MAX_BYTES||!['image/jpeg','image/png','image/webp'].includes(file.type))throw Error('Choose a JPG, PNG or WebP reference image under 24 MB.')
  const checkpoint=()=>{if(signal?.aborted)throw Error('Reference import cancelled.')}
  checkpoint()
- // Fetch at most 1 MiB of metadata; huge/malformed metadata fails closed.
  const header=new Uint8Array(await file.slice(0,1024*1024).arrayBuffer())
- masterReferenceBlocks(...masterImageDimensions(header,file.type))
+ validateMasterDimensions(...masterImageDimensions(header,file.type))
  header.fill(0);checkpoint()
  const img=new Image(),url=URL.createObjectURL(file)
  try{
   img.src=url
   try{await img.decode()}catch{throw Error('The reference image could not be decoded.')}
-  checkpoint()
-  const plan=masterReferenceBlocks(img.naturalWidth,img.naturalHeight)
-  const result={} as MasterReferenceParts
-  for(const block of plan){
-   checkpoint()
-   const canvas=document.createElement('canvas')
-   canvas.width=block.outputWidth;canvas.height=block.outputHeight
-   try{
-    const ctx=canvas.getContext('2d',{alpha:false})
-    if(!ctx)throw Error('This device could not prepare the reference image.')
-    ctx.fillStyle='#eee';ctx.fillRect(0,0,canvas.width,canvas.height)
-    ctx.drawImage(img,block.x,block.y,block.width,block.height,0,0,canvas.width,canvas.height)
-    // Avoid an additional lossy encoding between source and the existing scanners.
-    const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(v=>v?resolve(v):reject(Error('Could not prepare reference panels.')),'image/png'))
-    checkpoint()
-    if(blob.size>MAX_BYTES)throw Error('A reference section exceeds the local scan budget. Try a slightly smaller image.')
-    result[block.key]=blob
-   }finally{canvas.width=canvas.height=1}
-  }
-  return result
+  checkpoint();validateMasterDimensions(img.naturalWidth,img.naturalHeight)
+  return await consume(img)
  }finally{URL.revokeObjectURL(url);img.removeAttribute('src')}
 }

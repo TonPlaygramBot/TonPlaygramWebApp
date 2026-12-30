@@ -3,20 +3,19 @@ import type {Object3D} from 'three'
 import './expressionEvidence.css'
 import {EXPRESSION_REFERENCE_PANELS,EXPRESSION_REFERENCE_PROMPT,scanExpressionEvidence,type ExpressionEvidence} from './expressionEvidence'
 
-type Props={head:Object3D;initialReport?:ExpressionEvidence;onDiscardInitialReport?:()=>void;onPreview:(target:string,strength:number)=>void;onClear:()=>void}
+type Props={head:Object3D;onPreview:(target:string,strength:number)=>void;onClear:()=>void}
 const percent=(n:number)=>Math.round(n*100)+'%'
-export default function ExpressionEvidencePanel({head,onPreview,onClear,initialReport,onDiscardInitialReport}:Props){
+export default function ExpressionEvidencePanel({head,onPreview,onClear}:Props){
  const [consent,setConsent]=useState(false),[source,setSource]=useState<ExpressionEvidence['source']>('generated')
- const [file,setFile]=useState<File|null>(null),[result,setResult]=useState<ExpressionEvidence|null>(initialReport??null)
+ const [file,setFile]=useState<File|null>(null),[result,setResult]=useState<ExpressionEvidence|null>(null)
  const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[copy,setCopy]=useState('')
  const prompt=useRef<HTMLTextAreaElement>(null),active=useRef<AbortController|null>(null)
  const latestHead=useRef(head);latestHead.current=head
  useEffect(()=>{
-  setConsent(false);setFile(null);setResult(initialReport??null);setBusy(false);setMessage(initialReport?'Analyzed locally from the single 28-view upload.':'')
+  setConsent(false);setFile(null);setResult(null);setBusy(false);setMessage('')
   return ()=>{active.current?.abort();active.current=null}
- },[head,initialReport])
+ },[head])
  function clear(){
-  if(initialReport)onDiscardInitialReport?.()
   active.current?.abort();active.current=null
   setFile(null);setResult(null);setBusy(false);setMessage('');onClear()
  }
@@ -39,7 +38,7 @@ export default function ExpressionEvidencePanel({head,onPreview,onClear,initialR
  const calibrated=result?.panels.filter(p=>p.status==='calibrated').length??0
  const limited=result?.panels.filter(p=>p.status==='capacity-limited').length??0
  return <section className="tpg-expression-preview tpg-ai-reference tpg-expression-evidence" aria-label="Optional expression photo evidence">
-  <details open={initialReport?true:undefined}>
+  <details>
    <summary>Expression photos · optional evidence for mimicry</summary>
    <div className="tpg-expression-evidence-content">
    <p>After scanning a neutral head, upload one separate eight-panel expression sheet. This compares observed landmark motion with the actual supported shapes; it does not reconstruct new anatomy or authenticate identity.</p>
