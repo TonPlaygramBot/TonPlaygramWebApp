@@ -1,3 +1,4 @@
+import {InactiveActorPool} from './street-career/InactiveActorPool';
 import {StaticCityView} from './street-career/StaticCityView';
 import {installSamiLana,markSamiLana,samiLanaPalette} from './samiLanaFinish';
 import {COKO_FRONTAGE_PALETTE,installCokoFrontage,markCokoFrontage} from './cokoFrontageFinish';
@@ -167,6 +168,7 @@ export class CityRenderer {
   private models = new Map<string, THREE.Group>();
   get washVehicle() { return this.models.get('city-car'); }
   private actors = new Map<string, Actor>();
+  private readonly inactiveActors = new InactiveActorPool();
   private animations: THREE.AnimationClip[] = [];
   private sunlight = new THREE.DirectionalLight(0xffe3a4, 3.4);
   private routeLine: THREE.Line | null = null;
@@ -1071,7 +1073,10 @@ export class CityRenderer {
   }
   private actor(model: string, id: string): Actor {
     const existing = this.actors.get(id);
-    if (existing && existing.model === model && (existing.group.children.length || !this.models.has(model))) return existing;
+    if (existing && existing.model === model && (existing.group.children.length || !this.models.has(model))) {
+      this.inactiveActors.resume(this.scene, existing.group);
+      return existing;
+    }
     if (existing) {
       existing.civilianAppearance?.dispose();
       existing.personalAvatarMount?.detach();
@@ -1453,6 +1458,8 @@ export class CityRenderer {
           });
           this.living.forget(id);
           this.actors.delete(id);
+        } else if (this.careerDetail && state.mode === 'solo') {
+          this.inactiveActors.park(this.scene, a.group);
         }
       }
       this.living.update(state, p);

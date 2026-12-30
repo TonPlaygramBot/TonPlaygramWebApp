@@ -6,9 +6,6 @@ import {headScene} from './headViews'
 import {centerInspection,directions,inspectDetail,inspectionTaps,inspectionViews,isDirection,readDirections,type InspectionView} from './inspectionCamera'
 import {facialPreview,expressionNames,type FacialExpression} from './facialExpressions'
 import type {CaptureReview} from './captureReview'
-import {createFacialRig} from '../characterFace/facialRig'
-import {createVoiceManager} from '../characterFace/voiceManager'
-import VoicePreview,{type VoicePreviewApi} from './VoicePreview'
 import ExpressionEvidencePanel from './ExpressionEvidencePanel'
 import OralReferencePanel from './OralReferencePanel'
 import {facialTargetMeshes} from './oralAnatomy'
@@ -23,7 +20,6 @@ export default function HeadInspector({head,capture}:{head:Group,capture?:Captur
  const [mode,setMode]=useState<Mode>('Photo')
  const [zoomed,setZoomed]=useState(false)
  const [failed,setFailed]=useState(false)
- const [voiceApi,setVoiceApi]=useState<VoicePreviewApi|null>(null)
  const [expression,setExpression]=useState<FacialExpression>('Neutral')
  const [intensity,setIntensity]=useState(.75)
  const [measured,setMeasured]=useState<{target:string;strength:number;headId:string}|null>(null)
@@ -74,30 +70,12 @@ export default function HeadInspector({head,capture}:{head:Group,capture?:Captur
     try{renderer.render(scene,camera)}finally{renderer.autoClear=true}
    }
   }
-  // The normal inspector remains event-driven. Only an explicitly played
-  // local dialogue starts a short-lived render loop; no mic/camera access.
-  const speechRig=createFacialRig(stage.pivot),audio=new Audio()
-  const voice=createVoiceManager(audio,speechRig)
-  let speechFrame=0,voiceClosed=false,voiceGeneration=0
   let measuredTarget:string|null=null
   const clearMeasured=()=>{
    if(!measuredTarget)return
    for(const m of facialTargetMeshes(stage.pivot,measuredTarget)){const i=m.morphTargetDictionary?.[measuredTarget];if(i!==undefined&&m.morphTargetInfluences)m.morphTargetInfluences[i]=0}
    measuredTarget=null
   }
-  const stopVoice=()=>{voiceGeneration++;if(speechFrame)cancelAnimationFrame(speechFrame);speechFrame=0;voice.stop();draw()}
-  const tick=(now:number)=>{
-   speechFrame=0
-   if(voiceClosed||audio.paused||audio.ended){speechRig.stop();draw();return}
-   speechRig.update(now/1000);draw();speechFrame=requestAnimationFrame(tick)
-  }
-  setVoiceApi({capabilities:speechRig.capabilities,async play(line,emotion,strength,rate,volume){
-   stopVoice();clearMeasured();setMeasured(null);const generation=voiceGeneration
-   face?.set('Neutral',0);setExpression('Neutral')
-   speechRig.emotion(emotion,strength)
-   await voice.speak(line,rate,volume)
-   if(!voiceClosed&&generation===voiceGeneration)speechFrame=requestAnimationFrame(tick)
-  },stop:stopVoice})
   const resize=()=>{
    const w=node.clientWidth,h=node.clientHeight
    if(!w||!h)return
@@ -140,9 +118,9 @@ export default function HeadInspector({head,capture}:{head:Group,capture?:Captur
   canvas.addEventListener('webglcontextrestored',resize)
   api.current={
    zoom,
-   express:(e,strength)=>{clearMeasured();if(e!=='Neutral')stopVoice();face?.set(e,strength);draw()},
+   express:(e,strength)=>{clearMeasured();face?.set(e,strength);draw()},
    measure:(target,strength)=>{
-    stopVoice();clearMeasured();face?.set('Neutral',0)
+    clearMeasured();face?.set('Neutral',0)
     const measuredSurfaces=facialTargetMeshes(stage.pivot,target)
     if(!Number.isFinite(strength)||strength<0||strength>1||!measuredSurfaces.length)return
     for(const m of measuredSurfaces){const i=m.morphTargetDictionary![target];m.morphTargetInfluences![i]=strength}
@@ -165,7 +143,7 @@ export default function HeadInspector({head,capture}:{head:Group,capture?:Captur
   }
   return()=>{
    api.current=null
-   clearMeasured();voiceClosed=true;voiceGeneration++;if(speechFrame)cancelAnimationFrame(speechFrame);voice.dispose();speechRig.dispose()
+   clearMeasured()
    observer?.disconnect()
    window.removeEventListener('resize',resize)
    for(const type of events)canvas.removeEventListener(type,tap)
@@ -219,7 +197,6 @@ export default function HeadInspector({head,capture}:{head:Group,capture?:Captur
     value={intensity} onChange={e=>setIntensity(Number(e.target.value))} disabled={expression==='Neutral'}/></label>
    <small>Expressions are estimated from the neutral scan. Supported named shapes persist in new GLBs; the default pose remains neutral.</small>
   </div>}
-  {!failed&&<VoicePreview api={voiceApi}/>}
   {!failed&&<ExpressionEvidencePanel head={head} onPreview={(target,strength)=>{setExpression('Neutral');setMeasured({target,strength,headId:head.uuid})}} onClear={()=>setMeasured(null)}/>}
   {!failed&&<OralReferencePanel key={head.uuid}/>}
   <small>{failed?'Head viewer unavailable. You can still try the body preview.':'Double-tap a detail for 3×. Tap twice again to fit. Drag to rotate or pinch to zoom. Hidden areas are estimated.'}</small>

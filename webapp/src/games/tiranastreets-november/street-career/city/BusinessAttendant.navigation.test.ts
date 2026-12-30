@@ -122,3 +122,33 @@ it('does not retry a broken rig or retain its scene', () => {
   expect(clerk.group.visible).toBe(false);
   expect(clerk.group.children).toHaveLength(0);
 });
+
+it('keeps the greeting, wrist and breathing in phase across draw rates', async () => {
+  const loader = new GLTFLoader().register(() => ({
+    name: 'stub-image',
+    loadTexture: async () => new T.Texture()
+  }));
+  const data = readFileSync(
+    new URL('../../../../../public/assets/tirana-streets/population/citizen-0.glb', import.meta.url)
+  );
+  const model = (await loader.parseAsync(Uint8Array.from(data).buffer, '')).scene;
+  const runs = [30, 60, 90, 120].map(rate => {
+    const clerk = new BusinessAttendant(() => model, 0);
+    clerk.update(0, 5, 0, false);
+    const bones = humanoidBones(clerk.group);
+    const wrist = bones.get('righthand')!;
+    const neck = bones.get('neck')!;
+    const neutral = wrist.quaternion.clone();
+    const samples = [];
+    for (let i = 0; i < rate * 2; i++) {
+      if (!clerk.update(1.2, 2, 1 / rate, false)) continue;
+      samples.push([wrist.quaternion.angleTo(neutral), neck.quaternion.y, bones.get('spine1')!.quaternion.x]);
+    }
+    expect(samples).toHaveLength(40);
+    expect(Math.max(...samples.map(([angle]) => angle))).toBeGreaterThan(.1);
+    expect(wrist.quaternion.angleTo(neutral)).toBeLessThan(.001);
+    clerk.dispose();
+    return samples;
+  });
+  for (const samples of runs.slice(1)) expect(samples).toEqual(runs[0]);
+});

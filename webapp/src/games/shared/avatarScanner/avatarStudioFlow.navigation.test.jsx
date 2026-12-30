@@ -56,6 +56,14 @@ afterEach(async()=>{
  vi.clearAllMocks()
 })
 
+it('keeps body review available without a synthetic player voice tool',async()=>{
+ await click(button('More photo options'))
+ await click(button('Studio tools'))
+ expect(node.textContent).not.toMatch(/voice lab|test turi voice/i)
+ await act(async()=>{await vi.dynamicImportSettled()})
+ expect(node.querySelector('.tpg-body-coverage')).toBeTruthy()
+})
+
 it('opens a single consent-gated picker and previews the suggested body without generating angle images',async()=>{
  expect(files()).toHaveLength(1)
  expect(files()[0].disabled).toBe(true)

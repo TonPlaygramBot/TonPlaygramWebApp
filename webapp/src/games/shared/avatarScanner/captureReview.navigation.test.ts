@@ -20,6 +20,8 @@ const scan={
 
 test('head angle controls identify the original collage panel and separate face blend from neck sampling',()=>{
  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true)
+ const audio=vi.fn()
+ vi.stubGlobal('Audio',audio)
  const neck={rear:true,width:1,contour:[1,1,1],rgb:[]}
  const capture=captureReview({scan,neck},1)
  const head=new Group().add(new Mesh(new BoxGeometry()))
@@ -28,6 +30,9 @@ test('head angle controls identify the original collage panel and separate face 
  const angle=(name:string)=>node.querySelector<HTMLButtonElement>('button[aria-label="'+name+'"]')!
  try{
   act(()=>root.render(createElement(HeadInspector,{head,capture})))
+  expect(audio).not.toHaveBeenCalled()
+  expect(node.querySelector('[aria-label="Albanian voice preview"]')).toBeNull()
+  expect(node.querySelector('[aria-label="Facial expressions"]')).toBeTruthy()
   expect(read()).toMatch(/Front · Panel 1.*319 px/)
   act(()=>angle('Left').click())
   expect(read()).toMatch(/Left · Panel 4.*6.0%.*Neck texture sampled.*Less than half/)
