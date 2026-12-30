@@ -39,7 +39,7 @@ import {BikeVisuals} from './BikeVisuals';
 import {createGramenoMemorial} from './GramenoMemorial';
 import {prepareModelWheels,prepareLegacyWheels,collectRollingWheels,rollWheels,type RollingWheel} from './rollingWheels';
 import {prepareVehicleMaterials} from './vehicleMaterials';
-import {loadCareerAppearanceWithin} from './street-career/careerAppearanceGate.mjs';
+import {CAREER_TURI,loadCareerAppearanceWithin} from './street-career/careerAppearanceGate.mjs';
 import {avatarBody} from '../shared/avatarScanner/bodies';
 import {ORIGINAL_TURI_URL,selectedPlayerUrl} from './playerCatalog.mjs';
 import {prepareTuriWardrobe,normalizeTuriOutfit,selectedTuriOutfit} from './turiWardrobe.mjs';
@@ -859,6 +859,10 @@ export class CityRenderer {
     let unattachedCity: THREE.Group | undefined;
     const careerRoads = this.careerDetail ? new CareerRoadModels() : undefined;
     const vehicleSources = new Map<string, ReturnType<GLTFLoader['loadAsync']>>();
+    const stageFace = () => import('../shared/characterFace/optionalTuriRig')
+      .then(({stageTuriFacialRig}) => stageTuriFacialRig(playerAbort.signal))
+      .catch(() => null);
+    let face: ReturnType<typeof stageFace> | undefined;
     try {
       const cast=this.careerDetail && careerAppearance ? this.careerCast : undefined;
       const body=cast?.asset ?? avatarBody(personalBody);
@@ -892,12 +896,18 @@ export class CityRenderer {
                   if (careerAppearance) {
                     const loadBody=async (asset: typeof body)=>{
                       try {
-                        const result=await loadCareerAppearanceWithin({
+                        const model=loadCareerAppearanceWithin({
                           signal:playerAbort.signal,
                           read:(path: string,signal: AbortSignal)=>loadPlayerModelBytes(path,{signal}),
                           parse:(bytes: ArrayBuffer,path:string)=>humanLoader.parseAsync(bytes,new URL('.',new URL(path,window.location.href)).href),
                           disposeLate:(late: Awaited<ReturnType<HumanModelLoader['parseAsync']>>)=>this.disposeObject(late.scene)
-                        },asset) as Awaited<ReturnType<HumanModelLoader['parseAsync']>>;
+                        },asset);
+                        // Overlap the optional sidecar with this exact body,
+                        // including fallback to Turi after an alternate fails.
+                        if(this.careerDetail&&!personalBody&&asset.id===CAREER_TURI.id&&asset.url===CAREER_TURI.url&&asset.sha256===CAREER_TURI.sha256){
+                          face=stageFace();
+                        }
+                        const result=await model as Awaited<ReturnType<HumanModelLoader['parseAsync']>>;
                         this.loadedAvatarBody=asset.id;
                         return result;
                       } catch(error) {
@@ -966,9 +976,9 @@ export class CityRenderer {
           if(name==='local-player')hideAuthoredPlayerWeapon(wrapper);
           // Optional canonical facial sidecar only for local Career Turi.
           // Keep any saved personal or alternate identity untouched.
-          if(name==='local-player'&&careerAppearance&&this.careerDetail&&this.loadedAvatarBody==='turi'&&!personalBody){
-            const {tryInstallTuriFacialRig}=await import('../shared/characterFace/optionalTuriRig');
-            await tryInstallTuriFacialRig(wrapper,playerAbort.signal);
+          if(name==='local-player'&&face&&this.loadedAvatarBody===CAREER_TURI.id){
+            const staged=await face;
+            await staged?.install(wrapper);
             if(this.disposed){this.disposeObject(wrapper);return;}
           }
           if (name !== 'local-player') {
@@ -1084,6 +1094,8 @@ export class CityRenderer {
       // If core startup failed, release staged photo resources without ever
       // making the optional batch delay an error screen or model disposal.
       releaseFacadeStage(false);
+      // Also release optional work if city/body loading failed before install.
+      void face?.then(staged=>staged?.cancel());
       void Promise.allSettled(pending).then(() => {
         // A failed character load must not terminate an in-flight city decode
         // or leak the city scene when Promise.all rejects before attachment.
