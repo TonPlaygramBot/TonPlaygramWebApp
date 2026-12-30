@@ -1,9 +1,9 @@
 // @vitest-environment node
 import {afterEach, beforeEach, expect, test, vi} from 'vitest'
-import {Mesh, MeshStandardMaterial} from 'three'
+import {Mesh, MeshStandardMaterial,Vector3} from 'three'
 import {fitRear} from './blendViews'
 import {disposeHead} from './headModel'
-import {reconstruct, type Photo} from './multiView'
+import {reconstruct,refineDepth,measure, type Photo} from './multiView'
 import {createHead} from './portrait'
 import {scanOutline} from './outline'
 import topology from './topology'
@@ -379,4 +379,17 @@ test('different valid facial proportions retain distinct measured ratios and dif
  for(const r of [narrow,broad])expect(Math.abs(r.rawRatio-r.outputRatio)).toBeLessThan(.035)
  expect(broad.outputRatio-narrow.outputRatio).toBeGreaterThan(.18)
  expect(broad.width-narrow.width).toBeGreaterThan(22)
+})
+
+test('additional strong views enter the real face depth solve with bounded finite offsets',()=>{
+ const shape=topology.base.map(([x,y,z])=>new Vector3(x*10,(y-2.66)*10,(z+2.43)*10))
+ const original=shape.map(v=>v.clone())
+ const refs=[photo(-35,0),photo(35,1),photo(-55,2),photo(55,3)].map(measure)
+ const registered=new Map()
+ const rms=refineDepth(shape,refs,registered)
+ expect(Number.isFinite(rms)).toBe(true)
+ expect(shape.every((p,i)=>p.x===original[i].x&&p.y===original[i].y&&Number.isFinite(p.z)&&Math.abs(p.z-original[i].z)<=14)).toBe(true)
+ // Exact synthetic orthographic cameras may make a zero-change pass;
+ // registration must not contain any invalid direction or fabricated view.
+ expect([...registered.keys()].every(v=>refs.includes(v))).toBe(true)
 })

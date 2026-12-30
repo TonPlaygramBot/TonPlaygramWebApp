@@ -242,11 +242,20 @@ function repairFolds(points:Vector3[],reference:Vector3[]){
 // two registered side views. The frontal UVs and silhouette are kept stable.
 export function refineDepth(shape:Vector3[],sides:Measured[],registration?:Map<Measured,Pose>){
  const normal=normals(shape)
- let cams=sides.map(v=>fitCamera(shape,v.observations))
+ let cams=sides.slice(0,2).map(v=>fitCamera(shape,v.observations))
  for(let j=0;j<2;j++){
   if(cams[j].error>11||Math.abs(cams[j].yaw)<14||cams[j].yaw*sides[j].yaw<=0)
    throw Error('View '+(sides[j].index+1)+' does not align with the front. Keep the same expression and turn about 35°.')
  }
+ // Stronger additional views contribute to actual depth only if the independent
+ // pose solution agrees with the supplied direction and passes a stricter gate.
+ const base=sides.slice(0,2)
+ for(const view of sides.slice(2,4)){
+  try{const camera=fitCamera(shape,view.observations)
+   if(camera.error<=8&&camera.yaw*view.yaw>0&&Math.abs(camera.yaw)>=40){base.push(view);cams.push(camera)}
+  }catch{}
+ }
+ sides=base
  // The first pose can absorb part of a broad cheek or jaw displacement.
  // Refit once after triangulation. Both passes solve from the same front
  // shape so their priors and depth bounds never accumulate.
@@ -259,7 +268,7 @@ export function refineDepth(shape:Vector3[],sides:Measured[],registration?:Map<M
   let fitted:Pose[]
   try{fitted=sides.map(v=>fitCamera(trial,v.observations))}
   catch{break} // Keep the last valid shape when the pose becomes unstable.
-  if(fitted.some((v,j)=>v.error>cams[j].error||v.yaw*cams[j].yaw<=0||Math.abs(v.yaw)<14))break
+  if(fitted.some((v,j)=>v.error>cams[j].error+(j>=2?.35:0)||v.yaw*cams[j].yaw<=0||Math.abs(v.yaw)<14))break
   delta=next
   cams=fitted
   // Register the outline, ears and neck with the coarse fit. Local relief
@@ -273,21 +282,30 @@ export function refineDepth(shape:Vector3[],sides:Measured[],registration?:Map<M
 function depthOffsets(start:Vector3[],sides:Measured[],cams:Pose[],normal:Vector3[],pass:number){
  const evidence=start.map((p,i)=>{
   let top=0,bottom=0,profile=0,firstDepth=0,chin=0,paired=0,visible=0
-  for(let j=0;j<2;j++){
+  const baseDepth=[NaN,NaN],baseSupport=[0,0]
+  for(let j=0;j<cams.length;j++){
    const cam=cams[j],incidence=normal[i].dot(cam.w)
-   if(incidence<=.02){chin=paired=0;continue}
+   if(incidence<=.02){if(j<2)chin=paired=0;continue}
    const res=sub(sides[j].observations[i],project(cam,p)).divideScalar(cam.s)
    const a=cam.u.z,b=cam.v.z
    // A change in depth can only move this point parallel to (a,b).
    // Disagreement across that axis indicates landmark drift or expression.
    const across=Math.abs(b*res.x-a*res.y)/Math.hypot(a,b)
-   const support=clamp((incidence-.02)/.58,0,1)*(1-smoothstep(across,2,8))
+   let support=clamp((incidence-.02)/.58,0,1)*(1-smoothstep(across,2,8))
     *(1-smoothstep(res.length(),9,18))
-   if(support>.18)visible++
+   if(j<2&&support>.18)visible++
    // Under the mouth both views can see the chin. Require agreement
    // on depth and a small error perpendicular to the projected depth.
    const along=a*res.x+b*res.y,power=a*a+b*b,depth=along/power
-   if(!j){
+   if(j<2){baseDepth[j]=depth;baseSupport[j]=support}
+   if(j>=2){
+    const side=cam.yaw*cams[0].yaw>0?0:1
+    // The stronger same-side observation must agree with a visible base
+    // camera; do not amplify a self-occluded or inconsistent landmark.
+    if(baseSupport[side]<.08||!Number.isFinite(baseDepth[side]))continue
+    support*=.55*(1-smoothstep(Math.abs(depth-baseDepth[side]),2,7))
+    if(support<=.01)continue
+   }else if(!j){
     firstDepth=depth;paired=support
     chin=support*smoothstep(-p.y,78,98)
    }else {
@@ -365,7 +383,7 @@ export function reconstruct(pictures:Photo[],progress:(value:string)=>void=()=>{
   const registration=new Map<Measured,Pose>()
   if(triple){
    const {left,right}=triple
-   const depthChange=refineDepth(s.points,[left,right],registration)
+   const depthChange=refineDepth(s.points,[left,right,...extra],registration)
    s.scan={angles:[left,front,right].map(i=>Math.round(i.yaw)),pixels:[left.pixels,front.pixels,right.pixels],blend:{left:0,right:0},depthChange}
   }else{
    progress('Estimating profiles from the front portrait…')

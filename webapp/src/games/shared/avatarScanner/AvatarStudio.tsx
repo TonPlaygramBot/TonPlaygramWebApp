@@ -344,7 +344,7 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
     <PlayerPreview key={retry} url={selected.url} label="Your personal avatar" outfit={selected.id!=='rpm-current'?outfit:'original'}
      personalHead={head} onHeadReady={onHeadReady} onState={onPreview} bodyReference={bodyReference} onFullBodyReady={onFullBodyReady}/>
    </Suspense></div>
-   {generatedPreview&&<small>{fitReport?.applied?'Torso widths fitted from two agreeing synthetic body views.':'Body proportions are estimated from the selected template.'} Other dimensions remain estimated.</small>}
+   {generatedPreview&&<small>{fitReport?.applied?(fitReport.denseApplied?.width||fitReport.denseApplied?.depth?`Observed contour fit: ${fitReport.denseApplied.contourPoints} projected edge points; ${fitReport.denseApplied.width} width and ${fitReport.denseApplied.depth} depth stations fitted at ${Math.round(fitReport.denseApplied.strength*100)}% safe correction.`:'Torso widths fitted from two agreeing synthetic body views.'):'Body proportions are estimated from the selected template.'} Other dimensions and clothing geometry remain estimated.</small>}
    <p role="status">{message}</p>
 
    {previewFailed&&!reviewed&&!busy&&<button onClick={()=>setRetry(v=>v+1)}>Reload preview</button>}
