@@ -191,18 +191,18 @@ export default function TexasHoldemLobby() {
         <div className="rounded-2xl border border-white/10 bg-gradient-to-br from-[#111827]/90 to-[#0f172a]/80 p-4 shadow-[0_20px_40px_rgba(0,0,0,0.35)]">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <p className="text-[11px] uppercase tracking-[0.3em] text-emerald-200/70">Stake</p>
-              <h3 className="text-lg font-semibold text-white">Pick your buy-in</h3>
+              <p className="text-[11px] uppercase tracking-[0.3em] text-emerald-200/70">{mode === 'local' ? 'Simulated chips' : 'Stake'}</p>
+              <h3 className="text-lg font-semibold text-white">{mode === 'local' ? 'Set the practice stack' : 'Pick your buy-in'}</h3>
             </div>
             <div className="rounded-full border border-emerald-300/30 bg-emerald-500/10 px-3 py-1 text-xs text-emerald-100">
-              Start bet: {startBet.toLocaleString('en-US')} TPG
+              {mode === 'local' ? 'AI table' : `Start bet: ${startBet.toLocaleString('en-US')} TPG`}
             </div>
           </div>
           <div className="mt-4">
             <RoomSelector selected={stake} onSelect={setStake} tokens={['TPG']} />
           </div>
           <p className="mt-3 text-xs text-white/60">
-            Pot max: {stake.amount.toLocaleString('en-US')} TPG
+            {mode === 'local' ? 'The selected amount sets the simulated stack, not a Wallet buy-in.' : `Pot max: ${stake.amount.toLocaleString('en-US')} TPG`}
           </p>
         </div>
 
@@ -299,12 +299,18 @@ export default function TexasHoldemLobby() {
           </div>
         </div>
 
+        <p id="texas-entry-terms" className="text-sm text-white/80">
+          {mode === 'local'
+            ? 'Local AI play uses simulated chips. The optional in-table top-up deducts TPG from your WebApp Wallet.'
+            : `Online matchmaking uses the selected ${stake.amount.toLocaleString('en-US')} TPG Wallet buy-in.`}
+        </p>
         <button
           onClick={startGame}
+          aria-describedby="texas-entry-terms"
           disabled={(mode === 'local' && flags.length !== flagPickerCount) || matching}
           className="w-full rounded-full bg-primary px-4 py-3 text-sm font-semibold text-background shadow-[0_18px_30px_rgba(59,130,246,0.35)] transition hover:bg-primary-hover disabled:opacity-50"
         >
-          START
+          {mode === 'local' ? 'Start AI table' : 'Join online with TPG'}
         </button>
 
 
