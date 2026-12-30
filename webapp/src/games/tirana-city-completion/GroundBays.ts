@@ -156,6 +156,9 @@ export class GroundBays {
       return m;
     });
   }
+  refreshFinish(battery:boolean){
+    this.timber?.update(this.batches[0].count>0,battery);
+  }
   update(openings:Opening[],eye:Point,battery:boolean){
     const distance=(p:Opening)=>(p.x-eye.x)**2+(p.z-eye.z)**2;
     const limit=battery?26**2:56**2;
@@ -170,7 +173,7 @@ export class GroundBays {
       this.pose.updateMatrix();
       m.setMatrixAt(m.count++,this.pose.matrix);
     }
-    this.timber?.update(this.batches[0].count>0,battery);
+    this.refreshFinish(battery);
     for(const m of this.batches){
       m.visible=m.count>0;
       if(m.visible){

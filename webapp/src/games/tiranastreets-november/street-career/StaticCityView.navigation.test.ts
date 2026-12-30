@@ -225,3 +225,35 @@ for (const role of ['glass','paint','shell'] as const){
     view.restore();
   });
 }
+
+it('uploads only changed pages, merging skipped draws and retaining the GPU prefix on shrink',()=>{
+  const depths=[...Array(8).fill(-30),...Array(8).fill(-100),-160];
+  const mesh=batches(true,depths),view=new StaticCityView();
+  const camera=new T.PerspectiveCamera(74,360/800,.1,50);
+  const g=mesh.geometry,index=g.index!,page=96*3;
+  view.add(mesh);
+  const select=(far:number)=>{
+    camera.far=far;
+    camera.updateProjectionMatrix();
+    view.select(camera);
+  };
+  select(50);
+  expect(g.drawRange.count).toBe(8*page);
+  index.clearUpdateRanges();
+  view.restore();
+
+  select(130);
+  expect(index.updateRanges).toEqual([{start:8*page,count:8*page}]);
+  view.restore(); // A skipped renderer pass leaves these ranges pending.
+  select(200);
+  expect(index.updateRanges).toEqual([{start:8*page,count:9*page}]);
+  const version=index.version;
+  index.clearUpdateRanges();
+  view.restore();
+
+  select(130);
+  expect(g.drawRange.count).toBe(16*page);
+  expect(index.version).toBe(version);
+  expect(index.updateRanges).toEqual([]);
+  view.restore();
+});

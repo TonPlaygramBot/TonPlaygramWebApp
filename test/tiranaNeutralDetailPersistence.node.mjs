@@ -25,7 +25,7 @@ function host(scope=true){
 function storage(value){return {raw:JSON.stringify(value),getItem(k){return k===key?this.raw:null},setItem(k,v){assert.equal(k,key);this.raw=v}}}
 function runtimeMock(s,h,storyPreview=false,royalePreview=false){
  const r=new Runtime();
- Object.assign(r,{paused:false,storyPreview,royalePreview,storage:s,settings:loadSettings(s),renderer:{humans:h,setQuality(){}},simulation:{body:{},settings:{}},audio:{},emit(){}});
+ Object.assign(r,{paused:false,storyPreview,royalePreview,storage:s,settings:loadSettings(s),renderer:{humans:h,setQuality(){},stopGpuTiming(){}},simulation:{body:{},settings:{}},audio:{},emit(){}});
  return r;
 }
 test('allowlisted explicit preference survives an already-High fresh visit; unknown and auto remain null',()=>{

@@ -15,6 +15,8 @@ const maxProbes = 12;
 export class PuddleFrontages {
  private readonly wall:InstancedBufferAttribute;
  private readonly rise:InstancedBufferAttribute;
+ private readonly originalWall=new Float32Array(maxProbes*4);
+ private readonly originalRise=new Float32Array(maxProbes*4);
 
  constructor(geometry:BufferGeometry, capacity:number, private buildings:Shell[]=WORLD.buildings){
   this.wall=new InstancedBufferAttribute(new Float32Array(capacity*4),4).setUsage(DynamicDrawUsage);
@@ -36,6 +38,30 @@ export class PuddleFrontages {
    const d=Math.hypot(dx,dz);
    if(d>.2 && d<(battery?28:46))this.select(i,p,dx/d,dz/d,battery?28:46);
   }
+  this.originalWall.set(this.wall.array.subarray(0,n*4));
+  this.originalRise.set(this.rise.array.subarray(0,n*4));
+  this.upload(n);
+ }
+
+ // Keep the existing nearest-first reflection assignments when the view
+ // removes intermediate rows. A turn never reruns building intersection.
+ pack(rows:Uint16Array,count:number){
+  const n=Math.min(count,maxProbes);
+  for(let i=0;i<n;i++){
+   const j=rows[i]*4;
+   if(j>=maxProbes*4){
+    this.wall.setXYZW(i,0,0,0,0);
+    this.rise.setXYZW(i,0,0,0,0);
+   }else{
+    const a=this.originalWall,b=this.originalRise;
+    this.wall.setXYZW(i,a[j],a[j+1],a[j+2],a[j+3]);
+    this.rise.setXYZW(i,b[j],b[j+1],b[j+2],b[j+3]);
+   }
+  }
+  if(n)this.upload(n);
+ }
+
+ private upload(n:number){
   for(const a of [this.wall,this.rise]){
    a.clearUpdateRanges();
    a.addUpdateRange(0,n*4);

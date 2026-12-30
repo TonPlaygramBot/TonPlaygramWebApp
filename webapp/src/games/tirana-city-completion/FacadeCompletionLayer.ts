@@ -58,6 +58,11 @@ export class FacadeCompletionLayer {
  private partyWalls:PartyWalls;
  private near:ReturnType<typeof spatialIndex>;
  private cache=new Map<string,ReturnType<typeof facadeModules>>();
+ // Static batches depend on the streaming focus. Only contact shadows
+ // depend on the independent camera position (free look, bob or zoom).
+ private layout?:{x:number;z:number;battery:boolean;buildings:readonly object[]};
+ private contactBays:ReturnType<typeof facadeModules>=[];
+ private eye={x:NaN,y:undefined as number|undefined,z:NaN};
  private batches=new Map<string,FacadeMatrices>();private materials=new Map<string,T.Material>();
  private kitRoot:T.Group|null=null;
  private kitRequested=false;
@@ -132,6 +137,7 @@ export class FacadeCompletionLayer {
     }),kitParts.map(node=>node.matrixWorld.clone())));
    }
    this.group.userData.source='Blender glTF kit';
+   this.layout=undefined;
    this.last=-Infinity;
   }).catch(error=>{if(!this.dead)this.group.userData.assetError=String(error);});
  }
@@ -139,9 +145,27 @@ export class FacadeCompletionLayer {
   if(this.dead||!viewer)return;
   this.balconies.clock(seconds,battery);
   if(seconds>=this.last&&seconds-this.last<.3)return;this.last=seconds;
-  this.civic.update(viewer,battery);
   const buildings=nearestFacadeBuildings(this.near(viewer.x,viewer.z,battery?75:130),viewer,battery?80:140,battery?12:32)
     .filter((b:any)=>!hasWall||hasWall(String(b.id)));
+  // Check real wall residency on every scheduled refresh. A wall can
+  // stream in or disappear while the player waits in exactly one place.
+  const eye:{x:number;y?:number;z:number}=camera??viewer;
+  const layout=this.layout;
+  if(layout && layout.x===viewer.x && layout.z===viewer.z && layout.battery===battery &&
+     buildings.length===layout.buildings.length && buildings.every((b,i)=>b===layout.buildings[i])){
+    if(!battery && (eye.x!==this.eye.x||eye.y!==this.eye.y||eye.z!==this.eye.z)){
+      for(const p of this.contactBays)this.contacts.include(p,eye);
+      this.contacts.flush();
+      this.eye.x=eye.x;this.eye.y=eye.y;this.eye.z=eye.z;
+    }
+    // Pending image decodes must still reach the uniforms while parked.
+    this.roofline.refreshFinish(battery);
+    this.street.refreshFinish(battery);
+    this.hardware.update(battery);
+    return;
+  }
+  let contactCount=0;
+  this.civic.update(viewer,battery);
   if(buildings.length)this.requestKit();
   const roofEdges:RoofEdge[]=[];
   const modules=[],openings:ReturnType<typeof streetOpenings>=[];
@@ -188,7 +212,10 @@ export class FacadeCompletionLayer {
   modules.sort((a,b)=>distanceSq(a)-distanceSq(b));
   for(const p of modules){const batch=this.batches.get(p.model)!;if(!batch.parts.length)continue;
    const capacity=Math.min(batch.parts[0].instanceMatrix.count,battery?(p.model==='window_bay'?320:50):Infinity);if(batch.count>=capacity)continue;
-   if(!battery)this.contacts.include(p,camera??viewer);
+   if(!battery){
+     this.contacts.include(p,eye);
+     if(this.careerDetail)this.contactBays[contactCount++]=p;
+   }
    if(p.model==='window_bay')this.windows.include(batch.count,p,viewer,battery,this.ordinaryWindowWeather.has(p));
    if(p.model==='balcony_bay')this.balconies.include(p,viewer,battery);
    this.dummy.position.set(p.x,p.y,p.z);this.dummy.rotation.set(0,p.yaw,0);this.dummy.scale.set(p.scaleX??1,p.scaleY??1,1);this.dummy.updateMatrix();
@@ -208,7 +235,12 @@ export class FacadeCompletionLayer {
   this.trim.flush();this.plaques.flush();this.apartmentTrim.flush();this.shades.flush();
   const keep=new Set(buildings.map((b:any)=>b.id));for(const id of this.cache.keys())if(this.cache.size>64&&!keep.has(id))this.cache.delete(id);
   this.group.userData.visibleBuildings=buildings.length;
+  if(this.careerDetail){
+    this.contactBays.length=contactCount;
+    this.layout={x:viewer.x,z:viewer.z,battery,buildings};
+    this.eye.x=eye.x;this.eye.y=eye.y;this.eye.z=eye.z;
+  }
  }
- retire(){this.dead=true;}
- dispose(){if(this.dead&&this.batches.size===0)return;this.dead=true;this.contacts.dispose();this.hardware.dispose();this.civic.dispose();this.roofline.dispose();this.sills.dispose();this.street.dispose();this.balconies.dispose();this.apartmentTrim.dispose();this.shades.dispose();this.windows.dispose();this.trim.dispose();this.plaques.dispose();this.group.removeFromParent();this.batches.forEach(batch=>batch.parts.forEach(m=>{m.dispose();if(!this.kitRoot)m.geometry.dispose();}));if(this.kitRoot)this.releaseKit(this.kitRoot);this.kitRoot=null;this.materials.forEach(m=>m.dispose());this.batches.clear();this.cache.clear();this.group.clear();}
+ retire(){this.dead=true;this.layout=undefined;this.contactBays.length=0;}
+ dispose(){if(this.dead&&this.batches.size===0)return;this.retire();this.contacts.dispose();this.hardware.dispose();this.civic.dispose();this.roofline.dispose();this.sills.dispose();this.street.dispose();this.balconies.dispose();this.apartmentTrim.dispose();this.shades.dispose();this.windows.dispose();this.trim.dispose();this.plaques.dispose();this.group.removeFromParent();this.batches.forEach(batch=>batch.parts.forEach(m=>{m.dispose();if(!this.kitRoot)m.geometry.dispose();}));if(this.kitRoot)this.releaseKit(this.kitRoot);this.kitRoot=null;this.materials.forEach(m=>m.dispose());this.batches.clear();this.cache.clear();this.group.clear();}
 }

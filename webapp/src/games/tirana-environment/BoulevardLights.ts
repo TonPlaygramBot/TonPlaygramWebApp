@@ -1,3 +1,4 @@
+import {liftBounds} from './reliefBounds';
 import * as T from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { bundledFlagUrl } from '../tirana-city-source/InstitutionLayer';
@@ -92,6 +93,8 @@ export class BoulevardLights {
   private pool?: ReturnType<typeof createBatches>;
   private dead=false;
   private previous=-1;
+  private nearby=0;
+  private boxes?:T.Box3[];
   private readonly pose = new T.Matrix4();
   private night=0;
 
@@ -122,11 +125,40 @@ export class BoulevardLights {
       const p=rows[i];
       if ((viewer.x-p.x)**2+(viewer.z-p.z)**2 < reach*reach) mask|=1<<i;
     }
+    this.nearby=mask;
+    if(mask){
+      const pool=this.pool ?? this.init();
+      pool.globes.material.emissiveIntensity=.04+2.6*this.night;
+    }
+    // When Career owns the view, pack only once, after the camera settles.
+    if(!this.boxes)this.pack(mask);
+  }
+  selectView(frustum:T.Frustum){
+    if(this.dead||!this.pool)return;
+    if(!this.boxes){
+      // Keep the complete span if even the tip of a flag or wire is seen.
+      // The flag image may still be loading, but the geometry is final.
+      const local=new T.Box3();
+      for(const {geometry} of [this.pool.frame,this.pool.globes,this.pool.flags]){
+        geometry.computeBoundingBox();
+        local.union(geometry.boundingBox!);
+      }
+      this.boxes=rows.map(({x,y,z})=>{
+        this.pose.makeRotationY(angle).setPosition(x,y,z);
+        return liftBounds(local.clone().applyMatrix4(this.pose).expandByScalar(.05));
+      });
+    }
+    let visible=this.nearby;
+    for(let bits=visible;bits;bits&=bits-1){
+      const bit=bits&-bits;
+      if(!frustum.intersectsBox(this.boxes[31-Math.clz32(bit)]))visible^=bit;
+    }
+    this.pack(visible);
+  }
+  private pack(mask:number){
     this.group.visible=mask!==0;
-    if (!mask) return;
-    const pool=this.pool ?? this.init();
-    pool.globes.material.emissiveIntensity=.04+2.6*this.night;
-    if (mask===this.previous) return;
+    if(!mask||mask===this.previous)return;
+    const pool=this.pool!;
     this.previous=mask;
     const meshes=[pool.frame,pool.globes,pool.flags];
     let n=0;

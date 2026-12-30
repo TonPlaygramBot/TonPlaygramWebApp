@@ -82,7 +82,7 @@ function prepare(mesh:Mesh, role:Role) {
   const visibility=new Uint8Array(blocks.length);
   // One dynamic index per existing mesh. No extra draw per visible sector.
   const packed=original.slice();
-  const offsets=new Uint32Array(blocks.length);
+  const offsets=new Uint32Array(blocks.length+1);
   index.setUsage(DynamicDrawUsage);
   const positions='data' in p?p.data:p;
   const positionVersion=positions.version;
@@ -90,14 +90,22 @@ function prepare(mesh:Mesh, role:Role) {
   // Restoring the JS index in finally does not restore the WebGL buffer.
   // Keep track of the last data requested for upload across quality changes.
   let cropped=false;
-  const upload=(count:number)=>{
+  const upload=(end:number,start=0)=>{
+    // Three consumes ranges only when the mesh reaches a draw. Preserve
+    // pending edits if a previous selection was skipped by the renderer.
+    if(start || end<used){
+      for(const pending of index.updateRanges){
+        start=Math.min(start,pending.start);
+        end=Math.max(end,Math.min(used,pending.start+pending.count));
+      }
+    }
     index.clearUpdateRanges();
-    index.addUpdateRange(0,count);
+    index.addUpdateRange(start,end-start);
     index.needsUpdate=true;
     indexVersion=index.version;
   };
   const update=(frustum:Frustum)=>{
-    let dirty=blocks.length;
+    let next=0, changedStart=Infinity, changedEnd=0;
     for(let b=0;b<blocks.length;b++){
       let mask=0;
       if(frustum.intersectsBox(blocks[b])){
@@ -108,24 +116,33 @@ function prepare(mesh:Mesh, role:Role) {
           else lastPlane[i]=plane;
         }
       }
-      if(mask!==visibility[b]){visibility[b]=mask;dirty=Math.min(dirty,b);}
-    }
-    if(dirty===blocks.length)return;
-    // Everything preceding the first changed block is already packed.
-    used=offsets[dirty];
-    for(let b=dirty;b<visibility.length;b++){
-      offsets[b]=used;
-      let mask=visibility[b];
+      // A block is reusable once its offset and mask match again, even
+      // if earlier blocks swapped pages. Read the old end before writing
+      // the next offset. Dropping a suffix only shortens the draw range.
+      const aligned=next===offsets[b], previous=visibility[b];
+      if(aligned && mask===previous){
+        next=offsets[b+1];
+        continue;
+      }
+      offsets[b]=next;
+      visibility[b]=mask;
+      if(!mask)continue;
+      // The last page can be short, so advance by actual range lengths.
+      const firstChange=aligned ? (mask^previous)&-(mask^previous) : 1;
       while(mask){
-        // Copy only populated bits, in the original triangle order.
-        const bit=31-Math.clz32(mask&-mask);
-        const range=ranges[b*PAGES_PER_BLOCK+bit];
-        packed.set(range,used);
-        used+=range.length;
+        const flag=mask&-mask;
+        const range=ranges[b*PAGES_PER_BLOCK+31-Math.clz32(flag)];
+        if(flag>=firstChange){
+          changedStart=Math.min(changedStart,next);
+          packed.set(range,next);
+          changedEnd=next+range.length;
+        }
+        next+=range.length;
         mask&=mask-1;
       }
     }
-    if(used) { upload(used); cropped=true; }
+    offsets[blocks.length]=used=next;
+    if(cropped && changedEnd)upload(changedEnd,changedStart);
   };
   return {
     select(frustum:Frustum,revision:number,shadows:boolean){
@@ -180,6 +197,9 @@ export class StaticCityView {
   private readonly datum=new Matrix4();
   private readonly frustum=new Frustum();
   private readonly batches:NonNullable<ReturnType<typeof prepare>>[]=[];
+  // Optional Career-only, non-shadow-casting decorations. Use the exact
+  // post-camera, terrain-adjusted frustum of the street meshes.
+  overhead?:{selectView(frustum:Frustum):void};
   private readonly pending:{mesh:Mesh;role:Role}[]=[];
   add(mesh:Mesh,role:Role='channel'){ this.pending.push({mesh,role}); }
   // The museum and Eyes replacements swap the pane geometry and trim its
@@ -203,6 +223,7 @@ export class StaticCityView {
       this.frustum.setFromProjectionMatrix(this.projection);
       this.revision++;
     }
+    this.overhead?.selectView(this.frustum);
     for(const batch of this.batches)batch.select(this.frustum,this.revision,shadows);
   }
   restore(){
