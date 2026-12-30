@@ -1,4 +1,7 @@
 import {InactiveActorPool} from './street-career/InactiveActorPool';
+import {RoadContacts} from './street-career/RoadContacts';
+import {prepareCareerGlazing} from './CareerGlazing';
+import {CareerRoadModels} from './street-career/CareerRoadModels';
 import {StaticCityView} from './street-career/StaticCityView';
 import {installSamiLana,markSamiLana,samiLanaPalette} from './samiLanaFinish';
 import {COKO_FRONTAGE_PALETTE,installCokoFrontage,markCokoFrontage} from './cokoFrontageFinish';
@@ -114,6 +117,8 @@ export type Actor = {
   moving?: boolean;
   wheels: RollingWheel[];
   civilianAppearance?:VanAppearance;
+  interiorSteering?:THREE.Object3D|null;
+  onRenderedRoad?:boolean;
   model: string;
   walk?: THREE.AnimationAction;
   clips?: Record<string, THREE.AnimationAction>;
@@ -151,6 +156,8 @@ export class CityRenderer {
   readonly atmosphere: CinematicAtmosphere;
   protected readonly streetGlassWeather={value:new THREE.Vector2(),wetness:{value:0}};
   private surfaceMaterials=new EnvironmentMaterials(true, true);
+  private readonly roadContacts?:RoadContacts;
+  private readonly vehicleTarget=new THREE.Vector3();
   protected readonly staticView?:StaticCityView;
   private readonly centralReliefQuality={value:0,careerDetail:false};
   private readonly baseParkMeshes:{mesh:THREE.Mesh;outline:number[][]}[]=[];
@@ -233,6 +240,8 @@ export class CityRenderer {
     this.landscape.lighting.paving=this.urbanRoads;
     this.scene.add(this.landscape.group);
     if(careerDetail){
+      this.roadContacts=new RoadContacts();
+      this.scene.add(this.roadContacts.mesh);
       this.staticView=new StaticCityView(this.sunlight);
       this.urbanRoads.streetView=this.staticView;
       for(const mesh of this.landscape.channelBatches)this.staticView.add(mesh);
@@ -848,6 +857,7 @@ export class CityRenderer {
     let releaseFacadeStage: (apply: boolean) => void = () => {};
     const facadeGate = new Promise<boolean>(resolve => { releaseFacadeStage = resolve; });
     let unattachedCity: THREE.Group | undefined;
+    const careerRoads = this.careerDetail ? new CareerRoadModels() : undefined;
     const vehicleSources = new Map<string, ReturnType<GLTFLoader['loadAsync']>>();
     try {
       const cast=this.careerDetail && careerAppearance ? this.careerCast : undefined;
@@ -922,6 +932,14 @@ export class CityRenderer {
             vehicleSources.set(url, source);
           }
           const original = await source;
+          // Recheck after the await. Sedan/taxi and sport/sedan-sports can
+          // reach this point in either order from the two streaming lanes.
+          const shared = roadModel && !this.disposed && careerRoads?.reuse(url);
+          if (shared) {
+            this.models.set(name, shared);
+            onProgress?.("Loading city assets");
+            return;
+          }
           const gltf = {...original, scene: clone(original.scene)};
           if (this.disposed) {
             this.disposeObject(gltf.scene);
@@ -974,6 +992,7 @@ export class CityRenderer {
             }
           });
           if(this.careerDetail && roadModel==='ford')tintFocusGlass(wrapper);
+          if(this.careerDetail && roadModel)prepareCareerGlazing(wrapper,roadModel);
           if(!isHuman)prepareCityAssetTextures(wrapper,this.renderer.capabilities.getMaxAnisotropy());
           if (isHuman) {
             const maxAnisotropy = this.renderer.capabilities.getMaxAnisotropy();
@@ -982,6 +1001,7 @@ export class CityRenderer {
               : prepareHumanMaterials(wrapper, {maxAnisotropy}));
           }
           if(name==='local-player' && !fitted)prepareTuriWardrobe(wrapper,personalOutfit?normalizeTuriOutfit(personalOutfit):selectedTuriOutfit());
+          if (roadModel) careerRoads?.remember(url, wrapper);
           this.models.set(name, wrapper);
           if (name === "character") this.animations = gltf.animations;
           if(name==='local-player')this.playerAnimations=fitted?.clips ?? gltf.animations;
@@ -1150,7 +1170,7 @@ export class CityRenderer {
   protected presentFirstPerson(_state: State, _id: string, _dt: number) { return false; }
   protected presentDrivenCar(_actor: Actor, _state: State, _id: string) {}
   protected vehicleVisual(id:string){return this.bikeFleet.getRoot(id)||this.collectionFleet.getRoot(id)||this.forces.getRoot(id)||this.racingFleet.getRoot(id)||this.actors.get(id)?.group;}
-  protected presentVehicle(_actor: Actor, _state: State, _carId: string, _dt: number) {}
+  protected presentVehicle(_actor: Actor, _car: State['cars'][number], _road: boolean, _driveable: boolean) {}
   protected beforeDraw(_state: State | null, _id: string, _dt: number) {}
   private facadeContext(signal: AbortSignal) {
     return {
@@ -1274,8 +1294,9 @@ export class CityRenderer {
     if (this.ready && state) {
       const active = new Set<string>();
       if(!this.bikeFleet.group.parent)this.scene.add(this.bikeFleet.group);
-      this.bikeFleet.update([...state.cars,...state.traffic,...state.npcs.filter(n=>n.motion==='cycle'&&n.health>0)],p||SPAWN,dt,this.quality==='battery',canPoseScooterRider(this.models.get('character')),state.traffic);
-      this.collectionFleet.update([...state.cars,...state.traffic],p||SPAWN,dt,p?.carId,drivenCar?.speed);
+      const roadCars=[...state.cars,...state.traffic];
+      this.bikeFleet.update([...roadCars,...state.npcs.filter(n=>n.motion==='cycle'&&n.health>0)],p||SPAWN,dt,this.quality==='battery',canPoseScooterRider(this.models.get('character')),state.traffic);
+      this.collectionFleet.update(roadCars,p||SPAWN,dt,p?.carId,drivenCar?.speed);
       this.racingFleet.update(state.cars.filter(c=>c.racingAsset),p||SPAWN,this.quality==="battery");
       this.forces.update(state, p || SPAWN, state.elapsed, dt, this.quality === "battery");
       for (const npc of state.npcs) {
@@ -1285,28 +1306,31 @@ export class CityRenderer {
           this.living.pose(key, root, npc, state.elapsed);
         }
       }
-      for (const car of [
-        ...state.cars,
-        ...state.traffic,
-        ...state.units,
-        ...(state.rival ? [state.rival] : []),
-      ]) {
+      const vehicles=[...roadCars,...state.units];
+      if(state.rival)vehicles.push(state.rival);
+      for (let i=0; i<vehicles.length; ++i) {
+        const car=vehicles[i];
         if(car.model==='tirana-bus' || this.bikeFleet.owns(car) || this.collectionFleet.owns(car) || this.forces.ownsVehicle(car))continue;
-        if(p && Math.hypot(car.x-p.x,car.z-p.z)>(this.quality==='battery'?140:260))continue;
+        const distance=p?Math.hypot(car.x-p.x,car.z-p.z):0;
+        if(distance>(this.quality==='battery'?140:260))continue;
         const detail = roadTemplateFor(car, this.models);
         const a = this.actor(detail, car.id);
         active.add(car.id);
-        a.group.visible = !this.forces.has(car.id) && !this.racingFleet.has(car.id) && (
-          !p ||
-          Math.hypot(car.x - p.x, car.z - p.z) <
-            (this.quality === "battery" ? 180 : 350));
+        a.group.visible = !this.forces.has(car.id) && !this.racingFleet.has(car.id);
+        const roadY=groundHeight(car.x,car.z);
+        const onStreet=state.mode==='solo' && !lobby && this.roadContacts &&
+          a.civilianAppearance && !CAREER_VANS.has(CIVILIAN_VEHICLE_MODELS[detail]);
+        const offset=onStreet ? this.roadContacts!.roadHeight(
+          a.group,car.x,car.z,distance,i>=state.cars.length && i<roadCars.length
+        ) : undefined;
+        a.onRenderedRoad=offset!==undefined;
         if (!a.group.userData.placed) {
-          a.group.position.set(car.x, groundHeight(car.x,car.z), car.z);
+          a.group.position.set(car.x, roadY+(offset??0), car.z);
           a.group.rotation.y = car.heading + Math.PI;
           a.group.userData.placed = true;
         }
         a.group.position.lerp(
-          new THREE.Vector3(car.x, groundHeight(car.x,car.z)+0.03, car.z),
+          this.vehicleTarget.set(car.x, roadY+(offset??.03), car.z),
           Math.min(1, dt * 18),
         );
         a.group.rotation.y = smoothAngle(
@@ -1322,9 +1346,9 @@ export class CityRenderer {
         rollWheels(a.wheels,car.speed,dt);
         for (const w of a.wheels) if(w.steer)w.steer.rotation.y=-(car.steerAngle??car.steering*.32);
         a.civilianAppearance?.brake?.(!!(car.braking || car.handbraking));
-        a.civilianAppearance?.showPlates(!p||Math.hypot(car.x-p.x,car.z-p.z)<=45||p.carId===car.id);
+        a.civilianAppearance?.showPlates(distance<=45||p?.carId===car.id);
         if (p?.carId === car.id) this.presentDrivenCar(a, state, playerId);
-        this.presentVehicle(a, state, car.id, dt);
+        this.presentVehicle(a, car, i<roadCars.length, i<state.cars.length);
       }
       for (const pl of Object.values(state.players)) {
         const a = this.actor(pl.id===playerId?this.playerModel:"character", `player-${pl.id}`);
@@ -1583,7 +1607,17 @@ export class CityRenderer {
     const visible=exterior?.visible;
     if(exterior&&cockpit)exterior.visible=false;
     try{
-      this.staticView?.select(this.camera,this.renderer.shadowMap.enabled);
+      const shadows=this.renderer.shadowMap.enabled;
+      const frustum=this.staticView?.select(this.camera,shadows);
+      if(this.roadContacts){
+        if(frustum && state?.mode==='solo' && !lobby && this.ready){
+          for(const a of this.actors.values()){
+            if(a.onRenderedRoad)
+              this.roadContacts.consider(a,this.camera.position,frustum);
+          }
+        }
+        this.roadContacts.flush(shadows);
+      }
       this.relief.draw(this.renderer,this.scene,this.camera,this.landscape.lighting.localLights);
     }finally{
       this.staticView?.restore();

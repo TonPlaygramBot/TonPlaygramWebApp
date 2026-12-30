@@ -32,6 +32,43 @@ async function citizen(seed=0){
   return {root,scene,pose,frame,point,headYaw,npc};
 }
 
+test('Career pedestrians keep identical poses with fewer parent matrix updates on level paving',async()=>{
+  const reference=await citizen(127),career=await citizen(127);
+  const level=()=>0;
+  for(const actor of [reference,career]){
+    const {root,pose}=actor;
+    root.scale.setScalar(.97);
+    // A rig may include an intermediate joint. That arm must still use
+    // independent queries even when the other three limbs are direct.
+    const hand=pose.rigs[0].bones.get('lefthand'),extra=new Group();
+    hand.parent.add(extra);
+    extra.add(hand);
+    const refresh=root.updateWorldMatrix;
+    actor.visits=0;
+    root.updateWorldMatrix=function(parents,children){
+      actor.visits++;
+      return refresh.call(this,parents,children);
+    };
+  }
+  for(let i=0;i<90;i++){
+    const dt=i===45?0:1/60,speed=i<60?1.4:0;
+    for(const actor of [reference,career]){
+      const {root,pose,npc}=actor;
+      root.position.set(i*.015,0,i<75?2:24);
+      root.rotation.y=Math.sin(i/30);
+      pose.pedestrianTravel(speed*dt,i===0||i===75);
+      pose.update(npc,i/60,dt,speed,undefined,undefined,actor===career?level:undefined);
+      root.updateMatrixWorld(true);
+    }
+    for(const [name,bone] of reference.pose.rigs[0].bones){
+      assert.deepEqual(career.pose.rigs[0].bones.get(name).matrixWorld.elements,bone.matrixWorld.elements,name);
+    }
+  }
+  assert.ok(career.visits<reference.visits*.65,`root updates ${career.visits} vs ${reference.visits}`);
+  career.pose.dispose();
+  reference.pose.dispose();
+});
+
 test('ordinary citizens lead turns across the yaw seam, then steady their gaze',async()=>{
   for(const hz of [10,30,60,120]){
     const {pose,frame,headYaw,npc}=await citizen(733);

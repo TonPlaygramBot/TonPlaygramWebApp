@@ -308,6 +308,7 @@ export class StaticCityView {
     this.overhead?.selectView(this.frustum);
     const coverage=shadows && this.sun?.castShadow ? this.coverage.update(this.sun,this.datum) : undefined;
     for(const batch of this.batches)batch.select(this.frustum,this.revision,shadows,coverage);
+    return this.frustum;
   }
   restore(){
     for(const batch of this.batches)batch.restore();

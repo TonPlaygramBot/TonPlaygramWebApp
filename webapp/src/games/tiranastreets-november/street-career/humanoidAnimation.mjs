@@ -188,6 +188,8 @@ export class HumanoidAnimation {
     const walking=ambient&&!clip&&!running;
     const phase=walking?this.walkPhase:this.gait/(Math.PI*2);
     const support=walking&&dt<=.12&&(this.hadSupport||this.walkBlend>.01);
+    // Only nearby Career pedestrians receive the pavement sampler.
+    // Keep IK matrix reuse on those same procedural poses.
     const paving=walking&&ground&&dt<=.12;
     const snapPaving=this.resetContacts||!this.hadPaving;
     if(this.resetContacts||(!support&&this.hadSupport)||(!paving&&this.hadPaving)){
@@ -310,7 +312,7 @@ export class HumanoidAnimation {
           }
         }
         if(!sole)this.root.localToWorld(foot);
-        solveHumanoidLimb(this.root,rig.bones,side,foot,true);
+        solveHumanoidLimb(this.root,rig.bones,side,foot,true,false,paving);
         if(plant){
           shoe.parent.getWorldQuaternion(this.shoeParent).invert();
           shoe.quaternion.slerp(this.shoeParent.multiply(this.shoeRotation),plant);
@@ -389,7 +391,7 @@ export class HumanoidAnimation {
           hand.copy(previous);
         }
         else rig.handTargets.set(side,hand.clone());
-        solveHumanoidLimb(this.root,rig.bones,side,this.root.localToWorld(hand));
+        solveHumanoidLimb(this.root,rig.bones,side,this.root.localToWorld(hand),false,false,paving);
         if(grips)poseHumanoidHandGrip(this.root,rig.gripJoint,alreadyReset,side==='left'?'L':'R',grips.pitch,1);
       }
     }

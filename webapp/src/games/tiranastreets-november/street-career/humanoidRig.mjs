@@ -99,9 +99,14 @@ export function normalizePlayableHuman(root,height=1.78) {
 }
 
 const limbScratch=new WeakMap();
-function rotateIkBone(bone,from,to,scratch){
+function rotateIkBone(bone,from,to,scratch,direct){
   if(from.lengthSq()<1e-10||to.lengthSq()<1e-10)return;
-  bone.getWorldQuaternion(scratch.world);bone.parent.getWorldQuaternion(scratch.parent);
+  if(direct){
+    bone.matrixWorld.decompose(scratch.position,scratch.world,scratch.scale);
+    bone.parent.matrixWorld.decompose(scratch.position,scratch.parent,scratch.scale);
+  }else{
+    bone.getWorldQuaternion(scratch.world);bone.parent.getWorldQuaternion(scratch.parent);
+  }
   scratch.world.premultiply(scratch.delta.setFromUnitVectors(from.normalize(),to.normalize()));
   bone.quaternion.copy(scratch.parent.invert().multiply(scratch.world));bone.updateWorldMatrix(false,true);
 }
@@ -109,7 +114,7 @@ function rotateIkBone(bone,from,to,scratch){
 /** World-space two-bone IK works with the three different authored joint axes.
  * Scratch belongs to the rig root: posing a crowd allocates no per-limb vectors
  * or quaternions and removing a rig releases its workspace automatically. */
-export function solveHumanoidLimb(root,bones,side,target,leg=false,keepBend=false) {
+export function solveHumanoidLimb(root,bones,side,target,leg=false,keepBend=false,reuseChain=false) {
   const upper=bones.get(side+(leg?'upleg':'arm')),
     lower=bones.get(side+(leg?'leg':'forearm')),
     end=bones.get(side+(leg?'foot':'hand'));
@@ -117,7 +122,22 @@ export function solveHumanoidLimb(root,bones,side,target,leg=false,keepBend=fals
   let scratch=limbScratch.get(root);
   if(!scratch){scratch={start:new T.Vector3(),middle:new T.Vector3(),tip:new T.Vector3(),axis:new T.Vector3(),pole:new T.Vector3(),bend:new T.Vector3(),reachable:new T.Vector3(),from:new T.Vector3(),rotation:new T.Quaternion(),world:new T.Quaternion(),parent:new T.Quaternion(),delta:new T.Quaternion()};limbScratch.set(root,scratch);}
   root.updateWorldMatrix(true,false);
-  const start=upper.getWorldPosition(scratch.start),middle=lower.getWorldPosition(scratch.middle),tip=end.getWorldPosition(scratch.tip);
+  // For a direct chain the tip read refreshes both joints and their parents.
+  // Reuse those matrices only within this solve. Independent controls and
+  // manually updated hierarchies still need separate world-space queries.
+  const direct=reuseChain && end.parent===lower && lower.parent===upper &&
+    end.matrixWorldAutoUpdate && lower.matrixWorldAutoUpdate &&
+    upper.matrixWorldAutoUpdate && upper.parent.matrixWorldAutoUpdate;
+  const {start,middle,tip}=scratch;
+  if(direct){
+    scratch.position??=new T.Vector3();
+    scratch.scale??=new T.Vector3();
+    end.getWorldPosition(tip);
+    start.setFromMatrixPosition(upper.matrixWorld);
+    middle.setFromMatrixPosition(lower.matrixWorld);
+  }else{
+    upper.getWorldPosition(start);lower.getWorldPosition(middle);end.getWorldPosition(tip);
+  }
   const a=start.distanceTo(middle),b=middle.distanceTo(tip),axis=scratch.axis.copy(target).sub(start);
   if(a<1e-5||b<1e-5||!Number.isFinite(axis.lengthSq()))return false;
   const length=T.MathUtils.clamp(axis.length(),Math.abs(a-b)+.0001,(a+b)*.999);
@@ -133,9 +153,15 @@ export function solveHumanoidLimb(root,bones,side,target,leg=false,keepBend=fals
   const along=(a*a+length*length-b*b)/(2*length),
     bend=scratch.bend.copy(start).addScaledVector(axis,along).addScaledVector(pole,Math.sqrt(Math.max(0,a*a-along*along))),
     reachable=scratch.reachable.copy(start).addScaledVector(axis,length);
-  rotateIkBone(upper,scratch.from.copy(middle).sub(start),bend.sub(start),scratch);
-  lower.getWorldPosition(middle);end.getWorldPosition(tip);
-  rotateIkBone(lower,tip.sub(middle),reachable.sub(middle),scratch);
+  rotateIkBone(upper,scratch.from.copy(middle).sub(start),bend.sub(start),scratch,direct);
+  if(direct){
+    // rotateIkBone propagates the upper joint change to its descendants.
+    middle.setFromMatrixPosition(lower.matrixWorld);
+    tip.setFromMatrixPosition(end.matrixWorld);
+  }else{
+    lower.getWorldPosition(middle);end.getWorldPosition(tip);
+  }
+  rotateIkBone(lower,tip.sub(middle),reachable.sub(middle),scratch,direct);
   return true;
 }
 

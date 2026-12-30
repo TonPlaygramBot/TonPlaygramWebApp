@@ -2,7 +2,7 @@ import {readFile} from 'node:fs/promises';
 import * as T from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import {expect,test} from 'vitest';
+import {expect,test,vi} from 'vitest';
 import {groundHeight} from '../../tirana-east/terrainCore.mjs';
 import type {Actor} from '../cityBaseRenderer';
 import {selectedPlayerUrl} from '../playerCatalog.mjs';
@@ -89,6 +89,9 @@ test('the selected Turi moves through the doorway to the seat and back without m
   const renderer={simulation:sim,bodyRig:rig,pavement:{reset:()=>0,update:()=>0},
     landscape:{setLanaRider(){}},vehicleView:'chase',eyeView:false,cameraInsidePlayer:false,royalePickupTimes:new WeakMap(),
     vehicleTransfer:sampleVehicleTransfer(sim)};
+  // Keep the fixture's camera switches, but exercise the real local avatar
+  // hooks (including the no-private-head path) without constructing WebGL.
+  Object.setPrototypeOf(renderer,StreetRenderer.prototype);
   const at=(name:string)=>bones.get(name)!.getWorldPosition(new T.Vector3());
   const frame=(time:number)=>{
     state.elapsed=time;
@@ -137,4 +140,27 @@ test('the selected Turi moves through the doorway to the seat and back without m
     renderer.vehicleView='cockpit';
     expect(frame(2.69).distanceTo(seated)).toBeLessThan(.001);
   }finally{rig.dispose();}
+});
+
+test('each road actor resolves its own steering wheel only once, even when missing',()=>{
+  const render=Object.create(StreetRenderer.prototype);
+  const car=fixture().state.cars[0];
+  const actor={group:new T.Group()},replacement={group:new T.Group()};
+  const absent=vi.spyOn(actor.group,'getObjectByName');
+  render.presentVehicle(actor,car,true,false);
+  expect(absent).not.toHaveBeenCalled();
+  render.presentVehicle(actor,car,true,true);
+  render.presentVehicle(actor,car,true,true);
+  expect(absent).toHaveBeenCalledTimes(1);
+  const wheel=new T.Group();
+  wheel.name='InteriorSteeringCylinder';
+  wheel.rotation.z=.3;
+  replacement.group.add(wheel);
+  const lookup=vi.spyOn(replacement.group,'getObjectByName');
+  for(const steering of [1,-1,.6,0]){
+    car.steering=steering;
+    render.presentVehicle(replacement,car,true,true);
+    expect(wheel.rotation.z).toBeCloseTo(.3-steering*.55,6);
+  }
+  expect(lookup).toHaveBeenCalledTimes(1);
 });
