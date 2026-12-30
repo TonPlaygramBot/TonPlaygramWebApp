@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {createFacialRig} from '../../../shared/characterFace/facialRig'
+import {civicCaptionMotion} from '../../../shared/characterFace/civicCaptionMotion'
 import {loadCivicVoiceBank,type CivicVoiceLine} from '../../../shared/characterFace/civicVoiceBank'
 import type {CivicDialoguePlayback,SoundPoint} from '../../SceneSound'
 import {CIVIC_NAMES,CivicConversationSelector,civicEdonAllowed,type CivicScenario,type CivicTurn} from './civicDialogueScenarios'
@@ -69,6 +70,16 @@ export class CivicDialogueRuntime{
   const rig=createFacialRig(actor.root);rig.emotion(turn.emotion,turn.strength)
   const a:Active={turn,actor,listener,rig,start:this.now,until:this.now+seconds(turn.text),stop:new AbortController(),voiced:false}
   this.active=a;actor.root.userData.civicDialogueRole='speaker';listener.root.userData.civicDialogueRole='listener'
+  // Caption-only Career still owns the approved timing, without loading or
+  // playing the clip. Use the actual render scene's elapsed seconds rather than
+  // inventing phonemes from text or creating a muted audio element.
+  const timing=rig.capabilities.hasSpeech?civicCaptionMotion(turn.clipId,turn.text):undefined
+  if(timing){
+   const elapsed=()=>Math.max(0,this.now-a.start)
+   const clock={duration:timing.duration,paused:false,get currentTime(){return Math.min(timing.duration,elapsed())},get ended(){return elapsed()>=timing.duration}}
+   rig.speak(clock,timing.cues)
+   a.until=Math.max(a.until,a.start+timing.duration+.15)
+  }
   const audio=this.audio,clip=turn.clipId&&this.bank?.get(turn.clipId)
   // A text-only fallback is explicit. Do not play a different line or
   // borrow a male synthetic voice for an unapproved role.
@@ -106,7 +117,9 @@ export class CivicDialogueRuntime{
    }else{
     // Reduced motion disables automatic head expression overlays; the
     // subtitle and optional sound still communicate the dialogue.
-    if(!calmMotion)a.rig.update(time,Math.hypot(worldPosition.x-viewer.x,worldPosition.z-viewer.z),true)
+    // Clear already-owned morphs if reduced motion is enabled mid-caption;
+    // the scene clock keeps progressing without leaving the jaw stuck open.
+    a.rig.update(time,Math.hypot(worldPosition.x-viewer.x,worldPosition.z-viewer.z),!calmMotion)
     return
    }
   }
