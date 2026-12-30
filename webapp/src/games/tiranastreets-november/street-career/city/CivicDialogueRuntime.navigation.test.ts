@@ -22,12 +22,14 @@ function guest(id:string,x:number,group:T.Group){
 }
 const viewer={x:0,z:0}
 const tick=()=>new Promise(resolve=>setTimeout(resolve,0))
-it('uses 16 explicit labels, varied dialogue, direct names, and never chooses separate distant groups',()=>{
+it('uses 16 explicit labels, varied civic calls and care prompts, and never chooses separate distant groups',()=>{
  const selector=new CivicConversationSelector(),speakers=[{id:'venue-guest-1',group:'a',x:1,z:0},{id:'venue-guest-2',group:'a',x:2,z:0},{id:'venue-guest-3',group:'other',x:2.5,z:0}]
  const initial=selector.select(speakers,'leisure')
- expect(initial[0].text).toContain('Ana');expect(initial[0].speaker).toBe('venue-guest-1');expect(initial[1].speaker).toBe('venue-guest-2')
+ expect(initial[0].text).toBe('Kujdes!');expect(initial[0].speaker).toBe('venue-guest-1');expect(initial[1].speaker).toBe('venue-guest-2')
  const sequences=Array.from({length:12},()=>selector.select(speakers,'civic').map(t=>t.text))
  expect(new Set(sequences.flat()).size).toBeGreaterThan(7)
+ const allowed=new Set(civic.map(l=>l.text));expect(sequences.flat().every(text=>allowed.has(text))).toBe(true)
+ expect(sequences.flat().some(text=>/kafe|Mirëmëngjes|xhiro|Kalofshi/.test(text))).toBe(false)
  expect(sequences.flat().some(text=>/Drejtësi|Zëri i qytetarëve|Paqe dhe respekt|dëgjojmë/.test(text))).toBe(true)
  expect(selector.select([{id:'venue-guest-1',group:'a',x:0,z:0},{id:'venue-guest-2',group:'b',x:1,z:0}],'civic')).toEqual([])
  expect(Object.keys(CIVIC_NAMES)).toHaveLength(17);expect(civicEdonAllowed('venue-guest-2')).toBe(false)
@@ -38,8 +40,8 @@ it('starts automatic paired fictional turn with exact voice only on compatible a
  runtime.update('leisure',civicSpeakers([group]),viewer,0,false);await tick()
  expect(audio.playCivicDialogue).not.toHaveBeenCalled()
  runtime.update('leisure',civicSpeakers([group]),viewer,2.1,false);await tick()
- expect(runtime.caption?.speaker).toBe('Agron');expect(runtime.caption?.text).toContain('Ana');expect(runtime.caption?.voiced).toBe(true)
- expect(audio.playCivicDialogue.mock.calls[0][0]).toMatch(/line-08/)
+ expect(runtime.caption?.speaker).toBe('Agron');expect(runtime.caption?.text).toBe('Kujdes!');expect(runtime.caption?.voiced).toBe(true)
+ expect(audio.playCivicDialogue.mock.calls[0][0]).toMatch(/line-11/)
  expect(male.userData.civicDialogueRole).toBe('speaker');expect(female.userData.civicDialogueRole).toBe('listener')
  runtime.update('leisure',civicSpeakers([group]),viewer,8,false);runtime.update('leisure',civicSpeakers([group]),viewer,9,false);await tick()
  expect(runtime.caption?.speaker).toBe('Ana');expect(runtime.caption?.voiced).toBe(false)

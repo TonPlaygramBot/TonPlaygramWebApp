@@ -6,11 +6,11 @@ import {parseCivicVoiceBank,parseOfficerVoiceBank} from './civicVoiceBank'
 import {alignedVisemes} from './visemes'
 const root=new URL('../../../../public/assets/character-voice/',import.meta.url)
 const raw=(name:string)=>JSON.parse(readFileSync(new URL(name+'-alignment.json',root),'utf8'))
-it('validates all forty actual local PCM dialogue files and exact Piper timing / integrity',()=>{
+it('validates all twenty actual local PCM dialogue files and exact Piper timing / integrity',()=>{
  const bank=[...parseCivicVoiceBank(raw('civic')),...parseOfficerVoiceBank(raw('officer'))]
- expect(bank).toHaveLength(40)
+ expect(bank).toHaveLength(20)
  for(const [i,line] of bank.entries()){
-  expect(line.id).toBe('line-'+String(i+7).padStart(2,'0'))
+  expect(line.id).toBe('line-'+String(i<12?i+7:i-12+39).padStart(2,'0'))
   const wav=readFileSync(new URL(line.id+'.wav',root))
   expect(wav.toString('ascii',0,4)).toBe('RIFF');expect(wav.readUInt32LE(24)).toBe(22050)
   expect(wav.readUInt16LE(22)).toBe(1);expect(wav.readUInt16LE(34)).toBe(16)

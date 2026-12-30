@@ -11,7 +11,7 @@ function parseBank(raw:unknown,first:number,length:number):CivicVoiceLine[]{
   return {...l,sha256:meta.audioSha256!,voiceProfile:'edon-generic-male'}
  })
 }
-export const parseCivicVoiceBank=(raw:unknown)=>parseBank(raw,7,32)
+export const parseCivicVoiceBank=(raw:unknown)=>parseBank(raw,7,12)
 export const parseOfficerVoiceBank=(raw:unknown)=>parseBank(raw,39,8)
 async function loadBank(file:'civic'|'officer',parse:(x:unknown)=>CivicVoiceLine[],signal?:AbortSignal){
  const response=await fetch('/assets/character-voice/'+file+'-alignment.json',{credentials:'same-origin',signal})
