@@ -12,7 +12,7 @@ import {saveDirections} from './inspectionCamera'
 import {captureReview,type CaptureReview} from './captureReview'
 import type {MultiSurface} from './multiView'
 import {type Layout} from './photoLayout'
-import {AI_REFERENCE_PROMPT,AI_REFERENCE_PANELS,AI_EXTENDED_PROMPT,AI_EXTENDED_PANELS} from './aiReferencePrompt'
+import {AI_REFERENCE_PROMPT,AI_REFERENCE_PANELS,AI_EXTENDED_PROMPT,AI_EXTENDED_PANELS,AI_REAR_PAIR_PROMPT} from './aiReferencePrompt'
 import type {TorsoReference,BodyFitReport} from './bodyReferenceFit'
 import type {FullAvatarDownload} from './fullAvatar'
 import './avatarStudio.css'
@@ -62,6 +62,9 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
  const aiPrompt=extended?AI_EXTENDED_PROMPT:AI_REFERENCE_PROMPT
  const [rear,setRear]=useState(3),[body,setBody]=useState<string>('turi')
  const [photos,setPhotos]=useState(empty),[consent,setConsent]=useState(false)
+ const [rearPair,setRearPair]=useState<File|null>(null),[rearCopy,setRearCopy]=useState('')
+ const rearPrompt=useRef<HTMLTextAreaElement>(null)
+ async function copyRearPair(){try{await navigator.clipboard.writeText(AI_REAR_PAIR_PROMPT);setRearCopy('Rear prompt copied.')}catch{rearPrompt.current?.focus();rearPrompt.current?.select();setRearCopy('Select and copy the prompt manually.')}}
  const [head,setHead]=useState<Group|null>(null),[busy,setBusy]=useState(false),[reviewed,setReviewed]=useState(false)
  const [message,setMessage]=useState(''),[hair,setHair]=useState<Hair>('short'),[hue,setHue]=useState('#33271e')
  const [outfit,setOutfit]=useState<TuriOutfit>('original'),[useCareer,setUseCareer]=useState(false)
@@ -144,7 +147,7 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
   try{
    const {scanSet}=await import('./scan')
    const surface=await scanSet(photos.slice(0,count) as File[],m=>{if(current())setMessage(m)},
-    mode==='ai'?{layout:aiLayout,rear:3}:mode==='collage'?{layout,rear}:undefined,controller.signal)
+    mode==='ai'?{layout:aiLayout,rear:3}:mode==='collage'?{layout,rear}:undefined,controller.signal,mode==='ai'?rearPair??undefined:undefined)
    if(!current()){surface.face.dispose();return}
    const style=surface.crown||surface.rear&&surface.shell?'photo':hair==='photo'?'short':hair
    setHair(style)
@@ -155,7 +158,7 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
    if(!current())return
    setBodyReference(nextReference)
    if(surface.bodyMatch)setBody(surface.bodyMatch.id)
-   raw.current=surface;setPhotos(empty());setMessage('')
+   raw.current=surface;setPhotos(empty());setRearPair(null);setMessage('')
    requestAnimationFrame(()=>preview.current?.scrollIntoView({block:'nearest'}))
   }catch(e){if(current())setMessage(e instanceof Error?e.message:'Try a clearer photo.')}
   finally{if(current()){active.current=null;setBusy(false)}}
@@ -206,13 +209,13 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
    <button onClick={onClose} aria-label="Close avatar studio">×</button></header>
   <div className="tpg-studio-modes" aria-label="Photo format" role="group">
    {(Object.keys(modes) as Mode[]).map(v=><button aria-pressed={mode===v} key={v} disabled={busy} onClick={()=>{
-    if(v!==mode){if(v==='ai'||mode==='ai')setConsent(false);setMode(v);setPhotos(empty());setMessage('');setCopyStatus('')}
+    if(v!==mode){if(v==='ai'||mode==='ai')setConsent(false);setMode(v);setPhotos(empty());setRearPair(null);setMessage('');setCopyStatus('');setRearCopy('')}
    }}>{modes[v]}</button>)}
   </div>
   <p>Use a plain, contrasting wall. Show your whole head, neck and the tops of both shoulders for a body suggestion. {mode==='front'?'Look straight ahead. The sides and back are estimated.':
     'Keep both eyes visible when you turn left and right. Centre the back of your head in the rear view.'}</p>
   <label className="tpg-studio-consent"><input type="checkbox" checked={consent} disabled={busy} onChange={e=>{
-   setConsent(e.target.checked);if(!e.target.checked)setPhotos(empty())
+   setConsent(e.target.checked);if(!e.target.checked){setPhotos(empty());setRearPair(null)}
   }}/> {mode==='ai'?'I own or have permission to use this likeness and understand the generated views are estimates. Import processing stays on this device.':'These are my own photos. Processing stays on this device.'}</label>
   {mode==='ai'&&<section className="tpg-ai-reference">
    <strong>One photo → one {extended?'eight':'six'}-view sheet</strong>
@@ -228,6 +231,14 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
     <PhotoSlot key={label} label={label} slot={mode==='separate'?i+1:undefined} file={photos[i]} disabled={!consent||busy}
      onChange={file=>setPhotos(prev=>prev.map((f,j)=>j===i?file:f))}/>)}
   </div>
+  {mode==='ai'&&<details className="tpg-ai-reference">
+   <summary>Two views behind the ears · optional neck detail</summary>
+   <small>Generate this additional two-panel image from the same authorized photo. Approximate rear-left and rear-right 135°; preserve the complete hairline, ears, exposed neck and collar.</small>
+   <textarea ref={rearPrompt} aria-label="AI rear-pair prompt" readOnly rows={4} value={AI_REAR_PAIR_PROMPT}/>
+   <button disabled={busy} onClick={copyRearPair}>Copy rear-pair prompt</button><small role="status">{rearCopy}</small>
+   <div className="tpg-studio-photos collage"><PhotoSlot label="Two rear-oblique views in one image" file={rearPair} disabled={!consent||busy} onChange={setRearPair}/></div>
+   {rearPair&&<button disabled={busy} onClick={()=>setRearPair(null)}>Remove rear-pair image</button>}
+  </details>}
   {mode==='separate'&&(photos[3]?<button disabled={busy} onClick={()=>setPhotos(prev=>[...prev.slice(0,3),null])}>Remove back photo</button>:
    <small>The back photo is optional. Without it, the model estimates the back.</small>)}
   {mode==='collage'&&<div className="tpg-studio-style">
@@ -256,10 +267,11 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
    </>}
    {raw.current&&<div className="tpg-studio-fit">
     {raw.current.scan?.profiles&&<span>Extra angles · {raw.current.scan.profiles.angles.map(a=>Math.abs(a)+'°').join(' / ')} · {raw.current.shell?.profileViews??0}/2 scalp support</span>}
+    {raw.current.scan?.rearProfiles&&<span>Rear pair · {raw.current.scan.rearProfiles.registered}/2 registered · {raw.current.scan.rearProfiles.neckContributors}/2 neck texture</span>}
     {raw.current.shell&&<span>Contours · {raw.current.shell.views} {raw.current.shell.views===1?'view':'views'}</span>}
     <span>Ears · {raw.current.ears?.left&&raw.current.ears?.right?'Both sampled':raw.current.ears?.left||raw.current.ears?.right?'One sampled':'Estimated'}</span>
     <span>Hair · {raw.current.crown?'Crown sampled':raw.current.rear&&raw.current.shell?'Back sampled':'Estimated'}</span>
-    <span>Neck width · {raw.current.neck?(raw.current.neck.rear?'Back sampled':'Front sampled'):'Estimated'}</span>
+    <span>Neck width · {raw.current.neck?(raw.current.neck.estimatedWidth?'Estimated width':raw.current.neck.rear?'Back sampled':'Front sampled'):'Estimated'}</span>
     {raw.current.neck?.views?<span>Neck texture · {raw.current.neck.views} {raw.current.neck.views===1?'view':'views'}</span>:null}
    </div>}
    <button className={inspect?'tpg-studio-primary':undefined} disabled={busy} onClick={()=>{

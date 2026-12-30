@@ -64,7 +64,7 @@ function ring(map:Texture,geometry:BufferGeometry,start:number){
 
 // Match the baked scalp, including its beard and jaw shading. Blend back to
 // the existing collar tint over 16 mm, following each column in rest space.
-export function matchNeckTint(scalp:Mesh,seamStart:number,neck:BufferGeometry,map:DataTexture|null,stride:number):void{
+export function matchNeckTint(scalp:Mesh,seamStart:number,neck:BufferGeometry,map:DataTexture|null,stride:number,fadeDistance=.016):void{
  const material=scalp.material as MeshStandardMaterial
  const pos=neck.getAttribute('position'),colors=neck.getAttribute('color')
  if(!material?.map||!pos||!colors||colors.count!==pos.count||!Number.isInteger(seamStart)||seamStart<0)return
@@ -79,8 +79,8 @@ export function matchNeckTint(scalp:Mesh,seamStart:number,neck:BufferGeometry,ma
   let distance=0
   for(let j=start+i;j>=0;j-=stride){
    if(j<start)distance+=Math.hypot(pos.getX(j)-pos.getX(j+stride),pos.getY(j)-pos.getY(j+stride),pos.getZ(j)-pos.getZ(j+stride))
-   if(!(distance<.016))break
-   const fade=MathUtils.smoothstep(distance,0,.016)
+   if(!(distance<fadeDistance))break
+   const fade=MathUtils.smoothstep(distance,0,fadeDistance)
    colors.setXYZ(j,MathUtils.lerp(goal.r,colors.getX(j),fade),MathUtils.lerp(goal.g,colors.getY(j),fade),MathUtils.lerp(goal.b,colors.getZ(j),fade))
   }
  }

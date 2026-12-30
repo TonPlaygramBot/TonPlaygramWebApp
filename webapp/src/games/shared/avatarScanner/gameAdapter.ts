@@ -294,7 +294,7 @@ function collarFor(avatar: Group, center: Vector3, scale: number,
   }
   if (socket) {
     weldNeckNormals(socket, g, stride)
-    matchNeckTint(socket.scalp, socket.start, g, map, stride)
+    matchNeckTint(socket.scalp, socket.start, g, map, stride, fit?.estimatedWidth&&atlas ? .030 : .016)
   }
   const material = new MeshStandardMaterial({ map, color: colors.length ? 0xffffff : skin, vertexColors: !!colors.length, roughness: .91 })
   const join = binding ? new SkinnedMesh(g, material) : new Mesh(g, material)

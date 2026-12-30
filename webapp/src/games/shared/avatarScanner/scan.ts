@@ -1,6 +1,9 @@
 import {inputPlan,photoBounds,type Collage} from './photoLayout'
-import {reconstruct,type MultiSurface,type Photo} from './multiView'
+import {reconstruct,measure,type MultiSurface,type Photo} from './multiView'
 import {sheet,type Point} from './portrait'
+import {rearPairBounds,type RearObliqueInput} from './rearOblique'
+import {outline} from './outline'
+import {fitRear} from './blendViews'
 export async function decodePhoto(file:Blob,limit=2800){
  if(file.size>24*1024*1024)throw Error('Choose a photo smaller than 24 MB.')
  if(!['image/jpeg','image/webp','image/png','image/heic','image/heif','image/avif',''].includes(file.type))throw Error('Choose a JPG, PNG or WebP photo.')
@@ -24,7 +27,7 @@ function crop(source:HTMLCanvasElement,collage:Collage,i:number){
  tile.getContext('2d',{willReadFrequently:true})!.drawImage(source,x,y,w,h,0,0,w,h)
  return tile
 }
-export async function scanSet(files:Blob[],progress:Progress,collage?:Collage,signal?:AbortSignal):Promise<MultiSurface>{
+export async function scanSet(files:Blob[],progress:Progress,collage?:Collage,signal?:AbortSignal,rearPair?:Blob):Promise<MultiSurface>{
  const plan=inputPlan(files.length,collage)
  const checkpoint=()=>{if(signal?.aborted)throw new Error('Scan cancelled.')}
  checkpoint()
@@ -43,7 +46,8 @@ export async function scanSet(files:Blob[],progress:Progress,collage?:Collage,si
   finally{release(reduced)}
  }
  const photos:Photo[]=[],profiles:Photo[]=[]
- let source:HTMLCanvasElement|undefined,rear:HTMLCanvasElement|undefined
+ let source:HTMLCanvasElement|undefined,rear:HTMLCanvasElement|undefined,pairSource:HTMLCanvasElement|undefined
+ const oblique:RearObliqueInput[]=[],pairTiles:HTMLCanvasElement[]=[]
  try{
   checkpoint()
   if(collage)source=await decodePhoto(files[0],4096)
@@ -78,13 +82,31 @@ export async function scanSet(files:Blob[],progress:Progress,collage?:Collage,si
    // A rear view has no facial landmarks. Never paint a second face there.
    if((await landmarks(rear)).length)throw Error('A face is visible in the back view. Choose the panel showing the back of your head.')
   }
+  if(rearPair){
+   progress('Registering the two views behind the ears…')
+   pairSource=await decodePhoto(rearPair,4096)
+   for(const i of [0,1]){
+    checkpoint();const {x,y,w,h}=rearPairBounds(pairSource.width,pairSource.height,i),image=sheet(w,h);pairTiles.push(image)
+    image.getContext('2d',{willReadFrequently:true})!.drawImage(pairSource,x,y,w,h,0,0,w,h)
+    const detected=await landmarks(image)
+    if(detected.length>1)throw Error('Rear panel '+(i+1)+' must show one head.')
+    if(detected.length===1){let pose:ReturnType<typeof measure>|undefined;try{pose=measure({image,points:detected[0],index:i})}catch{}
+     if(pose&&Math.abs(pose.yaw)<64)throw Error('Rear panel '+(i+1)+' shows too much of the front of the face. Turn behind the ear about 135°.')
+    }
+    const fit=fitRear(image),frame=outline(image)
+    if(!fit.registration||!frame)throw Error('Use clear rear-oblique photos with the full head, ears and neck visible.')
+    oblique.push({image,registration:fit.registration,frame,sign:i===0?1:-1})
+   }
+  }
   progress(photos.length===1?'Estimating depth and side views…':'Aligning your views…')
   await yieldPaint();checkpoint()
-  return reconstruct(photos,progress,rear,profiles)
+  return reconstruct(photos,progress,rear,profiles,oblique)
  }finally{
   session.dispose()
   if(source)release(source)
   if(rear)release(rear)
+  if(pairSource)release(pairSource)
+  for(const image of pairTiles)release(image)
   for(const p of [...photos,...profiles])release(p.image)
  }
 }

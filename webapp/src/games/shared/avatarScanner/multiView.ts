@@ -5,12 +5,14 @@ import topology from './topology'
 import {mapHead} from './headVolume'
 import {scanOutline,outline,type Outline} from './outline'
 import type {BodyMatch} from './photoBody'
+import type {RearObliqueInput} from './rearOblique'
 import {neutralPose} from './neutralPose'
 import {blendViews,fitRear} from './blendViews'
 import {profileRotation,type PhotoRotations} from './inspectionCamera'
 export type Photo={image:HTMLCanvasElement,points:Point[],index:number}
 export type ScanSummary={
  angles:number[],pixels:number[],blend:{left:number,right:number},depthChange:number,rear?:boolean,rotations?:PhotoRotations
+ rearProfiles?:{registered:number;scalpSupports:number;neckContributors:number},
  profiles?:{angles:number[],indices:number[],blend:{left:number,right:number},earUpdated:string[]},
  indices?:number[],neckViews?:Record<'front'|'left'|'right'|'rear',boolean>
 }
@@ -344,7 +346,7 @@ function depthOffsets(start:Vector3[],sides:Measured[],cams:Pose[],normal:Vector
  })
  return delta
 }
-export function reconstruct(pictures:Photo[],progress:(value:string)=>void=()=>{},rear?:HTMLCanvasElement,profiles:Photo[]=[]):MultiSurface{
+export function reconstruct(pictures:Photo[],progress:(value:string)=>void=()=>{},rear?:HTMLCanvasElement,profiles:Photo[]=[],rearObliques:RearObliqueInput[]=[]):MultiSurface{
  const triple=pictures.length===1?undefined:classify(pictures)
  const front=triple?.front??measure(pictures[0])
  let extra:Measured[]=[]
@@ -430,7 +432,7 @@ export function reconstruct(pictures:Photo[],progress:(value:string)=>void=()=>{
    s.scan.profiles={angles:additional.map(v=>Math.round(v.camera.yaw)),indices:additional.map(v=>v.index),blend:profileBlend,earUpdated}
    calibrated.push(...additional)
   }
-  if(fitOutline)s.shell=mapHead(s,calibrated,frames,rear)
+  if(fitOutline)s.shell=mapHead(s,calibrated,frames,rear,rearObliques)
   return s
  }catch(error){s.face.dispose();throw error}
 }

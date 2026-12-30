@@ -390,6 +390,20 @@ function bakeAtlas(fit:NeckFit,profile:ReturnType<typeof fitProfiles>,views:Regi
    pixels[k]=lerp(coarse[ch],pixels[k],confidence)
   }
  }
+ // An inferred neck can have missing strips between separately registered
+ // views. Harmonize broad vertical colour transitions without removing
+ // the original fine photographic pores and stubble.
+ if(fit.estimatedWidth){
+  const source=pixels.slice()
+  for(let j=0;j<height;j++)for(let i=0;i<width;i++)for(let ch=0;ch<3;ch++){
+   const at=(row:number)=>source[3*(Math.max(0,Math.min(height-1,row))*width+i)+ch]
+   let narrow=0,broad=0
+   for(let d=-1;d<=1;d++)narrow+=at(j+d)/3
+   for(let d=-6;d<=6;d++)broad+=at(j+d)/13
+   const k=3*(j*width+i)+ch
+   pixels[k]=clamp(source[k]+.72*(broad-narrow),0,255)
+  }
+ }
  let bytes=''
  for(let i=0;i<pixels.length;i+=4096)bytes+=String.fromCharCode(...pixels.subarray(i,i+4096))
  return btoa(bytes)
@@ -462,4 +476,36 @@ export function wrapNeck(fit:NeckFit,views:RegisteredView[],skin:number[],onCont
  }
  const atlas=bakeAtlas(fit,profile,views,counts,skin,wrap)
  return {wrap,atlas,depth,setback,views:useful,...(depthContour?{depthContour}:{})}
+}
+
+// If the outline cannot measure a width (for example, a beard hides the
+// jaw), still build a photographic neck texture from supported exposed
+// skin. Width and depth remain estimated; derive the fallback colour bands
+// from the neck itself, not the cheek, and keep the original face as a
+// conservative cap on colour drift.
+export function photographicNeckSeed(views:RegisteredView[],skin:number[]):NeckFit|undefined{
+ if(views.length<3)return
+ const bands: number[][][]=[],p=new Vector3()
+ const used=new Set<number>()
+ for(const height of [-84,-107,-132]){
+  const colors:number[][]=[]
+  for(const offset of [-4,0,4])for(let i=0;i<24;i++){
+   const a=i*Math.PI/12,s=Math.sin(a),c=Math.cos(a)
+   neckPoint(p,s,c,height+offset,1,1,0)
+   for(let n=0;n<views.length;n++){
+    const view=views[n],facing=view.w.x*s+view.w.z*c
+    if(facing<.58)continue
+    const x=view.x+view.sx*p.dot(view.u),y=view.y-view.sy*p.dot(view.v)
+    if(jawClearance(view,x,y)<.8||skinClearance(view,x,y,height+offset,skin)<.6)continue
+    const rgb=[0,0,0]
+    if(!sampleSkin(view,x,y,skin,rgb))continue
+    colors.push(rgb);used.add(n)
+   }
+  }
+  bands.push(colors)
+ }
+ if(used.size<3||bands.filter(a=>a.length>=16).length<2)return
+ const all=bands.flat()
+ const rgb=bands.map(colors=>[0,1,2].map(i=>Math.round(clamp(median((colors.length>=16?colors:all).map(v=>v[i])),skin[i]-30,skin[i]+30))) as [number,number,number])
+ return {estimatedWidth:true,width:1,contour:[1,1,1],rgb,rear:views.some(v=>v.w.z<-.7)}
 }
