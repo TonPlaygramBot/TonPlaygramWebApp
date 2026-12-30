@@ -90,3 +90,33 @@ it('keeps both companions together on clear ground, fits the phone to a private 
   expect(release).toHaveBeenCalledTimes(1);
   expect(sharedDisposed).not.toHaveBeenCalled();
 },60000);
+
+it('a reserved Norest never appears in the leisure group while the other companions remain',async()=>{
+  const context=new Proxy({}, {get:()=>()=>{}});
+  vi.stubGlobal('document',{createElement:()=>({getContext:()=>context})});
+  const loader=new GLTFLoader().register(()=>({name:'stub-image',loadTexture:async()=>new T.Texture()}));
+  const models=new Map<number,T.Object3D>();
+  for(const id of [0,1,3]){
+    const data=readFileSync(new URL('../../../../../public/assets/tirana-streets/population/citizen-'+id+'.glb',import.meta.url));
+    models.set(id,(await loader.parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength),'')).scene);
+  }
+  const subject=new VenueMediaGroup(),anchor={x:9,y:3,z:-9},source=(id:number)=>models.get(id);
+  const active=()=>subject.group.children.filter(a=>subject.group.visible&&a.visible).map(a=>a.name).sort();
+  const claimed=new Set(['media-norest']);
+  try{
+    subject.update(anchor,1,false,source,()=>3,claimed);
+    expect(active()).toEqual(['Ergi Qoku']);
+    subject.update(anchor,47,false,source,()=>3,claimed);
+    expect(active()).toEqual(['Ergi Qoku','Turi Media']);
+    subject.update(anchor,48,false,source,()=>3);
+    expect(active()).toEqual(['Ergi Qoku','Norest Reka','Turi Media']);
+    const norest=subject.group.children.find(a=>a.name==='Norest Reka');
+    expect(norest).toBeDefined();
+    subject.update(anchor,49,false,source,()=>3,claimed);
+    expect(active()).toEqual(['Ergi Qoku','Turi Media']);
+    subject.update(anchor,50,false,source,()=>3);
+    expect(subject.group.children.filter(a=>a.name==='Norest Reka')).toEqual([norest]);
+    subject.update(anchor,51,false,source,()=>3,new Set(['media-ergi','media-norest','media-turi']));
+    expect(active()).toEqual([]);
+  }finally{subject.dispose();}
+},60000);
