@@ -3,7 +3,7 @@ import {ACESFilmicToneMapping, DoubleSide, MeshBasicMaterial, MeshStandardMateri
 import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js'
 import {releasePreviewResources} from './headModel'
 import {headScene} from './headViews'
-import {centerInspection,directions,inspectDetail,inspectionTaps,readDirections,type Direction} from './inspectionCamera'
+import {centerInspection,directions,inspectDetail,inspectionTaps,inspectionViews,isDirection,readDirections,type InspectionView} from './inspectionCamera'
 import type {CaptureReview} from './captureReview'
 
 const modes=['Photo','Shape','Mesh'] as const
@@ -17,9 +17,9 @@ export default function HeadInspector({head,capture}:{head:Group,capture?:Captur
  const [zoomed,setZoomed]=useState(false)
  const [failed,setFailed]=useState(false)
  const photos=useMemo(()=>readDirections(head),[head])
- const [angle,setAngle]=useState<Direction|null>('Front')
- const check=angle&&capture?.[angle]
- const api=useRef<{view:(v:Direction)=>void;show:(m:Mode)=>void;zoom:()=>void}|null>(null)
+ const [angle,setAngle]=useState<InspectionView|null>('Front')
+ const check=angle&&isDirection(angle)&&capture?.[angle]
+ const api=useRef<{view:(v:InspectionView)=>void;show:(m:Mode)=>void;zoom:()=>void}|null>(null)
  useEffect(()=>{
   const node=mount.current
   if(!node)return
@@ -150,6 +150,11 @@ export default function HeadInspector({head,capture}:{head:Group,capture?:Captur
      {view}{shot&&<span> {shot.degrees}°</span>}
     </button>
    })}
+  </div>}
+  {!failed&&<div className="tpg-map-tools tpg-map-angles tpg-map-sections" role="group" aria-label="Inspect geometry">
+   {inspectionViews(photos).map(view=>
+    <button type="button" key={view} aria-pressed={angle===view} onClick={()=>api.current?.view(view)}>{view}</button>
+   )}
   </div>}
   {!failed&&check&&<div className="tpg-map-check" aria-live="polite">
    <strong>{angle} · {check.source}</strong>

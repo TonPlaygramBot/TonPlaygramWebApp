@@ -4,6 +4,8 @@ import {
   SkinnedMesh, SRGBColorSpace, Uint16BufferAttribute, Vector3
 } from 'three'
 import { decodeNeckAtlas, neckDepthAt, neckPoint, neckWidthAt } from './neckWrap'
+import { openNeckSocket, weldNeckNormals } from './neckSocket'
+import { matchNeckTint } from './neckSeamColor'
 import type { NeckFit } from './outline'
 import type { Object3D } from 'three'
 
@@ -150,7 +152,10 @@ function collarFor(avatar: Group, center: Vector3, scale: number,
   const setback = depth && typeof fit?.setback === 'number' && fit.setback >= 0 && fit.setback <= 8
     ? fit.setback : 0
   // Keep every authored ring, especially the narrow shoulder overlap on Turi.
-  const rings = wrap ? rows.flatMap((row,j) => j === rows.length-1 ? [row] : [row,
+  // Even a crop that ends at the chin can use a continuous, estimated
+  // neck. A measured wrap is only required for the photographic texture.
+  const socket = openNeckSocket(avatar)
+  const rings = wrap || socket ? rows.flatMap((row,j) => j === rows.length-1 ? [row] : [row,
     ...[1/3,2/3].map(t => row.map((v,k) => MathUtils.lerp(v, rows[j+1][k], t)))
   ]) : rows
   // Preserve the shoulder socket and the rims of the shirts. Turi’s
@@ -180,11 +185,20 @@ function collarFor(avatar: Group, center: Vector3, scale: number,
     for (let i = 0; i < stride; i++) {
       const t = (i % sides) * Math.PI * 2 / sides
       const c = Math.cos(t)
-      const localHeight = (y - slope*c - center.y*1000)/scale
+      let localHeight = (y - slope*c - center.y*1000)/scale
+      const rim = socket?.ring[i % sides]
+      let progress = f
+      if (rim) {
+        const first = rows[0]
+        const bottom = (first[0]-first[4]*c-center.y*1000)/scale
+        const end = (high[0]-high[4]*c-center.y*1000)/scale
+        progress = (localHeight-bottom)/(end-bottom)
+        localHeight = MathUtils.lerp(bottom,rim.y,progress)
+      }
       const s = Math.sin(t)
       let x = (rx * (wrap ? 1 : radius) * .001 * s - center.x) / scale
       let localZ = ((z + rz * (wrap ? 1 : Math.sqrt(radius)) * c) * .001 - center.z) / scale
-      if (wrap) {
+      if (wrap || rim) {
         // Measure each vertex at its own height. The front and rear of
         // a sloping ring need not sample the same photographed section.
         const w = widths ? neckWidthAt(widths,localHeight) : width
@@ -195,10 +209,15 @@ function collarFor(avatar: Group, center: Vector3, scale: number,
         // A raised jacket can end above -74 mm at the nape. Keep the
         // blend ordered even at the largest permitted scan scale.
         const rise = MathUtils.clamp(-74-start, 14, 48)
-        const mix = binding ? MathUtils.smoothstep(localHeight,start,start+rise) *
-          MathUtils.smoothstep(end-localHeight,0,end+70) : 1
+        const mix = !binding ? 1 : rim ? MathUtils.smoothstep(f,0,.52) :
+          MathUtils.smoothstep(localHeight,start,start+rise)*MathUtils.smoothstep(end-localHeight,0,end+70)
         x = MathUtils.lerp(x,point.x*.001,mix)
         localZ = MathUtils.lerp(localZ,point.z*.001,mix)
+        if (rim) {
+          const weld = MathUtils.smoothstep(f,.56,1)
+          x = MathUtils.lerp(x,rim.x*.001,weld)
+          localZ = MathUtils.lerp(localZ,rim.z*.001,weld)
+        }
       }
       if (tone) {
         let shade = .85
@@ -232,12 +251,19 @@ function collarFor(avatar: Group, center: Vector3, scale: number,
           col.multiplyScalar(1 - .39 * shade * (1-MathUtils.smoothstep(gap,0,35)))
         }
         colors.push(col.r,col.g,col.b)
-      }
+      } else if (socket) colors.push(skin.r,skin.g,skin.b)
       pos.push(x,localHeight*.001,localZ)
       if (binding) {
         const h = binding.joint
         joints.push(h - 2, h - 1, h, 0)
-        weights.push(Math.max(0, 1 - neck - head), neck, head, 0)
+        if (rim && rows !== profiles['rpm-current'].collar) {
+          // The high jacket leaves much less neck below the chin than
+          // below the ears. Ease the turn over the height of each column
+          // so an idle head turn cannot pinch the bottom strips flat.
+          const u = progress + .5*progress*(1-progress)
+          const across = u*(1-u)
+          weights.push(1-u-.5*across, across, u-.5*across, 0)
+        } else weights.push(Math.max(0, 1 - neck - head), neck, head, 0)
       }
       const a = j * stride + i, b = j * stride + (i + 1) % stride
       if (j && i < sides) indices.push(a - stride, b - stride, a, b - stride, b, a)
@@ -247,7 +273,7 @@ function collarFor(avatar: Group, center: Vector3, scale: number,
   g.setAttribute('position', new Float32BufferAttribute(pos, 3))
   g.setIndex(indices)
   g.computeVertexNormals()
-  if (bands) g.setAttribute('color', new Float32BufferAttribute(colors, 3))
+  if (colors.length) g.setAttribute('color', new Float32BufferAttribute(colors, 3))
   let map: DataTexture | null = null
   if (atlas) {
     const normals = g.getAttribute('normal'), sum = new Vector3(), other = new Vector3()
@@ -266,7 +292,11 @@ function collarFor(avatar: Group, center: Vector3, scale: number,
     map.anisotropy = 4
     map.needsUpdate = true
   }
-  const material = new MeshStandardMaterial({ map, color: bands ? 0xffffff : skin, vertexColors: !!bands, roughness: .91 })
+  if (socket) {
+    weldNeckNormals(socket, g, stride)
+    matchNeckTint(socket.scalp, socket.start, g, map, stride)
+  }
+  const material = new MeshStandardMaterial({ map, color: colors.length ? 0xffffff : skin, vertexColors: !!colors.length, roughness: .91 })
   const join = binding ? new SkinnedMesh(g, material) : new Mesh(g, material)
   if (binding && join instanceof SkinnedMesh) {
     g.setAttribute('skinIndex', new Uint16BufferAttribute(joints, 4))
@@ -275,13 +305,39 @@ function collarFor(avatar: Group, center: Vector3, scale: number,
     join.bind(binding.skin.skeleton, binding.bind)
   }
   join.name = 'NeckJoin'
+  // An unattached preview can be viewed from below. Close the cut at the
+  // actual first row so the jaw view cannot see inside the hollow collar.
+  // The wearable collar must remain open where it meets the body.
+  const base = binding ? null : previewBase(pos, sides, skin)
+  if (base) join.add(base)
   avatar.add(join)
   return () => {
     join.removeFromParent()
+    socket?.dispose()
+    base?.geometry.dispose()
+    base?.material.dispose()
     g.dispose()
     map?.dispose()
     join.material.dispose()
   }
+}
+
+function previewBase(pos: number[], sides: number, skin: Color) {
+  const rim = pos.slice(0, 3*sides)
+  const center = new Vector3(), point = new Vector3()
+  const triangles: number[] = []
+  for (let i = 0; i < sides; i++) {
+    center.add(point.fromArray(rim, 3*i))
+    triangles.push(sides, (i+1)%sides, i)
+  }
+  center.divideScalar(sides).toArray(rim, 3*sides)
+  const geometry = new BufferGeometry()
+  geometry.setAttribute('position', new Float32BufferAttribute(rim, 3))
+  geometry.setIndex(triangles)
+  geometry.computeVertexNormals()
+  const base = new Mesh(geometry, new MeshStandardMaterial({ color: skin, roughness: 1 }))
+  base.name = 'InspectionBase'
+  return base
 }
 
 // Show the scanned neck during inspection without baking a second neck

@@ -109,10 +109,13 @@ export function fitShell({C,R,pos}:Pick<Grid,'C'|'R'|'pos'>,observations:Plane[]
  if(planes.length<12)return
  const score=(p:number[])=>planes.reduce((sum,q)=>sum+Math.abs(q.limit-extent(p,q.axis)),0)/planes.length
  const initial=score(pos)
+ const offsets=new Float32Array(pos.length),stride=3*(C+1)
+ // A contour is reliable along the tangent, not deep inside the skull.
+ // Limit its influence to roughly the maximum allowed displacement.
+ const band=18
  let best=pos,last=initial
  for(let iter=0;iter<4;iter++){
   const support=planes.map(p=>extent(best,p.axis))
-  const next=best.slice()
   for(let j=1;j<R;j++)for(let k=0;k<=C;k++){
    const i=3*(j*(C+1)+k)
    const freedom=smoothstep(j/R,0,.16)*smoothstep(pos[i+1],-4,32)
@@ -121,21 +124,30 @@ export function fitShell({C,R,pos}:Pick<Grid,'C'|'R'|'pos'>,observations:Plane[]
    for(let p=0;p<planes.length;p++){
     const {axis,limit}=planes[p]
     const gap=support[p]-projected(best,i,axis)
-    if(gap>34)continue
-    const w=1-smoothstep(gap,0,34)
+    if(gap>=band)continue
+    const w=1-smoothstep(gap,0,band)
     peak=Math.max(peak,w)
     const shift=w*(limit-support[p])
     x+=axis.x*shift;y+=axis.y*shift;z+=axis.z*shift;total+=w
    }
-   // The normalised average otherwise cancels the falloff when just
-   // one oblique silhouette grazes the occiput. Attenuate weak evidence
-   // near eye level, then restore the full fit over the next 36 mm
-   // towards the crown where several views constrain hair volume.
-   const supportWeight=lerp(peak,1,smoothstep(pos[i+1],32,68))
-   const scale=freedom*.75*supportWeight/total
+   // Keep the strongest confidence after averaging. Even at the crown,
+   // the only observation of a vertex may be a grazing side view.
+   const scale=freedom*.75*peak/total
    x=x*scale+best[i]-pos[i];y=y*scale+best[i+1]-pos[i+1];z=z*scale+best[i+2]-pos[i+2]
    const bound=16/Math.max(16,Math.hypot(x,y,z))
-   next[i]=pos[i]+bound*x;next[i+1]=pos[i+1]+bound*y;next[i+2]=pos[i+2]+bound*z
+   offsets[i]=bound*x;offsets[i+1]=bound*y;offsets[i+2]=bound*z
+  }
+  // Diffuse only the correction, never the measured scalp. Both copies
+  // of the UV seam use the same neighbours. The face and pole stay fixed.
+  const next=pos.slice()
+  for(let j=1;j<R;j++)for(let k=0;k<=C;k++){
+   const i=j*stride+3*k
+   const left=k===0?3*(C-1):-3,right=k===C?-3*(C-1):3
+   const weight=.8*smoothstep(pos[i+1],0,32)
+   for(let n=i;n<i+3;n++){
+    const mean=.25*(offsets[n+left]+offsets[n+right]+offsets[n-stride]+offsets[n+stride])
+    next[n]+=lerp(offsets[n],mean,weight)
+   }
   }
   let retries=0
   while(!preservesWinding(pos,next,C,R)){

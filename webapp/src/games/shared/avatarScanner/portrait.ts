@@ -412,7 +412,7 @@ function skull(s:Surface,style:Hair,hair:string){
 export function createHead(s:Surface,hair:Hair,hue:string){
  const root=new T.Group();root.name='TPG_Head'
  const mm=new T.Group();mm.name='HeadGeometry';mm.scale.setScalar(.001);root.add(mm)
- const portrait=faceMesh(s.points,s.uv)
+ const portrait=faceMesh(s.points,s.uv,s.detail)
  const face=surfaceMesh(portrait.geometry,s.face,'Portrait')
  const back=skull(s,hair,hue)
  joinRim(portrait,back.geometry)

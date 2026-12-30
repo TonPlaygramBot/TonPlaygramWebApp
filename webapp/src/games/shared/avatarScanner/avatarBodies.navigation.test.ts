@@ -133,9 +133,17 @@ test('preview closes the scan seam, samples from the eye line and releases its t
   expect(c.getX(top+24)).toBeCloseTo(red*.95,6)
   expect(p.getZ(mid)).toBeCloseTo((53*1.10-17)*.001,6)
   expect(p.getZ(9*48+24)).toBeLessThan(-.075)
+  const base = neck.getObjectByName('InspectionBase') as T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>
+  expect(base.geometry.getAttribute('position').array.slice(0,48*3)).toEqual(p.array.slice(0,48*3))
+  expect(base.geometry.index!.count).toBe(48*3)
+  expect(base.geometry.getAttribute('normal').getY(48)).toBeLessThan(-.99)
+  const closeGeometry = vi.spyOn(base.geometry,'dispose')
+  const closeMaterial = vi.spyOn(base.material,'dispose')
   const dispose = vi.spyOn(neck.geometry,'dispose')
   clear()
   expect(dispose).toHaveBeenCalledOnce()
+  expect(closeGeometry).toHaveBeenCalledOnce()
+  expect(closeMaterial).toHaveBeenCalledOnce()
   expect(head.getObjectByName('NeckJoin')).toBeUndefined()
 })
 
@@ -156,6 +164,7 @@ test('corrupt or partial wrap ignores profile depth and falls back to legacy ban
 // the normalization wrapper and a tilted torso cannot hide a drifting seam.
 function verifyNeckAnchors(actor: T.Object3D, group: T.Group, hidden: T.Object3D[]) {
   const join = group.getObjectByName('NeckJoin') as T.SkinnedMesh
+  expect(join.getObjectByName('InspectionBase')).toBeUndefined()
   expect(join.isSkinnedMesh).toBe(true)
   expect(hidden.some(mesh => (mesh as T.SkinnedMesh).skeleton === join.skeleton)).toBe(true)
   const head = group.parent!, neck = head.parent!, chest = neck.parent!

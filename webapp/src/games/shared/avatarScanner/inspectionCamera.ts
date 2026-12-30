@@ -50,10 +50,31 @@ export function readDirections(head:Group){
 
 const fallback={Front:0,Left:-Math.PI/2,Right:Math.PI/2,Back:Math.PI}
 
-export function frameDirection(pivot:Group,view:Direction,photos:ReturnType<typeof readDirections>){
+// Inspection only. Keep the four calibrated previews and saved rotations
+// independent of these fixed views, even after reloading an older scan.
+const sections={
+ 'L 90°':[0,-90],'R 90°':[0,90],Crown:[50,0],Chin:[-40,0]
+}
+export type InspectionView=Direction|keyof typeof sections
+export function inspectionViews(photos:ReturnType<typeof readDirections>){
+ const views:InspectionView[]=[]
+ if(photos.Left)views.push('L 90°')
+ if(photos.Right)views.push('R 90°')
+ views.push('Crown','Chin')
+ return views
+}
+export function isDirection(view:InspectionView):view is Direction{
+ return directions.some(direction=>direction===view)
+}
+
+export function frameDirection(pivot:Group,view:InspectionView,photos:ReturnType<typeof readDirections>){
  const photo=view==='Left'||view==='Right'?photos[view]:undefined
  if(photo)pivot.quaternion.copy(photo.rotation)
- else pivot.rotation.set(0,fallback[view],0)
+ else if(isDirection(view))pivot.rotation.set(0,fallback[view],0)
+ else{
+  const [pitch,yaw]=sections[view]
+  pivot.rotation.set(MathUtils.degToRad(pitch),MathUtils.degToRad(yaw),0)
+ }
  // Pitch and roll shift the projected silhouette. Measure the rotated
  // geometry including the collar, once per preset, never per orbit frame.
  pivot.position.set(0,0,0)
