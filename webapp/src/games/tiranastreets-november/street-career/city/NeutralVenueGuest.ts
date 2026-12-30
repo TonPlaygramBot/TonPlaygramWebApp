@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {guestAtVisit,guestVisit,type VenueGuest} from './venueGuestPolicy.mjs';
-import {humanoidBones} from '../humanoidRig.mjs';
+import {humanoidBones,HumanoidLegPose} from '../humanoidRig.mjs';
 import {createNeutralVenueFlag,type NeutralVenueFlag} from './neutralVenueFlag.mjs';
 import {mountNeutralGuestPlacard,type NeutralGuestPlacard} from './neutralGuestPlacard.mjs';
 import {mountNeutralGuestAccessories,type NeutralGuestAccessories} from './neutralGuestAccessories.mjs';
@@ -43,7 +43,10 @@ export class NeutralVenueGuest {
  private readonly angle=new T.Quaternion();
  private readonly yAxis=new T.Vector3(0,1,0);
  private readonly xAxis=new T.Vector3(1,0,0);
- constructor(seed:number,flagTextureOverride?:T.Texture,assetOverride?:VenueGuest,facing=.28,decorations:boolean|'march'=true){this.facing=facing;this.decorations=decorations;this.asset=assetOverride??guestAtVisit(seed);this.flagTextureOverride=flagTextureOverride;this.group.name='Neutral leisure guest';this.group.visible=false;}
+ private leisureLegPose?:HumanoidLegPose;
+ private leisureYaw?:number;
+ private leisureFacing?:number;
+ constructor(seed:number,flagTextureOverride?:T.Texture,assetOverride?:VenueGuest,facing=.28,decorations:boolean|'march'=true){this.facing=facing;this.decorations=decorations;this.asset=assetOverride??guestAtVisit(seed);this.flagTextureOverride=flagTextureOverride;this.group.name='Neutral leisure guest';this.group.visible=false;if(decorations!=='march')this.group.userData.civicDialogueGuestId=this.asset.id;}
  update(allowed:boolean,anchor:{x:number;y:number;z:number}|null,time:number,calmMotion:boolean,conversationRole?:'speaker'|'listener') {
   this.allowed=allowed&&anchor!==null&&!this.dead;
   this.group.visible=this.allowed&&!!this.model;
@@ -56,7 +59,8 @@ export class NeutralVenueGuest {
    if(this.chest&&this.chestRest)this.chest.quaternion.copy(this.chestRest).multiply(this.angle.setFromAxisAngle(this.xAxis,.012*Math.sin(phase*1.7)));
    if(this.head&&this.headRest){
     this.head.quaternion.copy(this.headRest).multiply(this.angle.setFromAxisAngle(this.yAxis,.035*Math.sin(phase)));
-    if(conversationRole&&!calmMotion)this.head.quaternion.multiply(this.angle.setFromAxisAngle(this.xAxis,(conversationRole==='speaker'?.026:.014)*Math.sin(time*(conversationRole==='speaker'?1.6:.85))));
+    const role=this.decorations==='march'?conversationRole:this.group.userData.civicDialogueRole;
+    if((role==='speaker'||role==='listener')&&!calmMotion)this.head.quaternion.multiply(this.angle.setFromAxisAngle(this.xAxis,(role==='speaker'?.035:.017)*Math.sin(time*(role==='speaker'?1.6:.85))));
    }
    // March props are solved after the moving torso and before arm IK.
    if(this.decorations==='march')return;
@@ -64,6 +68,25 @@ export class NeutralVenueGuest {
    this.accessories?.update(time,calmMotion);
    this.placard?.update(time,calmMotion);
   }
+ }
+ /** At leisure, face the actual companion, not a hard-coded east/west
+  * heading. The walking layer may override this while the group moves. */
+ faceLeisurePartner(yaw:number){
+  if(this.decorations==='march'||!Number.isFinite(yaw))return;
+  this.leisureFacing=yaw;this.group.rotation.y=yaw;
+ }
+ /** Only the square's peaceful display calls this; never the march pose. */
+ poseLeisureWalk(phase:number,speed:number,heading:number,dt:number){
+  if(!this.model||!this.group.visible||this.decorations==='march')return;
+  const moving=speed>0,targetYaw=moving?heading:(this.leisureFacing??this.facing);
+  const yaw=this.leisureYaw??this.group.rotation.y;
+  const turn=Math.atan2(Math.sin(targetYaw-yaw),Math.cos(targetYaw-yaw));
+  const limit=Math.max(0,Math.min(dt,.1))*5;
+  this.leisureYaw=yaw+T.MathUtils.clamp(turn,-limit,limit);
+  this.group.rotation.y=this.leisureYaw;
+  if(!moving){this.leisureLegPose?.reset();return;}
+  this.leisureLegPose??=new HumanoidLegPose(this.group,humanoidBones(this.model));
+  this.leisureLegPose.update(phase,T.MathUtils.clamp(speed/.72*2.35,0,2.35));
  }
  settlePlacard(time:number,calm:boolean){
   this.placard?.update(time,calm);
@@ -137,11 +160,11 @@ export class NeutralVenueGuest {
     }
    }
    this.model.traverse(o=>{if(o instanceof T.Mesh){o.castShadow=false;o.receiveShadow=true;}});
-   this.group.visible=this.allowed;
+   this.group.visible=this.allowed;if(this.decorations!=='march')this.group.userData.civicDialogueReady=true;
   }catch{if(!abort.signal.aborted&&!this.dead)this.failed=true;}
   finally{if(decoded)disposeModel(decoded);clearTimeout(timeout);if(this.abort===abort)this.abort=undefined;}
  }
- dispose(){this.dead=true;this.abort?.abort();this.abort=undefined;this.irisWardrobe?.dispose();this.irisWardrobe=undefined;this.venueFlag?.dispose();this.venueFlag=undefined;this.accessories?.dispose();this.accessories=undefined;this.placard?.dispose();this.placard=undefined;if(this.model)disposeModel(this.model);this.model=undefined;this.group.clear();this.group.removeFromParent();}
+ dispose(){this.dead=true;delete this.group.userData.civicDialogueReady;delete this.group.userData.civicDialogueRole;this.abort?.abort();this.abort=undefined;this.irisWardrobe?.dispose();this.irisWardrobe=undefined;this.venueFlag?.dispose();this.venueFlag=undefined;this.accessories?.dispose();this.accessories=undefined;this.placard?.dispose();this.placard=undefined;if(this.model)disposeModel(this.model);this.model=undefined;this.group.clear();this.group.removeFromParent();}
 }
 
 /** Owns one mutually exclusive visit. A pair is hidden at the parent level until
@@ -160,7 +183,7 @@ export class NeutralVenueVisit {
   this.count=assets.length;
   this.meetsFriends=this.count===1 && assets[0].url.endsWith('/arber.glb');
   this.actors=assets.map((asset,i)=>new NeutralVenueGuest(seed,undefined,asset,
-   assets.length===2?(i===0?-Math.PI/2:Math.PI/2):.28,assets.length===1));
+   assets.length===2?(i===0?Math.PI/2:-Math.PI/2):.28,assets.length===1));
   this.group.name='Neutral leisure visit';
   this.group.visible=false;
   this.actors.forEach(actor=>this.group.add(actor.group));
@@ -171,6 +194,12 @@ export class NeutralVenueVisit {
   if(!valid||!anchors){this.actors.forEach(actor=>actor.update(false,null,time,calmMotion));return;}
   this.actors.forEach((actor,i)=>actor.update(i===0||this.actors.slice(0,i).every(a=>a.ready),anchors[i],time+(this.count===2?i*11:0),calmMotion,this.count===2?(Math.floor(time/11)%2===i?'speaker':'listener'):undefined));
   this.group.visible=this.actors.every(actor=>actor.ready&&actor.group.visible);
+  if(this.group.visible&&this.count===2){
+   this.actors.forEach((actor,i)=>{const a=anchors[i],b=anchors[1-i];actor.faceLeisurePartner(Math.atan2(b.x-a.x,b.z-a.z));});
+  }
+ }
+ poseLeisureWalk(phase:number,speed:number,heading:number,dt:number){
+  this.actors.forEach((actor,i)=>actor.poseLeisureWalk(phase+i*Math.PI/4,speed,heading,dt));
  }
  dispose(){this.actors.forEach(actor=>actor.dispose());this.group.clear();this.group.removeFromParent();}
 }

@@ -16,3 +16,12 @@ or GPL code is bundled into the game client. Sample-aligned timings are
 outputs of the standalone synthesis tool; viseme mapping is original code.
 No speaker identity or voice cloning is claimed. Pronunciation and perceived
 naturalness are not yet verified by a native-language listener.
+
+Additional civic/casual and fictional officer dialogue (line-07 through line-46)
+uses the same pinned Edon model and separate offline Piper workflow. The
+32 civic and 8 officer lines are newly written fictional scene lines, not
+real quotes, official announcements, or recordings of named individuals.
+The game uses one generic synthetic male voice for explicit compatible
+casting roles; other characters have subtitles until an authorized compatible
+voice exists. Officer announcements are procedural verbal safety cues only.
+Megaphone coloration is applied locally inside the existing game audio bus.

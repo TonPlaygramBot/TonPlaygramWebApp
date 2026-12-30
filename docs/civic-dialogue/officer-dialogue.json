@@ -1,0 +1,68 @@
+{
+  "lines": [
+    {
+      "id": "line-39",
+      "text": "Ju lutem, largohuni nga kjo zonë.",
+      "emotion": "neutral",
+      "intensity": 0.25,
+      "lengthScale": 1.1,
+      "volume": 0.9
+    },
+    {
+      "id": "line-40",
+      "text": "Shpërndahuni me qetësi, ju lutem.",
+      "emotion": "neutral",
+      "intensity": 0.25,
+      "lengthScale": 1.1,
+      "volume": 0.9
+    },
+    {
+      "id": "line-41",
+      "text": "Mbani distancën dhe ruani qetësinë.",
+      "emotion": "neutral",
+      "intensity": 0.25,
+      "lengthScale": 1.1,
+      "volume": 0.9
+    },
+    {
+      "id": "line-42",
+      "text": "Kalimi këtu është përkohësisht i mbyllur.",
+      "emotion": "neutral",
+      "intensity": 0.25,
+      "lengthScale": 1.1,
+      "volume": 0.9
+    },
+    {
+      "id": "line-43",
+      "text": "Ju lutem, ndiqni udhëzimet e efektivëve.",
+      "emotion": "neutral",
+      "intensity": 0.25,
+      "lengthScale": 1.1,
+      "volume": 0.9
+    },
+    {
+      "id": "line-44",
+      "text": "Personi do të shoqërohet në rajon.",
+      "emotion": "neutral",
+      "intensity": 0.25,
+      "lengthScale": 1.1,
+      "volume": 0.9
+    },
+    {
+      "id": "line-45",
+      "text": "Mos u grumbulloni këtu, ju lutem.",
+      "emotion": "neutral",
+      "intensity": 0.25,
+      "lengthScale": 1.1,
+      "volume": 0.9
+    },
+    {
+      "id": "line-46",
+      "text": "Qëndroni të qetë. Lejoni kalimin.",
+      "emotion": "neutral",
+      "intensity": 0.25,
+      "lengthScale": 1.1,
+      "volume": 0.9
+    }
+  ]
+}

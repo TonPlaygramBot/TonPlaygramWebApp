@@ -1,7 +1,8 @@
 import type {Player} from '../../shared/engine.mjs';
+import type {CivicWalk} from './civicFormationMotion.mjs';
 type Point={x:number;z:number};
 type Anchor=Point&{y:number};
-export type CivicCastGroup={id:string;seed:number;center:Point;anchors:Point[]};
+export type CivicCastGroup={id:string;seed:number;center:Point;anchors:Point[];walk?:CivicWalk|null};
 export type CivicCastWorld={surface:(x:number,z:number,below?:number)=>number;clearance:(p:Anchor,height:number,radius:number)=>boolean};
 export const CIVIC_SQUARE:Readonly<Point>|undefined;
 export function squareCivicCastPlan(world:unknown,staticClear?:(p:Point)=>boolean):CivicCastGroup[];

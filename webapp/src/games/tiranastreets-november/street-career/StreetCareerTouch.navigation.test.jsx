@@ -16,7 +16,7 @@ vi.mock('./city/ClubVisit',()=>({default:({place,initialStation,onClose})=>
 let publish,input,openPanel;
 const retry=vi.fn(),explore=vi.fn();
 const chapter=vi.hoisted(()=>({id:"city-route",title:"City Route",time:120,stops:[{x:0,z:0}]}));
-const action=vi.fn(),turn=vi.fn(),speakTuri=vi.fn();
+const action=vi.fn(),turn=vi.fn();
 vi.mock('../shared/engine.mjs',()=>({emptyInput:()=>({}),missionElapsed:(state)=>state.elapsed,MISSIONS:[],FREE_ROAM:{id:'free'}}));
 vi.mock('../shared/cityLife.mjs',()=>({wantedStars:()=>0}));
 vi.mock('./StreetArsenal',()=>({StreetArsenal:()=>null}));
@@ -38,7 +38,6 @@ vi.mock('./StreetCareerRuntime',()=>({
     retry=retry;
     explore=explore;
     cycleCamera(){action('camera');}
-    speakTuri(){speakTuri();}
     load(){return Promise.resolve();}
     ready=true;
     paused=false;
@@ -558,19 +557,20 @@ it('hides item controls only for the duration of an escort without removing Leav
 }));
 
 
-it('shows the manual Turi greeting only when the actual runtime reports an eligible rig',async()=>{
+it('presents contextual subtitles without restoring the manual FOL control',async()=>{
   globalThis.IS_REACT_ACT_ENVIRONMENT=true;
   const host=document.body.appendChild(document.createElement('div')),root=createRoot(host);
-  speakTuri.mockClear();
-  const show=(available,playing=false)=>act(()=>publish({ready:true,paused:false,body:{stamina:100},economy:{},objective:{title:'Explore'},
+  const show=(caption,notice)=>act(()=>publish({ready:true,paused:false,body:{stamina:100},economy:{},objective:{title:'Explore'},
     state:{elapsed:1,players:{local:{health:100,cash:0,armor:0,inventory:{},x:0,z:0}}},settings:{walkingView:'shoulder'},actions:[],
-    turiSpeech:{available,playing,supportedSpeech:available,loading:false,error:'',lines:[]}}));
+    civicDialogue:caption,officerNotice:notice}));
   try{
     await act(async()=>root.render(<StreetCareerGame onExit={()=>{}}/>));
-    show(false);expect(host.querySelector('[aria-label="Turi: say hello"]')).toBeNull();
-    show(true);const button=host.querySelector('[aria-label="Turi: say hello"]');expect(button).not.toBeNull();
-    act(()=>button.click());expect(speakTuri).toHaveBeenCalledTimes(1);
-    show(true,true);expect(host.querySelector('[aria-label="Stop Turi dialogue"]')).not.toBeNull();
-    show(false);expect(host.querySelector('[aria-label="Stop Turi dialogue"]')).toBeNull();
+    show({speaker:'Turi',text:'Mirëmëngjes!',voiced:true});
+    expect(host.querySelector('[aria-label="Turi: say hello"]')).toBeNull();
+    expect(host.querySelector('[aria-label="Fictional character dialogue"]').textContent).toContain('Mirëmëngjes!');
+    show({speaker:'Turi',text:'Mirëmëngjes!',voiced:true},{speaker:'Efektivi · megafon',text:'Ju lutem, largohuni.',voiced:true});
+    expect(host.querySelector('[aria-label="Fictional character dialogue"]')).toBeNull();
+    expect(host.querySelector('[aria-label="Fictional officer announcement"]').textContent).toContain('largohuni');
+    show(undefined,undefined);expect(host.querySelector('[aria-label="Fictional officer announcement"]')).toBeNull();
   }finally{act(()=>root.unmount());host.remove();delete globalThis.IS_REACT_ACT_ENVIRONMENT;}
 });
