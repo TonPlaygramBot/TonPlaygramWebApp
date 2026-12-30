@@ -56,7 +56,7 @@ function reference(g: T.BufferGeometry, stride: number) {
     }
     pages.push({ indices, box: box.expandByScalar(1) });
   }
-  return (camera: T.PerspectiveCamera, full: boolean) => {
+  return (camera: T.PerspectiveCamera, full: boolean, sun?: T.Frustum) => {
     if (full) return source;
     camera.updateMatrixWorld();
     const projection = new T.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -65,7 +65,8 @@ function reference(g: T.BufferGeometry, stride: number) {
     const result = source.slice();
     let n = 0;
     for (const { indices, box } of pages) {
-      if (!frustum.intersectsBox(box.clone().translate(offset))) continue;
+      const lifted = box.clone().translate(offset);
+      if (!frustum.intersectsBox(lifted) && !sun?.intersectsBox(lifted)) continue;
       result.set(indices, n);
       n += indices.length;
     }
@@ -127,3 +128,54 @@ it.each(Object.keys(triangles) as Role[])(
     }
   }
 );
+
+it('keeps exactly the union of visible walls and sun casters as the lens, terrain and sky change', () => {
+  const sun = new T.DirectionalLight();
+  sun.castShadow = true;
+  sun.shadow.autoUpdate = false;
+  const view = new StaticCityView(sun);
+  const camera = new T.PerspectiveCamera(70, 390 / 844, 0.1, 500);
+  const mesh = street('shell'), g = mesh.geometry, original = g.index!.array;
+  const scan = reference(g, triangles.shell * 3);
+  view.add(mesh, 'shell');
+  let retained = 0, removed = 0;
+  for (let i = 0; i < 72; i++) {
+    // Include a moving sun with fixed camera, then cached shadow frames
+    // with head turns. Also change profile without moving either camera.
+    const step = Math.floor(i / 6), phase = i % 6;
+    const far = step % 2 === 1;
+    camera.position.set(far ? 3900 : 0, 1.6 + step, far ? -600 : 0);
+    camera.rotation.y = step + (phase >= 3 ? 1.7 : 0);
+    const shadows = phase !== 4;
+    sun.shadow.needsUpdate = phase < 3;
+    if (sun.shadow.needsUpdate) {
+      const extent = phase === 2 ? 52 : 38;
+      Object.assign(sun.shadow.camera, { left: -extent, right: extent, top: extent, bottom: -extent, near: 1, far: 500 });
+      sun.shadow.camera.updateProjectionMatrix();
+      sun.target.position.copy(camera.position);
+      sun.position.copy(camera.position).add(new T.Vector3(190 * Math.cos(i), 80, 190 * Math.sin(i)));
+    }
+    view.select(camera, shadows);
+    try {
+      expect(sun.shadow.needsUpdate).toBe(phase < 3);
+      // Independent light view using the standard Three shadow pass.
+      const light = sun.clone();
+      light.updateMatrixWorld();
+      light.target.updateMatrixWorld();
+      light.shadow.updateMatrices(light);
+      const wanted = scan(camera, false, shadows ? light.shadow.getFrustum() : undefined);
+      const count = mesh.visible ? g.drawRange.count : 0;
+      deepStrictEqual(g.index!.array.subarray(0, count), wanted, 'shadow frame ' + i);
+      if (shadows) {
+        retained += count - scan(camera, false).length;
+        removed += original.length - count;
+      }
+    } finally {
+      view.restore();
+    }
+    expect(g.index!.array).toBe(original);
+    expect(g.drawRange.count).toBe(Infinity);
+  }
+  expect(retained).toBeGreaterThan(0);
+  expect(removed).toBeGreaterThan(0);
+});

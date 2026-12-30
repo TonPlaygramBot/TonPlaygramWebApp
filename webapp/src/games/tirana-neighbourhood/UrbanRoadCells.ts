@@ -688,6 +688,7 @@ export class UrbanRoadCells {
  private roadTurns=0;
  private slopes?:CrossingSlopes;
  private opening?:{district:District;mesh:T.Mesh};
+ streetView?:{streamRoad(mesh:T.Mesh):Generator<void,void>};
  private readonly pathAsphaltScan=createPathAsphaltScan();
  private readonly closeRange={value:0};
  setSurfaceDetail(preset:'battery'|'balanced'|'high'){
@@ -744,9 +745,13 @@ export class UrbanRoadCells {
   g.setAttribute('position',new T.Float32BufferAttribute(positions,3));g.setAttribute('uv',new T.BufferAttribute(uv,2));
   if(indices){
    g.setIndex(indices);
-   const normals=new Float32Array(positions.length);
-   for(let i=1;i<normals.length;i+=3)normals[i]=1;
-   g.setAttribute('normal',new T.BufferAttribute(normals,3));
+   // Indexed flat strips have exactly one up normal. Normalized bytes
+   // represent (0,1,0) exactly, before the terrain shader tilts it. Keep
+   // full float normals for non-indexed, already draped hillside faces.
+   const normals=this.careerDetail?new Uint8Array(positions.length):new Float32Array(positions.length);
+   const up=this.careerDetail?255:1;
+   for(let i=1;i<normals.length;i+=3)normals[i]=up;
+   g.setAttribute('normal',new T.BufferAttribute(normals,3,this.careerDetail));
   }else g.computeVertexNormals();
   g.computeBoundingSphere();
   const mesh=new T.Mesh(g,walk?this.pavement:this.asphalt);mesh.receiveShadow=true;return mesh;
@@ -755,6 +760,7 @@ export class UrbanRoadCells {
   const mesh=this.surfaceMesh(positions,walk,styles,indices);
   if(walk)yield* publishWalkReliefMesh(root,mesh,.071,SQUARE_CONTACT_PATH_Y);
   else root.add(mesh);
+  if(this.careerDetail&&this.streetView&&indices)yield* this.streetView.streamRoad(mesh);
  }
  private *appendSurface(root:T.Group,positions:number[],walk:boolean,a:number[],b:number[],c:number[],offset:number,styles:number[],style:number,lateral?:{x:number;z:number;bias:number}):Generator<void,void>{
   const pending=[{a,b,c,depth:0}];

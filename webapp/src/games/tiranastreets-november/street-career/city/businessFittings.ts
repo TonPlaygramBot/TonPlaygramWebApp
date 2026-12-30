@@ -182,7 +182,7 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
   r.footprint(0, -1.5, 4.68, 0.64);
   const register = fitLocalShop(r, door) ? 1.76 : 0.83;
   registerStand(r, register, !service);
-  if (cafe) cafeCounter(r, cafe);
+  if (cafe) cafeCounter(r, cafe, night);
 
   function plant(x: number, z: number, y: number, flowers = false) {
     round(0xb16951, x, y + 0.135, z, 0.31, 0.27);

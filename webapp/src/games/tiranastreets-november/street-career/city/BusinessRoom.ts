@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { ShopVisibility } from './ShopVisibility';
+import { projectCafeLight } from './cafeLight';
 
 // All coordinates in metres. The floor plan and walking limits share the same
 // furniture footprints. None of these meshes participate in street collisions.
@@ -12,6 +13,7 @@ export class BusinessRoom {
   private batches = new Map<Shape, Item[]>();
   private blocks: { x: number; z: number; w: number; d: number }[] = [];
   private textures = new Set<T.Texture>();
+  private cafeLight?: T.DataTexture;
   private dead = false;
   private state: number;
   constructor(
@@ -19,6 +21,10 @@ export class BusinessRoom {
     private invalidate: () => void
   ) {
     this.state = seed;
+  }
+  setCafeLight(map: T.DataTexture) {
+    this.textures.add(map);
+    this.cafeLight = map;
   }
   random() {
     this.state = (Math.imul(1664525, this.state) + 1013904223) >>> 0;
@@ -218,6 +224,11 @@ export class BusinessRoom {
           geometry.setAttribute('color', new T.BufferAttribute(rgb, 3, true));
           finish.vertexColors = true;
         }
+        if (
+          this.cafeLight &&
+          (shape === 'box' || shape === 'round' || shape === 'stone' || shape === 'wood' || shape === 'wall')
+        )
+          projectCafeLight(finish, this.cafeLight);
         material = finish;
       }
       const mesh = new T.InstancedMesh(geometry, material, items.length);
@@ -248,6 +259,7 @@ export class BusinessRoom {
     }
     for (const texture of this.textures) texture.dispose();
     this.textures.clear();
+    this.cafeLight = undefined;
     this.group.clear();
   }
 }
@@ -259,8 +271,13 @@ function projectFinish(
   material: T.MeshStandardMaterial,
   surface: 'wood' | 'stone' | 'wall'
 ) {
-  material.customProgramCacheKey = () => 'shop-finish-' + surface;
-  material.onBeforeCompile = (shader) => {
+  // Keep any baked projection when a finish loads later, including a
+  // texture that arrives after the first draw of the untextured fallback.
+  const previous = material.onBeforeCompile;
+  const key = material.customProgramCacheKey();
+  material.customProgramCacheKey = () => 'shop-finish-' + surface + '-' + key;
+  material.onBeforeCompile = (shader, renderer) => {
+    previous.call(material, shader, renderer);
     const tile = `
       vec2 cell = floor(instanceMatrix[3].xz / 0.61 + 0.5);
       vec2 patchIndex = mod(vec2(cell.x + cell.y, 2.0 * cell.x + cell.y), 4.0);

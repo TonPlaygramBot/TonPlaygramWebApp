@@ -1,12 +1,12 @@
-import {Box3, DynamicDrawUsage, Frustum, Matrix4, type Camera, type Mesh} from 'three';
+import {Box3, DynamicDrawUsage, Frustum, Matrix4, type Camera, type DirectionalLight, type Mesh} from 'three';
 import {cityAltitude} from '../../tirana-east/cityTerrain.mjs';
 
 // Consecutive triangles in the river and window batches already follow
 // frontage / channel order. Retain their exact winding, seams and ordering.
 // Only the static window, wall and paint batches opt into finer ranges.
-// A long river run still benefits from the original 96-triangle page.
-type Role = 'channel' | 'glass' | 'paint' | 'shell';
-const pageSize = {channel:96, glass:24, paint:8, shell:12};
+// Long channel and road strips use 96 triangles per page.
+type Role = 'channel' | 'glass' | 'paint' | 'shell' | 'street';
+const pageSize = {channel:96, glass:24, paint:8, shell:12, street:96};
 const PAGES_PER_BLOCK = 8;
 const identity = new Matrix4();
 
@@ -25,7 +25,41 @@ function rejection(frustum:Frustum,bounds:Float64Array,offset:number,first:numbe
   return -1;
 }
 
-function prepare(mesh:Mesh, role:Role) {
+// Career has one shadow-casting directional light. Its orthographic
+// footprint is independent of the player's heading. Retain casters behind
+// the viewer, including on frames that reuse the cached shadow map.
+class SunCoverage {
+  readonly frustum=new Frustum();
+  private readonly projection=new Matrix4();
+  private readonly previous=new Matrix4();
+  revision=0;
+
+  update(sun:DirectionalLight,datum:Matrix4){
+    const shadow=sun.shadow;
+    if(!this.revision || shadow.autoUpdate || shadow.needsUpdate){
+      sun.updateWorldMatrix(true,false);
+      sun.target.updateWorldMatrix(true,false);
+      // Use Three's actual light camera without consuming needsUpdate.
+      // The shadow pass itself remains scheduled by CinematicAtmosphere.
+      shadow.updateMatrices(sun);
+    }
+    const camera=shadow.camera;
+    this.projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(datum);
+    if(!this.revision || !this.projection.equals(this.previous)){
+      this.previous.copy(this.projection);
+      this.frustum.setFromProjectionMatrix(this.projection);
+      this.revision++;
+    }
+    return this;
+  }
+}
+
+interface Batch {
+  select(frustum:Frustum,revision:number,shadows:boolean,coverage?:SunCoverage):void;
+  restore():void;
+}
+
+function* prepareSteps(mesh:Mesh, role:Role):Generator<void,Batch|undefined> {
   const page = pageSize[role]*3;
   const geometry=mesh.geometry, index=geometry.index, p=geometry.getAttribute('position');
   const full=geometry.drawRange.count;
@@ -36,9 +70,15 @@ function prepare(mesh:Mesh, role:Role) {
   if(!mesh.matrixWorld.equals(identity))return;
   const original=index.array;
   if(!(original instanceof Uint16Array || original instanceof Uint32Array))return;
+  // Streaming can yield before preparation finishes. Set the usage hint
+  // before the first full-index draw allocates the WebGL buffer.
+  index.setUsage(DynamicDrawUsage);
   const pages=Math.ceil(index.count/page);
   const bounds=new Float64Array(pages*6), lastPlane=new Uint8Array(pages);
   const blocks:Box3[]=[];
+  // A streamed road can be nearly a kilometre wide. Reject the complete
+  // relieved batch before visiting individual pages of a distant district.
+  const streetBounds=role==='street'?new Box3():undefined;
   const box=new Box3();
   // Zero-copy views into the immutable source. Reuse them across frames.
   const ranges:(Uint16Array | Uint32Array)[]=[];
@@ -51,6 +91,9 @@ function prepare(mesh:Mesh, role:Role) {
   const seen=new Uint32Array(256);
   let x0=NaN,z0=NaN,h0=0,x1=NaN,z1=NaN,h1=0;
   for(let start=0,iPage=0;start<index.count;start+=page,iPage++){
+    // Share the existing city work queue for bounds preparation. A street
+    // remains drawable at full detail while its index is being examined.
+    if(streetBounds && iPage && iPage%4===0)yield;
     const end=Math.min(start+page,index.count);
     seen.fill(0);
     ranges.push(original.subarray(start,end));
@@ -77,13 +120,13 @@ function prepare(mesh:Mesh, role:Role) {
     box.max.toArray(bounds,iPage*6+3);
     if(iPage%PAGES_PER_BLOCK===0)blocks.push(new Box3());
     blocks[blocks.length-1].union(box);
+    streetBounds?.union(box);
   }
   // One bit per page in a block. Zero represents an entirely hidden block.
   const visibility=new Uint8Array(blocks.length);
   // One dynamic index per existing mesh. No extra draw per visible sector.
   const packed=original.slice();
   const offsets=new Uint32Array(blocks.length+1);
-  index.setUsage(DynamicDrawUsage);
   const positions='data' in p?p.data:p;
   const positionVersion=positions.version;
   let used=0, active=false, selected=-1, indexVersion=index.version, retired=false;
@@ -104,12 +147,28 @@ function prepare(mesh:Mesh, role:Role) {
     index.needsUpdate=true;
     indexVersion=index.version;
   };
-  const update=(frustum:Frustum)=>{
+  // Only shells can cast. Keep their shadow coverage in a byte per
+  // block so that turning the player doesn't repeat every light test.
+  const casters=role==='shell' ? new Uint8Array(blocks.length) : undefined;
+  let shadowRevision=0;
+  const update=(frustum:Frustum,sun?:SunCoverage)=>{
+    const refresh=sun && sun.revision!==shadowRevision;
+    shadowRevision=sun?.revision ?? 0;
     let next=0, changedStart=Infinity, changedEnd=0;
     for(let b=0;b<blocks.length;b++){
+      const first=b*PAGES_PER_BLOCK,end=Math.min(first+PAGES_PER_BLOCK,pages);
       let mask=0;
-      if(frustum.intersectsBox(blocks[b])){
-        const first=b*PAGES_PER_BLOCK,end=Math.min(first+PAGES_PER_BLOCK,pages);
+      if(sun && casters){
+        if(refresh){
+          if(sun.frustum.intersectsBox(blocks[b])){
+            for(let i=first;i<end;i++){
+              if(rejection(sun.frustum,bounds,i*6,0)<0)mask|=1<<(i-first);
+            }
+          }
+          casters[b]=mask;
+        }else mask=casters[b];
+      }
+      if(mask!==255 && frustum.intersectsBox(blocks[b])){
         for(let i=first;i<end;i++){
           const plane=rejection(frustum,bounds,i*6,lastPlane[i]);
           if(plane<0)mask|=1<<(i-first);
@@ -145,7 +204,7 @@ function prepare(mesh:Mesh, role:Role) {
     if(cropped && changedEnd)upload(changedEnd,changedStart);
   };
   return {
-    select(frustum:Frustum,revision:number,shadows:boolean){
+    select(frustum:Frustum,revision:number,shadows:boolean,coverage?:SunCoverage){
       if(retired)return;
       if(!mesh.visible || mesh.geometry!==geometry || geometry.index!==index){
         selected=-1;
@@ -160,14 +219,22 @@ function prepare(mesh:Mesh, role:Role) {
         index.needsUpdate=true;
         return;
       }
-      // Off-camera buildings can still cast into the frame. On profiles
-      // with real shadows always draw the original shell in both passes.
-      if(mesh.castShadow && shadows){
+      // Without a known shadow volume, default to the full geometry.
+      const sun=mesh.castShadow && shadows && casters ? coverage : undefined;
+      if(mesh.castShadow && shadows && !sun){
         if(cropped){upload(index.count);cropped=false;}
         return;
       }
-      if(selected!==revision){
-        update(frustum);
+      if(streetBounds){
+        if(!mesh.parent?.visible)return;
+        if(!frustum.intersectsBox(streetBounds)){
+          active=true;
+          mesh.visible=false;
+          return;
+        }
+      }
+      if(selected!==revision || shadowRevision!==(sun?.revision ?? 0)){
+        update(frustum,sun);
         selected=revision;
       }
       if(used && !cropped){upload(used);cropped=true;}
@@ -191,23 +258,38 @@ function prepare(mesh:Mesh, role:Role) {
 /** Scoped to a single Career draw. Raycasts and gameplay always see all
  * triangles. No other pass or scene uses the transient index selection. */
 export class StaticCityView {
+  private readonly coverage=new SunCoverage();
+  constructor(private readonly sun?:DirectionalLight){}
   private readonly projection=new Matrix4();
   private readonly previous=new Matrix4();
   private revision=0;
   private readonly datum=new Matrix4();
   private readonly frustum=new Frustum();
-  private readonly batches:NonNullable<ReturnType<typeof prepare>>[]=[];
+  private readonly batches=new Set<Batch>();
+  *streamRoad(mesh:Mesh):Generator<void,void>{
+    const batch=yield* prepareSteps(mesh,'street');
+    if(!batch)return;
+    this.batches.add(batch);
+    // The streaming owner disposes geometries on cancellation and eviction.
+    const geometry=mesh.geometry;
+    const release=()=>{
+      geometry.removeEventListener('dispose',release);
+      this.batches.delete(batch);
+    };
+    geometry.addEventListener('dispose',release);
+  }
   // Optional Career-only, non-shadow-casting decorations. Use the exact
   // post-camera, terrain-adjusted frustum of the street meshes.
   overhead?:{selectView(frustum:Frustum):void};
   private readonly pending:{mesh:Mesh;role:Role}[]=[];
-  add(mesh:Mesh,role:Role='channel'){ this.pending.push({mesh,role}); }
+  add(mesh:Mesh,role:Exclude<Role,'street'>='channel'){ this.pending.push({mesh,role}); }
   // The museum and Eyes replacements swap the pane geometry and trim its
   // index. Never retain the pre-replacement pages or restore removed panes.
   prepareBatches(){
     for(const {mesh,role} of this.pending){
-      const batch=prepare(mesh,role);
-      if(batch)this.batches.push(batch);
+      // Only the streamed road path yields between pages.
+      const next=prepareSteps(mesh,role).next();
+      if(next.done && next.value)this.batches.add(next.value);
     }
     this.pending.length=0;
   }
@@ -224,7 +306,8 @@ export class StaticCityView {
       this.revision++;
     }
     this.overhead?.selectView(this.frustum);
-    for(const batch of this.batches)batch.select(this.frustum,this.revision,shadows);
+    const coverage=shadows && this.sun?.castShadow ? this.coverage.update(this.sun,this.datum) : undefined;
+    for(const batch of this.batches)batch.select(this.frustum,this.revision,shadows,coverage);
   }
   restore(){
     for(const batch of this.batches)batch.restore();
