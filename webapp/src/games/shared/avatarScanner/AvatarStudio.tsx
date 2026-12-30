@@ -19,6 +19,7 @@ import type {FullAvatarDownload} from './fullAvatar'
 import './avatarStudio.css'
 
 const BodyCoverageReview=lazy(()=>import('./BodyCoverageReview'))
+const TuriVoiceLab=lazy(()=>import('./TuriVoiceLab'))
 const HeadInspector=lazy(()=>import('./HeadInspector'))
 const PlayerPreview=lazy(()=>import('../../tiranastreets-november/PlayerPreview').then(m=>({default:m.PlayerPreview})))
 const modes={front:'Front only',separate:'Separate photos',collage:'Collage',ai:'AI reference sheet'}
@@ -57,6 +58,7 @@ export default function AvatarStudio(props:Props){
  return <Studio key={scope??'guest'} {...props} scope={scope}/>
 }
 function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
+ const [turiLab,setTuriLab]=useState(false)
  const [mode,setMode]=useState<Mode>('front'),[layout,setLayout]=useState<Layout>('grid')
  const [precision,setPrecision]=useState<6|8|12>(12)
  const extended=precision===8,completeSheet=precision===12
@@ -146,7 +148,7 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
   const operation=++revision.current,controller=new AbortController()
   active.current=controller
   const current=()=>mounted.current&&operation===revision.current&&scope===avatarScope(accountId)
-  setBusy(true);setMessage('Opening local scanner…')
+  setTuriLab(false);setBusy(true);setMessage('Opening local scanner…')
   try{
    const {scanSet}=await import('./scan')
    const surface=await scanSet(photos.slice(0,count) as File[],m=>{if(current())setMessage(m)},
@@ -210,6 +212,7 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
  <main className="tpg-studio">
   <header><div><small>TONPLAYGRAM · AVATAR LAB</small><h2 id="tpg-studio-title">Create your 3D avatar</h2></div>
    <button onClick={onClose} aria-label="Close avatar studio">×</button></header>
+  {!head&&!busy&&<><button type="button" aria-expanded={turiLab} onClick={()=>setTuriLab(v=>!v)}>{turiLab?'Close Turi voice lab':'Test original Turi · voice & facial expressions'}</button>{turiLab&&<Suspense fallback={<p>Loading Turi voice lab…</p>}><TuriVoiceLab/></Suspense>}</>}
   <div className="tpg-studio-modes" aria-label="Photo format" role="group">
    {(Object.keys(modes) as Mode[]).map(v=><button aria-pressed={mode===v} key={v} disabled={busy} onClick={()=>{
     if(v!==mode){if(v==='ai'||mode==='ai')setConsent(false);setMode(v);setPhotos(empty());setRearPair(null);setMessage('');setCopyStatus('');setRearCopy('')}
