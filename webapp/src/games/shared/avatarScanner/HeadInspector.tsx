@@ -10,6 +10,7 @@ import {createFacialRig} from '../characterFace/facialRig'
 import {createVoiceManager} from '../characterFace/voiceManager'
 import VoicePreview,{type VoicePreviewApi} from './VoicePreview'
 import ExpressionEvidencePanel from './ExpressionEvidencePanel'
+import OralReferencePanel from './OralReferencePanel'
 
 const modes=['Photo','Shape','Mesh'] as const
 type Mode=typeof modes[number]
@@ -220,6 +221,7 @@ export default function HeadInspector({head,capture}:{head:Group,capture?:Captur
   </div>}
   {!failed&&<VoicePreview api={voiceApi}/>}
   {!failed&&<ExpressionEvidencePanel head={head} onPreview={(target,strength)=>{setExpression('Neutral');setMeasured({target,strength,headId:head.uuid})}} onClear={()=>setMeasured(null)}/>}
+  {!failed&&<OralReferencePanel key={head.uuid}/>}
   <small>{failed?'Head viewer unavailable. You can still try the body preview.':'Double-tap a detail for 3×. Tap twice again to fit. Drag to rotate or pinch to zoom. Hidden areas are estimated.'}</small>
  </>
 }
