@@ -1,4 +1,5 @@
 import {lazy,Suspense,useCallback,useEffect,useRef,useState} from 'react'
+import {ArrowLeft,ArrowRight,Check,ChevronDown,ImagePlus,LockKeyhole,ScanFace,SlidersHorizontal,X} from 'lucide-react'
 import type {Group,WebGLRenderer} from 'three'
 import {availableTuriOutfits,normalizeTuriOutfit,type TuriOutfit} from '../../tiranastreets-november/turiWardrobe.mjs'
 import {rememberCareerChoice} from '../../tiranastreets-november/street-career/careerChoice'
@@ -33,7 +34,28 @@ function studioHead(surface:MultiSurface,style:Hair,hue:string){
  return head
 }
 
-function PhotoSlot({label,slot,file,disabled,onChange}:{label:string;slot?:number;file:File|null;disabled:boolean;onChange:(file:File)=>void}){
+// The framing guide is inline so picking a photo needs no GLB, camera or GPU.
+function Guide(){
+ return <svg className="tpg-scan-guide" aria-hidden="true" viewBox="0 0 240 172" fill="none" strokeLinecap="round" strokeLinejoin="round">
+  <defs>
+   <linearGradient id="tpg-portrait" x2="0" y2="1"><stop stopColor="#6fa6bb" stopOpacity=".65"/><stop offset="1" stopColor="#5894b8" stopOpacity="0"/></linearGradient>
+   <linearGradient id="tpg-beam"><stop stopColor="#dbff71" stopOpacity="0"/><stop offset=".5" stopColor="#dbff71"/><stop offset="1" stopColor="#dbff71" stopOpacity="0"/></linearGradient>
+  </defs>
+  <g stroke="#a1c5d5" strokeWidth="1.3">
+   <path fill="url(#tpg-portrait)" d="M29 166Q34 146 58 140L92 128Q101 123 100 106Q88 96 85 80Q77 80 77 63Q77 58 82 60C74 -2 166 -2 158 60Q163 58 163 63Q163 80 155 80Q152 96 140 106Q139 123 148 128L182 140Q206 146 211 166"/>
+   <path d="M100 106Q120 127 140 106M90 129Q120 157 150 129M82 60Q93 56 91 43Q117 54 139 36Q143 51 158 60"/>
+   <path strokeOpacity=".72" d="M94 62Q102 58 110 62M130 62Q138 58 146 62M98 69H106M134 69H142M120 69L117 82L122 83M112 95Q120 98 128 95"/>
+  </g>
+  <g stroke="#c6eeff" strokeOpacity=".24" strokeWidth=".9">
+   <path d="M85 80L102 69L120 84L138 69L155 80L128 95L120 117L112 95L85 80L120 84L155 80M102 69L112 95L120 84L128 95L138 69"/>
+  </g>
+  <g fill="#dafdff">{[[85,80],[102,69],[120,84],[138,69],[155,80],[112,95],[128,95],[120,117]].map(([cx,cy])=><circle key={cx+'-'+cy} cx={cx} cy={cy} r="1.7"/>)}</g>
+  <path stroke="#d8fb50" strokeWidth="2.5" d="M56 42V29Q56 22 63 22H76M164 22H177Q184 22 184 29V42M56 108V121Q56 128 63 128H76M164 128H177Q184 128 184 121V108"/>
+  <path d="M15 77H225" stroke="url(#tpg-beam)" strokeWidth="2"/>
+ </svg>
+}
+
+function PhotoSlot({label,slot,file,disabled,onChange,hero}:{label:string;hero?:boolean;slot?:number;file:File|null;disabled:boolean;onChange:(file:File)=>void}){
  const [src,setSrc]=useState('')
  useEffect(()=>{
   if(!file){setSrc('');return}
@@ -47,8 +69,11 @@ function PhotoSlot({label,slot,file,disabled,onChange}:{label:string;slot?:numbe
    if(f)onChange(f)
    e.currentTarget.value=''
   }}/>
+  {hero?<>{src?<img className="tpg-scan-photo" src={src} alt="Selected front view"/>:<Guide/>}
+   <strong className="tpg-scan-pick"><ImagePlus size={18}/>{file?'Change photo':'Choose a photo'}</strong>
+  </>:<>
   {src?<img src={src} alt=""/>:<span aria-hidden="true">+</span>}
-  <strong>{label}</strong><small>{file?'Replace photo':'Choose photo'}{slot&&' '+slot}</small>
+  <strong>{label}</strong><small>{file?'Replace photo':'Choose photo'}{slot&&' '+slot}</small></>}
  </label>
 }
 
@@ -59,6 +84,12 @@ export default function AvatarStudio(props:Props){
 }
 function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
  const [turiLab,setTuriLab]=useState(false)
+ const [editingPhotos,setEditingPhotos]=useState(false)
+ const [showFormats,setShowFormats]=useState(false)
+ const [showTools,setShowTools]=useState(false)
+ const overlay=useRef<HTMLDivElement>(null)
+ const top=()=>requestAnimationFrame(()=>overlay.current?.scrollTo({top:0}))
+
  const [mode,setMode]=useState<Mode>('front'),[layout,setLayout]=useState<Layout>('grid')
  const [precision,setPrecision]=useState<6|8|12>(12)
  const extended=precision===8,completeSheet=precision===12
@@ -79,8 +110,10 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
  const [bodyReference,setBodyReference]=useState<TorsoReference|null>(null)
  const [fitReport,setFitReport]=useState<BodyFitReport|null>(null)
  const [fullReady,setFullReady]=useState(false)
+ const viewRenderer=useRef<WebGLRenderer|null>(null)
  const fullExporter=useRef<(()=>Promise<FullAvatarDownload>)|null>(null)
  const onFullBodyReady=useCallback((exporter:(()=>Promise<FullAvatarDownload>)|null,report?:BodyFitReport)=>{
+  if(!exporter)viewRenderer.current=null
   if(mounted.current){fullExporter.current=exporter;setFullReady(!!exporter);setFitReport(report??null)}
  },[])
  const promptBox=useRef<HTMLTextAreaElement>(null)
@@ -94,7 +127,7 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
  // saved textures or add another wrapper node on each save/reload.
  const encoded=useRef<Blob|null>(null)
  const [saved,setSaved]=useState(false)
- const active=useRef<AbortController|null>(null),revision=useRef(0),preview=useRef<HTMLDivElement>(null)
+ const active=useRef<AbortController|null>(null),revision=useRef(0)
  const mounted=useRef(true),raw=useRef<MultiSurface|null>(null),owned=useRef<Group|null>(null)
  const retired=useRef<{group:Group;keep?:Surface}[]>([])
  const selected=avatarBody(body)
@@ -105,20 +138,30 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
  }
  const count=mode==='separate'?(photos[3]?4:3):1
  const complete=photos.slice(0,count).every(Boolean)
+ const [previewFailed,setPreviewFailed]=useState(false)
  const onPreview=useCallback((v:PreviewState)=>{
-  if(mounted.current){setReviewed(v.ready);if(!active.current)setMessage(v.ready?'Preview ready. Drag to turn or pinch to zoom.':v.message)}
+  if(!mounted.current)return
+  setPreviewFailed(!v.ready && !v.message.startsWith('Loading '))
+  setReviewed(v.ready)
+  if(!active.current)setMessage(v.ready?'Preview ready. Drag to turn or pinch to zoom.':v.message)
  },[])
  const lastViews=useRef<Group|null>(null)
+ // Generating four PNGs reads back GPU pixels. Pay for that only if
+ // the user opens Customize, using the already mounted preview context.
  const onHeadReady=useCallback((renderer:WebGLRenderer,model:Group)=>{
-  if(!mounted.current||owned.current!==model||lastViews.current===model)return
+  if(mounted.current && owned.current===model)viewRenderer.current=renderer
+ },[])
+ useEffect(()=>{
+  const renderer=viewRenderer.current
+  if(!showTools||editingPhotos||inspect||!reviewed||!renderer||!head||lastViews.current===head)return
   try{
-   const views=renderHeadViews(renderer,model)
-   if(views.length===4)lastViews.current=model
+   const views=renderHeadViews(renderer,head)
+   if(views.length===4)lastViews.current=head
    setAngles(views)
   }catch{setAngles([])}
- },[])
+ },[showTools,editingPhotos,inspect,reviewed,head])
  function install(next:Group|null,keep?:Surface,map=false){
-  setInspect(map)
+  setInspect(map);setEditingPhotos(false)
   const last=owned.current
   lastViews.current=null;encoded.current=null;owned.current=next;setHead(next);setReviewed(false);setAngles([]);setCloseUp(null)
   if(last)retired.current.push({group:last,keep})
@@ -156,7 +199,7 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
    if(!current()){surface.face.dispose();return}
    const style=surface.crown||surface.rear&&surface.shell?'photo':hair==='photo'?'short':hair
    setHair(style)
-   try{install(studioHead(surface,style,hue),undefined,true)}catch(e){surface.face.dispose();throw e}
+   try{install(studioHead(surface,style,hue))}catch(e){surface.face.dispose();throw e}
    setCapture(captureReview(surface,mode==='ai'?3:mode==='collage'?rear:undefined));setGeneratedPreview(mode==='ai')
    let nextReference:TorsoReference|null=null
    if(mode==='ai'){try{nextReference=await (await import('./bodyReferenceFit')).referenceFromSheet(photos[0]!,aiLayout)}catch{}}
@@ -164,12 +207,12 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
    setBodyReference(nextReference)
    if(surface.bodyMatch)setBody(surface.bodyMatch.id)
    raw.current=surface;setPhotos(empty());setRearPair(null);setMessage('')
-   requestAnimationFrame(()=>preview.current?.scrollIntoView({block:'nearest'}))
+   setShowTools(false);setShowFormats(false);setMessage('Opening preview…');top()
   }catch(e){if(current())setMessage(e instanceof Error?e.message:'Try a clearer photo.')}
   finally{if(current()){active.current=null;setBusy(false)}}
  }
  const save=async()=>{
-  if(!scope||!head||inspect||!reviewed||busy)return
+  if(!scope||!head||editingPhotos||inspect||!reviewed||busy)return
   setBusy(true)
   try{
    const blob=encoded.current??await exportHead(head)
@@ -203,26 +246,38 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
    await removeAvatarHead(scope)
    if(mounted.current){
     setSaved(false);install(null);raw.current=null;setCapture(undefined);setGeneratedPreview(false);setBodyReference(null);setBody('turi');setUseCareer(false);setOutfit('original')
+    setConsent(false);setPhotos(empty());setRearPair(null);setMode('front');setShowFormats(false);top()
     setMessage('Personal avatar removed. Turi is restored for the next game.')
    }
   }catch(e){if(mounted.current)setMessage(String(e))}
   finally{if(mounted.current)setBusy(false)}
  }
- return <div className="tpg-studio-overlay" role="dialog" aria-modal="true" aria-labelledby="tpg-studio-title">
+ const photoStep=!head||editingPhotos
+ const goBack=()=>{
+  setMessage('');setPhotos(empty());setRearPair(null);setInspect(false);setReviewed(false)
+  setEditingPhotos(!photoStep);setShowFormats(false);setTuriLab(false);setShowTools(false);top()
+ }
+ const inspectHead=()=>{setReviewed(false);setCloseUp(null);setInspect(!inspect);setMessage(inspect?'Opening preview…':'');top()}
+ return <div className="tpg-studio-overlay" ref={overlay} role="dialog" aria-modal="true" aria-labelledby="tpg-studio-title">
  <main className="tpg-studio">
-  <header><div><small>TONPLAYGRAM · AVATAR LAB</small><h2 id="tpg-studio-title">Create your 3D avatar</h2></div>
-   <button onClick={onClose} aria-label="Close avatar studio">×</button></header>
-  {!head&&!busy&&<><button type="button" aria-expanded={turiLab} onClick={()=>setTuriLab(v=>!v)}>{turiLab?'Close Turi voice lab':'Test original Turi · voice & facial expressions'}</button>{turiLab&&<Suspense fallback={<p>Loading Turi voice lab…</p>}><TuriVoiceLab/></Suspense>}</>}
-  <div className="tpg-studio-modes" aria-label="Photo format" role="group">
-   {(Object.keys(modes) as Mode[]).map(v=><button aria-pressed={mode===v} key={v} disabled={busy} onClick={()=>{
-    if(v!==mode){if(v==='ai'||mode==='ai')setConsent(false);setMode(v);setPhotos(empty());setRearPair(null);setMessage('');setCopyStatus('');setRearCopy('')}
-   }}>{modes[v]}</button>)}
-  </div>
-  <p>Use a plain, contrasting wall. Show your whole head, neck and the tops of both shoulders for a body suggestion. {mode==='front'?'Look straight ahead. The sides and back are estimated.':
-    'Keep both eyes visible when you turn left and right. Centre the back of your head in the rear view.'}</p>
+  <header>
+   <h2 id="tpg-studio-title">Create 3D avatar</h2>
+   <button className="tpg-studio-close" onClick={onClose} aria-label="Close avatar studio"><X size={19}/></button>
+  </header>
+  <ol className="tpg-studio-steps" aria-label="Avatar progress">
+   <li aria-current={photoStep?'step':undefined}><b>{photoStep?'1':<Check size={15}/>}</b>Photo</li>
+   <li aria-current={photoStep?undefined:'step'}><b>2</b>Preview</li>
+  </ol>
+  {photoStep?<div className="tpg-studio-input">
+   <div className="tpg-scan-intro">
+    <strong>{mode==='front'?'One photo is enough':modes[mode]}</strong>
+    <p>{mode==='front'?'Face forward against a plain wall. Include your head, neck and shoulders.':
+     mode==='ai'?'Import a reference sheet you already have or prepare one below.':
+     'Keep both eyes visible in the side views. Include your neck and shoulders.'}</p>
+   </div>
   <label className="tpg-studio-consent"><input type="checkbox" checked={consent} disabled={busy} onChange={e=>{
-   setConsent(e.target.checked);if(!e.target.checked){setPhotos(empty());setRearPair(null)}
-  }}/> {mode==='ai'?'I own or have permission to use this likeness and understand the generated views are estimates. Import processing stays on this device.':'These are my own photos. Processing stays on this device.'}</label>
+   revision.current++;setConsent(e.target.checked);if(!e.target.checked){setPhotos(empty());setRearPair(null)}
+  }}/> {mode==='ai'?'I own or have permission to use this likeness and understand the generated views are estimates. Import processing stays on this device.':'I’m using my own photos.'}</label>
   {mode==='ai'&&<section className="tpg-ai-reference">
    <strong>One photo → Sheet 1 · {precision} neutral views</strong>
    <div className="tpg-studio-modes" role="group" aria-label="AI sheet precision">{([12,8,6] as const).map(value=><button type="button" key={value} aria-pressed={precision===value} disabled={busy} onClick={()=>{if(precision!==value){setPrecision(value);setPhotos(empty());setRearPair(null);setCopyStatus('')}}}>{value===12?'12 views · complete':value===8?'8 views · more detail':'6 views · standard'}</button>)}</div>
@@ -235,7 +290,7 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
   </section>}
   <div className={'tpg-studio-photos '+(mode==='ai'?'collage':mode)}>
    {(mode==='ai'?[completeSheet?'Twelve-view neutral reference sheet':extended?'Eight-view AI reference sheet':'Six-view AI reference sheet']:mode==='collage'?['Four views in one image']:directions.slice(0,mode==='front'?1:4)).map((label,i)=>
-    <PhotoSlot key={label} label={label} slot={mode==='separate'?i+1:undefined} file={photos[i]} disabled={!consent||busy}
+    <PhotoSlot hero={mode==='front'} key={label} label={label} slot={mode==='separate'?i+1:undefined} file={photos[i]} disabled={!consent||busy}
      onChange={file=>setPhotos(prev=>prev.map((f,j)=>j===i?file:f))}/>)}
   </div>
   {mode==='ai'&&!completeSheet&&<details className="tpg-ai-reference">
@@ -255,13 +310,72 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
     {directions.map((_,i)=><option key={i} value={i}>Panel {i+1}</option>)}</select></label>
    <small>Count across each row from the top left. The scanner identifies the other three angles.</small>
   </div>}
-  <button className="tpg-studio-primary" disabled={!scope||!consent||!complete||busy} onClick={scan}>
-   {busy?'Working…':mode==='ai'?'Build avatar from AI sheet':mode==='collage'?'Scan four panels':mode==='front'?'Build from front photo':'Scan '+count+' photos'}</button>
-  {!head&&<p role="status">{message||(!scope?'Sign in to your account before scanning.':'Use a close-up with a neutral expression.')}</p>}
-  {head&&<><section ref={preview} className="tpg-studio-result">
-   <strong>{inspect?'1 · Check your 3D head':'2 · Choose a body'}</strong>
-   {generatedPreview&&<p className="tpg-ai-reference-notice">AI-generated reference fit. Details from unseen angles are estimates, not captured measurements.</p>}
+
+   {mode==='front'&&<small className="tpg-scan-note">Side and back views are estimated.</small>}
+   {(complete||mode!=='front')&&<button className="tpg-studio-primary" disabled={!scope||!consent||!complete||busy} onClick={scan}>
+    {busy?'Working…':'Create avatar'} <ArrowRight size={17}/></button>}
+   {(message||!scope)&&<p role="status">{message||'Sign in to your account before scanning.'}</p>}
+   <small className="tpg-studio-privacy"><LockKeyhole size={14}/>Your photos stay on this device.</small>
+   {head&&<button disabled={busy} onClick={goBack}><ArrowLeft size={16}/>Back to preview</button>}
+   <button className="tpg-studio-secondary" type="button" disabled={busy} aria-expanded={showFormats} onClick={()=>setShowFormats(!showFormats)}>
+    {mode==='front'?'More photo options':'Change photo format'}<ChevronDown size={16}/></button>
+   {showFormats&&<>
+  <div className="tpg-studio-modes" aria-label="Photo format" role="group">
+   {(Object.keys(modes) as Mode[]).map(v=><button aria-pressed={mode===v} key={v} disabled={busy} onClick={()=>{
+    if(v!==mode){if(v==='ai'||mode==='ai')setConsent(false);const keepFront=(v==='separate'&&mode==='front')||(v==='front'&&mode==='separate')
+     setPhotos(keepFront?[photos[0],null,null,null]:empty());setMode(v);setShowFormats(false);setRearPair(null);setMessage('');setCopyStatus('');setRearCopy('')}
+   }}>{modes[v]}</button>)}
+  </div>
+
+    <small>For better side detail, add separate angles or use a collage.</small>
+    <button type="button" disabled={busy} aria-expanded={showTools} onClick={()=>{setShowTools(!showTools);setTuriLab(false)}}>Studio tools</button>
+    {showTools&&<>
+     <button type="button" disabled={busy} aria-expanded={turiLab} onClick={()=>setTuriLab(!turiLab)}>{turiLab?'Close Turi voice lab':'Test Turi voice and expressions'}</button>
+     {turiLab&&<Suspense fallback={<p>Loading Turi voice lab…</p>}><TuriVoiceLab/></Suspense>}
+     <Suspense fallback={null}><BodyCoverageReview enabled={consent&&!busy}/></Suspense>
+    </>}
+   </>}
+  </div>:<section className="tpg-studio-result">
+   {generatedPreview&&<small>Generated views are estimates.</small>}
    {inspect&&<Suspense fallback={<p>Opening head map…</p>}><HeadInspector head={head} capture={capture}/></Suspense>}
+
+   {inspect?<button className="tpg-studio-primary" disabled={busy} onClick={inspectHead}>Try on body</button>:<>
+   <div className="tpg-studio-preview"><Suspense fallback={<p>Loading body…</p>}>
+    <PlayerPreview key={retry} url={selected.url} label="Your personal avatar" outfit={selected.id!=='rpm-current'?outfit:'original'}
+     personalHead={head} onHeadReady={onHeadReady} onState={onPreview} bodyReference={bodyReference} onFullBodyReady={onFullBodyReady}/>
+   </Suspense></div>
+   {generatedPreview&&<small>{fitReport?.applied?'Torso widths fitted from two agreeing synthetic body views.':'Body proportions are estimated from the selected template.'} Other dimensions remain estimated.</small>}
+   <p role="status">{message}</p>
+
+   {previewFailed&&!reviewed&&!busy&&<button onClick={()=>setRetry(v=>v+1)}>Reload preview</button>}
+   <label className="tpg-studio-consent"><input type="checkbox" checked={useCareer} disabled={busy} onChange={e=>setUseCareer(e.target.checked)}/>Use my avatar in local Tirana Career</label>
+   <button className="tpg-studio-primary" disabled={!reviewed||busy} onClick={save}>Save on this device</button>
+
+   <div className="tpg-studio-actions">
+    <button disabled={busy} onClick={goBack}><ArrowLeft size={16}/>Photos</button>
+    <button disabled={busy} aria-expanded={showTools} onClick={()=>setShowTools(!showTools)}><SlidersHorizontal size={16}/>Customize</button>
+   </div>
+   {showTools&&<div className="tpg-studio-editor">
+   <label className="tpg-studio-body">Character body<select value={selected.id} disabled={busy} onChange={e=>chooseBody(e.target.value)}>
+    {AVATAR_BODIES.map(item=><option value={item.id} key={item.id}>{item.label}</option>)}</select></label>
+   {raw.current&&<div className="tpg-studio-match">
+    {suggestion?<>
+     <small>Suggested from {suggestion.shoulders?'neck and shoulders':'neck width'} · <strong>{avatarBody(suggestion.id).label}</strong></small>
+     {selected.id!==suggestion.id&&<button disabled={busy} onClick={()=>chooseBody(suggestion.id)}>Use suggestion</button>}
+    </>:<small>You can switch bodies here.</small>}
+   </div>}
+   {raw.current&&<div className="tpg-studio-style">
+    <label>Hair<select value={hair} disabled={busy} onChange={e=>setHair(e.target.value as Hair)}>
+     {(raw.current.crown||raw.current.rear&&raw.current.shell)&&<option value="photo">From photo</option>}
+     <option value="short">Short</option><option value="crop">Crop</option><option value="bare">Shaved</option></select></label>
+    <label>Color<input type="color" value={hue} disabled={busy||hair==='photo'} onChange={e=>setHue(e.target.value)}/></label>
+    <button disabled={busy} onClick={()=>{if(raw.current)install(studioHead(raw.current,hair,hue),raw.current,inspect)}}>Apply hair</button>
+   </div>}
+
+   {selected.id!=='rpm-current'&&<div className="tpg-studio-style"><label>Outfit<select value={outfit} disabled={busy} onChange={e=>setOutfit(normalizeTuriOutfit(e.target.value))}>
+    {availableTuriOutfits().map(x=><option key={x.id} value={x.id}>{x.label}</option>)}</select></label></div>}
+
+    <button disabled={busy} onClick={inspectHead}><ScanFace size={18}/>Inspect 3D head</button>
    {!inspect&&angles.length>0&&<>
     <div className="tpg-studio-angles" role="group" aria-label="Inspect head">{angles.map((src,i)=>
      <button key={i} aria-pressed={closeUp===i} onClick={()=>setCloseUp(closeUp===i?null:i)}>
@@ -281,44 +395,11 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
     <span>Neck width · {raw.current.neck?(raw.current.neck.estimatedWidth?'Estimated width':raw.current.neck.rear?'Back sampled':'Front sampled'):'Estimated'}</span>
     {raw.current.neck?.views?<span>Neck texture · {raw.current.neck.views} {raw.current.neck.views===1?'view':'views'}</span>:null}
    </div>}
-   <button className={inspect?'tpg-studio-primary':undefined} disabled={busy} onClick={()=>{
-    setReviewed(false);setCloseUp(null);setInspect(!inspect);setMessage(inspect?'Opening preview…':'')
-    requestAnimationFrame(()=>preview.current?.scrollIntoView({block:'start'}))
-   }}>{inspect?'Try on body':'Inspect 3D head'}</button>
-   {inspect?(message&&<p role="status">{message}</p>):<>
-   <label className="tpg-studio-body">Character body<select value={selected.id} disabled={busy} onChange={e=>chooseBody(e.target.value)}>
-    {AVATAR_BODIES.map(item=><option value={item.id} key={item.id}>{item.label}</option>)}</select></label>
-   {raw.current&&<div className="tpg-studio-match">
-    {suggestion?<>
-     <small>Suggested from {suggestion.shoulders?'neck and shoulders':'neck width'} · <strong>{avatarBody(suggestion.id).label}</strong></small>
-     {selected.id!==suggestion.id&&<button disabled={busy} onClick={()=>chooseBody(suggestion.id)}>Use suggestion</button>}
-    </>:<small>No clear match. Choose a body or retake the front photo with your neck and shoulders visible.</small>}
-   </div>}
-   <div className="tpg-studio-preview"><Suspense fallback={<p>Loading body…</p>}>
-    <PlayerPreview key={retry} url={selected.url} label="Your personal avatar" outfit={selected.id!=='rpm-current'?outfit:'original'}
-     personalHead={head} onHeadReady={onHeadReady} onState={onPreview} bodyReference={bodyReference} onFullBodyReady={onFullBodyReady}/>
-   </Suspense></div>
-   {generatedPreview&&<small>{fitReport?.applied?'Torso widths fitted from two agreeing synthetic body views.':'Body proportions are estimated from the selected template.'} Other dimensions remain estimated.</small>}
-   <p role="status">{message}</p>
    {fullReady&&<><button disabled={!reviewed||busy} onClick={downloadFull}>Download full rigged avatar (GLB)</button><small>Includes the fitted body, head and available authored clips with base template clothing. Local Career save still uses its existing head and body selection.</small></>}
-   {!reviewed&&!busy&&<button onClick={()=>setRetry(v=>v+1)}>Reload preview</button>}
-   </>}
-  </section>
-   {raw.current&&<div className="tpg-studio-style">
-    <label>Hair<select value={hair} disabled={busy} onChange={e=>setHair(e.target.value as Hair)}>
-     {(raw.current.crown||raw.current.rear&&raw.current.shell)&&<option value="photo">From photo</option>}
-     <option value="short">Short</option><option value="crop">Crop</option><option value="bare">Shaved</option></select></label>
-    <label>Color<input type="color" value={hue} disabled={busy||hair==='photo'} onChange={e=>setHue(e.target.value)}/></label>
-    <button disabled={busy} onClick={()=>{if(raw.current)install(studioHead(raw.current,hair,hue),raw.current,inspect)}}>Apply hair</button>
+
+    {scope&&saved&&<button className="tpg-studio-remove" disabled={busy} onClick={remove}>Remove saved avatar</button>}
    </div>}
-   {!inspect&&<>
-   {selected.id!=='rpm-current'&&<div className="tpg-studio-style"><label>Outfit<select value={outfit} disabled={busy} onChange={e=>setOutfit(normalizeTuriOutfit(e.target.value))}>
-    {availableTuriOutfits().map(x=><option key={x.id} value={x.id}>{x.label}</option>)}</select></label></div>}
-   <label className="tpg-studio-consent"><input type="checkbox" checked={useCareer} disabled={busy} onChange={e=>setUseCareer(e.target.checked)}/>Use my avatar in local Tirana Career</label>
-   <button className="tpg-studio-primary" disabled={!reviewed||busy} onClick={save}>Save on this device</button>
    </>}
-  </>}
-  {scope&&saved&&<button disabled={busy} onClick={remove}>Remove saved avatar</button>}
-  <Suspense fallback={null}><BodyCoverageReview enabled={consent&&!busy}/></Suspense>
+  </section>}
  </main></div>
 }

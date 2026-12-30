@@ -18,7 +18,7 @@ export type OfficerContact = Pick<ReturnType<typeof startContact>,
 
 type Action = {
   kind: string, age: number, wind: number, active: number, follow: number, recovery: number,
-  charge?: number, pulses?:number, variant?: import('./arcade.mjs').Action['variant']
+  batonZone?: 'head'|'body'|'leg', charge?: number, pulses?:number, variant?: import('./arcade.mjs').Action['variant']
 };
 export type ArcadePose = {
   pitch?: number, panelHit?: number, novaBrace?: number, selected?: string | null, action?: Action | null, guard?: number, panelDown?: boolean, reach?: number,
@@ -333,6 +333,12 @@ export function createArcadePose(
       Math.max(Math.sin(Math.PI*smoothstep(state.reaction ?? 0,0,.4)),
         .48*Math.sin(Math.PI*smoothstep(state.stun ?? 0,0,.35)));
     const motion = calm ? 0 : 1;
+    // Both standard marchers and Career guests use the same response
+    // envelope. Keep the full-body collapse in charge of the get-up.
+    const flinch=!officer && state.contactSpan ? motion*body.lift : 0;
+    const buckle=state.contactZone==='leg' ? flinch : 0;
+    const headJolt=state.contactZone==='head' ? flinch : 0;
+    const tuck=state.contactZone==='body' ? flinch : 0;
     const sideHit=officer && state.contactSpan ? motion*react*(state.contactSide ?? 0) : 0;
     const roll=state.contactZone==='arm' ? .17*sideHit:state.contactZone==='leg'?-.105*sideHit:0;
     const yaw = group.rotation.y;
@@ -375,7 +381,8 @@ export function createArcadePose(
     const sore=cue?.legHit?.side ?? 0, bend=cue?.bend ?? 0;
     const hop=cue?.hop ?? 0, load=cue?.compress ?? 0;
     const hobble=sore ? .058*bend+.044*load-.049*hop : limping ? .063 : 0;
-    const brace = .247*crouch + .049*walking + hobble + motion*(.064*press + .037*jab + .035*signal + .057*tug + .034*feint +
+    const lowJab = action && 'batonZone' in action && action.batonZone==='leg' ? jab : 0;
+    const brace = .118*buckle + .247*crouch + .049*walking + hobble + motion*(.135*lowJab + .064*press + .037*jab + .035*signal + .057*tug + .034*feint +
       .041*paired + .029*retreat + .031*cover + .021*advance + .019*fatigue +
       .055*pull + .034*contest.press + .021*Math.abs(twist) + .04*releasePlayer);
     // Follow the prop through the turn, including the held charge and each
@@ -455,11 +462,11 @@ export function createArcadePose(
       balance-x*(recoil+.068*seat)+.104*feint+.04*transfer-.077*twist);
     // The two torsos counter-rotate on the shared resistance beat. The
     // hand targets below move together even as the shoulders turn away.
-    tilt(chest,.025*guard+.042*seat-.035*breath-.058*body.catch,
+    tilt(chest,.122*tuck+.085*buckle+.025*guard+.042*seat-.035*breath-.058*body.catch,
       motion*(swing*.14+.08*reach+.126*warning-.15*retreat+(paired ? -.22 : .13)*effort+.151*x*(body.catch-body.settle))+.074*x*seat-.72*roll,
       (-.055*wind*(1-release)+.074*cover-.056*retreat)*motion-.046*transfer+roll);
-    tilt(head,lean*.4-z*recoil*.35-.067*seat-motion*(.12*held+.095*fatigue+.15*finish),
-      (-.11*swing-.081*warning+.14*retreat+.095*paired)*motion, .15*x*recoil-.8*balance-.42*roll);
+    tilt(head,.155*headJolt-.071*tuck+lean*.4-z*recoil*.35-.067*seat-motion*(.12*held+.095*fatigue+.15*finish),
+      (-.11*swing-.081*warning+.14*retreat+.095*paired)*motion, .15*x*recoil-.8*balance-.42*roll+.092*headJolt*x);
     // The chest follows the impact after the first head turn. Move the
     // shoulders before solving the wrists, keeping the panel hand attached.
     if (gait || run || steady || settle || unwind) {

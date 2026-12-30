@@ -55,6 +55,13 @@ export function batonFrame(out,action,calm) {
   out.y=1.11+.21*draw*(1-back)+motion*(.318*coil-.14*end);
   out.z=-.255+.094*coil-.328*reach-.12*end;
   out.pitch=-.34+motion*.75*coil-1.19*reach-1.76*end;
+  // Shift only the committed Career swing. The grip stays in the hand,
+  // and all variants meet the same recovery pose without a wrist snap.
+  if (action.batonZone) {
+    const leg=action.batonZone==='leg', head=action.batonZone==='head';
+    out.y+=reach*(leg ? -.46 : head ? .045 : -.2);
+    out.pitch-=reach*(leg ? .92 : head ? 0 : .265);
+  }
   out.yaw=-.12+motion*(.33*reach+.99*end);
   out.roll=motion*(-.47*coil+.12*reach+.28*end);
   out.turn=motion*(-.76*coil+.58*reach+.83*end);

@@ -45,7 +45,8 @@ export function nearbyWave(s) {
   const career=u.config.career, advancing=supportAdvancing(s);
   // The crowd marks its front as retreating on the very tick the line
   // moves. Open one fixed warning at that initial patch, never chase it.
-  const opening=advancing && u.crowd.line?.regroup>regroupDuration-.9;
+  const opening=advancing && (u.crowd.line?.regroup>regroupDuration-.9 ||
+    u.pyramidOpening?.phase==='disperse' && u.pyramidOpening.age<.9);
   const available=s.slip.age<0 && !s.duel.player.fall && !u.field.player.rescue && !u.field.player.immune;
   function consider(t,p,rank) {
     const d=(p.x-t.x)**2+(p.z-t.z)**2;

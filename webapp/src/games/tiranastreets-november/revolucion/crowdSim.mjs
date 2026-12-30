@@ -60,10 +60,11 @@ export function nearbyActors(crowd, observer, radius, visit) {
   }
 }
 
-export function createCrowd(count = 60, seed = 27, tension = 45, district = 0, free = false, career = false) {
-  const seats = career && free ? 4 : 0;
+export function createCrowd(count = 60, seed = 27, tension = 45, district = 0, free = false, career = false, pyramidStart = false) {
+  const opening = pyramidStart && free && career && district===1;
+  const seats = opening ? 8 : career && free ? 4 : 0;
   const size = crowdCount(count) + seats;
-  const rank = officerCount(size-seats, district);
+  const rank = opening ? Math.round((size-seats)*.30) : officerCount(size-seats, district);
   const officers = rank + seats;
   const layout = crowdLayout(district);
   const junction = free && district===toptaniIndex;
@@ -89,7 +90,7 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0, f
     const x = offset;
     // Keep the first row clear of the rails and the last clear of the cab.
     const z = focus + side * ((police ? rankGap || (junction ? 1.95 : 1.75) : 1.75) + depth);
-    const unit = mounted ? 'fnsh' : police ? gatheringUnit(layout,index,free) : 'civilian';
+    const unit = mounted ? 'fnsh' : police && opening ? (id%9<5 ? 'fnsh' : 'shqiponjat') : police ? gatheringUnit(layout,index,free) : 'civilian';
     return {
       id, faction: /** @type {'marcher'|'police'} */ (police ? 'police' : 'marcher'),
       lightStep: /** @type {import('./crowdLights.mjs').LightStep | undefined} */ (undefined),
@@ -105,6 +106,8 @@ export function createCrowd(count = 60, seed = 27, tension = 45, district = 0, f
       tension: scale(tension + (random() - .5) * 18), resolve: 70 + random() * 30,
       state: /** @type {CrowdState} */ ('idle'), stateTime: 0,
       ...volunteerState(), ...regroupState(), ...rescueState(), passing:passingState(),
+      pyramidHood:false, pyramidRunning:false,
+      pyramidMove: /** @type {{x:number,z:number,speed:number}|undefined} */ (undefined),
       frontRow: /** @type {number | undefined} */ (undefined), part: '', pole:0,
       scattered:false, returning:false, scatter:0, pauseStep:0, returnDelay:0,
       shield: 0, wet: 0, distress: 0, balance: 100, touching: false,
@@ -533,7 +536,7 @@ function move(a, frame, dt, free) {
   }
   // Use the last completed neighbourhood sample. A bystander slows and
   // steps out of personal space instead of crowding an existing encounter.
-  const bystander = free && a.side>0 && !run && !a.closing && !a.surge && !a.paired && !diverted && !light &&
+  const bystander = !a.pyramidMove && free && a.side>0 && !run && !a.closing && !a.surge && !a.paired && !diverted && !light &&
     !a.relocating && !a.dispersing && !duel?.action && !duel?.reach;
   if (bystander && a.danger<2) {
     const ux=a.x-a.nearX, uz=a.z-a.nearZ;
@@ -544,7 +547,7 @@ function move(a, frame, dt, free) {
       dz+=uz*excess/d;
     }
   }
-  const gap = Math.sqrt(dx * dx + dz * dz);
+  let gap = Math.sqrt(dx * dx + dz * dz);
   let pace = a.pace * (a.dispersing ? 1.38 + a.scatter*.29 : a.returning ? 1.24 : a.surge ? 1.28 : 1) * (.55 + .0045 * a.stamina);
   // The moving focus can outpace a slow walker. Let them catch up at a
   // brisk walk and ease back to their own pace before reaching the slot.
@@ -559,6 +562,21 @@ function move(a, frame, dt, free) {
   // A moving cab can outpace the slowest visitor. Close the gap while
   // it's rolling, easing back to a walk before the last step.
   else if (keepingPace) pace+=Math.max(0,3.2-pace)*clamp((gap-.4)/1.1,0,1);
+  // Only change intent. The shared movement solver still owns contact,
+  // collisions, falls, casualty assistance and the planted-foot gait.
+  const stride=a.pyramidMove;
+  a.pyramidRunning=false;
+  if (stride && !fallen && !diverted && !fire && !a.fallingBack && !a.relocating &&
+      !a.retiring && !a.held && !a.paired && !a.custodyPose && !a.injury && !a.extinguishing &&
+      !response && owner?.ownerId!==a.id && owner?.approachId!==a.id && !duel?.withdraw && !duel?.action) {
+    dx=stride.x-a.x;
+    dz=stride.z-a.z;
+    gap=Math.hypot(dx,dz);
+    pace=stride.speed;
+    a.pyramidRunning=pace>=3 && gap>.32;
+    a.surge=0;
+    a.responding=false;
+  }
   const urgent=a.patient===-1 && frame.blockers?.session?.field?.player;
   // Reach an exposed player while the rinse is still useful. Slow down
   // through the same arrival curve for the final step beside the face.
@@ -572,7 +590,7 @@ function move(a, frame, dt, free) {
   const mobile = !fallen && !waiting && !a.paired && !duel?.action;
   const arrive = free && !run && canSettle(a,frame) && target===a.goal && !a.surge && !a.closing && !a.dispersing && !a.relocating &&
     !duel?.withdraw && !duel?.yieldTime && !a.stance && !a.passing.remaining;
-  const step = mobile && gap>=(rush ? .07 : .16) ? ease * speed * Math.min(rush ? 12 : run || fire ? 2.6 : 1.8, pace / gap) *
+  const step = mobile && gap>=(rush ? .07 : .16) ? ease * speed * Math.min(rush ? 12 : a.pyramidRunning ? 5.2 : run || fire ? 2.6 : 1.8, pace / gap) *
     (arrive ? Math.min(1,(gap-.16)/.13) : 1) : 0;
   const blend = 1 - Math.exp(-(fallen ? 3.5 : rush ? 14 : 6.2) * dt);
   // Paired footsteps only after the validated transition into hold.
@@ -596,7 +614,7 @@ function move(a, frame, dt, free) {
   const room=bystander && mobile && !a.helper && !a.injury && !a.eyeSting && !a.careRest &&
     !a.held && !a.distress && !a.scattered && !duel?.yieldTime &&
     leaveRoom(a,frame,yielding && plan.task==='pass' ? .93 : 1.16,dt);
-  if ((fire || a.joining || a.fallingBack || a.retreating || run || room || passing || linked || diverted || waiting || a.careRest || light || bay || visiting || a.attendingBay || a.scattered || a.relocating || a.stance) && frame.blockers) limitStep(a,frame.blockers,dt);
+  if ((a.pyramidRunning || fire || a.joining || a.fallingBack || a.retreating || run || room || passing || linked || diverted || waiting || a.careRest || light || bay || visiting || a.attendingBay || a.scattered || a.relocating || a.stance) && frame.blockers) limitStep(a,frame.blockers,dt);
   constrain(a,frame,dt);
 }
 
@@ -859,7 +877,8 @@ function react(a, frame, dt, free) {
     !a.relocating && !a.injury && !a.eyeSting && !duel?.action && !duel?.brain?.looking &&
     (a.side>0 || !a.closing && !duel?.withdraw && !duel?.reach);
   a.travelling=ordinary && speed2>(a.travelling ? .58**2 : 1.04**2);
-  const facing = a.extinguishing ? a.extinguishing.yaw :
+  const facing = a.pyramidRunning && speed2>.23 ? Math.atan2(-a.vx,-a.vz) :
+    a.extinguishing ? a.extinguishing.yaw :
     a.lightStep && a.lightStep.end > frame.time && speed2 > .23 ? Math.atan2(-a.vx,-a.vz) :
     a.responding ? Math.atan2(a.x-frame.player.x,a.z-frame.player.z) :
     a.rush && !a.rush.delay && !a.paired && !a.touching && speed2>.23 ? Math.atan2(-a.vx,-a.vz) :

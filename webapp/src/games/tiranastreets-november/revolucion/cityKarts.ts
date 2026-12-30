@@ -268,12 +268,14 @@ export function createCityKarts(turi:Pilot, police?:{responder():T.Group}) {
     }
     for (const crew of response.values()) crew.root.visible=false;
     const units=frame.session?.field?.supportKarts;
-    if (police && units) for (const unit of units) {
+    if (police && units) for (let slot=0;slot<units.length;slot++) {
+      const unit=units[slot];
       if ((unit.x-frame.player.x)**2+(unit.z-frame.player.z)**2>=70**2) continue;
-      let crew=response.get(unit.kind);
+      const key=unit.kind+slot;
+      let crew=response.get(key);
       if (!crew) {
         crew=createResponseKartView(police,unit.kind);
-        response.set(unit.kind,crew);
+        response.set(key,crew);
         shade(crew.frame,true);
         group.add(crew.root);
       }

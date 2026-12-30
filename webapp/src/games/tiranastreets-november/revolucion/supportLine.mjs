@@ -144,6 +144,7 @@ function alignVehicle(t,frame,goal,dt) {
     t.formation={front:t.homeZ,rear,goal:t.homeZ,speed:0,holding:false};
   }
   const f=t.formation;
+  if (t.stagingGoal!=null) goal=t.stagingGoal;
   f.goal=goal;
   if (f.holding) {
     if (goal<f.rear+.5) return;

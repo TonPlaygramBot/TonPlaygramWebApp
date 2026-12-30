@@ -43,9 +43,17 @@ try{
  })
  await page.goto(origin)
  console.log('Local editor opened',mode)
+ const screen=async name=>{
+  if(process.env.AVATAR_CAPTURE_DIR)await page.screenshot({path:process.env.AVATAR_CAPTURE_DIR+'/'+mode+'-'+name+'.png'})
+ }
+ await screen('start')
+ assert.equal(await page.getByRole('group',{name:'Photo format'}).count(),0)
+ assert.equal(await page.locator('input[type=file]').count(),1)
+ assert.equal(await page.locator('canvas').count(),0)
  const files=page.locator('input[type=file]')
  assert.ok(await files.first().isDisabled())
  await page.locator('input[type=checkbox]').first().check()
+ if(mode!=='front')await page.getByRole('button',{name:'More photo options'}).click()
  if(mode==='separate')await page.getByText('Separate photos',{exact:true}).click()
  if(mode==='collage'){
   await page.getByText('Collage',{exact:true}).click()
@@ -53,7 +61,8 @@ try{
   await page.getByLabel('Back of head').selectOption('2')
  }
  await page.evaluate(([method,sideLight])=>window.fillPhotos(method,sideLight),[mode,process.env.AVATAR_SCAN_GRADIENT==='1'])
- await page.locator('.tpg-studio-primary').first().click()
+ await screen('chosen')
+ await page.getByRole('button',{name:'Create avatar',exact:true}).click()
  console.log('Processing local fixture')
  const map=page.getByLabel('Rotatable 3D head')
  await page.waitForFunction(()=>{
@@ -61,6 +70,26 @@ try{
   if(document.querySelector('.tpg-studio-primary:enabled'))
    throw Error(document.querySelector('.tpg-studio [role=status]')?.textContent||'Scan failed')
  })
+ const ready=async()=>{
+  await page.waitForFunction(()=>{
+   const message=document.querySelector('[role=status]')?.textContent??''
+   if(/interrupted|timed out|took too long|does not fit|WebGL is unavailable|Error:/.test(message))throw Error(message)
+   return message.includes('Preview ready')
+  })
+  assert.equal(await page.locator('.player-preview canvas').count(),1)
+  assert.ok(await page.locator('.tpg-studio').evaluate(el=>el.scrollWidth<=el.clientWidth))
+ }
+ const customize=async()=>page.getByRole('button',{name:'Customize'}).click()
+ await ready()
+ assert.equal(await map.count(),0)
+ assert.equal(await page.getByLabel('Character body').count(),0)
+ assert.equal(await page.locator('input[type=file]').count(),0)
+ await screen('preview')
+ await page.getByRole('button',{name:'Photos',exact:true}).click()
+ await page.getByRole('button',{name:'Back to preview'}).click()
+ await ready()
+ await customize()
+ await page.getByRole('button',{name:'Inspect 3D head'}).click()
  await map.waitFor()
  assert.equal(await page.locator('.player-preview canvas').count(),0)
  assert.equal(await page.getByLabel('Character body').count(),0)
@@ -122,7 +151,7 @@ try{
   }
  }
  const geometry=page.getByRole('group',{name:'Inspect geometry'})
- const views=mode==='front'?['Crown','Chin']:['L 90°','R 90°','Crown','Chin']
+ const views=['L 45°','R 45°',...(mode==='front'?[]:['L 90°','R 90°']),'L 135°','R 135°','Crown','Chin']
  assert.deepEqual(await geometry.getByRole('button').allTextContents(),views)
  for(const [i,view] of views.entries()){
   await button(i===1?'Mesh':'Shape').click()
@@ -137,16 +166,9 @@ try{
  await button('Try on body').click()
  await map.waitFor({state:'detached'})
  console.log('3D map inspected before try-on')
- const ready=async()=>{
-  await page.waitForFunction(()=>{
-   const message=document.querySelector('[role=status]')?.textContent??''
-   if(/interrupted|timed out|took too long|does not fit|WebGL is unavailable|Error:/.test(message))throw Error(message)
-   return message.includes('Preview ready')
-  })
-  assert.equal(await page.locator('.tpg-studio-angles img').count(),4)
-  assert.ok(await page.locator('.tpg-studio').evaluate(el=>el.scrollWidth<=el.clientWidth))
- }
  await ready()
+ await page.locator('.tpg-studio-angles img').first().waitFor()
+ assert.equal(await page.locator('.tpg-studio-angles img').count(),4)
  const report=await page.locator('.tpg-studio-fit').innerText()
  console.log('Fit',report)
  assert.equal(await page.getByRole('combobox',{name:'Hair'}).inputValue(),'photo')
@@ -167,9 +189,9 @@ try{
    gl.drawElements=function(...args){draws++;return draw.apply(this,args)}
    const frames=async n=>{while(n-->0)await new Promise(requestAnimationFrame)}
    try{
-    canvas.closest('.tpg-studio-overlay').scrollTop=0
+    canvas.closest('.tpg-studio-overlay').scrollTop=100000
     await frames(4)
-    if(canvas.getBoundingClientRect().top<innerHeight)throw Error('Expected an offscreen preview')
+    if(canvas.getBoundingClientRect().bottom>0)throw Error('Expected an offscreen preview')
     const start=draws
     await frames(4)
     const idle=draws-start
@@ -218,6 +240,7 @@ try{
   assert.equal(await page.evaluate(key=>sessionStorage.getItem(key),returnKey),null)
   await page.reload()
   await ready()
+  await customize()
   await capture('reload'+i+'-')
   if(i===0){
    await button('Inspect 3D head').click()

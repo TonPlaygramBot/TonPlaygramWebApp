@@ -1,3 +1,4 @@
+import { pyramidVans } from './pyramidVans';
 import { scorch } from './vehicleFire.mjs';
 import { scorchedBody } from './scorchedBody';
 import * as THREE from 'three';
@@ -22,7 +23,7 @@ const spaces = [
     url: COLLECTION_BY_ID.get('benz')!.url }
 ];
 
-type Frame = { elapsed: number; session?: { mode: string } | null; duel?: { van?: VanState } };
+type Frame = { elapsed: number; session?: { mode: string; config?: {pyramidStart?:boolean} } | null; duel?: { van?: VanState } };
 type Display = {
   root: THREE.Group; shade: THREE.Mesh;
   light?: ReturnType<typeof addBeacon>; van?: ReturnType<typeof vanDisplay>; custody?:boolean;
@@ -132,6 +133,7 @@ export function createSupportFleet(shadeTemplate: THREE.Mesh) {
   const displays: Display[] = [];
   const controller = new AbortController();
   let pending: Promise<void> | undefined;
+  let reserves: ReturnType<typeof pyramidVans> | undefined;
 
   async function park(space: typeof spaces[number], loader: GLTFLoader) {
     const { signal } = controller;
@@ -222,6 +224,8 @@ export function createSupportFleet(shadeTemplate: THREE.Mesh) {
     const fleet = district ? district.van : duel?.van;
     // A streamed street may be visible before it has a live van state.
     const index=district?.index ?? fleet?.district;
+    const pyramid=index===1 && session?.mode==='free' && session.config?.pyramidStart;
+    let farMedical=true, farCustody=true;
     for (const { root,light,van,custody } of displays) {
       if (custody && session?.mode!=='free') { root.visible=false; continue; }
       const bay=custody ? custodyBayFor(index) : vanPose(fleet,index);
@@ -233,8 +237,20 @@ export function createSupportFleet(shadeTemplate: THREE.Mesh) {
       const distance = eye ? eye.distanceToSquared(root.position) : 0;
       root.visible = !eye || (distance < supportRange*supportRange &&
         (van ? (state?.doorOpen ?? 0)>0 || !insideVan(eye,bay) : distance > 3.3*3.3 || eye.y > 3.3));
+      if (van && distance<supportRange*supportRange) {
+        if (custody) farCustody=false;
+        else farMedical=false;
+      }
       if (van && root.visible) van.update(state,elapsed,calm);
       if (light) light.value = calm ? .75 : elapsed*4.4;
+    }
+    if (pyramid && !reserves) {
+      reserves=pyramidVans(shadeTemplate);
+      group.add(reserves.group);
+    }
+    if (reserves) {
+      reserves.group.visible=!!pyramid;
+      if (pyramid) reserves.update(fleet,farMedical,farCustody);
     }
   }
 
@@ -249,6 +265,7 @@ export function createSupportFleet(shadeTemplate: THREE.Mesh) {
         shade.removeFromParent();
         van?.dispose();
       }
+      reserves?.dispose();
       disposeModels([group]);
       group.clear();
       displays.length = 0;

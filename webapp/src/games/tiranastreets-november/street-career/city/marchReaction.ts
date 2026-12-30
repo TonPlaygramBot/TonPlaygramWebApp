@@ -52,6 +52,7 @@ export function bindMarchReaction(root:T.Group,bones:Map<string,T.Bone>,height:n
     state.reaction=calm || down ? 0 : v?.reaction || flinch;
     state.stun=calm || down ? 0 : v?.stun;
     state.contactSpan=v?.contactSpan;
+    state.contactZone=v?.contactZone;
     state.softContact=v?.softContact;
     // Contact vectors live in the district. Remove the guest heading here.
     // The solver removes the remaining half-turn of its own child frame.

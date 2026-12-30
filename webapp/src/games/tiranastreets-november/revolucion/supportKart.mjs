@@ -52,8 +52,10 @@ function patrolKart(kind,x,z) {
       focus:/** @type {ReturnType<typeof rubberFocus>} */ (null)}};
 }
 
-export function createSupportKarts(z=-16, junction=false) {
-  return [patrolKart('gas',junction ? -5.8 : -4.3,z),patrolKart('rubber',5.3,z)];
+export function createSupportKarts(z=-16, junction=false, pyramid=false) {
+  const units=[patrolKart('gas',junction ? -5.8 : -4.3,z),patrolKart('rubber',5.3,z)];
+  if (pyramid) units.push(patrolKart('gas',-1.25,z),patrolKart('rubber',1.95,z));
+  return units;
 }
 
 // World position of the passenger's release hand or launcher end. The
@@ -95,6 +97,9 @@ export function keepBySupportKarts(person,field) {
       !person.custodyPose && !person.rescue && !(person.id==null && field.player.rescue)) {
     const {halfWidth,halfDepth,offset}=ambulanceBody;
     clearVehicle(person,a.x,a.z-offset*a.direction,halfWidth+.34,halfDepth+.34);
+  }
+  if (field.reserveVans && person.z< -36) for (const bay of field.reserveVans) {
+    clearVehicle(person,bay.x,bay.z,bay.halfWidth+.34,bay.halfDepth+.34);
   }
   if (field.supportKarts) for (const k of field.supportKarts) {
     clearVehicle(person,k.x-quadCentre,k.z,1.32,1.45);
@@ -176,7 +181,11 @@ function warn(s,k,other,advancing) {
   if (k.kind==='gas' && s.duel.light.phase!=='idle') return;
   let best=Infinity;
   function consider(i,cover=false) {
-    if (i===other.targetId) return;
+    // The second tandem pair must honour targets already assigned to
+    // either crew in the first pair, even across the centre line.
+    for (const unit of s.session.field.supportKarts) {
+      if (unit!==k && !unit.disabled && !unit.charred && !unit.fire && unit.targetId===i) return;
+    }
     const a=exposed(s,i);
     if (!a) return;
     const distance=(a.x-k.x+rearShoulder.x)**2+(a.z-k.z+rearShoulder.z)**2;
@@ -306,8 +315,20 @@ function flight(s,k,dt) {
   if (!r.active && k.age>=.43) rest(k);
 }
 
+// Build once. Career can render the opening before the player enters it.
+// A broken quad or a vacated saddle must never get a new crew on re-entry.
+export function assignPatrolKarts(s,goal,junction) {
+  const {crowd,field}=s.session;
+  if (!field.supportKarts) {
+    const units=field.supportKarts=createSupportKarts(goal,junction,!!s.session.config?.pyramidStart);
+    let seat=0;
+    for (const a of crowd.agents) if (a.mounted) units[Math.floor(seat++/2)].riders.push(a.id);
+  }
+  return field.supportKarts;
+}
+
 function patrol(s,dt) {
-  const {crowd,field,director,camera}=s.session;
+  const {crowd,director,camera}=s.session;
   let rear=Infinity;
   for (const a of crowd.agents) {
     // A side post is part of this rank. A visitor walking to a separate
@@ -321,17 +342,13 @@ function patrol(s,dt) {
   const junction=s.tour.district===toptaniIndex;
   const post=junction ? -57.8 : director.focus.z-5.5;
   const goal=Math.max(-69,Math.min(post,rear-2.75));
-  if (!field.supportKarts) {
-    const pair=field.supportKarts=createSupportKarts(goal,junction);
-    let seat=0;
-    for (const a of crowd.agents) if (a.mounted) pair[Math.floor(seat++/2)].riders.push(a.id);
-  }
-  const pair=field.supportKarts;
+  const units=assignPatrolKarts(s,goal,junction);
   const hold=!Number.isFinite(rear) || crowd.line?.time>0 || supportWithdrawing(s) ||
     s.contact.risk || s.contact.respite ||
     director.event==='calm' || director.event==='disperse' ||
     camera.kind==='spectator' || camera.kind==='overview';
-  for (const k of pair) {
+  for (let index=0;index<units.length;index++) {
+    const k=units[index];
     const focus=k.round.focus;
     if (focus && (k.disabled || k.charred || k.fire || !k.round.active &&
         (!focus.impactUntil || s.elapsed>=focus.impactUntil))) k.round.focus=null;
@@ -347,7 +364,7 @@ function patrol(s,dt) {
     if (k.cooldown>0 || outOfLine) continue;
     if (k.phase!=='aim') {
       k.phase='idle';
-      warn(s,k,k===pair[0] ? pair[1] : pair[0],supportAdvancing(s));
+      warn(s,k,units[index^1],supportAdvancing(s));
     }
     if (k.phase!=='aim') continue;
     // Aim only where the attack was witnessed. A sidestep can beat the

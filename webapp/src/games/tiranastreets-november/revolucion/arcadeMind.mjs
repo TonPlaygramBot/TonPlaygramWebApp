@@ -32,6 +32,9 @@ function createBrain(a, seed) {
 /** @typedef {ReturnType<typeof createBrain>} ArcadeBrain */
 
 function available(s, actor) {
+  // A departing marcher cannot start or receive a parallel colour duel
+  // during the scripted pursuit. Player contact keeps its own rules.
+  if (actor.faction==='marcher' && s.session?.pyramidOpening?.phase==='disperse') return false;
   return !actor.pole && !actor.extinguishing && !unavailableOfficer(actor) && !actor.retreating && !actor.fallingBack && !actor.relocating &&
     !actor.helper && !actor.injury && !actor.eyeSting && actor.visible !== false && !actor.hidden && !actor.held && !actor.paired &&
     actor.id !== s.duel.partner && actor.id !== s.contact?.ownerId && actor.state !== 'surrender' &&
@@ -432,7 +435,7 @@ export function thinkArcade(s, dt, start) {
         openContact(s,a,s.player) && (!invited || b.lastCue > invited.duel.brain.lastCue)) invited = a;
     // Invited crowd poses already have a per-round cap. Do not let a
     // full chorus consume the one turn reserved for a player reply.
-    if (d.action && !d.action.group) active++;
+    if (d.action && !d.action.group && d.action.batonTarget==null) active++;
     if (d?.brain?.playerRest > 0) resting = true;
     if (d?.brain?.target === playerId && !d.painted && available(s, a)) claimed = a;
   }

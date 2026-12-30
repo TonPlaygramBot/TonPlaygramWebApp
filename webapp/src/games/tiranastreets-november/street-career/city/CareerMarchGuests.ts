@@ -26,7 +26,9 @@ const posts = new WeakMap<CrowdAgent[],CrowdAgent[]>();
 function positions(agents:CrowdAgent[]){
   let order=posts.get(agents);
   if(!order){
-    const people=agents.filter(a=>a.faction==='marcher'&&!a.plainClothes);
+    // The ten hooded slots belong to the Pyramid front line, even as the
+    // camera changes which full rigs are visible. Seat guests behind them.
+    const people=agents.filter(a=>a.faction==='marcher'&&!a.plainClothes&&!a.pyramidHood);
     const speaker=people.filter(a=>!a.helper).sort((a,b)=>
       (a.frontRow??100)-(b.frontRow??100)||a.id-b.id);
     const helpers=people.filter(a=>a.helper);
@@ -82,22 +84,26 @@ function bind(root:T.Group,height:number,model?:NeutralVenueGuest){
     const {stride,activity}=reaction.sample(a,yaw,time,calm);
     const rhythm=calm?0:Math.sin(time*4.9+a.phase);
     const step=(a.gait?.cycle??0)*Math.PI*2;
-    const takingCover=activity ? calm && activity!=='down' :
-      !!(a.duck || a.scattered || a.eyeSting || a.state==='disperse' || a.state==='react');
     const helping=!activity && a.helper && a.aiding>0;
+    const running=a.pyramidRunning && !activity && !helping && !a.duck && !a.eyeSting &&
+      !a.duel?.action && !a.duel?.guard && !a.paired && a.state!=='contact' && a.state!=='react';
+    const takingCover=activity ? calm && activity!=='down' :
+      !running && !!(a.duck || a.scattered || a.eyeSting || a.state==='disperse' || a.state==='react');
+    const run=running ? stride*(a.gait?.run??0) : 0;
     const action=!activity && !helping && !takingCover ? a.duel?.action : null;
     const hands=action ? marchHands(a.duel,calm) : undefined;
     const weight=action ? joinWeight(action) : 0;
     const bracing=!activity && !action && !!(a.duel?.guard || a.paired || a.state==='contact');
-    const filming=phone.length>0 && !activity && !helping && !takingCover && !action && !bracing;
+    const filming=phone.length>0 && !running && !activity && !helping && !takingCover && !action && !bracing;
     for(const prop of phone)prop.visible=filming;
-    const call=activity?0:marcherBeat(a,time,calm);
+    const call=activity || running ? 0 : marcherBeat(a,time,calm);
     const lean=helping?.34:takingCover?.24:bracing?.15:.07*stride;
     root.position.set(seat.x,frame.y+a.boardRise,seat.z);
     // City rigs face +Z, while the crowd solver's heading zero is -Z.
     root.rotation.y=frame.yaw+yaw+Math.PI;
     root.updateWorldMatrix(true,true);
-    chest.rotateX(lean);
+    chest.rotateX(lean+.12*run);
+    if(run && !calm)chest.rotateY(.10*run*Math.sin(step));
     const answer=a.answerAt>=0 && time>=a.answerAt && time-a.answerAt<1.15;
     head.rotateY(calm?0:answer?a.answerTurn*call:.16*Math.sin(time*1.61+a.phase));
     head.rotateX(helping?.21:takingCover?.16:-.05*rhythm);
@@ -105,11 +111,18 @@ function bind(root:T.Group,height:number,model?:NeutralVenueGuest){
     else legs.reset();
     // Both grips share a single shaft. When the cloth is loading or an
     // action needs either hand, keep the crowd's original arm targets.
-    const wave=model?.poseMarchFlag(time,calm,!activity && !helping && !takingCover && !action && !bracing);
+    const wave=model?.poseMarchFlag(time,calm,!running && !activity && !helping && !takingCover && !action && !bracing);
     if(!wave)for(const side of ['left','right'] as const){
       const sign=side==='left'?1:-1;
       let x=.16,y=.535,z=.08-sign*.12*stride*Math.sin(step);
-      if(helping){x=.105;y=.55+.03*rhythm;z=.36;}
+      // The opposite arm leads the planted foot. Keep both hands away
+      // from the face and let the gait blend them out as the guest slows.
+      if(running){
+        const swing=-sign*run*Math.sin(step);
+        y+=.09*run+.075*swing;
+        z+=.025*run+.046*swing;
+      }
+      else if(helping){x=.105;y=.55+.03*rhythm;z=.36;}
       else if(takingCover){x=.107;y=.85+.02*rhythm;z=.20;}
       else if(bracing){x=.104;y=.78+.06*sign;z=.21;}
       else if(filming && side==='right'){x=.18;y=.68+.02*rhythm;z=.225;}
@@ -125,7 +138,7 @@ function bind(root:T.Group,height:number,model?:NeutralVenueGuest){
     }
     reaction.apply();
     model?.settlePlacard(time,calm);
-    root.userData.activity=activity || (helping?'help':takingCover?'shelter':action?action.kind:bracing?'guard':
+    root.userData.activity=activity || (running?'run':helping?'help':takingCover?'shelter':action?action.kind:bracing?'guard':
       wave?'wave':filming?'film':a.helper?'volunteer':call?'chant':'march');
   };
 }

@@ -6,7 +6,7 @@ import { createSalineSpray } from './salineSpray.mjs';
 import { sampleRig, visibleStride } from './castTiming.mjs';
 import { frontRowPalette, marchColour as colour } from './marchPalette.mjs';
 import { openFace, openPalette } from './marchIdentity.mjs';
-import { distantHeadgear, distantOutfit } from './distantHeadgear.mjs';
+import { distantHeadgear, distantOutfit, hoodedScale } from './distantHeadgear.mjs';
 import { marcherBeat } from './crowdRhythm.mjs';
 import type { District } from './districtLife.mjs';
 import { ensembleYaw, joinWeight, panelFrame, sampleStreetPose, sprayYaw, streetPose } from './ensemblePose.mjs';
@@ -29,9 +29,9 @@ type Person = ReturnType<Awaited<ReturnType<typeof loadCrowd>>['createPerson']>;
 type Officer = ReturnType<Awaited<ReturnType<typeof loadPolice>>['officer']>;
 
 const capacity = Math.max(...crowdSizes);
-// Two tandem quads retain their IDs even while the seated rigs are
-// rendered separately. Only Career can address the four extra poses.
-export const careerCastCapacity = capacity + 2*quadSeats.length;
+// Riders keep their IDs when dismounting. Reserve pose state for the
+// four Career quads without increasing the skinned or atlas draw limits.
+export const careerCastCapacity = capacity + 4*quadSeats.length;
 // At most one full-detail cast and one extra cast worth of distant
 // silhouettes. All streets share the same morph data and instance buffers.
 const phases = 4;
@@ -208,7 +208,9 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
     scene.add(mesh);
     return mesh;
   }
-  const civilian = bakeBody(people.find(person => person.seed % 6 === 3)!);
+  const atlasSource = people.find(person => person.seed % 6 === 3)!;
+  const bakedScale = atlasSource.group.children[0].scale.clone();
+  const civilian = bakeBody(atlasSource);
   const palette = new Map<number, THREE.InstancedMesh>();
   const fabrics = new Set<THREE.Texture>();
   function dressed(source: THREE.Material, role?: string): THREE.Material {
@@ -234,6 +236,12 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
   const frontFabric=dressed(dark,'front');
   const jackets = palette.get(7);
   const ordinary = jackets?.material;
+  // While the Pyramid group is visible reuse one ordinary tone for its
+  // hood-only silhouette. The eight existing pose textures never grow.
+  const hoods = palette.get(6);
+  const everyday = hoods?.material;
+  let hoodFabric:THREE.Material|undefined;
+  let hooded = false;
   let featured = false;
   const units = new Map<string, THREE.InstancedMesh>();
   for (const actor of officers) {
@@ -271,8 +279,11 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
     batons.name='FNSH · distant batons';
   }
   return {
-    clear(front = false) {
+    clear(front = false, pyramid = false) {
       featured = front && !!jackets;
+      hooded = featured && pyramid && !!hoods;
+      if (hooded) hoodFabric ??= dressed(dark,'hood');
+      if (hoods && everyday) hoods.material = hooded ? hoodFabric! : everyday;
       if (civilians && covered) civilians.material=covered;
       if (jackets && ordinary) jackets.material = featured ? frontFabric : ordinary;
       if (helpers && burgundy && red) helpers.material = featured ? red : burgundy;
@@ -283,8 +294,9 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
     },
     add(a: Agent, colour: number, floor: number, pitch: number, roll: number, stride: number, rally: number,
         phase: number, yaw: number, calm: boolean, cue: ReturnType<typeof streetPose>, x=a.x, z=a.z, posted=false) {
-      const neutral = colour===7 ? 6 : colour===1 ? 5 : colour;
-      const tone = a.helper ? 1 : !featured ? colour : a.frontRow != null ? 7 : neutral;
+      const neutral = colour===1 ? 5 : Math.min(colour,hooded ? 5 : 6);
+      const front = hooded && a.pyramidHood ? 6 : 7;
+      const tone = a.helper ? 1 : !featured ? colour : a.frontRow != null ? front : neutral;
       // Source the open-face material from the original eight-colour map.
       // A newly delivered mask moves back to a covered palette in the far LOD.
       if (civilians && civilianSource && tone===openPalette && openFace(a)) {
@@ -316,7 +328,10 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
         roll += .064*cue.effort+.072*cue.pivot-.042*cue.lateral;
       }
       transform.rotation.set(pitch,yaw,roll,'YXZ');
-      transform.scale.setScalar(a.faction === 'marcher' ? .96 + .015 * (a.id % 7) : 1);
+      if (a.pyramidHood && a.frontRow!=null) {
+        hoodedScale(transform.scale,a.id,a.frontRow);
+        transform.scale.divide(bakedScale);
+      } else transform.scale.setScalar(a.faction === 'marcher' ? .96 + .015 * (a.id % 7) : 1);
       transform.updateMatrix();
       actor.setMatrixAt(index,transform.matrix);
       const frame = Math.floor(phase);
@@ -570,7 +585,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
   const bounds = new THREE.Sphere(new THREE.Vector3(),1.22);
   const poses = Array.from({length:careerCastCapacity}, (_, i) => ({
     x:0, z:0, phase: i * .618, distance: 0, colour: colour(i), rally: 0, stride: 0, street:streetPose(),
-    slot: undefined as Slot | undefined, selected: false, beacon: 0
+    slot: undefined as Slot | undefined, selected: false, beacon: 0, pyramidRow: -1
   }));
   const order: Agent[] = [];
   const shadows: {x:number,z:number}[] = [];
@@ -646,7 +661,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
     floor += near?.y ?? 0;
     active = s;
     batches ??= createBatches(scene, people, officers, dark);
-    batches.clear(s.mode==='free');
+    batches.clear(s.mode==='free',!!s.config?.pyramidStart || !!near && live?.some(a=>a.pyramidHood));
     fade.restore();
     for (const entry of roster) {
       entry.balance?.restore();
@@ -705,7 +720,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       const striking = a.faction==='police' && (a.duel?.action?.variant==='jab' ||
         contact?.baton?.ownerId===a.id && contact.baton.age>=0);
       const priority = a.boarding ? .025 : striking ? .08 : a.evac || a.knockedOut || a.limping ? .07 : a.helper ? .065 : a.receiving || a.together ? .12 :
-        a.injury || a.eyeSting ? .24 : a.frontRow===0 ? .25 : a.frontRow!=null ? .68 : 1;
+        a.injury || a.eyeSting ? .24 : a.frontRow===0 || a.pyramidHood ? .25 : a.frontRow!=null ? .68 : 1;
       pose.distance = spraying ? -2.5 : a.custodyPose || a.pole ? -2 : !travelling && a.extinguishing ? -1.5 :
         pose.beacon ? -1 : !farView && !travelling && a.duel?.flareCue ? -.5 : Math.min(distance,eye) *
         Math.min(priority,involved ? .18 : performing ? .34 : pose.slot ? .72 : 1);
@@ -760,9 +775,14 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
           actor.owner = a.id;
           actor.elapsed = actor.credit = 0;
           actor.fresh = true;
-          if (actor.skin) actor.skin.material = a.frontRow!=null && !a.helper ? dark : wardrobe.get(a.helper ? 1 : pose.colour)!;
-          if ('seed' in actor.actor) actor.actor.outfit?.assign(a.id,!!a.helper,a.frontRow,a.part);
         }
+      }
+      const pyramidRow = a.pyramidHood && !a.helper ? a.frontRow ?? -1 : -1;
+      if (pose.slot && (pose.slot.fresh || pose.pyramidRow!==pyramidRow)) {
+        const actor = pose.slot;
+        pose.pyramidRow = pyramidRow;
+        if (actor.skin) actor.skin.material = a.frontRow!=null && !a.helper ? dark : wardrobe.get(a.helper ? 1 : pose.colour)!;
+        if ('seed' in actor.actor) actor.actor.outfit?.assign(a.id,!!a.helper,a.frontRow,a.part,pyramidRow>=0);
       }
       const cue = pose.street;
       if (s.mode === 'free' && !travelling) sampleStreetPose(cue,a,s.crowd.agents,march.contact,march.elapsed,dt,calm,pose.beacon);
@@ -827,7 +847,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       pose.stride = gait ? visibleStride(gait,calm)*(1-fall-down) :
         damp(pose.stride,Math.min(1,Math.hypot(a.vx,a.vz)/1.75)*(1-fall-down),12,dt);
       const chanting = s.mode==='free' ? marcherBeat(a,march.elapsed,calm) : 1;
-      pose.rally = damp(pose.rally,a.state === 'chant' ? chanting : press ? .62 : 0,8,dt);
+      pose.rally = damp(pose.rally,a.state === 'chant' && !a.pyramidRunning ? chanting : press ? .62 : 0,8,dt);
       // Outcomes can move an officer backward while the shield is still
       // facing the gathering. Reverse the walk cycle on both detail tiers.
       const retreat = a.faction === 'police' && !!(bracing || a.duel?.yieldTime || cue.retreat > .01) &&
@@ -894,7 +914,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
       // turn a sign carrier into a flag bearer on a camera change.
       const socket = 'seed' in actor ? actor.seed%6 : -1;
       const wrongProp = s.mode==='free' && (socket===0 && a.part!=='flag' || socket===2 && a.part!=='sign');
-      const hideProp = !!a.pole || wrongProp || !!a.helper || a.scattered || engaged ||
+      const hideProp = !!a.pole || !!a.pyramidRunning || wrongProp || !!a.helper || a.scattered || engaged ||
         (first ? ahead < 2.8 && side < 1.9 : follow && ahead < 1.5 && side < 1.9);
       const between = follow && ahead < -.1 && ahead > -boom && side < .56 &&
         1.1 - ahead*(camera.position.y-1.1)/boom < 1.96;

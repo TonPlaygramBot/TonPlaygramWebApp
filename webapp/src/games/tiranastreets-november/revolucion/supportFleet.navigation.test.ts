@@ -240,3 +240,30 @@ test.each([false,true])('vehicle retry is bounded and respects exit (disposed=%s
   shadow.geometry.dispose();
   shadow.material.dispose();
 });
+
+test('Piramida only uses the spare van batch and fills missing Sprinters without more GLBs',async()=>{
+  const shadow=new THREE.Mesh(new THREE.PlaneGeometry(),new THREE.MeshBasicMaterial());
+  const releaseShadow=vi.spyOn(shadow.geometry,'dispose');
+  const fleet=createSupportFleet(shadow);
+  vi.mocked(loadCityAssetBytes).mockResolvedValue(new ArrayBuffer(0));
+  vi.spyOn(GLTFLoader.prototype,'parseAsync').mockImplementation(async()=>vehicle());
+  const march={session:{mode:'free',config:{pyramidStart:true}},elapsed:0,duel:{van:createVan(1)}};
+  fleet.update(march,false,new THREE.Vector3());
+  const reserve=fleet.group.getObjectByName('Piramida · reserve vans')!;
+  const paint=reserve.children[0] as THREE.InstancedMesh;
+  const release=vi.spyOn(paint,'dispose');
+  expect(paint.count).toBe(8);
+  expect(paint.geometry.index!.count/3).toBeLessThan(500);
+  expect((reserve.children[1] as THREE.InstancedMesh).geometry.index!.count/3).toBeLessThan(1100);
+  await fleet.whenIdle();
+  expect(loadCityAssetBytes).toHaveBeenCalledTimes(2);
+  fleet.update(march,false,new THREE.Vector3(0,2,-27));
+  expect(paint.count).toBe(6);
+  fleet.update({session:{mode:'free'},elapsed:1,duel:march.duel},false);
+  expect(reserve.visible).toBe(false);
+  fleet.dispose();
+  expect(release).toHaveBeenCalledOnce();
+  expect(releaseShadow).not.toHaveBeenCalled();
+  shadow.geometry.dispose();
+  shadow.material.dispose();
+});

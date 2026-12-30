@@ -1,3 +1,6 @@
+import {setupPyramidOpening,stepPyramidOpening} from './pyramidOpening.mjs';
+import {stepObservedBatons} from '../../revolucion/arcade.mjs';
+import {PYRAMID_VAN_BAYS} from '../../revolucion/pyramidFleet.mjs';
 import {isClub} from '../../revolucion/arcadeGrip.mjs';
 import { careerLimits } from '../../revolucion/streetSupplies.mjs';
 import { marchSweep } from './kitContact.mjs';
@@ -32,10 +35,10 @@ const containers=CITY_COMPLETION.fixtures.filter(p=>p.kind==='waste_container');
 // This adapter owns only a district encounter. The same Career player,
 // inventory, vehicle, camera, clock and collision world survive every visit.
 export class CareerMarch {
-  constructor(event, count = 60) {
+  constructor(event, count = 60, pyramidStart = false) {
     this.event = event;
     const s = this.state = begin(0, false, { ...preset('free'), count, career:true,
-      district:event.district, seed:event.serial });
+      pyramidStart, district:event.district, seed:event.serial });
     // Reuse the actual municipal container positions already drawn by
     // CityCompletionLayer. Small fixed litter baskets aren't rollable bins.
     s.duel.player.careerLighter=true;
@@ -53,6 +56,7 @@ export class CareerMarch {
     this.pending = 0;
     this.ambient = district(event.district, s.session, s.trucks);
     this.ambient.van = s.duel.van;
+    if (s.session.config.pyramidStart) setupPyramidOpening(s);
     this.action = this.tap = this.guard = this.fire = false;
     this.retarget();
   }
@@ -95,6 +99,7 @@ export class CareerMarch {
           if (actors.some(b=>b!==a && meters(b,p)<.65) || !clear(p)) continue;
           a.x=p.x;
           a.z=p.z;
+          if (a.pyramidMove) Object.assign(a.pyramidMove,p);
           break search;
         }
       }
@@ -229,7 +234,9 @@ export class CareerMarch {
       this.ambient.director.age = 0;
     }
     this.ambient.holdOpening = !s.session.rounds;
+    if (s.session.pyramidOpening) stepPyramidOpening(s,this.pending,!distant && !driving,this.event.phase==='riot');
     advanceDistrict(this.ambient,s.elapsed,this.pending,visitor,driving);
+    if (s.session.pyramidOpening) stepObservedBatons(s,this.pending);
     this.pending = 0;
     this.retarget();
   }
@@ -317,6 +324,7 @@ export class CareerMarch {
     // Follow the host motor on the street. The last step inside the van is
     // local to the transfer, leaving Career's collider outside the door.
     if (!this.boarding) Object.assign(s.player,{x:local.x,z:local.z,vx:0,vz:0});
+    if (s.session.pyramidOpening) stepPyramidOpening(s,dt,true,this.event.phase==='riot',!!(this.action||this.fire||this.tap));
     const cars=this.parkedCars(sim);
     u.holdOpening = !u.rounds;
     if (sim?.world?.cast && sim.combat?.streetImpact && sim.cars && sim.state?.npcs) {
@@ -389,6 +397,8 @@ export class CareerMarch {
     slideBay(from,p,margin,mediaBay,mediaBay.halfWidth,mediaBay.halfDepth);
     slideBay(from,p,margin,van,van.halfWidth,van.halfDepth);
     slideBay(from,p,margin,transfer,transfer.halfWidth,transfer.halfDepth);
+    if (s.session.config.pyramidStart) for (const bay of PYRAMID_VAN_BAYS)
+      slideBay(from,p,margin,bay,bay.halfWidth,bay.halfDepth);
     return toWorld(district,p);
   }
 

@@ -252,6 +252,20 @@ export function sampleStreetPose(out, a, agents, contact, elapsed, dt, calm, bea
     out.glance+=(a.answerTurn-out.glance)*look;
     out.nod+=.145*smooth(age/.15)*(1-smooth((age-.15)/.32));
   }
+  // Fleeing marchers briefly check over one shoulder. Phase comes from the
+  // person, speed from the gait, never from the camera or a borrowed rig.
+  // The head leads the torso. A foot plant, pass or impact has precedence.
+  if (flow && !officer && a.pyramidRunning && a.gait?.run && !a.helper && !a.paired &&
+      !a.aiding && !a.receiving && !a.injury && !a.eyeSting && !a.condition?.remaining &&
+      !a.rescue && !flow.remaining && !v?.reaction && !v?.reach && a.slipAge<0 &&
+      a.state!=='react' && a.state!=='stumble' && a.state!=='recover') {
+    const age=(elapsed+a.phase*1.37)%3.8;
+    const look=a.gait.run*a.gait.stride*smooth(age/.29)*(1-smooth((age-.45)/.43));
+    const side=a.id%2 ? 1 : -1;
+    out.glance+=(side*1.02-out.glance)*look;
+    out.lean+=(-side*.32-out.lean)*look;
+    out.nod+=.065*look;
+  }
   // During recovery a helper, arrest or active impact owns the hands.
   // Load and remaining time are shared simulation values, independent
   // of which detailed skeleton is currently closest to the camera.

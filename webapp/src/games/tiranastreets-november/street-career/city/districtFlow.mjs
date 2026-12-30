@@ -2,7 +2,8 @@
 // They keep their source identity but leave the lane's fixed collision grid.
 import { districts, routePreview, toLocal, toWorld } from '../../revolucion/cityWalk.mjs';
 import { keepBySupportKarts } from '../../revolucion/supportKart.mjs';
-import { railFrames, railHit } from '../../revolucion/railCollision.mjs';
+import { localRails, railFrames, railHit } from '../../revolucion/railCollision.mjs';
+import { toptaniIndex } from '../../revolucion/toptani.mjs';
 import { vanPose, custodyBayFor } from '../../revolucion/parkedVan.mjs';
 import { groundHeight } from '../../../tirana-east/terrainCore.mjs';
 
@@ -10,7 +11,7 @@ const pyramid=1;
 // At most one departing detail per district. Capping at two districts
 // used to cancel the third street's evacuation even after a line broke.
 const groupSize=6, capacity=districts.length*groupSize*2;
-const rails=railFrames(districts[4]);
+const rails=railFrames(districts[toptaniIndex]);
 const gates=[
   {district:1,depth:69,name:'Kryeministria'},
   {district:4,depth:51.1,name:'Kuvendi'},
@@ -102,10 +103,72 @@ export class DistrictFlow {
   /** @type {{district:number,phase:string}[]} */
   events=[];
   elapsed=0;
+  // Career keeps one Pyramid opening for the lifetime of this flow.
+  // Count sends, not the current number of visible or arrived walkers.
+  pyramidCounts=new Uint8Array(districts.length);
+  pyramidSent=0;
+
+  send(a,from,dest,points,police,dispersing,delay) {
+    const start=toWorld(from,a);
+    // Retain one lightweight pose per walker. Never hold the source
+    // session or its colliders after a calendar/streaming handoff.
+    const pose={...a,hidden:false,visible:true,motion:undefined,gait:undefined,boardRise:0,duck:0};
+    this.walkers.push({...start,pose,points,dest,police,dispersing,slot:0,delay,
+      yaw:a.yaw+districts[from].yaw,age:0,arrived:false,closest:Infinity,stuck:0,speed:0});
+    a.hidden=true;
+    a.visible=false;
+    a.inTransit=true;
+    a.fallingBack=a.joining=a.closing=a.chanting=false;
+    a.vx=a.vz=a.surge=0;
+  }
+
+  splitPyramid(s) {
+    const {line,agents}=s.session.crowd;
+    const limit=s.session.config.count===30 ? groupSize : 2*groupSize;
+    if (this.pyramidSent>=limit || line.departed) return;
+    for (const a of agents) {
+      if (this.pyramidSent>=limit || this.walkers.length>=capacity) return;
+      // Change coordinate systems only after physically reaching the
+      // street mouth. Helpers, patients and reactions remain in the lane.
+      if (a.side<=0 || a.z<=1.6 || a.inTransit || a.supportFor>=0 || a.aiding || a.patient>=0 ||
+          a.eyeSting || a.duel?.reaction || a.duel?.stun || a.state==='stumble' ||
+          a.state==='recover' || !available(a,s)) continue;
+      let dest=-1, count=2;
+      for (const site of this.events) {
+        const i=site.district, n=this.pyramidCounts[i];
+        if (i===pyramid || site.phase!=='riot' || n>=2) continue;
+        if (n<count || n===count && distanceToPyramid[i]<distanceToPyramid[dest]) {
+          dest=i;
+          count=n;
+        }
+      }
+      if (dest<0) return;
+      const points=routePreview(pyramid,a,dest,false).points.slice(1);
+      if (dest===toptaniIndex) {
+        // The graph's penultimate node sits behind the mobile cordon.
+        // Approach via the pavement at the eastern end of the barrier,
+        // clear of both the parked truck and the right-hand rail.
+        const bank=localRails[1];
+        const x=bank.x+bank.w+3;
+        points.splice(-2,1,toWorld(dest,{x,z:bank.z-9}),toWorld(dest,{x,z:bank.z+3}));
+      }
+      points.push(toWorld(dest,{x:count ? 3.2 : 1.55,z:-6}));
+      this.send(a,pyramid,dest,points,false,false,0);
+      this.pyramidCounts[dest]++;
+      this.pyramidSent++;
+      line.dispersed=true;
+    }
+  }
+
   // Called once after a line breaks. Medical crews and escorts retain their
   // jobs, and the remaining officers hold the rear rather than charging back.
   depart(m) {
     const s=m.state, {line,agents}=s.session.crowd;
+    const opening=s.session.pyramidOpening;
+    if (opening && m.event.district===pyramid) {
+      if (opening.phase==='line') return;
+      if (opening.phase==='disperse' && !line.recallPatrols) return this.splitPyramid(s);
+    }
     const dispersing=!line.recallPatrols && line.advance<0 && !line.dispersed &&
       (m.owner==='police' || line.regroup>0 && line.regroup<4.5);
     if ((!line.recallPatrols && !dispersing) || line.departed || this.walkers.length>=capacity) return;
@@ -135,17 +198,7 @@ export class DistrictFlow {
         x:[-.52,.52,-1.56,1.56,-2.6,2.6][post%groupSize],
         z:-gate.depth+1.2*Math.floor(post/groupSize)
       } : {x:(n%3-1)*1.65+3.2,z:-6-1.8*Math.floor(n/3)}));
-      const start=toWorld(from,a);
-      // Retain one lightweight pose per walker. Never hold the source
-      // session or its colliders after a calendar/streaming handoff.
-      const pose={...a,hidden:false,visible:true,motion:undefined,gait:undefined,boardRise:0,duck:0};
-      this.walkers.push({...start,pose,points,dest,police,dispersing,slot:0,delay:n*.19,
-        yaw:a.yaw+districts[from].yaw,age:0,arrived:false,closest:Infinity,stuck:0,speed:0});
-      a.hidden=true;
-      a.visible=false;
-      a.inTransit=true;
-      a.fallingBack=a.joining=a.closing=a.chanting=false;
-      a.vx=a.vz=a.surge=0;
+      this.send(a,from,dest,points,police,dispersing,n*.19);
     }
   }
 
