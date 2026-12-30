@@ -3,11 +3,12 @@ import {LudoImpactVisuals} from './LudoImpactVisuals';
 import {CombatTraceMarks} from './CombatTraceMarks';
 import {topAt,type PavingSource} from '../tirana-neighbourhood/raisedPaving';
 import * as T from 'three';
+import {placeMasonry,wallCourses,type WallFace,type WallPiece} from './wallCollapse';
 import {tracerSpan} from './tracerCore.mjs';
 import {roadCrashVisuals} from './roadCrashVisuals.mjs';
 import {arcadeBlastFrame} from './street-career/arcadeActionCue.mjs';
 type Point = {x:number;y:number;z:number};
-type Event = {id:number;kind:string;x:number;y?:number;z:number;toX:number;toY?:number;toZ:number;radius?:number;severity?:number;ejectX?:number;ejectY?:number;ejectZ?:number;weapon?:string;hitKind?:string;nx?:number;ny?:number;nz?:number;floorY?:number};
+type Event = {face?:WallFace;id:number;kind:string;x:number;y?:number;z:number;toX:number;toY?:number;toZ:number;radius?:number;severity?:number;ejectX?:number;ejectY?:number;ejectZ?:number;weapon?:string;hitKind?:string;nx?:number;ny?:number;nz?:number;floorY?:number};
 type Landing = {x:number;z:number;slopeX:number;slopeZ:number;primary:boolean};
 const finishes={
   wall:   {chip:0xc3ad90, haze:0xd2baa1, spread:.78,  lift:1.18, size:.032, life:.43},
@@ -20,7 +21,7 @@ type Fragment={phase:'fall'|'bounce'|'roll';remaining:number};
 type Particle = {
   p:T.Vector3;v:T.Vector3;age:number;life:number;size:number;spin:number;floor:number;kind:number;
   trace?:{from:T.Vector3;distance:number};rendered?:boolean;caseLength?:number;
-  landing?:Landing;settled?:boolean;roadDebris?:boolean;flame?:boolean;finish?:Finish;fragment?:Fragment
+  piece?:WallPiece;landing?:Landing;settled?:boolean;roadDebris?:boolean;flame?:boolean;finish?:Finish;fragment?:Fragment
 };
 type Pool = {mesh:T.InstancedMesh;alpha:T.InstancedBufferAttribute;items:Particle[];free:Particle[];capacity:number};
 const flat=(_x:number,_z:number)=>0;
@@ -114,7 +115,7 @@ export class CombatEffects {
   private particle(kind:number,at:Point,v:Point,life:number,size:number,floor=0) {
     const pool=this.pools[kind],p=pool.free.pop()??pool.items.shift()!;
     p.p.set(at.x,at.y,at.z);p.v.set(v.x,v.y,v.z);p.age=0;p.life=life;p.size=size;p.spin=Math.random()*Math.PI*2;p.floor=floor;p.rendered=false;p.caseLength=undefined;
-    p.settled=false;p.roadDebris=false;p.finish=undefined;p.flame=false;
+    p.piece=undefined;p.settled=false;p.roadDebris=false;p.finish=undefined;p.flame=false;
     if(p.fragment){p.fragment.phase='fall';p.fragment.remaining=-1;}
     pool.items.push(p);
     return p;
@@ -137,10 +138,10 @@ export class CombatEffects {
   // Split only at the two visible contacts. Carry the rest of the frame
   // into the next animation phase, even on slow displays.
   private advanceFragment(p:Particle,dt:number,reduced:boolean){
-    const fleck=p.kind===3, clearance=p.size*(fleck?.8:.45);
+    const fleck=p.kind===3, clearance=p.piece?p.piece.depth*.5:p.size*(fleck?.8:.45);
     const f=p.fragment??={phase:'fall',remaining:-1};
     if(reduced){
-      if((fleck||p.roadDebris)&&this.paving){
+      if((fleck||p.roadDebris||p.piece)&&this.paving){
         const y=this.visibleFloor(p.p.x,p.p.z,0);
         if(Number.isFinite(y))p.floor=y;
       }
@@ -163,7 +164,7 @@ export class CombatEffects {
       if(f.remaining<0){
         // Look up the visible sidewalk at the expected landing, once per
         // descent. Other debris already has the contact surface's floor.
-        if((fleck||p.roadDebris)&&this.paving){
+        if((fleck||p.roadDebris||p.piece)&&this.paving){
           const time=fallTime(p.p.y-p.floor-clearance,p.v.y);
           const y=this.visibleFloor(p.p.x+p.v.x*time,p.p.z+p.v.z*time,0);
           if(Number.isFinite(y))p.floor=y;
@@ -177,6 +178,10 @@ export class CombatEffects {
       dt-=step;f.remaining-=step;
       if(f.remaining>1e-8)return;
       p.p.y=p.floor+clearance;
+      if(p.piece?.dust && f.phase==='fall' && p.v.y< -1.6){
+        // One short chalk puff on the first contact of a cluster only.
+        this.particle(5,p.p,{x:p.v.x*.14,y:.38,z:p.v.z*.14},.81,.28,p.floor).finish='wall';
+      }
       if(f.phase==='fall'&&p.v.y< -1.6){
         f.phase='bounce';f.remaining=-1;
         p.v.set(p.v.x*.36,-p.v.y*.19,p.v.z*.36);
@@ -292,7 +297,8 @@ export class CombatEffects {
   }
   consume(events:Event[],floor:(x:number,z:number)=>number=flat,surfaceFeedback=true) {
     this.terrain=floor;
-    for(const e of events){
+    for(let index=0;index<events.length;index++){
+      const e=events[index];
       if(!Number.isFinite(e.id)||e.id<=this.lastEvent)continue;
       this.lastEvent=e.id;
       const p={x:e.x,y:e.y??floor(e.x,e.z)+1.3,z:e.z};
@@ -301,7 +307,14 @@ export class CombatEffects {
         ring.age=0;ring.mesh.position.set(p.x,p.y+.06,p.z);
       }
       if(e.kind==='shot')this.shot(p,{x:e.toX,y:e.toY??floor(e.toX,e.toZ)+1.2,z:e.toZ},floor(e.x,e.z),e.ejectX!==undefined?{x:e.ejectX,y:e.ejectY!,z:e.ejectZ!}:undefined,e.weapon);
-      if(e.kind==='blast'){this.ludoImpact.spawn(p,e.radius||11);this.demolition(p,Math.min(4,e.radius||4),floor(e.x,e.z));}
+      if(e.kind==='blast'){
+        this.ludoImpact.spawn(p,e.radius||11);
+        const next=events[index+1];
+        // One explosion and one structural event. Never stack a random
+        // cloud of boxes over the same localized wall breakup.
+        if(!(this.careerDetail && next?.kind==='fracture' && next.id===e.id+1 && next.face))
+          this.demolition(p,Math.min(4,e.radius||4),floor(e.x,e.z));
+      }
       if(['vehicle-explosion','explosion'].includes(e.kind))this.explosion(p,e.radius||8,floor(e.x,e.z));
       if(e.kind==='hit'&&surfaceFeedback)this.surfaceHit(p,{x:e.nx??0,y:e.ny??1,z:e.nz??0},e.hitKind,floor(e.x,e.z));
       if(e.kind==='blood')this.blood(p,{x:e.toX,y:e.toY??.15,z:e.toZ},Number.isFinite(e.floorY)?e.floorY!:floor(e.x,e.z));
@@ -316,7 +329,17 @@ export class CombatEffects {
           this.particle(2,p,v,1.1+(i%3)*.14,.028+(i%4)*.005,ground).roadDebris=true;
         }
       }
-      if(e.kind==='fracture')this.demolition(p,e.radius||4,floor(e.x,e.z));
+      if(e.kind==='fracture'){
+        if(!this.careerDetail || !e.face)this.demolition(p,e.radius||4,floor(e.x,e.z));
+        else if(!this.reducedMotion?.matches){
+          const base=this.visibleFloor(p.x,p.z,.09);
+          wallCourses(p,e.face,e.radius||4,base,e.id,(at,velocity,piece)=>{
+            const life=Math.min(10,3.2+piece.wait+fallTime(at.y-base,velocity.y));
+            const chip=this.particle(2,at,velocity,life,piece.height,base);
+            chip.piece=piece;chip.finish='wall';
+          });
+        }
+      }
     }
   }
   /** Localized spherical breaches in static masonry; collision uses the same cuts. */
@@ -392,8 +415,10 @@ export class CombatEffects {
       const pool=this.pools[k];
       if((k===6||k===2&&this.careerDetail)&&pool.items.length)this.viewRotation.copy(camera.quaternion).invert();
       for(let i=pool.items.length-1;i>=0;i--){
-        const p=pool.items[i],step=p.rendered||p.finish||k===3||k===6?dt:0;
+        const p=pool.items[i];
+        let step=p.rendered||p.finish||k===3||k===6?dt:0;
         p.age+=step;
+        if(p.piece)step=Math.max(0,Math.min(step,p.age-p.piece.wait));
         if(reduced&&(p.finish||p.roadDebris||k===6)&&!p.settled)p.age=p.life;
         // Visibility only limits GPU submissions. Every live slot ages, including
         // particles omitted by battery mode, so hidden effects cannot accumulate.
@@ -423,7 +448,8 @@ export class CombatEffects {
         this.transform.position.copy(p.p);
         this.transform.quaternion.copy(camera.quaternion);
         if(k===0)this.flamePhase.setX(count,p.flame?1+p.spin+t*6:0);
-        if(p.flame)this.transform.scale.set(p.size*(1-.52*t),p.size*(1.95-.4*t),1);
+        if(p.piece)placeMasonry(this.transform,p.piece,p.age,p.fragment?.phase,p.fragment?.remaining??-1,p.floor);
+        else if(p.flame)this.transform.scale.set(p.size*(1-.52*t),p.size*(1.95-.4*t),1);
         else if(k<2||k===5)this.transform.scale.setScalar(p.settled?p.size:p.size*(1+t*(k===0?1.3:2.5)));
         else if(k===3){
           const tilt=p.settled?0:p.fragment?.phase==='roll'?p.fragment.remaining/rollDuration:1;
@@ -460,16 +486,18 @@ export class CombatEffects {
           this.transform.scale.set(p.size*(sliver?1.45:1),p.size*.72,p.size*(sliver?.26:.7));
         }
         else{this.transform.rotation.set(p.spin,p.spin*.7,p.spin*.3);this.transform.scale.setScalar(p.size);}
-        this.transform.updateMatrix();pool.mesh.setMatrixAt(count,this.transform.matrix);
+        if(!p.piece)this.transform.updateMatrix();
+        pool.mesh.setMatrixAt(count,this.transform.matrix);
         if(p.finish){
           const style=finishes[p.finish];
           this.color.set(k===2||k===7?style.chip:style.haze);
+          if(p.piece)this.color.multiplyScalar(p.piece.shade);
           if(this.careerDetail&&p.finish==='car'&&k===2&&!p.settled&&t<.38){
             const heat=1-t/.38;
             this.color.r+=heat*2.4;this.color.g+=heat*.82;this.color.b*=1-.72*heat;
           }
         }else this.color.set(k===0?(t<.25?0xffedbc:t<.65?0xffa336:0xb13912):k===1?0x555559:k===2?0x82796b:k===3?0xe4b858:k===5?0xa79a84:k===6?0xb72a36:0xffd794);
-        const alpha=k===3?Math.min(1,(1-t)*3):k===6?1-.45*t:k===4?Math.max(.3,1-t):(1-t)*(k===1||k===5?.45:k===7?.78:1);
+        const alpha=p.piece?Math.min(1,p.life-p.age):k===3?Math.min(1,(1-t)*3):k===6?1-.45*t:k===4?Math.max(.3,1-t):(1-t)*(k===1||k===5?.45:k===7?.78:1);
         pool.mesh.setColorAt(count,this.color);pool.alpha.setX(count,alpha);count++;
       }
       if(k===0 && count)this.flamePhase.needsUpdate=true;

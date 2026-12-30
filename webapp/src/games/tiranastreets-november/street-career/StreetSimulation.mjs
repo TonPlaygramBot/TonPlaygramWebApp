@@ -26,7 +26,7 @@ import {vehicleSeparation} from '../shared/trafficSimulation.mjs';
 import { collectWeapon } from '../shared/cityPopulation.mjs';
 import { reserveCapacity } from '../shared/ammunition.mjs';
 import { weaponPose } from './weaponPose.mjs';
-import { traceShot, hitMultiplier } from './shotCore.mjs';
+import { traceShot, hitMultiplier, tankBetween } from './shotCore.mjs';
 import { CrashSimulation } from './CrashSimulation.mjs';
 import { CombatSimulation } from './CombatSimulation.mjs';
 import { FlightSimulation } from './FlightSimulation.mjs';
@@ -1384,6 +1384,10 @@ export class StreetSimulation {
       );
       target = null;
     }
+    // An offset muzzle can cross a tank even with an unobstructed eye ray.
+    const blocked=tankBetween(this.world,eye,muzzleTravel.point)??
+      (muzzleTravel.distance>=travelLength-1e-5&&tankBetween(this.world,muzzle,hit.point));
+    if(blocked){hit=blocked;target=null;}
     const state = this.state;
     state.effects.push({
       id: ++state.effectSeq,

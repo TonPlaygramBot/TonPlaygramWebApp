@@ -43,6 +43,7 @@ export class TabakeveQuarterLayer {
  private lamce?:T.Group;
  private pikLoti?:T.Group;
  private bakeryDoor?:BusinessDoor;
+ get roofTankBatch(){return this.batches.get('tank');}
  get bakeryEntrance(){return this.signs.visible?this.bakeryDoor:undefined;}
  private signs=new T.Group();private todiSigns=new T.Group();private materials:T.Material[]=[];private textures:T.Texture[]=[];
  private near=nearbyIndex(QUARTER.buildings);
