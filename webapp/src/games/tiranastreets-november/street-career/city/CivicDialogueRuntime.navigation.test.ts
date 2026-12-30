@@ -2,15 +2,15 @@
 import {readFileSync} from 'node:fs'
 import * as T from 'three'
 import {expect,it,vi} from 'vitest'
-import {CivicConversationSelector,CIVIC_NAMES,civicEdonAllowed} from './civicDialogueScenarios'
+import {CivicConversationSelector,CIVIC_NAMES,civicEdonAllowed,civicVoiceProfileFor} from './civicDialogueScenarios'
 import {CivicDialogueRuntime,civicSpeakers,type CivicDialogueAudioPort} from './CivicDialogueRuntime'
 import {OfficerAnnouncements} from './OfficerAnnouncements'
 import {parseCivicVoiceBank,parseOfficerVoiceBank} from '../../../shared/characterFace/civicVoiceBank'
 const bank=(kind:'civic'|'officer')=>JSON.parse(readFileSync(new URL('../../../../../public/assets/character-voice/'+kind+'-alignment.json',import.meta.url),'utf8'))
 const civic=parseCivicVoiceBank(bank('civic')),officer=parseOfficerVoiceBank(bank('officer'))
-function source(){
+function source(lines=[...civic,...officer]){
  const port={civicDialogueReady:true,prepareCivicDialogue:vi.fn(async()=>true),playCivicDialogue:vi.fn((url:string)=>{
-  const line=[...civic,...officer].find(l=>l.audio===url)!
+  const line=lines.find(l=>l.audio===url)!
   return {duration:line.duration,currentTime:.2,paused:false,ended:false,stop:vi.fn()}
  })} satisfies CivicDialogueAudioPort
  return port
@@ -69,4 +69,26 @@ it('procedural officer notices use bounded cadence, megaphone warning only, and 
  expect(audio.playCivicDialogue.mock.calls[1]).toEqual([officer[5].audio,p,1,false])
  runtime.update('custody',p,60);expect(audio.playCivicDialogue).toHaveBeenCalledTimes(2)
  runtime.update(null,null,61);expect(runtime.caption).toBeUndefined();runtime.dispose()
+})
+
+it('casts all 17 actors with stable profiles and does not play male audio for female roles',()=>{
+ expect(new Set(Object.keys(CIVIC_NAMES).map(id=>civicVoiceProfileFor(id))).size).toBe(4)
+ for(const id of ['venue-guest-2','venue-guest-4','venue-guest-5','venue-guest-7','venue-guest-16']){
+  expect(civicVoiceProfileFor(id)).toBe('arta-generic');expect(civicEdonAllowed(id)).toBe(false)
+ }
+ expect(civicVoiceProfileFor('unknown')).toBeUndefined()
+})
+it('routes exact per-role bank audio without substituting another voice, including a female turn',async()=>{
+ const group=new T.Group();guest('venue-guest-1',1,group);guest('venue-guest-2',2,group)
+ // Synthetic structural fixture only: real offline candidates are verified separately.
+ const arben=civic.map(l=>({...l,voiceProfile:'arben-generic' as const,audio:l.audio.replace('/line-','/arben/line-')}));
+ const arta=civic.map(l=>({...l,voiceProfile:'arta-generic' as const,audio:l.audio.replace('/line-','/arta/line-')}));
+ const lines=[...civic,...arben,...arta],audio=source(lines),runtime=new CivicDialogueRuntime(audio,async()=>lines)
+ runtime.update('leisure',civicSpeakers([group]),viewer,0,false);await tick()
+ runtime.update('leisure',civicSpeakers([group]),viewer,2.1,false);await tick()
+ expect(runtime.caption?.voiced).toBe(true);expect(audio.playCivicDialogue.mock.calls[0][0]).toMatch(/arben\/line-11/)
+ runtime.update('leisure',civicSpeakers([group]),viewer,8,false);runtime.update('leisure',civicSpeakers([group]),viewer,9,false);await tick()
+ expect(runtime.caption?.speaker).toBe('Ana');expect(runtime.caption?.voiced).toBe(true)
+ expect(audio.playCivicDialogue.mock.calls[1][0]).toMatch(/arta\/line-18/)
+ runtime.dispose()
 })
