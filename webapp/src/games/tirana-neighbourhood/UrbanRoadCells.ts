@@ -8,7 +8,7 @@ import {squarePathContact,SQUARE_CONTACT_PATH_Y,SQUARE_CONTACT_PATH_DETAIL_Y} fr
 import {StreetCovers,fittedCover} from './StreetCovers';
 import {CrossingSlopes,CurbBatch,CURB_STYLE,PATH_LEVEL,ROAD_LEVEL} from './sidewalkLevels';
 import {SIDEWALK_HEIGHT} from '../tiranastreets/shared/streetLayout.mjs';
-import {coversCrossing,STREET_DETAILS} from '../tirana-street-detail/sharedRoadDetails.mjs';
+import {coversCrossing,streetDetailsFor} from '../tirana-street-detail/sharedRoadDetails.mjs';
 import {CITY_RADIUS, CITY_CACHE, runCityWork} from '../tiranastreets/renderSettings';
 import {appendGroundTriangle,drapeGeometry} from '../tirana-east/drapeGeometry';
 import {urbanDistance} from '../tirana-east/terrainCore.mjs';
@@ -967,7 +967,7 @@ export class UrbanRoadCells {
   try{
    prepareRoadSurfaceIndex();
    const sides=new CurbBatch(cell.bounds,PAVEMENT_REPEAT_METRES,
-    this.slopes??=new CrossingSlopes(WORLD.roads,STREET_DETAILS.decals));
+    this.slopes??=new CrossingSlopes(WORLD.roads,streetDetailsFor().decals));
    const footings=footingsForCell(this.pavingPanels,cell.bounds);
    for(const item of pavingCell(cell,this.bends,footings)){
     if(!item){yield;continue;}

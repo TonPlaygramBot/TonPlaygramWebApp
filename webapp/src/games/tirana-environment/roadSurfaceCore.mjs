@@ -84,6 +84,11 @@ export function roadBendCaps(roads, exclusions) {
 // Only static full-city consumers opt in. Keep edited networks, partial
 // lists and offline exclusion passes on the uncached roadBendCaps path.
 const fixedBends=new WeakMap();
+// Cycles stream in small slices. Reuse a completed static table but never
+// force the entire synchronous scan on a cache miss or partial network.
+export function* streamedRoadBends(roads){
+  return fixedBends.get(roads) ?? (yield* roadBendSteps(roads));
+}
 export function staticRoadBends(roads) {
   if(!fixedBends.has(roads))fixedBends.set(roads,roadBendCaps(roads));
   return fixedBends.get(roads);

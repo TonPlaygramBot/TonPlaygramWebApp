@@ -1,4 +1,4 @@
-import {roadBendCaps} from '../tirana-environment/roadSurfaceCore.mjs';
+import {roadBendCaps,staticRoadBends} from '../tirana-environment/roadSurfaceCore.mjs';
 import {cycleShoulders,meetEdges} from './paintJoins.mjs';
 import {roadBands} from './roadBands.mjs';
 import {PAINTED_CROSSINGS} from './nodeZebraData.mjs';
@@ -18,7 +18,7 @@ const PROFILES=Object.freeze({
 export function streetDetailProfile(profile){const p=PROFILES[profile];if(!p)throw Error('Unknown street rendering profile');return p;}
 
 const finite=Number.isFinite;
-const point=p=>Array.isArray(p)&&p.length>=2&&p.slice(0,2).every(finite);
+const point=p=>Array.isArray(p)&&p.length>=2&&finite(p[0])&&finite(p[1]);
 export function segmentDistance(x,z,a,b){const dx=b[0]-a[0],dz=b[1]-a[1],l=dx*dx+dz*dz,t=l?Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/l)):0;return Math.hypot(x-a[0]-dx*t,z-a[1]-dz*t);}
 
 // The label and its approach belong to the road. Its physical support
@@ -191,7 +191,7 @@ function edgeEnds(near,r,start,ux,uz){
   // A two-segment bend is not a side-road opening.
   return junction>=2?ends:ordinaryEnds;
 }
-export function buildRoadDetails(world,{signals=[],river=[],exclude=()=>false,includeCycling=true,includePosts=true,priority}={}){
+export function buildRoadDetails(world,{signals=[],river=[],exclude=()=>false,includeCycling=true,includePosts=true,includeCenter=true,staticNetwork=false,priority}={}){
   const roads=(world.roads||[]).filter(r=>point(r.a)&&point(r.b)&&finite(r.w)&&r.w>0&&r.w<=80&&Math.hypot(r.b[0]-r.a[0],r.b[1]-r.a[1])<10000);
   const buildings=(world.buildings||[]).filter(b=>Array.isArray(b.p)&&b.p.length>=3&&b.p.every(point));
   const masks=signals.filter(s=>[s.x,s.z,s.yaw,s.width].every(finite)&&s.width>1);
@@ -252,7 +252,11 @@ export function buildRoadDetails(world,{signals=[],river=[],exclude=()=>false,in
     const span=p.reserved&&p.kind!=='node-zebra'?p.reserved.length+2.8:Math.max(2.6,Math.hypot(p.w,p.d)/2+1.2);
     return [p.x-span,p.z-span,p.x+span,p.z+span];
   });
-  const bends=roadBendCaps(roads),cycleSides=cycleShoulders(priority?.cycles);
+  // Only the immutable shared network can borrow the pavement bend table.
+  // Filtered or edited networks must still compute their own endpoints.
+  const bends=staticNetwork&&roads.length===world.roads?.length
+    ?staticRoadBends(world.roads):roadBendCaps(roads);
+  const cycleSides=cycleShoulders(priority?.cycles);
   const paintStats={samples:0,cycleOwned:0,combined:0,joins:0};
   const protectedEnd=(x,z,pad)=>blocked(x,z,pad)||occupied(x,z,pad)||exclude(x,z,pad)||
     paintNearby(x,z,pad).some(p=>touchesCrossing(p.reserved??footprint(p),{x,z,w:2*pad,d:2*pad,yaw:0}));
@@ -301,7 +305,7 @@ export function buildRoadDetails(world,{signals=[],river=[],exclude=()=>false,in
               edge(i,p.x,p.z,p.d);
           }else edge(i,ex,ez,span);
         }
-        if(Math.floor(d/4)%2===0&&!paintNearby(x,z).some(p=>
+        if(includeCenter&&Math.floor(d/4)%2===0&&!paintNearby(x,z).some(p=>
           p.reserved&&p.kind!=='node-zebra'?touchesCrossing(p.reserved,{x,z,w:.12,d:take,yaw}):
           p.kind==='stop-stencil'||p.kind==='yield-stencil'
             ?touchesCrossing(footprint(p),{x,z,w:.12,d:take,yaw})

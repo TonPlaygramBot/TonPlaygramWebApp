@@ -18,7 +18,7 @@ test('one long hillside road yields within tessellation and bounded meshes retai
  const fixture=await require('./tiranaRoadFixture.cjs')(load,T,roadCore);
  const {UrbanRoadCells}=load('tirana-neighbourhood/UrbanRoadCells.ts',{
   ...fixture.dependencies,'../tirana-environment/squarePavingContact':{},
-  ...layout,'../tirana-street-detail/sharedRoadDetails.mjs':{STREET_DETAILS:{decals:[]}},
+  ...layout,'../tirana-street-detail/sharedRoadDetails.mjs':{streetDetailsFor:()=>({decals:[]})},
   './sidewalkLevels':load('tirana-neighbourhood/sidewalkLevels.ts',{three:T,...layout}),
   './streetSampling':load('tirana-neighbourhood/streetSampling.ts',{three:T}),
   '../tirana-environment/asphaltWear.mjs':await import('../webapp/src/games/tirana-environment/asphaltWear.mjs'),

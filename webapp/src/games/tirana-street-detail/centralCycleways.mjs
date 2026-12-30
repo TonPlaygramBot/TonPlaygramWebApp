@@ -4,7 +4,7 @@ import {parkWaterMask} from './lakeCycleways.mjs';
 import {bounds,inside} from '../tirana-city-completion/placementCore.mjs';
 import {pavementFrame} from '../tirana-environment/pavementFinish.mjs';
 import {reviewedSurface} from '../tirana-environment/reviewedSurface.mjs';
-import {generatedPavingRing,roadBendSteps,roadRing} from '../tirana-environment/roadSurfaceCore.mjs';
+import {generatedPavingRing,streamedRoadBends,roadRing} from '../tirana-environment/roadSurfaceCore.mjs';
 import {segmentDistance} from './roadDetailCore.mjs';
 import {BUS_STOPS} from '../tirana-street-life/transitData.mjs';
 import {CITY_COMPLETION} from '../tirana-city-completion/data.mjs';
@@ -145,7 +145,7 @@ export function* cycleContext(world,paths,paint,transit=[],cycles=[]){
  const roads=[],buildings=[],crossings=[];
  // Tighten the prefilter to the individual path bounds before allocating
  // apron masks. Work in batches under the common city streaming allowance.
- const near=corridorCells(paths),bends=yield* roadBendSteps(world.roads);
+ const near=corridorCells(paths),bends=yield* streamedRoadBends(world.roads);
  for(let i=0;i<world.roads.length;i++){
   if(i%512===0)yield;
   const r=world.roads[i];
