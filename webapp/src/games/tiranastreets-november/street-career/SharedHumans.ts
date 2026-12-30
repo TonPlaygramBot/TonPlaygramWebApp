@@ -28,7 +28,7 @@ import {createOrdinaryCitizenTextureSources} from './ordinaryCitizenTextureSourc
 import {createNeutralPairTextureSources} from './neutralPairTextureSources.mjs';
 import {neutralDetailPairPartner,browserNeutralDetailPairAllowed} from './neutralDetailPairPolicy.mjs';
 
-type Actor={glance?:PedestrianGlance;neutralDetail?:NeutralDetailPose;releaseKit?:()=>void;root:T.Group;model:T.Object3D;asset:string;role:string;animation:HumanoidAnimation;gaitSpeed:number;royaleCrouch:number;royaleStanceOffset:number;weightTransfer:{pitch:number;roll:number};poseTime:number;heldAim?:number;heldId?:string;placed:boolean;shadow:boolean;deathAt?:number;label:T.Sprite};
+type Actor={quietSeconds?:number;glance?:PedestrianGlance;neutralDetail?:NeutralDetailPose;releaseKit?:()=>void;root:T.Group;model:T.Object3D;asset:string;role:string;animation:HumanoidAnimation;gaitSpeed:number;royaleCrouch:number;royaleStanceOffset:number;weightTransfer:{pitch:number;roll:number};poseTime:number;heldAim?:number;heldId?:string;placed:boolean;shadow:boolean;deathAt?:number;label:T.Sprite};
 function disposeResources(root:T.Object3D) {
   const geometries=new Set<T.BufferGeometry>(),materials=new Set<T.Material>(),textures=new Set<T.Texture>(),skeletons=new Set<T.Skeleton>();
   root.traverse(o=>{if(o instanceof T.SkinnedMesh)skeletons.add(o.skeleton);if(o instanceof T.Mesh||o instanceof T.Sprite){if(o instanceof T.Mesh)geometries.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:[o.material]){materials.add(m);for(const t of Object.values(m))if(t instanceof T.Texture)textures.add(t);}}});
@@ -138,6 +138,7 @@ export class SharedHumans {
   private loader=new HumanModelLoader();
   private maxAnisotropy=4;
   configure(renderer:T.WebGLRenderer){this.loader.configure(renderer);this.maxAnisotropy=renderer.capabilities.getMaxAnisotropy();}
+  private citizenSlots?:readonly (SharedAsset|undefined)[];
   private frustum=new T.Frustum();
   private projection=new T.Matrix4();
   private bounds=new T.Sphere(new T.Vector3(),2.4);
@@ -351,13 +352,15 @@ export class SharedHumans {
     const height=topAt(geometry,x,z)-this.pavingFloor;
     return height>0&&height<=.24?height*this.pavingWeight:0;
   };
-  private pose(a:Actor,n:NPC,time:number,dt:number,held?:HeldDisplayPose,pavingWeight=0){
+  private pose(a:Actor,n:NPC,time:number,dt:number,held?:HeldDisplayPose,pavingWeight=0,detailStep=dt){
     a.neutralDetail?.begin(dt);
     this.pavingWeight=pavingWeight;
     if(pavingWeight)this.pavingFloor=a.root.position.y-.009;
     a.animation.update(n,time,dt,a.gaitSpeed,n.kind==='royale-opponent'?a.royaleCrouch:undefined,held,
       pavingWeight?this.measurePaving:undefined);
-    a.neutralDetail?.apply(n,a.gaitSpeed,dt,a.animation);
+    // Stride consumes all accumulated travel. On return to view, the
+    // detailed shoe/contact pass needs the current display step.
+    a.neutralDetail?.apply(n,a.gaitSpeed,detailStep,a.animation);
   }
   update(npcs:readonly NPC[],viewer:Point,time:number,dt:number,battery=false,camera?:T.Camera,neutralManualHigh=false,neutralSoloScope=true,neutralPairQuality=true,neutralAuto:AutoNeutralState='off',paving?:PavingSource,reserved?:ReadonlySet<string>,weather?:StreetPrecipitation){
     if(this.dead)return;
@@ -405,12 +408,17 @@ export class SharedHumans {
     // An ordinary local pedestrian must borrow a different face, including
     // during the first frame of a district handoff or a failed asset load.
     const poolForCity=reserved?.size?this.cast.filter(a=>!reserved.has(a.id)):this.cast;
+    // Only active Career supplies the paving source. Resolve its eight base
+    // slots once; reservations, source readiness and fallback still run live.
+    const citizenSlots=this.paving ? (this.citizenSlots??=Array.from({length:8},(_,i)=>
+      this.cast.find(a=>a.id==='tirana-citizen-'+i))) : undefined;
     for(const actor of selected){
       const n=royaleAppearance(actor);
       const role=actorRole(n.kind);
       const royale=n.kind==='royale-opponent';
       let asset=royale?(ROYALE_CATALOGUE.find(a=>a.id===n.avatarId)??ROYALE_HUMANS[stableActorHash(n.id)%ROYALE_HUMANS.length]):n.kind==='civilian'||n.kind==='dealer'||n.kind==='gang'
-        ? this.cast.find(a=>a.id===`tirana-citizen-${stableActorHash(n.id)%8}`)||chooseSharedHuman(n,available)
+        ? (citizenSlots?citizenSlots[stableActorHash(n.id)%8]:
+          this.cast.find(a=>a.id===`tirana-citizen-${stableActorHash(n.id)%8}`))||chooseSharedHuman(n,available)
         : chooseSharedHuman(n,available);
       if(!royale&&reserved?.size){
         const previous=this.actors.get(n.id);
@@ -516,7 +524,23 @@ export class SharedHumans {
         this.pose(a,n,time,a.poseTime);
         a.poseTime=0;
       }
-      const shouldPose=n.health>0&&(first||!!a.neutralDetail&&neutralCivilianPose(n,a.gaitSpeed)||onScreen&&(reacting||distance<35||royale&&a.royaleCrouch>0&&a.royaleCrouch<1||a.poseTime>=(distance<90?.05:.1)));
+      const detailed=!!a.neutralDetail&&neutralCivilianPose(n,a.gaitSpeed);
+      // Detailed actors otherwise pay for two full hierarchy updates, shoe
+      // skinning and fingers every frame even far behind the camera. Wait
+      // through the walk blend before sampling a steady stride at 10 Hz.
+      // Keep roots and travelled metres live. Never cull a model or shadow.
+      let deferDetail=false,detailStep=a.poseTime;
+      if(a.neutralDetail){
+        const quiet=detailed && this.paving && !onScreen && !shadow && distance>52 &&
+          !discontinuity && elapsed>0 && !n.exitStep && !n.role &&
+          (n.motion==='walk'||n.motion==='idle') &&
+          (!n.behavior || n.behavior==='walk' || n.behavior==='rest') &&
+          (measured<.01 || measured>.9) && Math.abs(measured-a.gaitSpeed)<.01;
+        if(!quiet && !discontinuity && (a.quietSeconds??0)>.6)detailStep=elapsed;
+        a.quietSeconds=quiet ? Math.min(1,(a.quietSeconds??0)+elapsed) : 0;
+        deferDetail=a.quietSeconds>.6 && a.poseTime<.1-1e-7;
+      }
+      const shouldPose=n.health>0&&(first||detailed&&!deferDetail||onScreen&&(reacting||distance<35||royale&&a.royaleCrouch>0&&a.royaleCrouch<1||a.poseTime>=(distance<90?.05:.1)));
       if(shouldPose){
         let held:HeldDisplayPose|undefined;
         if(royale&&n.weapon){
@@ -532,7 +556,7 @@ export class SharedHumans {
           distance<radius&&onScreen&&
           (n.y===undefined||Math.abs(n.y-groundHeight(n.x,n.z))<=.12);
         const weight=fitPaving?1-T.MathUtils.smoothstep(distance,radius-4,radius):0;
-        this.pose(a,n,time,a.poseTime,held,weight);
+        this.pose(a,n,time,a.poseTime,held,weight,detailStep);
         if(weather&&onScreen&&distance<(battery?20:34))
           this.umbrellas.carry(a.root,a.animation.rigs,n,time,!!this.calm?.matches);
         a.glance?.sample(viewer.x-a.root.position.x,viewer.z-a.root.position.z,yaw,a.poseTime,

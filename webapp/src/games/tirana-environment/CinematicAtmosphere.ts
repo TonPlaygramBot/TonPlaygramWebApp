@@ -135,7 +135,7 @@ export class CinematicAtmosphere {
     // A damp road can linger after precipitation. Do not turn snow or
     // retained humidity into pools of standing water on a clear street.
     const pools=film===p.rain?wet:wetStreetPresentation(p.rain,p.wetness);
-    this.puddles.update(seconds,camera.position,p.wetness,p.rain,battery,pools);
+    this.puddles.update(seconds,camera.position,p.wetness,p.rain,battery,pools,camera);
     if(this.ice){
       const ice=this.ice;
       ice.visible=!!local && Math.max(local.hail,local.snow)>.015;

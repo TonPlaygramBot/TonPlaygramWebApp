@@ -163,6 +163,7 @@ const caps=[36,36,22,24],economy=[12,12,7,8];
 export class Roofline {
   private readonly material:T.MeshStandardMaterial;
   private readonly pipe?:FittingMap;
+  private zincVisible=false;
   private batches:T.InstancedMesh[];
   private pose=new T.Object3D();
   private tint=new T.Color();
@@ -180,16 +181,19 @@ export class Roofline {
       return m;
     });
   }
+  refreshFinish(battery:boolean){
+    this.pipe?.update(this.zincVisible,battery);
+  }
   update(edges:RoofEdge[],viewer:{x:number;z:number},battery:boolean){
     const distance=(e:RoofEdge)=>(e.x-viewer.x)**2+(e.z-viewer.z)**2;
     const limit=battery?34**2:69**2;
     const max=battery?economy:caps;
     this.batches.forEach(m=>m.count=0);
-    let zincVisible=false;
+    this.zincVisible=false;
     const include=(index:number,p:Mount,ordinary=false)=>{
       const m=this.batches[index];
       if(m.count>=max[index])return;
-      if(index===2&&ordinary)zincVisible=true;
+      if(index===2&&ordinary)this.zincVisible=true;
       this.pose.position.set(p.x,p.y,p.z);
       this.pose.scale.set(p.width,p.height,p.depth??1);
       this.pose.rotation.y=p.yaw;
@@ -205,7 +209,7 @@ export class Roofline {
       if(e.pipe)include(2,e.pipe,e.ordinarySurface);
       for(const shade of e.shades)include(3,shade);
     }
-    this.pipe?.update(zincVisible,battery);
+    this.refreshFinish(battery);
     for(const m of this.batches){
       m.visible=m.count>0;
       if(!m.visible)continue;

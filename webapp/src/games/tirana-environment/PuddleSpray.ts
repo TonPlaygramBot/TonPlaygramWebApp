@@ -90,8 +90,8 @@ export class PuddleSpray {
       material.uniforms.screenHeight.value=renderer.getDrawingBufferSize(this.size).y;
     };
   }
-  update(battery=false){
-    const count=Math.min(this.pools.count,battery?16:48);
+  update(battery=false,eligible=this.pools.count){
+    const count=Math.min(this.pools.count,eligible,battery?16:48);
     this.mesh.geometry.instanceCount=count;
     this.mesh.material.uniforms.reach.value=battery?9:15;
     this.mesh.visible=count>0 && this.pools.visible && this.rain.value>.015;
