@@ -19,7 +19,7 @@ import {BlenderMosque} from './BlenderMosque';
 import {TwinTowersFront, podiumFace, podiumId} from './TwinTowersFront';
 import {ParliamentEntrance} from './ParliamentEntrance';
 import * as T from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { FacadeBatch } from './FacadeBatch';
 import { WORLD } from '../tiranastreets/shared/world.mjs';
 import { REFERENCE_BUILDINGS, type ReferenceProfile } from './profiles.mjs';
 import { facadeEdges, type FacadeEdge } from './sourceCore.mjs';
@@ -99,11 +99,16 @@ export class ReferenceFacades {
         this.mosque=new BlenderMosque(group,b.p);this.group.add(group);
         this.entries.push({group,x:b.p.reduce((s,p)=>s+p[0],0)/b.p.length,z:b.p.reduce((s,p)=>s+p[1],0)/b.p.length});continue;
       }
-      const parts=new Map<number,T.BufferGeometry[]>();
-      const add=(color:number,geometry:T.BufferGeometry)=>{if(!parts.has(color))parts.set(color,[]);if(geometry.index){const original=geometry;geometry=original.toNonIndexed();original.dispose();}parts.get(color)!.push(geometry);};
+      const parts=new Map<number,FacadeBatch>();
+      const batch=(color:number)=>{
+        let part=parts.get(color);
+        if(!part){part=new FacadeBatch();parts.set(color,part);}
+        return part;
+      };
+      const add=(color:number,geometry:T.BufferGeometry)=>batch(color).add(geometry);
       const box=(color:number,x:number,y:number,z:number,w:number,h:number,d:number,yaw=0)=>{
         if(w<=0||h<=0||d<=0)return;
-        add(color,new T.BoxGeometry(w,h,d).rotateY(yaw).translate(x,y,z));
+        batch(color).panel(x,y,z,w,h,d,yaw);
       };
       const bank=careerDetail&&bankPortico&&b.id==='236566880'&&profile.style==='bank'
         ?bankFront(b.p,height):undefined;
@@ -144,7 +149,7 @@ export class ReferenceFacades {
         // Thin cladding and window fronts need two triangles, not six hidden
         // box faces. Projecting balconies/fins retain their solid geometry.
         if((profile.site||profile.style==='culture')&&d<=.2){
-          add(color,new T.PlaneGeometry(w,h).rotateY(Math.atan2(e.nx,e.nz)).translate(e.a[0]+e.ux*u+e.nx*(offset+d/2),y,e.a[1]+e.uz*u+e.nz*(offset+d/2)));
+          batch(color).panel(e.a[0]+e.ux*u+e.nx*(offset+d/2),y,e.a[1]+e.uz*u+e.nz*(offset+d/2),w,h,0,Math.atan2(e.nx,e.nz));
           return;
         }
         box(color,e.a[0]+e.ux*u+e.nx*offset,y,e.a[1]+e.uz*u+e.nz*offset,w,h,d,-Math.atan2(e.uz,e.ux));
@@ -292,8 +297,8 @@ export class ReferenceFacades {
             wall(e,profile.trim,distance,height*.47,.66,height*.89,.55,.38);break;}
         }
       }
-      for(const [color,geometries] of parts){
-        const geometry=mergeGeometries(geometries,false);geometries.forEach(g=>g.dispose());if(!geometry)continue;
+      for(const [color,part] of parts){
+        const geometry=part.finish();if(!geometry)continue;
         const glass=[MARKET_GLAZING,0x28434a,0x345663,0x354349,0x48605f,0x435c68,0x425864].includes(color);
         const stone=(profile.style==='polytechnic-tower'||profile.style==='polytechnic-wing')&&color===profile.color;
         const brick=careerDetail && ((profile.style==='bank'&&color===profile.color)||

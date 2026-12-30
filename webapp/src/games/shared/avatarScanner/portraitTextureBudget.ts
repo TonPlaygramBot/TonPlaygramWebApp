@@ -24,7 +24,9 @@ export function canKeepObservedPortrait(head:Group):boolean{
  })
  if(!eligible||!portrait)return false
  for(const t of maps){
-  const {width,height}=t.image??{}
+  // Texture.image is unknown. Treat dimensions as candidates until both
+  // pass the integer checks below, including absent and non-image inputs.
+  const {width,height}=(t.image??{}) as Record<string,number>
   if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1)return false
   if(t===portrait){if(width!==2048||height!==2048)return false}
   else if(width>1024||height>1024)return false

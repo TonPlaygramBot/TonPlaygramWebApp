@@ -114,11 +114,39 @@ function nearFootprint({p,x0,z0,x1,z1},x,z,pad){
   for(let i=0;i<p.length;i++)if(segmentDistance(x,z,p[i],p[(i+1)%p.length])<pad)return true;
   return false;
 }
+// All consumers read the result. Index repeated references once so that a
+// point query can borrow its bucket without building a Set or copying hits.
 function gridIndex(items,bounds,cell=32){
-  const bins=new Map();
-  for(const item of items){const b=bounds(item);if(!b.every(finite))continue;
-    for(let x=Math.floor(b[0]/cell);x<=Math.floor(b[2]/cell);x++)for(let z=Math.floor(b[1]/cell);z<=Math.floor(b[3]/cell);z++){const k=`${x},${z}`;if(!bins.has(k))bins.set(k,[]);bins.get(k).push(item);}}
-  return (x,z,pad=0)=>{const hits=new Set();for(let i=Math.floor((x-pad)/cell);i<=Math.floor((x+pad)/cell);i++)for(let j=Math.floor((z-pad)/cell);j<=Math.floor((z+pad)/cell);j++)for(const v of bins.get(`${i},${j}`)||[])hits.add(v);return [...hits];};
+  const columns=new Map(),empty=[];
+  for(const item of new Set(items)){
+    const b=bounds(item);
+    if(!b.every(finite))continue;
+    for(let i=Math.floor(b[0]/cell);i<=Math.floor(b[2]/cell);i++){
+      let column=columns.get(i);
+      if(!column)columns.set(i,column=new Map());
+      for(let j=Math.floor(b[1]/cell);j<=Math.floor(b[3]/cell);j++){
+        const bucket=column.get(j);
+        if(bucket)bucket.push(item);
+        else column.set(j,[item]);
+      }
+    }
+  }
+  return (x,z,pad=0)=>{
+    const x0=Math.floor((x-pad)/cell),x1=Math.floor((x+pad)/cell);
+    const z0=Math.floor((z-pad)/cell),z1=Math.floor((z+pad)/cell);
+    if(x0===x1&&z0===z1)return columns.get(x0)?.get(z0)??empty;
+    // Wider crossing and race checks still visit X then Z in source order.
+    const hits=new Set();
+    for(let i=x0;i<=x1;i++){
+      const column=columns.get(i);
+      if(!column)continue;
+      for(let j=z0;j<=z1;j++){
+        const bucket=column.get(j);
+        if(bucket)for(const item of bucket)hits.add(item);
+      }
+    }
+    return [...hits];
+  };
 }
 export function ribbonExclusion(track){
   if(!track||!Array.isArray(track.points)||track.points.length<2||!finite(track.width)||track.width<=0)throw Error('Valid race ribbon required');
