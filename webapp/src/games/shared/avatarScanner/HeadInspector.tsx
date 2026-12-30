@@ -4,6 +4,7 @@ import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js'
 import {releasePreviewResources} from './headModel'
 import {headScene} from './headViews'
 import {centerInspection,directions,inspectDetail,inspectionTaps,inspectionViews,isDirection,readDirections,type InspectionView} from './inspectionCamera'
+import {facialPreview,expressionNames,type FacialExpression} from './facialExpressions'
 import type {CaptureReview} from './captureReview'
 
 const modes=['Photo','Shape','Mesh'] as const
@@ -16,10 +17,12 @@ export default function HeadInspector({head,capture}:{head:Group,capture?:Captur
  const [mode,setMode]=useState<Mode>('Photo')
  const [zoomed,setZoomed]=useState(false)
  const [failed,setFailed]=useState(false)
+ const [expression,setExpression]=useState<FacialExpression>('Neutral')
+ const [intensity,setIntensity]=useState(.75)
  const photos=useMemo(()=>readDirections(head),[head])
  const [angle,setAngle]=useState<InspectionView|null>('Front')
  const check=angle&&isDirection(angle)&&capture?.[angle]
- const api=useRef<{view:(v:InspectionView)=>void;show:(m:Mode)=>void;zoom:()=>void}|null>(null)
+ const api=useRef<{view:(v:InspectionView)=>void;show:(m:Mode)=>void;zoom:()=>void;express:(e:FacialExpression,strength:number)=>void}|null>(null)
  useEffect(()=>{
   const node=mount.current
   if(!node)return
@@ -28,11 +31,14 @@ export default function HeadInspector({head,capture}:{head:Group,capture?:Captur
   const stage=headScene(head)
   if(!stage){setFailed(true);return}
   const {camera,scene}=stage
+  const face=facialPreview(stage.pivot)
+  setExpression('Neutral')
+  setIntensity(.75)
   let half=stage.half
   setAngle('Front')
   let renderer:WebGLRenderer
   try{renderer=new WebGLRenderer({antialias:true})}
-  catch{stage.dispose();setFailed(true);return}
+  catch{face?.dispose();stage.dispose();setFailed(true);return}
   const canvas=renderer.domElement
   canvas.setAttribute('aria-label','Rotatable 3D head')
   renderer.toneMapping=ACESFilmicToneMapping
@@ -102,6 +108,7 @@ export default function HeadInspector({head,capture}:{head:Group,capture?:Captur
   canvas.addEventListener('webglcontextrestored',resize)
   api.current={
    zoom,
+   express:(e,strength)=>{face?.set(e,strength);draw()},
    view:v=>{
     controls.removeEventListener('change',change)
     controls.reset()
@@ -125,6 +132,7 @@ export default function HeadInspector({head,capture}:{head:Group,capture?:Captur
    controls.removeEventListener('change',change)
    canvas.removeEventListener('webglcontextrestored',resize)
    controls.dispose()
+   face?.dispose()
    stage.dispose()
    releasePreviewResources(head)
    shape.dispose();solid.dispose();mesh.dispose()
@@ -133,6 +141,7 @@ export default function HeadInspector({head,capture}:{head:Group,capture?:Captur
   }
  },[head])
  useEffect(()=>{api.current?.show(mode)},[head,mode])
+ useEffect(()=>{api.current?.express(expression,intensity)},[head,expression,intensity])
  return <>
   <div className="tpg-map-tools tpg-map-display" role="group" aria-label="Head map display">
    {modes.map(m=><button key={m} disabled={failed} aria-pressed={mode===m} onClick={()=>setMode(m)}>{m}</button>)}
@@ -160,6 +169,15 @@ export default function HeadInspector({head,capture}:{head:Group,capture?:Captur
    <strong>{angle} · {check.source}</strong>
    <div>{check.detail}</div>
    {check.retake&&<div className="tpg-map-retake">Retake suggested. {check.retake}</div>}
+  </div>}
+  {!failed&&<div className="tpg-expression-preview" aria-label="Facial expression preview">
+   <strong>Facial expression · estimated preview</strong>
+   <div className="tpg-map-tools tpg-map-angles" role="group" aria-label="Facial expressions">
+    {expressionNames.map(e=><button type="button" key={e} aria-pressed={expression===e} onClick={()=>setExpression(e)}>{e}</button>)}
+   </div>
+   <label>Expression intensity <input type="range" aria-label="Expression intensity" min="0" max="1" step=".05"
+    value={intensity} onChange={e=>setIntensity(Number(e.target.value))} disabled={expression==='Neutral'}/></label>
+   <small>These expressions are estimated from the neutral scan. The saved head remains neutral; game animation is not changed yet.</small>
   </div>}
   <small>{failed?'Head viewer unavailable. You can still try the body preview.':'Double-tap a detail for 3×. Tap twice again to fit. Drag to rotate or pinch to zoom. Hidden areas are estimated.'}</small>
  </>
