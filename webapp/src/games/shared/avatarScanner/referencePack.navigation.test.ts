@@ -11,4 +11,7 @@ it('uses the existing importer tile orders and exactly 28 views in three distinc
  expect(FULL_REFERENCE_PACK_PROMPT).toContain('exactly THREE separate downloadable')
  expect(FULL_REFERENCE_PACK_PROMPT).toContain('Do not place the three sheets into a single image')
  expect(FULL_REFERENCE_PACK_PROMPT).toMatch(/estimate/i)
+ expect(FULL_REFERENCE_PACK_PROMPT).toContain('subject’s anatomical left side is visible to the camera')
+ expect(FULL_REFERENCE_PACK_PROMPT).toContain('subject’s anatomical right side is visible')
+ expect(AI_COMPLETE_PANELS.slice(8)).toEqual(['Full body front','Full body left','Full body back','Full body right'])
 })

@@ -16,6 +16,6 @@ export const AI_COMPLETE_PANELS=['Head front','Head 35–45° left','Head 35–4
 export const AI_COMPLETE_PROMPT=`Using the attached authorized original photo, create exactly ONE high-resolution photorealistic neutral reference sheet, four equal columns by three equal rows (4:3 landscape). No borders, gaps, text or overlap. Same individual, original clothing and shoes; preserve exact visible face, skull shape, ears, hairstyle, skin texture, neck and body proportions. Uniform diffuse lighting and plain light-grey contrasting background, 8–10% padding, ideally 4096 × 3072.
 Row 1: front head, head turned 35–45° left, head turned 35–45° right, back of head 180°.
 Row 2: head turned 55–60° left and right (both eyes partly visible), rear-left 135° and rear-right 135° showing the near ear from behind and nape.
-Row 3: full body A-pose front, left 90°, back 180°, right 90°, complete hands and feet visible. Same full-body scale in each panel.
+Row 3: full body A-pose front, left 90°, back 180°, right 90°, complete hands and feet visible. Same full-body scale in each panel. Left means the subject’s anatomical left side is visible to the camera; right means the subject’s anatomical right side is visible, not the viewer’s left or right.
 All head panels show crown, hair, ears and neck down to collar. Keep natural neutral expression, no beauty filters. Generated unseen anatomy is only an estimate.
 Generate expression sheet 2 and oral detail sheet 3 separately using the prompts in the avatar review; do not combine them into this image.`

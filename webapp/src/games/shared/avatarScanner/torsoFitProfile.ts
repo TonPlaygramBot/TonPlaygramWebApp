@@ -1,6 +1,7 @@
 import { AVATAR_BODIES } from './bodies'
 import type { Group } from 'three'
 import type { TorsoReference } from './bodyReferenceFit'
+import { effectiveTorsoStations } from './effectiveTorsoStations'
 
 /** Numeric local-only torso proportions, not a scan of anatomy. No images,
  * silhouette boundaries, garment samples, pose landmarks or mesh buffers. */
@@ -42,9 +43,7 @@ export function makeTorsoFitProfile(reference:TorsoReference|null|undefined,body
  const stations:TorsoFitProfile['stations']=[]
  // Only the subset actually consumed by the existing torso fitter. Retain
  // unrounded numbers so the saved fit does not compound rounding each save.
- for(const p of reference.dense?.paired?.slice(0,128)??[]){
-  if(within(p.at,.30,.53)&&p.at>.30&&p.at<.53&&width(p.width)&&depth(p.depth)&&(p.width!==null||p.depth!==null))stations.push([p.at,p.width,p.depth])
- }
+ for(const p of effectiveTorsoStations(reference))stations.push([p.at,p.width,p.depth])
  const points=reference.dense?.contourPoints
  return validateTorsoFitProfile({version:1,body,assetSha256:model.sha256,spans:[...reference.spans],stations,contourPoints:within(points,0,4096)?Math.floor(points):0},body)
 }
