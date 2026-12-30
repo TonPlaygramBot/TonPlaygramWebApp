@@ -1,10 +1,11 @@
 import type {Mesh,Object3D} from 'three'
 import type {Point} from './portrait'
+import {closeupSheetBounds} from './closeupSheetLayout'
 import type {supportedFaceTargets} from './facialRig'
 
 type Target=typeof supportedFaceTargets[number]
 export const EXPRESSION_REFERENCE_PANELS=['Neutral','A / open vowel','E / I','O / U','M / B / P','F / V','Smile','Blink'] as const
-export const EXPRESSION_REFERENCE_PROMPT=`Use the attached authorized original photograph and the neutral character reference sheet. Generate ONE photorealistic, high-resolution expression reference sheet in exactly 4 equal columns × 2 equal rows (2:1 landscape); no borders, gaps, overlap, labels or text. Every panel is a straight-on head-and-shoulders portrait of the SAME person, with identical head size, eye-level camera, hair, ears, neck, clothing, skin tone, facial proportions, diffuse lighting and plain background. Do not rotate, tilt or move the head, change age, beautify, or invent different teeth.
+export const EXPRESSION_REFERENCE_PROMPT=`Use the attached authorized original photograph and the neutral character reference sheet. Generate ONE photorealistic, high-resolution expression reference sheet in exactly 4 equal columns × 2 equal rows (2:1 landscape preferred; 3:2 landscape with equal portrait tiles also accepted); no borders, gaps, overlap, labels or text. Every panel is a straight-on head-and-shoulders portrait of the SAME person, with identical head size, eye-level camera, hair, ears, neck, clothing, skin tone, facial proportions, diffuse lighting and plain background. Do not rotate, tilt or move the head, change age, beautify, or invent different teeth.
 Top row left to right: 1 neutral expression, lips relaxed; 2 natural sustained A vowel, mouth open; 3 sustained E/I vowel, lips moderately spread; 4 sustained O/U vowel, lips rounded.
 Bottom row left to right: 5 M/B/P, both lips closed naturally; 6 F/V, lower lip touching upper teeth; 7 natural smile; 8 natural closed-eye blink, lips neutral.
 Keep the complete head, ears and neck inside every tile. Use the highest supported resolution, ideally at least 3072 × 1536. Generated views are an estimated depiction of unobserved expressions, not photographs of actual facial motion. Use actual expression photos instead when available.`
@@ -133,13 +134,11 @@ export async function scanExpressionEvidence(file:Blob,head:Object3D,progress:(m
  const frames:(LandmarkFrame|null)[]=[]
  let session:Awaited<ReturnType<typeof import('./detect').session>>|undefined
  try{
-  const ratio=image.width/image.height
-  if(ratio<1.8||ratio>2.2||Math.min(image.width/4,image.height/2)<200)throw Error('Use a horizontal 4 × 2 expression sheet with eight equal close-up tiles.')
+  closeupSheetBounds(image.width,image.height,0)
   session=await(await import('./detect')).session()
   for(let i=0;i<8;i++){
    checkpoint();progress('Checking expression '+(i+1)+' of 8…')
-   const x0=Math.round(image.width*(i%4)/4),x1=Math.round(image.width*(i%4+1)/4),y0=Math.round(image.height*Math.floor(i/4)/2),y1=Math.round(image.height*(Math.floor(i/4)+1)/2)
-   const width=x1-x0,height=y1-y0,scale=Math.min(1,1280/Math.max(width,height))
+   const {x:x0,y:y0,w:width,h:height}=closeupSheetBounds(image.width,image.height,i),scale=Math.min(1,1280/Math.max(width,height))
    const tile=sheet(Math.max(1,Math.round(width*scale)),Math.max(1,Math.round(height*scale)))
    try{
     tile.getContext('2d',{willReadFrequently:true})!.drawImage(image,x0,y0,width,height,0,0,tile.width,tile.height)

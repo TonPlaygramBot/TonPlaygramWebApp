@@ -1,9 +1,9 @@
-import {useEffect,useState} from 'react'
-import {emotions,type Emotion} from '../characterFace/facialRig'
+import {useEffect,useMemo,useState} from 'react'
+import {emotions,speechCoverage,type Emotion,type ArticulationProfile} from '../characterFace/facialRig'
 import {loadLocalDialogue,type DialogueLine} from '../characterFace/voiceManager'
 
 export type VoicePreviewApi={
- capabilities:{morphs:string[];visemeCount:number;hasSpeech:boolean}
+ capabilities:{morphs:string[];visemeCount:number;hasSpeech:boolean;articulationProfile?:ArticulationProfile}
  play:(line:DialogueLine,emotion:Emotion,intensity:number,rate:number,volume:number)=>Promise<void>
  stop:()=>void
 }
@@ -13,6 +13,11 @@ export default function VoicePreview({api,controlsFirst=false}:{api:VoicePreview
  const [rate,setRate]=useState(1),[volume,setVolume]=useState(.9)
  const [message,setMessage]=useState('')
  const [busy,setBusy]=useState(false)
+ const coverage=useMemo(()=>{
+  const line=lines.find(l=>l.id===id)
+  return line&&api?speechCoverage(line.cues,api.capabilities.morphs,api.capabilities.articulationProfile):null
+ },[lines,id,api])
+ const pct=(seconds:number)=>coverage?.spoken?Math.round(100*seconds/coverage.spoken):0
  useEffect(()=>{
   if(!api)return
   const abort=new AbortController()
@@ -36,8 +41,9 @@ export default function VoicePreview({api,controlsFirst=false}:{api:VoicePreview
   <strong>Voice &amp; facial animation · local test</strong>
   <p>Edon · Shqip (one neural voice). Six prerecorded phrases; no paid API.</p>
   <p>{api?.capabilities.hasSpeech?
-    api.capabilities.visemeCount+' authored speech targets; supported controls only.':
+    (api.capabilities.visemeCount?api.capabilities.visemeCount+' authored speech targets; supported controls only.':'Jaw and supported lip shapes approximate timed phonemes; no directly authored phoneme targets.'):
     'This head has no verified open-mouth speech target. Audio still plays; unsupported motion stays neutral.'}</p>
+  {coverage&&coverage.spoken>0&&<small aria-label="Selected line facial articulation coverage">Selected dialogue: {pct(coverage.direct)}% directly authored · {pct(coverage.approximate)}% partial fallback · {pct(coverage.unsupported)}% unsupported. Timing coverage, not anatomical accuracy.</small>}
   {controlsFirst&&playbackControls}
   <label>Dialogue <select aria-label="Dialogue" value={id} onChange={e=>setId(e.target.value)}>{lines.map(line=><option value={line.id} key={line.id}>{line.text}</option>)}</select></label>
   <label>Emotion <select aria-label="Emotion" value={emotion} onChange={e=>setEmotion(e.target.value as Emotion)}>{emotions.map(e=><option key={e}>{e}</option>)}</select></label>

@@ -72,6 +72,10 @@ export function maskHead(root: T.Object3D) {
     // unchanged vertex streams can use the same GPU buffers as third person.
     const geometry = new T.BufferGeometry();
     geometry.name = source.name;
+    // Keep the verified articulation marker while the temporary head mask
+    // only reorders indices. Otherwise a rig bound in first-person would
+    // lose its oral visibility and bounded phoneme profile after camera switch.
+    if(source.userData.turiOralSlit==='c99d2b79-oral-v1')geometry.userData.turiOralSlit=source.userData.turiOralSlit;
     geometry.attributes = { ...source.attributes };
     geometry.morphAttributes = { ...source.morphAttributes };
     geometry.morphTargetsRelative = source.morphTargetsRelative;

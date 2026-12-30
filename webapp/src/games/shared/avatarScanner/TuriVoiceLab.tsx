@@ -20,7 +20,7 @@ export default function TuriVoiceLab(){
   <div className="tpg-studio-preview"><PlayerPreview key={retry} url={CAREER_TURI.url} label="Turi" onState={state} onVoiceReady={setVoice}/></div>
   <small role="status">{status?.message??'Loading Turi…'}</small>
   {status&&!status.ready&&<button type="button" onClick={()=>setRetry(v=>v+1)}>Retry Turi</button>}
-  <p>{voice?voice.capabilities.morphs.length+' authored facial targets · '+voice.capabilities.visemeCount+' speech targets.':''}</p>
+  <p>{voice?voice.capabilities.morphs.length+' authored facial targets · '+(voice.capabilities.articulationProfile?'jaw-based timed articulation (approximate)':' '+voice.capabilities.visemeCount+' directly authored speech targets.'):''}</p>
   <VoicePreview api={voice} controlsFirst/>
   <div className="tpg-expression-preview">
   <label>Expression <select aria-label="Turi expression" value={emotion} onChange={e=>setEmotion(e.target.value as Emotion)}>{emotions.map(v=><option key={v}>{v}</option>)}</select></label>

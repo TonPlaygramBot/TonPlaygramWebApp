@@ -55,6 +55,7 @@ export default function ExpressionEvidencePanel({head,onPreview,onClear}:Props){
     </select>
    </label>
    <label className="tpg-studio-consent"><input type="checkbox" checked={consent} onChange={e=>{setConsent(e.target.checked);if(!e.target.checked)clear()}}/> I own or have permission to use this likeness. The sheet is processed locally; photos and raw landmarks are not saved or uploaded.</label>
+   <small>4 columns × 2 rows. 2:1 preferred, 3:2 (1536 × 1024) also supported. Keep the full face within each tile.</small>
    <label>Eight-panel expression sheet<input type="file" accept="image/jpeg,image/png,image/webp" aria-label="Eight-panel expression sheet" disabled={!consent||busy} onChange={e=>{const f=e.currentTarget.files?.[0];if(f&&consent){setFile(f);setResult(null);setMessage('');onClear()}e.currentTarget.value=''}}/></label>
    {file&&<small>Ready: {file.name}</small>}
    <div className="tpg-map-tools"><button type="button" disabled={!consent||!file||busy} onClick={analyze}>Analyze expression photos</button>
