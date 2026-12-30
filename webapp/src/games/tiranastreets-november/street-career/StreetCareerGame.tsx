@@ -520,13 +520,16 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
               </button>
             )}
             {notice && <p className="tsc-notice" role="status">{notice}</p>}
+            {view.civicDialogue&&!view.officerNotice&&!gearDisabled&&<p className="tsc-civic-dialogue" role="status"
+              aria-label="Fictional character dialogue"><strong>{view.civicDialogue.speaker}: </strong>{view.civicDialogue.text}</p>}
+            {view.officerNotice&&!view.paused&&<p className="tsc-civic-dialogue" role="status"
+              aria-label="Fictional officer announcement"><strong>{view.officerNotice.speaker}: </strong>{view.officerNotice.text}</p>}
           </div>
           {(driving||riding) && <output className="tsc-speedometer" aria-label="Vehicle speed"><strong>{Math.round(Math.abs(p.speed)*3.6)}</strong><span>km/h</span><small>{p.speed<-.5?'R':Math.abs(p.speed)<.5?'N':'D'}</small></output>}
-          <nav className={'tsc-tools'+(view.turiSpeech?.available?' has-turi-voice':'')} aria-label="Camera controls">
+          <nav className="tsc-tools" aria-label="Camera controls">
             {!riding&&<button type="button" aria-keyshortcuts="N" aria-label={flying?'Change aircraft camera view':driving?'Change driving camera view':'Change walking camera view'} {...menuClickAction(()=>runtime.current?.cycleCamera())}>
               {driving?<CameraIcon size={18} aria-hidden="true"/>:'CAMERA · '}{cameraViewLabel(flying?runtime.current?.simulation.flight.view||'pilot':driving?view.settings.drivingView:view.settings.walkingView)}
             </button>}
-            {view.turiSpeech?.available&&!gearDisabled&&<button type="button" aria-label={view.turiSpeech.playing?'Stop Turi dialogue':'Turi: say hello'} aria-pressed={view.turiSpeech.playing} title={view.turiSpeech.supportedSpeech?'Local Albanian greeting':'Local Albanian voice · partial facial rig'} {...menuClickAction(()=>runtime.current?.speakTuri())}>{view.turiSpeech.playing?'STOP':'FOL'}</button>}
           </nav>
           {flying&&aircraft&&runtime.current&&<FlightInstruments aircraft={aircraft} lock={runtime.current.simulation.flight.lock}/>}
           {driving && <RadioControls radio={view.radio} onAction={action=>runtime.current?.radioAction(action)}

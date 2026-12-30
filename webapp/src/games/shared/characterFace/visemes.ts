@@ -36,9 +36,9 @@ export function alignedVisemes(chunks:ReadonlyArray<PhonemeAlignment>, sampleRat
     }
     // These eSpeak tokens are timed by the model; retain their duration.
     // Diphthongs move between their two vowel positions within that interval.
-    if(p.phoneme==='aɪ'||p.phoneme==='ɔɪ'){
+    if(p.phoneme==='aɪ'||p.phoneme==='ɔɪ'||p.phoneme==='eɪ'){
       const first=Math.round(p.num_samples*.65)
-      add(p.phoneme==='aɪ'?'aa':'oh',first);add('ih',p.num_samples-first)
+      add(p.phoneme==='aɪ'?'aa':p.phoneme==='eɪ'?'E':'oh',first);add('ih',p.num_samples-first)
     }else if(p.phoneme==='ˈ'||p.phoneme==='ˌ'||p.phoneme==='h'){
       add(phonemeToViseme(chunks[i+1]?.phoneme??''),p.num_samples)
     }else add(phonemeToViseme(p.phoneme),p.num_samples)

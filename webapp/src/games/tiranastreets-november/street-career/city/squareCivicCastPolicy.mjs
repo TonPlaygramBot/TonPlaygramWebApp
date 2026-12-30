@@ -1,4 +1,5 @@
 import {VENUE_SITES} from './venueSites.mjs';
+import {findCivicFormationWalk} from './civicFormationMotion.mjs';
 import {guestAllowed,guestVisit,peacefulCastSeed,PEACEFUL_CAST} from './venueGuestPolicy.mjs';
 
 // Scenic, fictional public-square display. No simulation entities or gameplay
@@ -49,6 +50,69 @@ export function squareCivicCastPlan(world,staticClear=()=>true){
   if(distance(p,center)<=43)candidates.push(p);
  }
  candidates.sort((a,b)=>distance(a,center)-distance(b,center)||a.z-b.z||a.x-b.x);
+ const castEntries=PEACEFUL_CAST.map(cast=>{
+  const seed=peacefulCastSeed(cast.id,0);
+  return {id:cast.id,seed,count:guestVisit(seed).length};
+ });
+ // Try a small, loose shared gathering before the old dispersed showcase.
+ // The 4-by-4 positions are cosmetic, not gameplay slots; companions stay
+ // beside one another. Stagger rows slightly and leave room for clothing/props.
+ const companionCells=[[1,0],[5,4],[9,8]];
+ const singleCells=[2,3,6,7,10,11,12,13,14,15];
+ function compactAt(center){
+  const positions=Array.from({length:16},(_,i)=>{
+   const row=Math.floor(i/4),column=i%4;
+   return {x:center.x+(column-1.5)*2.7+(row%2?.18:-.18),z:center.z+(row-1.5)*2.7};
+  });
+  let nextPair=0,nextSolo=0;
+  const groups=castEntries.map(({id,seed,count})=>{
+   const anchors=(count===2?companionCells[nextPair++]:[singleCells[nextSolo++]]).map(i=>positions[i]);
+   const groupCenter=anchors.length===2?{x:(anchors[0].x+anchors[1].x)/2,z:(anchors[0].z+anchors[1].z)/2}:anchors[0];
+   return {id,seed,center:groupCenter,anchors};
+  });
+  if(!positions.every(good))return null;
+  const walk=findCivicFormationWalk(groups,good);
+  return walk?groups.map(group=>({...group,walk})):null;
+ }
+ // Bounded once-per-visit candidate search. No movement on streets, across
+ // fixtures, or outside the public game plaza. The legacy display is fallback.
+ for(const candidate of candidates.slice(0,140)){
+  const compact=compactAt(candidate);
+  if(compact)return compact;
+ }
+ // Some authored plazas have irregular paving. Search a bounded set of
+ // compact neighbourhoods without requiring a rigid rectangular arrangement.
+ // Pair candidates are placed first so no isolated companion can be left out.
+ const packedEntries=[...castEntries].sort((a,b)=>b.count-a.count);
+ let packedBest=null,packedSpan=Infinity,bestScore=Infinity,attempts=0;
+ const available=candidates.filter(good);
+ for(const center of available.slice(0,100)){
+  const around=available.filter(p=>distance(center,p)<=16).sort((a,b)=>distance(a,center)-distance(b,center));
+  if(around.length<castEntries.length)continue;
+  const used=[],placed=new Map();
+  for(const entry of packedEntries){
+   const at=around.find(p=>{
+    const anchors=entry.count===2?[{x:p.x+1.2,z:p.z},{x:p.x-1.2,z:p.z}]:[p];
+    return anchors.every(a=>good(a)&&used.every(b=>distance(a,b)>2.0));
+   });
+   if(!at)break;
+   const anchors=entry.count===2?[{x:at.x+1.2,z:at.z},{x:at.x-1.2,z:at.z}]:[at];
+   used.push(...anchors);placed.set(entry.id,{id:entry.id,seed:entry.seed,center:at,anchors});
+  }
+  if(placed.size!==castEntries.length)continue;
+  const span=Math.max(...used.flatMap(a=>used.map(b=>distance(a,b))));
+  if(span>Math.min(23,packedSpan+4.5))continue;
+  const groups=castEntries.map(e=>placed.get(e.id)),walk=findCivicFormationWalk(groups,good);
+  if(walk){
+   attempts++;
+   const score=span+(2.5-walk.length)*4;
+   if(score<bestScore){
+    bestScore=score;packedSpan=span;packedBest=groups.map(group=>({...group,walk}));
+   }
+   if(span<18&&walk.length>=1.75||attempts>=24)break;
+  }
+ }
+ if(packedBest)return packedBest;
  const occupied=[],groups=[];
  for(const cast of PEACEFUL_CAST){
   const seed=peacefulCastSeed(cast.id,0),assets=guestVisit(seed);
@@ -61,7 +125,10 @@ export function squareCivicCastPlan(world,staticClear=()=>true){
   occupied.push(...anchors);
   groups.push({id:cast.id,seed,center:candidate,anchors});
  }
- return groups;
+ // One short, bounded out-and-back motion using the same static clearance.
+ // If all anchors cannot move safely, the display remains stationary.
+ const walk=findCivicFormationWalk(groups,good);
+ return groups.map(group=>({...group,walk}));
 }
 export function squareCastBudget({quality,cores,memory,saveData}){
  if(!['balanced','high'].includes(quality)||saveData||!(cores>=4)||(Number.isFinite(memory)&&memory<4))return 0;

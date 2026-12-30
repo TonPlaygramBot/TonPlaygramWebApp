@@ -532,6 +532,6 @@
   display:flex;align-items:center;gap:6px;
   background:#101820b3;border-color:#dbe2e675;color:#f1f4f7;
 }
-
-/* Optional local Turi greeting stays within the existing camera control area. */
-.tsc-tools.has-turi-voice{flex-wrap:wrap;}
+/* Read-only local dialogue in the existing notice area; no new touch control. */
+.tsc-civic-dialogue{margin:6px 0;max-width:32ch;line-height:1.3;padding:7px 10px;border-radius:9px;background:#122a33e8;color:#f3f7f5;font-size:12px;pointer-events:none;}
+.tsc-civic-dialogue strong{color:#daef9f;}

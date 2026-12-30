@@ -63,8 +63,8 @@ releaseB();
 for(let i=0;i<500&&!visit.group.visible;i++){await sleep(10);at();}
 assert.ok(visit.group.visible);
 assert.equal(visit.group.children.length,2);
-assert.equal(visit.group.children[0].rotation.y,-Math.PI/2);
-assert.equal(visit.group.children[1].rotation.y,Math.PI/2);
+assert.equal(visit.group.children[0].rotation.y,Math.atan2(anchors[1].x-anchors[0].x,anchors[1].z-anchors[0].z));
+assert.equal(visit.group.children[1].rotation.y,Math.atan2(anchors[0].x-anchors[1].x,anchors[0].z-anchors[1].z));
 const meshes=visit.group.children.map(g=>g.getObjectByProperty('isSkinnedMesh',true));
 assert.notEqual(meshes[0].skeleton,meshes[1].skeleton);
 for(const m of meshes){
