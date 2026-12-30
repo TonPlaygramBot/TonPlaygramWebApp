@@ -17,6 +17,7 @@ type Placement = { offset?: number; rate?: number; pan?: number; endPan?: number
 type Voice = { source: AudioScheduledSourceNode; nodes: AudioNode[]; clean: () => void; group?: VoiceGroup; gain?: GainNode };
 type Loop = { source: OscillatorNode; gain: GainNode; filter: BiquadFilterNode; pan: StereoPannerNode };
 type Ambience = { source: AudioBufferSourceNode; gain: GainNode; filter: BiquadFilterNode; recorded: boolean };
+const civicChorusUrl=(url:string)=>/^\/assets\/character-voice\/line-(?:19|2\d|30)\.wav$/.test(url);
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 /** Game-owned audio, shipped CC0 recordings, and decoded-file fallbacks on one bounded bus. */
 export class SceneSound {
@@ -202,7 +203,7 @@ export class SceneSound {
   // unlocked game audio context. No microphone, TTS API or autoplay unlock.
   async prepareCivicDialogue(url:string,duration:number,sha256:string,signal:AbortSignal):Promise<boolean>{
     const c=this.context;
-    if(!civicDialogueUrl(url)||!c||!this.civicDialogueReady||signal.aborted||
+    if(!(civicDialogueUrl(url)||civicChorusUrl(url))||!c||!this.civicDialogueReady||signal.aborted||
        !Number.isFinite(duration)||duration<=0||duration>12||!/^([a-f0-9]{64})$/.test(sha256)||!globalThis.crypto?.subtle)return false;
     const existing=this.dialogueRecordings.get(url);
     if(existing?.sha256===sha256)return Math.abs(existing.buffer.duration-duration)<.025;
@@ -224,7 +225,7 @@ export class SceneSound {
   }
   playCivicDialogue(url:string,at:SoundPoint,level=.9,megaphone=false):CivicDialoguePlayback|null{
     const c=this.context,buffer=this.dialogueRecordings.get(url)?.buffer;
-    if(!civicDialogueUrl(url)||!c||!buffer||!this.master||!this.civicDialogueReady||
+    if(!(civicDialogueUrl(url)||civicChorusUrl(url))||!c||!buffer||!this.master||!this.civicDialogueReady||
        this.voices.size>=this.maxVoices-2)return null;
     const space=this.spatial(at);
     if(space.gain<=0)return null;
