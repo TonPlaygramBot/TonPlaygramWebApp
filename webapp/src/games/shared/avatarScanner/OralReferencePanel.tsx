@@ -3,13 +3,14 @@ import './expressionEvidence.css'
 import {ORAL_REFERENCE_PANELS,ORAL_REFERENCE_PROMPT,scanOralEvidence,type OralEvidence} from './oralEvidence'
 
 const percent=(n:number)=>Math.round(n*100)+'%'
-export default function OralReferencePanel(){
+export default function OralReferencePanel({initialReport,onDiscardInitialReport}:{initialReport?:OralEvidence;onDiscardInitialReport?:()=>void}={}){
  const [consent,setConsent]=useState(false),[source,setSource]=useState<OralEvidence['source']>('generated')
- const [file,setFile]=useState<File|null>(null),[report,setReport]=useState<OralEvidence|null>(null)
- const [busy,setBusy]=useState(false),[message,setMessage]=useState(''),[copy,setCopy]=useState('')
+ const [file,setFile]=useState<File|null>(null),[report,setReport]=useState<OralEvidence|null>(initialReport??null)
+ const [busy,setBusy]=useState(false),[message,setMessage]=useState(initialReport?'Analyzed locally from the single 28-view upload.':''),[copy,setCopy]=useState('')
  const prompt=useRef<HTMLTextAreaElement>(null),active=useRef<AbortController|null>(null)
  useEffect(()=>()=>{active.current?.abort();active.current=null},[])
  function clear(){
+  if(initialReport)onDiscardInitialReport?.()
   active.current?.abort();active.current=null;setFile(null);setReport(null);setBusy(false);setMessage('')
  }
  async function copyPrompt(){
@@ -28,7 +29,7 @@ export default function OralReferencePanel(){
   finally{if(current()){active.current=null;setBusy(false);setFile(null)}}
  }
  return <section className="tpg-expression-preview tpg-ai-reference tpg-expression-evidence" aria-label="Optional oral photograph evidence">
-  <details>
+  <details open={initialReport?true:undefined}>
    <summary>Mouth, teeth and tongue · optional oral reference</summary>
    <div className="tpg-expression-evidence-content">
     <p>Upload the third 4 × 2 sheet to review visible mouth openings and oral colors. This does not establish dental identity, anatomy, exact tongue pose or physical jaw limits, and never changes the avatar.</p>
