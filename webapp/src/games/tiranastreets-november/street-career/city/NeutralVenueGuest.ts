@@ -58,10 +58,25 @@ export class NeutralVenueGuest {
     this.head.quaternion.copy(this.headRest).multiply(this.angle.setFromAxisAngle(this.yAxis,.035*Math.sin(phase)));
     if(conversationRole&&!calmMotion)this.head.quaternion.multiply(this.angle.setFromAxisAngle(this.xAxis,(conversationRole==='speaker'?.026:.014)*Math.sin(time*(conversationRole==='speaker'?1.6:.85))));
    }
+   // March props are solved after the moving torso and before arm IK.
+   if(this.decorations==='march')return;
    this.venueFlag?.update(time,calmMotion);
    this.accessories?.update(time,calmMotion);
    this.placard?.update(time,calmMotion);
   }
+ }
+ settlePlacard(time:number,calm:boolean){
+  this.placard?.update(time,calm);
+ }
+ poseMarchFlag(time:number,calm:boolean,handsFree:boolean){
+  if(!this.venueFlag)return false;
+  if(handsFree){
+   // Slightly stagger the bearers without integrating a separate clock.
+   const offset=this.asset.id==='venue-guest-3' ? .61 : this.asset.id==='venue-guest-9' ? -.39 : 0;
+   return this.venueFlag.update(time+offset,calm);
+  }
+  this.venueFlag.release();
+  return false;
  }
  get ready(){return !!this.model&&!this.dead&&!this.failed;}
  private async load(){
@@ -104,11 +119,12 @@ export class NeutralVenueGuest {
    this.normalizer.add(decoded);this.group.add(this.normalizer);this.model=decoded;decoded=undefined;
    const bones=humanoidBones(this.model);this.chest=bones.get('spine1');this.head=bones.get('head');
    this.chestRest=this.chest?.quaternion.clone();this.headRest=this.head?.quaternion.clone();
-   if(this.decorations===true){
-   this.venueFlag=createNeutralVenueFlag(this.model,this.group,this.asset.url,this.flagTextureOverride)??undefined;
-   this.accessories=mountNeutralGuestAccessories(this.model,this.asset.id);
-   this.placard=mountNeutralGuestPlacard(this.model,this.asset.id);
+   if(this.decorations===true || (this.decorations==='march' &&
+       (this.asset.id==='venue-guest-1'||this.asset.id==='venue-guest-3'||this.asset.id==='venue-guest-9'))){
+    this.venueFlag=createNeutralVenueFlag(this.model,this.group,this.asset.url,this.flagTextureOverride)??undefined;
    }
+   if(this.decorations===true)this.accessories=mountNeutralGuestAccessories(this.model,this.asset.id);
+   if(this.decorations)this.placard=mountNeutralGuestPlacard(this.model,this.asset.id);
    if(this.decorations && this.asset.id==='venue-guest-7'){
     this.irisWardrobe=mountNeutralIrisWardrobe(this.model,this.asset.id);
     if(!this.irisWardrobe){

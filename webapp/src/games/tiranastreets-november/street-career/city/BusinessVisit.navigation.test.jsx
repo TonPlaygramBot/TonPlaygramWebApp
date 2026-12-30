@@ -60,7 +60,7 @@ it.each([true, false])('recommends a real nearby game without overwriting existi
       expect(game.setDestination).not.toHaveBeenCalled();
       game.destination = null;
       act(() => route.click());
-      const { id, name, x, z } = CITY_VENUES.find((v) => v.id === 'todi');
+      const { id, name, x, z } = CITY_VENUES.find((v) => v.id === 'park-1291703569');
       expect(game.setDestination).toHaveBeenCalledWith({ id, name, x, z });
     }
     expect(leave).toHaveBeenCalledTimes(1);

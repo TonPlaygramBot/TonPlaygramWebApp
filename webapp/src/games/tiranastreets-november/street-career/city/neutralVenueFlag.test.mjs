@@ -10,6 +10,14 @@ test('bounded neutral cloth: official artwork, pinned hoist, 600 smooth samples 
  const svg=await readFile(new URL('.'+FLAG_ART,publicPath));
  assert.equal(createHash('sha256').update(svg).digest('hex'),'9e00bfa393c4bd5f04b118b981692d998f3c5c4b817f309e03a35b9b4bb4b9ad');
  assert.equal(W/H,1.4);assert.equal(Object.keys(VENUE_FLAG_PROFILES).length,4);
+ const flags=Object.entries(VENUE_FLAG_PROFILES).filter(([,p])=>p.twoHandWave);
+ assert.deepEqual(flags.map(([url])=>url.split('/').pop()).sort(),['agron.glb','arben.glb','baca.glb']);
+ for(const [url,p] of flags){
+  assert.equal(p.side,'right');assert.equal(p.support.side,'left');
+  assert.equal(p.direction,1,'front-facing artwork');
+  assert.equal(p.art??FLAG_ART,url.endsWith('/baca.glb')?BACA_BANNER_ART:FLAG_ART);
+  assert.equal(p.cloth.width,url.endsWith('/arben.glb')?W:2.10);
+ }
  const banner=await readFile(new URL('.'+BACA_BANNER_ART,publicPath));
  assert.equal(createHash('sha256').update(banner).digest('hex'),'367fe6ea9ebcb75caedb3953395fa994f83a497277dffa1ccb3b882f48764789');
  assert.equal(banner.readUInt32BE(16),1536);assert.equal(banner.readUInt32BE(20),1024);
@@ -30,6 +38,29 @@ test('bounded neutral cloth: official artwork, pinned hoist, 600 smooth samples 
    prior=a.slice();
   }
   updateNeutralFlagGeometry(g,2,side,.011,true,spec);const paused=g.attributes.position.array.slice();updateNeutralFlagGeometry(g,20,side,.011,true,spec);assert.deepEqual(g.attributes.position.array,paused);g.dispose();
+ }
+});
+test('both loose folds and full extension retain the authored edge length and repeat across frame rates',()=>{
+ for(const {cloth:spec,radius} of Object.values(VENUE_FLAG_PROFILES).filter(p=>p.twoHandWave)){
+  const g=createNeutralFlagGeometry(spec),a=g.attributes.position.array;
+  const ends=[];
+  for(const fps of [30,60,120]){
+   for(let frame=0;frame<=fps*8;frame++){
+    updateNeutralFlagGeometry(g,frame/fps,1,radius,false,spec);
+    if(frame===0)assert.ok(a[3*C]>.95*spec.width);
+    if(frame%fps)continue;
+    let length=0;
+    for(let i=3;i<=C*3;i+=3)length+=Math.hypot(a[i]-a[i-3],a[i+1]-a[i-2],a[i+2]-a[i-1]);
+    assert.ok(Math.abs(length-spec.width)<.00001);
+    for(let i=0;i<a.length;i+=3)assert.ok(g.boundingSphere.containsPoint(new T.Vector3().fromArray(a,i)));
+   }
+   assert.ok(a[3*C]<.45*spec.width && a[1]-a[3*C+1]>.3*spec.width);
+   ends.push(a.slice());
+  }
+  assert.deepEqual(ends[0],ends[1]);assert.deepEqual(ends[1],ends[2]);
+  updateNeutralFlagGeometry(g,15,1,radius,false,spec);
+  assert.ok(a[3*C]>.90*spec.width);
+  g.dispose();
  }
 });
 function radialTriangleDistance(a,b,c,p){
@@ -68,10 +99,31 @@ test('four exact guest meshes: reachable coupled hand contact, no shaft/board pe
   const skinIDs=[mesh.skeleton.bones.indexOf(flag.hand),flag.support?mesh.skeleton.bones.indexOf(flag.support.hand):-1];
   const owns=(i,k)=>[0,1,2,3].reduce((sum,j)=>sum+(skinIndex[4*i+j]===k?skinWeight[4*i+j]:0),0)>.3;
   let yMin=Infinity,yMax=-Infinity,tilt=0;
+  const grips=[new T.Box3(),new T.Box3()],tipRange=new T.Box3(),contactLimit=flag.radius+.0007;
+  const vertices=Array.from({length:mesh.geometry.attributes.position.count},()=>new T.Vector3());
   for(let f=0;f<180;f++){
    const time=f/15;
-   chest.quaternion.copy(chestRest).multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),.012*Math.sin(time*1.7)));
+   const marching=flag.profile.twoHandWave&&f>=90;
+   if(marching){
+    group.position.set(12+time,.1,-29);group.rotation.y=time;
+    flag.release();
+   }
+   const lean=marching?.07:.012*Math.sin(time*1.7);
+   chest.quaternion.copy(chestRest).multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),lean));
    assert.ok(flag.update(time),url+' reachable frame '+f);group.updateMatrixWorld(true);mesh.skeleton.update();
+   if(flag.profile.twoHandWave){
+    const upper=flag.hand.localToWorld(flag.profileGrip.clone());
+    const lower=flag.support.hand.localToWorld(flag.support.grip.clone());
+    grips[0].expandByPoint(group.worldToLocal(upper));grips[1].expandByPoint(group.worldToLocal(lower));
+    assert.ok(Math.abs(upper.distanceTo(lower)-.18*scale)<.001,url+' fixed palm spacing');
+    const halfLength=flag.rod.geometry.parameters.height/2;
+    const base=group.worldToLocal(flag.rod.localToWorld(new T.Vector3(0,-halfLength,0)));
+    const tip=group.worldToLocal(flag.rod.localToWorld(new T.Vector3(0,halfLength,0)));
+    const tail=base.distanceTo(lower);
+    assert.ok(tail>.10&&tail<.14,url+' lower palm near base of pole');
+    assert.ok(tip.y>3.4&&tip.y<3.9,url+' elevated hoist');
+    tipRange.expandByPoint(tip);
+   }
    for(const state of [flag,flag.support].filter(Boolean)){
     const a=state.hand.getWorldPosition(new T.Vector3()),b=state.lower.getWorldPosition(new T.Vector3());
     const tangent=a.clone().sub(b).normalize(),axis=new T.Vector3(0,1,0).applyQuaternion(state.hand.getWorldQuaternion(new T.Quaternion()));
@@ -79,26 +131,36 @@ test('four exact guest meshes: reachable coupled hand contact, no shaft/board pe
    }
    yMin=Math.min(yMin,flag.group.position.y);yMax=Math.max(yMax,flag.group.position.y);tilt=Math.max(tilt,Math.abs(flag.group.rotation.z));
    if(f%3)continue;
-   const inverse=flag.group.matrixWorld.clone().invert(),origin=new T.Vector3();
-   const vertices=Array.from({length:mesh.geometry.attributes.position.count},(_,i)=>mesh.getVertexPosition(i,new T.Vector3()).applyMatrix4(mesh.matrixWorld).applyMatrix4(inverse));
+   const toPole=flag.group.matrixWorld.clone().invert().multiply(mesh.matrixWorld),origin=new T.Vector3();
+   for(let i=0;i<vertices.length;i++)mesh.getVertexPosition(i,vertices[i]).applyMatrix4(toPole);
    let min=Infinity,handMin=[Infinity,Infinity],boardBroadPhase=0;
    for(let i=0;i<idx.length;i+=3){
     const a=vertices[idx[i]],b=vertices[idx[i+1]],c=vertices[idx[i+2]];
     if(Math.min(a.y,b.y,c.y)>flag.poleTop||Math.max(a.y,b.y,c.y)<flag.poleBottom)continue;
-    const d=radialTriangleDistance(a,b,c,origin);min=Math.min(min,d);
-    for(let k=0;k<2;k++)if(skinIDs[k]>=0&&[idx[i],idx[i+1],idx[i+2]].some(j=>owns(j,skinIDs[k])))handMin[k]=Math.min(handMin[k],d);
     if(flag.profile.placard){
      const q=flag.boardBack.position;
      if(Math.min(a.x,b.x,c.x)<=q.x+.24&&Math.max(a.x,b.x,c.x)>=q.x-.24&&Math.min(a.y,b.y,c.y)<=q.y+.6&&Math.max(a.y,b.y,c.y)>=q.y-.6&&Math.min(a.z,b.z,c.z)<=q.z+.009&&Math.max(a.z,b.z,c.z)>=q.z-.006)boardBroadPhase++;
     }
+    // Only triangles in this box can touch the pole or fall within the grip tolerance.
+    if(Math.min(a.x,b.x,c.x)>contactLimit||Math.max(a.x,b.x,c.x)<-contactLimit||
+       Math.min(a.z,b.z,c.z)>contactLimit||Math.max(a.z,b.z,c.z)<-contactLimit)continue;
+    const d=radialTriangleDistance(a,b,c,origin);min=Math.min(min,d);
+    for(let k=0;k<2;k++)if(skinIDs[k]>=0&&[idx[i],idx[i+1],idx[i+2]].some(j=>owns(j,skinIDs[k])))handMin[k]=Math.min(handMin[k],d);
    }
    assert.ok(min>=flag.radius,url+' shaft must not penetrate a body triangle');
-   for(let k=0;k<2;k++)if(skinIDs[k]>=0)assert.ok(handMin[k]-flag.radius<.0007,url+' calibrated palm contact gap');
+   for(let k=0;k<2;k++)if(skinIDs[k]>=0)assert.ok(handMin[k]<contactLimit,url+' calibrated palm contact gap');
    assert.equal(boardBroadPhase,0,url+' board/bounds separation');
   }
   if(flag.profile.placard)assert.ok(yMax-yMin>.09&&yMax-yMin<.12,'periodic two-hand lift');
-  if(flag.profile.twoHandWave)assert.ok(tilt>.08&&tilt<.086,'two-hand pole swing');
-  if(flag.profile.singleHandWave)assert.ok(tilt>.07&&tilt<.076,'single-hand pole swing');
+  if(flag.profile.twoHandWave){
+   assert.ok(tilt>.08&&tilt<.086,'two-hand pole swing');
+   assert.ok(grips[0].getSize(new T.Vector3()).x>.09&&grips[1].getSize(new T.Vector3()).x>.06,'both palms sway');
+   assert.ok(tipRange.getSize(new T.Vector3()).x>.44,'pole tip moves with the hands');
+   flag.release();assert.equal(flag.group.visible,false);
+   for(const state of [flag,flag.support])for(const joint of ['upper','lower','hand']){
+    assert.deepEqual(state[joint].quaternion.toArray(),state[joint+'Rest'].toArray(),url+' release '+joint);
+   }
+  }
   assert.ok(flag.update(4,true));const at=flag.group.position.clone(),rot=flag.group.quaternion.clone();
   assert.ok(flag.update(27,true));assert.ok(at.distanceTo(flag.group.position)<1e-8);assert.ok(rot.angleTo(flag.group.quaternion)<1e-6);
   assert.equal(createNeutralVenueFlag(model,group,'/other.glb',new T.Texture()),null);

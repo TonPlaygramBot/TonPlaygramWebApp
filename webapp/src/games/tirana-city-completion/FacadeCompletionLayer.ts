@@ -1,3 +1,4 @@
+import {FacadeMatrices} from './FacadeMatrices';
 import {FacadeContacts} from './FacadeContacts';
 import {FacadeHardware} from './FacadeHardware';
 import {indexPartyWalls,type PartyWalls} from '../tirana-neighbourhood/partyWalls.mjs';
@@ -57,11 +58,9 @@ export class FacadeCompletionLayer {
  private partyWalls:PartyWalls;
  private near:ReturnType<typeof spatialIndex>;
  private cache=new Map<string,ReturnType<typeof facadeModules>>();
- private batches=new Map<string,T.InstancedMesh[]>();private materials=new Map<string,T.Material>();
+ private batches=new Map<string,FacadeMatrices>();private materials=new Map<string,T.Material>();
  private kitRoot:T.Group|null=null;
- private kitLocals=new Map<T.InstancedMesh,T.Matrix4>();
  private kitRequested=false;
- private form=new T.Matrix4();
  private dummy=new T.Object3D();private last=-Infinity;private dead=false;
  constructor(buildings:any[]=NEIGHBOURHOOD.buildings,activeBuildings?:readonly any[],private raceRibbon?:Ribbon,private readonly overlapsShop?:ShopOpening,streetGlassWeather?:StreetGlassWeather,fittedHouses?:ReadonlySet<string>){
   this.windows=new HomeWindows(this.group,streetGlassWeather);
@@ -79,14 +78,15 @@ export class FacadeCompletionLayer {
   // An explicit entrance survey still takes precedence over either grid.
   const candidates=fittedHouses?eligible.filter(b=>!fittedHouses.has(String(b.id))||ENTRANCE_POINTS[b.id]):eligible;
   this.near=spatialIndex(candidates,(b:any)=>bounds(b.p));this.group.name='Tirana:Blender-near-facade-completion';
+  const identity=new T.Matrix4();
   for(const name of MODELS){
-   this.batches.set(name,bakedParts(name).map(p=>{
+   this.batches.set(name,new FacadeMatrices(bakedParts(name).map(p=>{
     if(!this.materials.has(p.material))this.materials.set(p.material,bakedMaterial(p.material));
     const mesh=new T.InstancedMesh(p.geometry,this.materials.get(p.material)!,capacity(name));
-    this.hardware.bind(mesh,name,p.material,this.form);
+    this.hardware.bind(mesh,name,p.material,identity);
     if(name==='window_bay'&&p.material==='glass')this.windows.bind(mesh);
     mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.castShadow=false;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(mesh);return mesh;
-   }));
+   })));
   }
   this.group.userData={eligibleBuildings:eligible.length,accuracy:'Source footprints and existing shell heights, including explicit visual height estimates; authored Blender facade modules',source:'baked fallback'};
  }
@@ -110,23 +110,24 @@ export class FacadeCompletionLayer {
     if(model)parts.get(model)!.push(node);
    });
    // Swap the entire loaded kit, never half a facade or a different geometry budget.
-   if(MODELS.some(n=>!parts.get(n)!.length||parts.get(n)!.length!==this.batches.get(n)!.length||
+   if(MODELS.some(n=>!parts.get(n)!.length||parts.get(n)!.length!==this.batches.get(n)!.parts.length||
      parts.get(n)!.some(m=>!m.geometry.getAttribute('position')?.count||m.matrixWorld.elements.some(v=>!Number.isFinite(v))))){
     this.releaseKit(scene);throw Error('Incomplete facade kit; keeping baked geometry');
    }
-   this.batches.forEach(meshes=>meshes.forEach(m=>{m.removeFromParent();m.dispose();m.geometry.dispose();}));
+   this.batches.forEach(batch=>batch.parts.forEach(m=>{m.removeFromParent();m.dispose();m.geometry.dispose();}));
    this.materials.forEach(m=>m.dispose());this.materials.clear();
    this.hardware.reset();
    this.kitRoot=scene;
    for(const name of MODELS){
-    this.batches.set(name,parts.get(name)!.map(node=>{
+    const kitParts=parts.get(name)!;
+    this.batches.set(name,new FacadeMatrices(kitParts.map(node=>{
      const mesh=new T.InstancedMesh(node.geometry,node.material,capacity(name));
      if(node.name==='window_bay__glass')this.windows.bind(mesh);
      mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.castShadow=false;
      mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(mesh);
      this.hardware.bind(mesh,name,node.name.slice(name.length+2),node.matrixWorld);
-     this.kitLocals.set(mesh,node.matrixWorld.clone());return mesh;
-    }));
+     return mesh;
+    }),kitParts.map(node=>node.matrixWorld.clone())));
    }
    this.group.userData.source='Blender glTF kit';
    this.last=-Infinity;
@@ -183,11 +184,10 @@ export class FacadeCompletionLayer {
   // Nearest bays win regardless of footprint traversal and tall-building order.
   const distanceSq=(p:{x:number;z:number})=>(p.x-viewer.x)**2+(p.z-viewer.z)**2;
   modules.sort((a,b)=>distanceSq(a)-distanceSq(b));
-  this.batches.forEach(meshes=>meshes.forEach(m=>m.count=0));
-  for(const p of modules){const batch=this.batches.get(p.model)!;if(!batch.length)continue;
-   const capacity=Math.min(batch[0].instanceMatrix.count,battery?(p.model==='window_bay'?320:50):Infinity);if(batch[0].count>=capacity)continue;
+  for(const p of modules){const batch=this.batches.get(p.model)!;if(!batch.parts.length)continue;
+   const capacity=Math.min(batch.parts[0].instanceMatrix.count,battery?(p.model==='window_bay'?320:50):Infinity);if(batch.count>=capacity)continue;
    if(!battery)this.contacts.include(p,camera??viewer);
-   if(p.model==='window_bay')this.windows.include(batch[0].count,p,viewer,battery,this.ordinaryWindowWeather.has(p));
+   if(p.model==='window_bay')this.windows.include(batch.count,p,viewer,battery,this.ordinaryWindowWeather.has(p));
    if(p.model==='balcony_bay')this.balconies.include(p,viewer,battery);
    this.dummy.position.set(p.x,p.y,p.z);this.dummy.rotation.set(0,p.yaw,0);this.dummy.scale.set(p.scaleX??1,p.scaleY??1,1);this.dummy.updateMatrix();
    if(p.model==='window_bay'||p.model==='balcony_bay')this.apartmentTrim.include(p,this.dummy.matrix,viewer,battery);
@@ -196,17 +196,17 @@ export class FacadeCompletionLayer {
      this.trim.include(this.paints.get(p),this.dummy.matrix,viewer,battery);
      this.plaques.include(p,this.dummy.matrix,viewer,battery);
    }
-   for(const mesh of batch){const local=this.kitLocals.get(mesh);mesh.setMatrixAt(mesh.count++,local?this.form.multiplyMatrices(this.dummy.matrix,local):this.dummy.matrix);}
+   batch.add(p,this.dummy.matrix);
   }
+  this.batches.forEach(batch=>batch.flush());
   this.contacts.flush();
   this.hardware.update(battery);
   this.balconies.flush(seconds,battery);
   this.windows.flush();
   this.trim.flush();this.plaques.flush();this.apartmentTrim.flush();this.shades.flush();
-  this.batches.forEach(meshes=>meshes.forEach(m=>{m.visible=m.count>0;m.instanceMatrix.needsUpdate=true;}));
   const keep=new Set(buildings.map((b:any)=>b.id));for(const id of this.cache.keys())if(this.cache.size>64&&!keep.has(id))this.cache.delete(id);
   this.group.userData.visibleBuildings=buildings.length;
  }
  retire(){this.dead=true;}
- dispose(){if(this.dead&&this.batches.size===0)return;this.dead=true;this.contacts.dispose();this.hardware.dispose();this.civic.dispose();this.roofline.dispose();this.sills.dispose();this.street.dispose();this.balconies.dispose();this.apartmentTrim.dispose();this.shades.dispose();this.windows.dispose();this.trim.dispose();this.plaques.dispose();this.group.removeFromParent();this.batches.forEach(ms=>ms.forEach(m=>{m.dispose();if(!this.kitRoot)m.geometry.dispose();}));if(this.kitRoot)this.releaseKit(this.kitRoot);this.kitRoot=null;this.kitLocals.clear();this.materials.forEach(m=>m.dispose());this.batches.clear();this.cache.clear();this.group.clear();}
+ dispose(){if(this.dead&&this.batches.size===0)return;this.dead=true;this.contacts.dispose();this.hardware.dispose();this.civic.dispose();this.roofline.dispose();this.sills.dispose();this.street.dispose();this.balconies.dispose();this.apartmentTrim.dispose();this.shades.dispose();this.windows.dispose();this.trim.dispose();this.plaques.dispose();this.group.removeFromParent();this.batches.forEach(batch=>batch.parts.forEach(m=>{m.dispose();if(!this.kitRoot)m.geometry.dispose();}));if(this.kitRoot)this.releaseKit(this.kitRoot);this.kitRoot=null;this.materials.forEach(m=>m.dispose());this.batches.clear();this.cache.clear();this.group.clear();}
 }

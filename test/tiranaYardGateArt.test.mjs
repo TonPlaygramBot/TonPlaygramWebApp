@@ -97,3 +97,29 @@ test('compact gate piers keep the same opening and depth at body height from bot
     material.dispose();
   }
 });
+
+test('the gate cap shelters the pier in both meshes and the lower paint weathers on both faces',()=>{
+  for(const detail of [true,false]){
+    const g=yardGateGeometry(detail);
+    try{
+      const {position:p,color:c,enamel}=g.attributes;
+      for(const side of [-1,1]){
+        const cap=[],rim=[],foot=[],upper=[];
+        for(let i=0;i<p.count;i++){
+          if(Math.sign(p.getZ(i))!==side)continue;
+          const y=p.getY(i);
+          if(!enamel.getX(i)){
+            if(y>.917&&y<.93)cap.push(c.getY(i));
+            if(y>=.99)rim.push(c.getY(i));
+          }else if(p.getX(i)<-.499){
+            if(y<.05)foot.push(c.getX(i)/c.getZ(i));
+            if(y>.8)upper.push(c.getX(i)/c.getZ(i));
+          }
+        }
+        assert.ok(cap.length&&rim.length&&foot.length&&upper.length);
+        assert.ok(Math.min(...cap)<.35*Math.max(...rim),'shadow directly beneath coping');
+        assert.ok(Math.min(...foot)>1.18*Math.max(...upper),'warm splash zone on gate paint');
+      }
+    }finally{g.dispose();}
+  }
+});

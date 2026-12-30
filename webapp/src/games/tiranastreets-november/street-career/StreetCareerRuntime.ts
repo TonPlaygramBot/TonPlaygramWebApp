@@ -1,3 +1,4 @@
+import {CLUB_DOORS} from './city/clubDoors.mjs';
 import type {CareerKit} from './city/CareerKit';
 import {incomingRound,roundClock} from './city/rubberRoundPresentation.mjs';
 import {CareerDistricts,type MarchStatus} from './city/CareerDistricts';
@@ -5,7 +6,7 @@ import {ECONOMY_PROPERTIES} from './cityEconomyCatalog.mjs';
 import {CityMarkers} from './city/CityMarkers';
 import {openCityEvents, applyCityTraffic, updateHosts, meters} from './city/events.mjs';
 import {actInCity, finishRallyDelivery, hosts, resolveEvent} from './city/careerCity.mjs';
-import {CITY_VENUES, nearbyVenue} from './city/venues.mjs';
+import {CITY_VENUES, nearbyVenue, visitingVenue} from './city/venues.mjs';
 import {applyRoyaleStarter,RoyaleGrenades} from '../battle-royale/royaleStarter.mjs';
 import {newRoyaleWeeklyRun,settleRoyaleWeekly} from '../battle-royale/royaleWeekly.mjs';
 import {RoyaleSupplySequence,type RoyaleSupplyView} from '../battle-royale/royaleSupply.mjs';
@@ -223,7 +224,15 @@ export class StreetCareerRuntime {
         graph = buildMapGraph(WORLD, mode);
         this.mapGraphs.set(mode, graph);
       }
-      const result = findMapRoute(graph, p, target);
+      // The final walk follows the surveyed clear approach. Keep cars on roads.
+      const pin = this.destination === target ? this.destination?.id : undefined;
+      const door = mode === 'walk' && pin?.startsWith('club-') ? CLUB_DOORS[pin.slice(5)] : undefined;
+      const result = findMapRoute(graph, p, door ? {x:door.routeX,z:door.routeZ} : target);
+      if (door && result.reachable && result.accessDistance < .1) {
+        this.route = [...result.points, {x:target.x,z:target.z}];
+        this.routeNotice = 'Ndiq tabelën TonPlayGram dhe hyr në klub në këmbë.';
+        return;
+      }
       // The authored pull-off is six metres to the side of the road graph.
       // Show the verified curb approach only while following the delivery.
       const parkApproach=mode==='drive'&&follow?.activity==='market'&&
@@ -894,7 +903,7 @@ export class StreetCareerRuntime {
       selectedCareerAccount(this.storage)===this.owner;
   }
   saveVisit(id:string) {
-    if (!this.canVisit || !this.paused || nearbyVenue(this.state.players.local)?.id !== id) return false;
+    if (!this.canVisit || !this.paused || visitingVenue(this.state.players.local)?.id !== id) return false;
     this.persist();
     return !!this.profile.explore && this.storageOK;
   }

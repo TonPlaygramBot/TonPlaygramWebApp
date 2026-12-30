@@ -47,7 +47,7 @@ export default function ClubVisit({ place, game, onClose, initialStation = 0 }: 
         <button type="button" onClick={onClose}>
           <ArrowLeft size={18} /> Back
         </button>
-        {place.id === 'piramida' ? (
+        {count > 1 ? (
           <label>
             <strong>{place.name}</strong>
             <select aria-label="Choose a room" value={station}

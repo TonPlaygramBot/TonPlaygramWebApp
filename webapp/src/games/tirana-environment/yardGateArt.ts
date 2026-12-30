@@ -24,8 +24,17 @@ export function yardGateGeometry(detail:boolean):BufferGeometry {
     for(const [x,y,z] of [a,b,c,d]){
       positions.push(x,y,z);
       enamel.push(painted?255:0);
-      const exposure=.62+.38*MathUtils.smoothstep(y,0,.22);
-      colors.push(color.r*exposure,color.g*exposure,color.b*exposure);
+      // The underside of the projecting cap and the recessed kick plate
+      // receive less sky light. Keep pier shading at both LODs. Apply the
+      // warm splash/oxide tint only to painted metal, never the brass.
+      const foot=1-MathUtils.smoothstep(y,0,.22);
+      let exposure=1-.38*foot;
+      if(tint===stone&&y>=shoulderY&&y<=.946)
+        exposure*=.51+.26*MathUtils.smoothstep(y,shoulderY,.946);
+      if(painted&&y<.427&&Math.abs(z)<.069)
+        exposure*=.65+.35*MathUtils.smoothstep(Math.abs(z),.042,.069);
+      const oxide=painted?foot*.31:0;
+      colors.push(color.r*exposure*(1+oxide),color.g*exposure,color.b*exposure*(1-.6*oxide));
     }
     indices.push(i,i+1,i+2,i,i+2,i+3);
   }

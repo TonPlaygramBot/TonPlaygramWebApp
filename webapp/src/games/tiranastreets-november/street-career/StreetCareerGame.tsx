@@ -5,7 +5,7 @@ import {CityAppBoundary, retryableApp} from './city/CityAppBoundary';
 import {MessagesSquare, RadioTower} from 'lucide-react';
 import type {CareerPeer} from './city/CareerConnections';
 import {MarchBanner, MarchControls, MarchGear, MarchPrimary} from './city/MarchHud';
-import {nearbyVenue,entranceStation,returningTable,type CityVenue} from './city/venues.mjs';
+import {streetVenue,visitingVenue,entranceStation,returningTable,type CityVenue} from './city/venues.mjs';
 import {TerrainCredit} from '../../tirana-east/TerrainMap';
 import {DispatchBoard,DispatchStatus,DispatchResult} from './DispatchBoard';
 import {armorCapacity} from '../shared/equipment.mjs';
@@ -183,7 +183,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
               const entered = !storyPreview && !requestRead.current;
               requestRead.current = true;
               if (entered && g && params.has('returnVenue') &&
-                  nearbyVenue(g.state.players.local)?.id===params.get('returnVenue')) {
+                  visitingVenue(g.state.players.local)?.id===params.get('returnVenue')) {
                 const table = g.canVisit && returningTable(g.state.players.local, params);
                 g.pause();
                 if (table) setClub({...table,fromStreet:true});
@@ -325,7 +325,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
   const trackingJob = (dispatchTask && view?.destination?.id===dispatchTask.followStopId) ||
     (marketTask?.point && marketTask.phase!=='pickup' && view?.destination?.id===marketTask.followStopId);
   const entrance = !participating && !gearDisabled && !club && !mission && !p?.arrest && !trackingJob
-    ? nearbyVenue(p) : null;
+    ? streetVenue(p) : null;
   // Re-check the live player on tap. A prompt can outlast a turn, a closing
   // shutter or a new mission by one HUD refresh.
   const findBusiness = () => {
@@ -333,7 +333,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
     if(!careerAppearance || !g || !person || g.paused || person.carId || person.aircraftId ||
        person.arrest || person.health<=0 || person.failed || person.finished)return;
     const door=g.renderer.details.nearbyBusiness(person);
-    return door && g.canVisit && !nearbyVenue(person) ? door : undefined;
+    return door && g.canVisit && !streetVenue(person) ? door : undefined;
   };
   const shopDoor= !entrance && !business && !club && !mission && !trackingJob && !gearDisabled &&
     !participating && !march?.joined && !driving && !flying && !riding && !view?.economy.robbery ? findBusiness() : undefined;
@@ -346,7 +346,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
   const leaveShop=()=>{setBusiness(null);resume();};
   const enterFromStreet = () => {
     const g = runtime.current;
-    if (!g?.canVisit || g.paused || !entrance || nearbyVenue(g.state.players.local) !== entrance) return;
+    if (!g?.canVisit || g.paused || !entrance || streetVenue(g.state.players.local) !== entrance) return;
     g.pause();
     setClub({place:entrance,index:entranceStation(entrance,g.state.players.local),fromStreet:true});
   };
@@ -513,7 +513,9 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
             )}
             {entrance && !march && runtime.current?.canVisit && (
               <button type="button" className="tsc-club-entry" {...menuClickAction(enterFromStreet)}>
-                <LayoutGrid size={18} aria-hidden="true"/><span>Enter {entrance.name}</span>
+                <LayoutGrid size={18} aria-hidden="true"/><span>{entrance.outdoor && p
+                  ? 'Play ' + entrance.games[entranceStation(entrance,p)].name
+                  : 'Enter ' + entrance.name}</span>
               </button>
             )}
             {notice && <p className="tsc-notice" role="status">{notice}</p>}

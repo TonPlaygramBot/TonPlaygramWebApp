@@ -53,16 +53,17 @@ export function createClubInterior(
     room.add(wall);
     const frame = new T.MeshStandardMaterial({ color: 0x593e30, roughness: 0.58 });
     const lamp = new T.MeshBasicMaterial({ color: 0xffd4a9, toneMapped: false });
-    for (const side of [-1, 1]) {
+    const slats = new T.InstancedMesh(new T.BoxGeometry(.062,6,.12), frame, 16);
+    const strips = new T.InstancedMesh(new T.BoxGeometry(.03,5,.04), lamp, 2);
+    const shift = new T.Matrix4();
+    for (let side = 0; side < 2; side++) {
+      const sign = side ? 1 : -1;
       for (let i = 0; i < 8; i++) {
-        const slat = new T.Mesh(new T.BoxGeometry(0.062, 6, 0.12), frame);
-        slat.position.set(side * (1.78 + i * 0.105), 3, -3.23);
-        room.add(slat);
+        slats.setMatrixAt(side*8+i, shift.makeTranslation(sign * (1.78 + i * .105), 3, -3.23));
       }
-      const strip = new T.Mesh(new T.BoxGeometry(0.03, 5, 0.04), lamp);
-      strip.position.set(side * 1.65, 2.52, -3.18);
-      room.add(strip);
+      strips.setMatrixAt(side, shift.makeTranslation(sign * 1.65, 2.52, -3.18));
     }
+    room.add(slats, strips);
     const logo = createMallBrand(1.82).children[0];
     logo.position.set(-0.34, 1.71, -3.08);
     room.add(logo);

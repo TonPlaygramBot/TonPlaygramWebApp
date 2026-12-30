@@ -165,6 +165,7 @@ it.each(['sauk','lounge'])('keeps %s poker local with virtual points and leaves 
 });
 
 it.each([
+  ['park-248993659', 'murlanroyale'], ['park-657646043', 'domino-royal'],
   ['rinia', 'murlanroyale'], ['rinia', 'domino-royal'],
   ['west', 'tennisroyal'], ['liqeni-clay', 'tennisroyal'],
   ['piramida', 'poolroyale'], ['piramida', 'tabletennisroyal'],

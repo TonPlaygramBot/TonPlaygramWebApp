@@ -63,7 +63,7 @@ function candidates(frame:Frame,groups:MarchGroup[],eye:T.Vector3,resident:Set<s
   }
 }
 
-function bind(root:T.Group,height:number){
+function bind(root:T.Group,height:number,model?:NeutralVenueGuest){
   const bones=humanoidBones(root);
   const legs=new HumanoidLegPose(root,bones);
   const reaction=bindMarchReaction(root,bones,height);
@@ -103,7 +103,10 @@ function bind(root:T.Group,height:number){
     head.rotateX(helping?.21:takingCover?.16:-.05*rhythm);
     if(stride)legs.update(step,stride*(3.0+.75*(a.gait?.run??0)));
     else legs.reset();
-    for(const side of ['left','right'] as const){
+    // Both grips share a single shaft. When the cloth is loading or an
+    // action needs either hand, keep the crowd's original arm targets.
+    const wave=model?.poseMarchFlag(time,calm,!activity && !helping && !takingCover && !action && !bracing);
+    if(!wave)for(const side of ['left','right'] as const){
       const sign=side==='left'?1:-1;
       let x=.16,y=.535,z=.08-sign*.12*stride*Math.sin(step);
       if(helping){x=.105;y=.55+.03*rhythm;z=.36;}
@@ -121,8 +124,9 @@ function bind(root:T.Group,height:number){
       solveHumanoidLimb(root,bones,side,root.localToWorld(target));
     }
     reaction.apply();
+    model?.settlePlacard(time,calm);
     root.userData.activity=activity || (helping?'help':takingCover?'shelter':action?action.kind:bracing?'guard':
-      filming?'film':a.helper?'volunteer':call?'chant':'march');
+      wave?'wave':filming?'film':a.helper?'volunteer':call?'chant':'march');
   };
 }
 
@@ -156,7 +160,7 @@ class Resident {
     }else{
       this.model!.update(true,{x:0,y:0,z:0},0,true);
       if(!this.model!.ready)return false;
-      this.animate=bind(this.model!.group,guest.asset.height??1.76);
+      this.animate=bind(this.model!.group,guest.asset.height??1.76,this.model);
     }
     return true;
   }

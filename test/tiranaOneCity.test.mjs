@@ -47,7 +47,7 @@ test('Vehicles slow near the active gathering, pedestrians remember the threat a
 test('New halls use the live catalogue without duplicating contact NPCs or reopening retired games',()=>{
   const city=normalizeCity(null);
   const player={health:100};
-  assert.equal(CITY_VENUES.length,29);
+  assert.equal(CITY_VENUES.length,40);
   const games=new Set(CITY_VENUES.flatMap(v=>v.games.map(g=>g.slug)));
   assert.equal(games.size,15);
   assert.equal(games.has('oligarchs'),false);

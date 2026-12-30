@@ -262,3 +262,23 @@ test('dry-stone courses use independent dressed edges with a continuous horizont
     assert.ok(total/(width*height)>195 && total/(width*height)<225,'retain matte stone brightness');
   } finally {material.map.dispose();material.dispose();}
 });
+
+test('render and brick have localized splashback without a 64-pixel damp wave',()=>{
+  for(const style of ['masonry','concrete']){
+    const material=wallFinish(style);
+    try{
+      const {data,width}=material.map.image;
+      const meanRow=y=>Array.from({length:width},(_,x)=>{
+        let sum=0;
+        for(let i=0;i<9;i++)sum+=data[4*((y+i)*width+x)];
+        return sum/9;
+      });
+      const foot=meanRow(3),body=meanRow(27);
+      // A 64-pixel sine produces much larger contrast at its half period
+      // than at its full period. Compare whole brick widths to cancel joints.
+      const contrast=step=>Math.sqrt(foot.reduce((s,v,i)=>s+(v-foot[(i+step)%width])**2,0)/width);
+      assert.ok(contrast(32)<1.4*contrast(64),style);
+      assert.ok(foot.reduce((s,v,i)=>s+body[i]-v,0)/width>25,style+' damp plinth');
+    }finally{material.map.dispose();material.dispose();}
+  }
+});

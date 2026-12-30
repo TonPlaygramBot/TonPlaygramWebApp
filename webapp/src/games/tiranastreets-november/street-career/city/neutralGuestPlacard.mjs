@@ -1,73 +1,137 @@
 import * as T from 'three';
 import {humanoidBones} from '../humanoidRig.mjs';
 
-// Neutral, presentation-only accessory for the exact user-approved eighth
-// guest. The two cords route over the cape and join behind the model's neck.
-// Measurements in this module use the source GLB, before guest normalization.
-const WIDTH=.432,HEIGHT=.257,TOP=1.365,FRONT=.222,HOLES=.19;
+// Hekuran's GLB uses metres and faces +Z before the guest normalizer.
+const WIDTH=.468, HEIGHT=.278, TOP=1.365, FRONT=.211;
+const EYE_X=.199, EYE_Y=.016, EYE_Z=.0085;
 export const NEUTRAL_PLACARD_TEXT='MIRATONI LIGJIN';
+
 function canvasLabel(){
  if(typeof document==='undefined')return null;
- const canvas=document.createElement('canvas');canvas.width=768;canvas.height=448;const ctx=canvas.getContext('2d');
+ const canvas=document.createElement('canvas');
+ canvas.width=768;
+ canvas.height=456;
+ const ctx=canvas.getContext('2d');
  if(!ctx)return null;
- ctx.fillStyle='#fcfcfa';ctx.fillRect(0,0,768,448);
- ctx.fillStyle='#0b7e32';ctx.font='bold 115px Arial, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
- ctx.fillText('MIRATONI',384,158,700);ctx.fillText('LIGJIN',384,292,700);
- const texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace;return texture;
+
+ ctx.fillStyle='#fffdf5';
+ ctx.fillRect(0,0,canvas.width,canvas.height);
+ ctx.fillStyle='#075c2c';
+ ctx.textAlign='center';
+ ctx.textBaseline='middle';
+ const [first,second]=NEUTRAL_PLACARD_TEXT.split(' ');
+ // Let the shorter second line grow. maxWidth also bounds fallback mobile fonts.
+ ctx.font='900 166px Arial, sans-serif';
+ ctx.fillText(first,384,146,704);
+ ctx.font='900 200px Arial, sans-serif';
+ ctx.fillText(second,384,324,704);
+ const texture=new T.CanvasTexture(canvas);
+ texture.colorSpace=T.SRGBColorSpace;
+ texture.anisotropy=4;
+ return texture;
 }
-function mesh(parent,name,g,m){
- const o=new T.Mesh(g,m);o.name=name;o.castShadow=false;o.receiveShadow=true;parent.add(o);return o;
+
+function mesh(parent,name,geometry,material){
+ const o=new T.Mesh(geometry,material);
+ o.name=name;
+ o.receiveShadow=true;
+ parent.add(o);
+ return o;
 }
-function boardShape(w,h,r){
- const s=new T.Shape(),l=-w/2,top=0,b=-h,right=w/2;
- s.moveTo(l+r,top);s.lineTo(right-r,top);s.quadraticCurveTo(right,top,right,top-r);s.lineTo(right,b+r);s.quadraticCurveTo(right,b,right-r,b);s.lineTo(l+r,b);s.quadraticCurveTo(l,b,l,b+r);s.lineTo(l,top-r);s.quadraticCurveTo(l,top,l+r,top);return s;
+
+function boardGeometry(){
+ const shape=new T.Shape(), l=-WIDTH/2, b=-HEIGHT, right=WIDTH/2, r=.006;
+ shape.moveTo(l+r,0);
+ shape.lineTo(right-r,0);
+ shape.quadraticCurveTo(right,0,right,-r);
+ shape.lineTo(right,b+r);
+ shape.quadraticCurveTo(right,b,right-r,b);
+ shape.lineTo(l+r,b);
+ shape.quadraticCurveTo(l,b,l,b+r);
+ shape.lineTo(l,-r);
+ shape.quadraticCurveTo(l,0,l+r,0);
+ const g=new T.ExtrudeGeometry(shape,{
+  depth:.0055,bevelSize:.001,bevelThickness:.001,bevelSegments:1,curveSegments:3
+ });
+ // Print directly on the outward face. The rim and back sample blank paper.
+ // This avoids fighting the depth buffer with a second plane at street distance.
+ const {position,normal,uv}=g.attributes;
+ for(let i=0;i<position.count;i++){
+  if(normal.getZ(i)>.999)uv.setXY(i,.5+position.getX(i)/WIDTH,1+position.getY(i)/HEIGHT);
+  else uv.setXY(i,0,0);
+ }
+ return g;
 }
+
+function neckCord(){
+ // One continuous line from the eyelets, over the cape and around the nape.
+ const path=[
+  [EYE_X,TOP-EYE_Y,FRONT+EYE_Z],
+  [.197,TOP+.003,FRONT+.012],
+  [.177,1.410,.183],
+  [.146,1.470,.139],
+  [.121,1.527,.098],
+  [.109,1.570,.066],
+  [.108,1.592,.034],
+  [.110,1.606,-.014],
+  [.111,1.611,-.072],
+  [.089,1.605,-.120],
+  [.045,1.605,-.146]
+ ];
+ const points=path.map(p=>new T.Vector3(...p));
+ points.push(new T.Vector3(0,1.605,-.149));
+ for(const [x,y,z] of path.reverse())points.push(new T.Vector3(-x,y,z));
+ const curve=new T.CatmullRomCurve3(points,false,'centripetal');
+ return new T.TubeGeometry(curve,96,.0042,6,false);
+}
+
 export function mountNeutralGuestPlacard(model,id){
  if(id!=='venue-guest-8')return null;
  const chest=humanoidBones(model).get('spine1');
  if(!chest)return null;
- const hanger=new T.Group();hanger.name='Civic neck-hung placard';model.add(hanger);model.updateMatrixWorld(true);
- // Reparent while preserving the exact authored model coordinate system.
+ const hanger=new T.Group();
+ hanger.name='Civic neck-hung placard';
+ model.add(hanger);
+ // Preserve authored coordinates even under a scaled or rotated guest root.
  chest.attach(hanger);
- const board=new T.Group();board.name='Placard suspended from top edge';board.position.set(0,TOP,FRONT);hanger.add(board);
- const backing=new T.MeshStandardMaterial({color:0xf5f4ec,roughness:.88});
- const faceTex=canvasLabel(),faceMat=new T.MeshStandardMaterial({color:0xffffff,map:faceTex,roughness:.88});
- const metal=new T.MeshStandardMaterial({color:0xa8a69b,roughness:.37,metalness:.65});
- const cordMat=new T.MeshStandardMaterial({color:0x4b4842,roughness:1});
- const g=new T.ExtrudeGeometry(boardShape(WIDTH,HEIGHT,.004),{depth:.0055,bevelEnabled:true,bevelSize:.001,bevelThickness:.001,bevelSegments:1,curveSegments:3});
- mesh(board,'Rounded thin rectangular backing',g,backing);
- const surface=mesh(board,'Printed green MIRATONI LIGJIN',new T.PlaneGeometry(WIDTH-.014,HEIGHT-.014),faceMat);surface.position.set(0,-HEIGHT/2,.0066);
- for(const sign of [-1,1]){
-  const eye=mesh(board,'Small suspension eyelet',new T.TorusGeometry(.007,.0018,5,16),metal);eye.position.set(sign*HOLES,-.008,.0084);
-  const path=[
-   [sign*HOLES,TOP-.008,FRONT+.0084],
-   [sign*.180,1.404,.184],
-   [sign*.151,1.46,.139],
-   [sign*.130,1.515,.123],
-   [sign*.112,1.565,.101],
-   [sign*.106,1.597,.094],
-   [sign*.105,1.61,.047],
-   [sign*.105,1.61,-.022],
-   [sign*.109,1.61,-.081],
-   [sign*.075,1.61,-.137],
-   [sign*.030,1.61,-.152],
-   [0,1.61,-.155]
-  ];
-  const curve=new T.CatmullRomCurve3(path.map(p=>new T.Vector3(...p)),false,'centripetal');
-  mesh(hanger,'Soft cord to back of neck',new T.TubeGeometry(curve,48,.0033,6,false),cordMat);
+ const chestRestInverse=chest.quaternion.clone().invert();
+ const lean=new T.Quaternion();
+ const board=new T.Group();
+ board.name='Placard suspended from top edge';
+ board.position.set(0,TOP,FRONT);
+ hanger.add(board);
+ const label=canvasLabel();
+ const paper=new T.MeshStandardMaterial({
+  map:label,roughness:.94,emissiveMap:label,emissive:0xffffff,emissiveIntensity:.17
+ });
+ const metal=new T.MeshStandardMaterial({color:0xbdb6a1,roughness:.43,metalness:.54});
+ const cord=new T.MeshStandardMaterial({color:0x44362b,roughness:1});
+ mesh(board,'Printed green '+NEUTRAL_PLACARD_TEXT,boardGeometry(),paper);
+ for(const side of [-1,1]){
+  const eye=mesh(board,'Small suspension eyelet',new T.TorusGeometry(.007,.002,5,16),metal);
+  eye.position.set(side*EYE_X,-EYE_Y,EYE_Z);
  }
+ mesh(hanger,'Soft cord to back of neck',neckCord(),cord);
  let disposed=false;
- return {group:hanger,
+ return {
+  group:hanger,
   update(time,calmMotion=false){
    if(disposed)return;
-   // Pivot about top edge; the eyelets remain essentially fixed and skirt
-   // motion is only millimetres. No real-world interaction or messaging.
-   board.rotation.x=calmMotion||!Number.isFinite(time)?0:.008*Math.sin(time*1.8);
+   // Let the lower edge clear the jacket when leaning forward. Keep this
+   // correction in reduced motion and suppress only the idle sway.
+   lean.multiplyQuaternions(chestRestInverse,chest.quaternion);
+   const pitch=Math.max(0,2*(lean.w*lean.x-lean.y*lean.z)-.08);
+   const sway=calmMotion||!Number.isFinite(time)?0:.012*Math.sin(time*1.8);
+   board.rotation.x=sway-Math.min(.19,.58*pitch);
   },
   dispose(){
-   if(disposed)return;disposed=true;
+   if(disposed)return;
+   disposed=true;
    hanger.traverse(o=>{if(o.isMesh)o.geometry.dispose();});
-   for(const m of [backing,faceMat,metal,cordMat])m.dispose();faceTex?.dispose();hanger.removeFromParent();hanger.clear();
+   for(const m of [paper,metal,cord])m.dispose();
+   label?.dispose();
+   hanger.removeFromParent();
+   hanger.clear();
   }
  };
 }
