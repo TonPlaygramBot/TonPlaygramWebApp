@@ -130,10 +130,7 @@ function registeredRim(view:Trace,angled:Trace,sign:number,top:number,bottom:num
  if(crest.length<6)return
  const depth=median(crest)
  if(median(crest.map(d=>Math.abs(d-depth)))>4)return
- const widths=fit.outline.map((_,i)=>{
-  const xs=points.filter(p=>Math.abs(p.t-i/(fit.outline.length-1))<.07).map(p=>p.x)
-  return xs.length>=3?median(xs):undefined
- })
+ const widths=points.map(p=>({t:p.t,edge:p.x}))
  // The frontal and turned silhouettes generally touch different points
  // on the curled rim. Keep the second support line, not just one depth
  // at the crown. Subtract the common vertical term at each horizontal cut.
@@ -295,14 +292,44 @@ function fitOutline(positions:number[],indices:number[],side:number,fit:EarFit,w
   const j=Math.round(band(positions[i+1]))
   envelope[j]=Math.max(envelope[j],side*positions[i])
  }
+ const at=(t:number,values:number[])=>{
+  const i=Math.min(last-1,Math.floor(t))
+  return lerp(values[i],values[i+1],t-i)
+ }
+ // Intersect the actual triangles with each measured height. A maximum
+ // over nearby vertices biases the extent outward on a steep lobe.
+ function sections(project:(offset:number)=>number){
+  const cuts=outline.map(()=>-Infinity)
+  for(let k=0;k<indices.length;k++){
+   const a=indices[k]*3,b=indices[k%3===2?k-2:k+1]*3
+   const low=band(positions[a+1]),high=band(positions[b+1])
+   for(let i=Math.ceil(low);i<high;i++){
+    cuts[i]=Math.max(cuts[i],lerp(project(a),project(b),(i-low)/(high-low)))
+   }
+  }
+  // The two tips have no stable cross section.
+  cuts[0]=cuts[1];cuts[last]=cuts[last-1]
+  return cuts.every(Number.isFinite)?cuts:undefined
+ }
+ // Estimate a residual at each sample's actual height before taking
+ // a median. A median width alone biases slanted or partly occluded rims.
+ function correction(points:{t:number,edge:number}[],cuts:number[],i:number){
+  const errors:number[]=[]
+  for(const {t,edge} of points){
+   const y=t*last
+   if(y>=1&&y<last-1&&Math.abs(y-i)<.85&&Number.isFinite(edge))errors.push(edge-at(y,cuts))
+  }
+  if(errors.length>=3)return median(errors)
+ }
  const peak=Math.max(...envelope)
+ const lateral=fit.registered&&sections(i=>side*positions[i])
  const adjustment=outline.map((w,i)=>{
   const target=lerp(peak,width+flare,.18)-flare*(1-w)
   const prior=.8*clamp(target-envelope[i],-6,6)
-  const measured=fit.registered?.widths[i]
-  if(measured===undefined)return prior
+  const delta=lateral&&fit.registered&&correction(fit.registered.widths,lateral,i)
+  if(delta===undefined)return prior
   // Keep the lateral displacement monotonic through the attachment.
-  return clamp(prior+.85*clamp(measured-envelope[i]-prior,-4,4),-6,6)
+  return clamp(prior+.92*clamp(delta-prior,-4,4),-6,6)
  })
  for(let i=0;i<positions.length;i+=3){
   const t=band(positions[i+1]),j=Math.min(last-1,Math.floor(t))
@@ -310,38 +337,26 @@ function fitOutline(positions:number[],indices:number[],side:number,fit:EarFit,w
   positions[i]+=side*exposure*lerp(adjustment[j],adjustment[j+1],t-j)
  }
  if(!fit.registered?.profile?.length)return
- // Intersect the deformed mesh with each measurement band. One pass
- // over ascending edges suffices because the surface is closed.
  const {profile,axisX,axisZ}=fit.registered
  if(!Number.isFinite(axisX)||!Number.isFinite(axisZ)||axisZ<=.3)return
  const project=(i:number)=>side*positions[i]*axisX-positions[i+2]*axisZ
- envelope.fill(-Infinity)
- for(let k=0;k<indices.length;k++){
-  const a=indices[k]*3,b=indices[k%3===2?k-2:k+1]*3
-  const low=band(positions[a+1]),high=band(positions[b+1])
-  for(let i=Math.ceil(low);i<high;i++){
-   envelope[i]=Math.max(envelope[i],lerp(project(a),project(b),(i-low)/(high-low)))
-  }
- }
- // The two end bands are tips, with no stable cross section. Extend
- // the nearest valid support so the displacement can fade out smoothly.
- envelope[0]=envelope[1];envelope[last]=envelope[last-1]
- if(!envelope.every(Number.isFinite))return
- const at=(t:number,values:number[])=>{
-  const i=Math.min(last-1,Math.floor(t))
-  return lerp(values[i],values[i+1],t-i)
- }
+ const depth=sections(project)
+ if(!depth)return
  const residual=outline.map((_,i)=>{
-  const offsets=profile.filter(p=>Number.isFinite(p.edge)&&p.t*last>=1&&p.t*last<last-1&&Math.abs(p.t*last-i)<.85)
-   .map(p=>(p.edge-at(p.t*last,envelope))/axisZ)
-  return offsets.length>=3?clamp(median(offsets),-4,4):0
+  const delta=correction(profile,depth,i)
+  return delta===undefined?undefined:clamp(delta/axisZ,-6,6)
  })
- // Limit local distortion. Both surfaces receive the same correction,
- // fading to zero at the temple and at unmeasured ends of the ear.
- const shift=residual.map((d,i)=>i===0||i===last?0:.6*d+.2*(residual[i-1]+residual[i+1]))
+ // Avoid treating a missing band as a measured compression. Interpolate
+ // a single gap and taper to zero at the two tips. Both surfaces follow
+ // the same bounded displacement, fading out at the temple.
+ const shift=residual.map((d,i)=>{
+  if(i===0||i===last)return 0
+  if(d===undefined)return .5*((residual[i-1]??0)+(residual[i+1]??0))
+  return .6*d+.2*((residual[i-1]??d)+(residual[i+1]??d))
+ })
  for(let i=0;i<positions.length;i+=3){
   const t=band(positions[i+1])
-  const exposure=smoothstep(project(i)-at(t,envelope),-17,-4)
+  const exposure=smoothstep(project(i)-at(t,depth),-17,-4)
   positions[i+2]-=exposure*at(t,shift)
  }
 }

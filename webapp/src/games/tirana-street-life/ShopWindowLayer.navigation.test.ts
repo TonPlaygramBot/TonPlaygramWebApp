@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {linkStreetSky} from '../tirana-neighbourhood/streetSky';
 import {afterEach, expect, it, vi} from 'vitest';
 import {ShopWindowLayer} from './ShopWindowLayer';
 import {windowPlan} from './shopWindows.mjs';
@@ -389,4 +390,65 @@ it('shares the service page on approach and reserves only the fixed panes, even 
     district.dispose();expect(free).toHaveBeenCalledTimes(1);
     expect(revoke).toHaveBeenCalledTimes(1);
   }finally{vi.useRealTimers();vi.unstubAllGlobals();}
+});
+
+it('borrows the Career horizon after late sky linking and leaves shared rooms untouched',()=>{
+  const weather={value:new T.Vector2(.4,0)};
+  const display=new ShopWindowLayer(48,weather);
+  layers.push(display);
+  function compile(view:ShopWindowLayer) {
+    const shader={...T.ShaderLib.standard,uniforms:{}} as T.WebGLProgramParametersWithUniforms;
+    view.mesh.material.onBeforeCompile(shader,{} as T.WebGLRenderer);
+    return shader;
+  }
+  const ordinary=layer();
+  const ordinaryShader=compile(ordinary);
+  const beforeSky=display.mesh.material.customProgramCacheKey();
+  expect(beforeSky).not.toBe(ordinary.mesh.material.customProgramCacheKey());
+  expect(ordinaryShader.fragmentShader).not.toContain('shopWeather');
+  expect(ordinaryShader.vertexShader).not.toContain('vStoreSpan');
+  const fallback=compile(display);
+  expect(fallback.uniforms.shopWeather).toBe(weather);
+  expect(fallback.fragmentShader).not.toContain('#define TIRANA_REFLECT_SKY');
+  const sky={top:{value:new T.Color()},horizon:{value:new T.Color()},economy:{value:false}};
+  linkStreetSky(weather,sky);
+  const shader=compile(display);
+  expect(display.mesh.material.customProgramCacheKey()).not.toBe(beforeSky);
+  expect(shader.fragmentShader).toContain('#define TIRANA_REFLECT_SKY');
+  expect(shader.uniforms.paneTop).toBe(sky.top);
+  expect(shader.uniforms.paneHorizon).toBe(sky.horizon);
+  expect(shader.uniforms.paneEconomy).toBe(sky.economy);
+  weather.value.set(.8,1);
+  expect(shader.uniforms.shopWeather.value.toArray()).toEqual([.8,1]);
+  expect(shader.fragmentShader.match(/sampler2D/g)).toEqual(ordinaryShader.fragmentShader.match(/sampler2D/g));
+  expect(shader.fragmentShader.match(/texture2D\(/g)).toEqual(ordinaryShader.fragmentShader.match(/texture2D\(/g));
+});
+
+it('uses physical pane dimensions for the gasket without moving the door or shutter',()=>{
+  const request=vi.spyOn(T.ImageLoader.prototype,'load').mockImplementation(()=>new Image());
+  const career=new ShopWindowLayer(48,{value:new T.Vector2()});
+  layers.push(career);
+  const shared=layer();
+  draw(career);
+  request.mock.calls[0][1]!(new Image());
+  const matrix=new T.Matrix4();
+  for(const width of [3.2,5.4]){
+    const kit=windowPlan({id:'cafe',buildingId:'42',width,kind:'cafe'})!;
+    const parent=origin.clone().multiply(new T.Matrix4().makeScale(width/4,1,1));
+    for(const view of [career,shared]){
+      view.begin();view.add(kit,parent,4,false,false,.42);view.end();
+    }
+    expect(career.mesh.count).toBe(shared.mesh.count);
+    expect(career.mesh.instanceMatrix.array).toEqual(shared.mesh.instanceMatrix.array);
+    for(const k of ['room','opening','windowDisplay']){
+      expect(career.mesh.geometry.getAttribute(k).array).toEqual(shared.mesh.geometry.getAttribute(k).array);
+    }
+    const opening=career.mesh.geometry.getAttribute('opening'),room=career.mesh.geometry.getAttribute('room');
+    for(let i=0;i<kit.panes.length;i++){
+      career.mesh.getMatrixAt(i,matrix);
+      expect(opening.getZ(i)*room.getZ(i)).toBeCloseTo(matrix.elements[0],5);
+      expect(opening.getW(i)*room.getW(i)).toBeCloseTo(matrix.elements[5],5);
+    }
+  }
+  expect(request).toHaveBeenCalledTimes(1);
 });

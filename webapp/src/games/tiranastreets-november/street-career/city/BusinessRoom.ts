@@ -67,7 +67,11 @@ export class BusinessRoom {
     );
   }
   // A blank canvas or failed texture request leaves a fully coloured room.
-  private texture(material: T.MeshStandardMaterial, url: string, repeat: number, normal = false) {
+  private texture(
+    material: T.MeshStandardMaterial,
+    url: string,
+    surface: 'wood' | 'stone' | 'wall'
+  ) {
     new T.TextureLoader().load(
       url,
       (t) => {
@@ -76,14 +80,17 @@ export class BusinessRoom {
           return;
         }
         t.wrapS = t.wrapT = T.RepeatWrapping;
-        t.repeat.set(repeat, repeat);
-        if (normal) {
+        if (surface === 'wall') {
           material.normalMap = t;
           material.normalScale.setScalar(0.35);
         } else {
-          t.colorSpace = T.SRGBColorSpace;
+          if (surface === 'wood') t.colorSpace = T.SRGBColorSpace;
           material.map = t;
+          // Stone stores a linear modulation mask against the trade's tile tint.
+          // The darkest pores are matte. Reuse the sample for roughness below.
+          material.roughness = surface === 'stone' ? 0.49 : 0.44;
         }
+        projectFinish(material, surface);
         this.textures.add(t);
         material.needsUpdate = true;
         this.invalidate();
@@ -171,34 +178,29 @@ export class BusinessRoom {
         });
         if (shape === 'glass')
           Object.assign(finish, { transparent: true, opacity: 0.18, roughness: 0.12, depthWrite: false });
+        // Fetch a material only when its batch is present in the visited room.
+        // See prepareRoomFinishes.mjs for the CC0 sources and atlas layout.
         if (shape === 'stone') {
-          // Small seeded aggregate and edge wear, generated once per visit.
-          const pixels = new Uint8Array(128 * 128 * 4).fill(255);
-          for (let i = 0; i < 128 * 128; i++) {
-            const u = i % 128,
-              v = i >> 7;
-            const edge = Math.min(u, v, 127 - u, 127 - v);
-            const l = 234 + this.random() * 20 - (edge === 0 ? 34 : edge === 1 ? 12 : 0);
-            pixels.fill(l, i * 4, i * 4 + 3);
-          }
-          const tile = new T.DataTexture(pixels, 128, 128);
-          tile.generateMipmaps = true;
-          tile.minFilter = T.LinearMipMapLinearFilter;
-          tile.magFilter = T.LinearFilter;
-          tile.needsUpdate = true;
-          this.textures.add(tile);
-          finish.map = tile;
           finish.roughness = 0.49;
+          finish.color.setRGB(0.96, 0.96, 0.96);
+          this.texture(
+            finish,
+            new URL('./insetStone.webp', import.meta.url).href,
+            shape
+          );
         }
-        if (shape === 'wood') this.texture(finish, '/assets/arena/woodfloor070-color-512.jpg', 1);
-        if (shape === 'wall') {
+        if (shape === 'wood')
+          this.texture(
+            finish,
+            new URL('./counterOak.webp', import.meta.url).href,
+            shape
+          );
+        if (shape === 'wall')
           this.texture(
             finish,
             '/assets/tirana-streets/materials/storefront-plastered-wall-nor_gl.webp',
-            3,
-            true
+            shape
           );
-        }
         // Bake a modest lower-edge falloff into the shared unit meshes.
         // Three multiplies these weights by each instance's material tint.
         if (shape === 'wall' || shape === 'wood' || shape === 'box') {
@@ -236,4 +238,45 @@ export class BusinessRoom {
     this.textures.clear();
     this.group.clear();
   }
+}
+
+// BoxGeometry's normalized UVs previously squeezed an entire parquet floor
+// onto each 9 cm counter edge. Keep metres per repeat independent of face
+// aspect ratio, using the dimensions already in the instance transform.
+function projectFinish(
+  material: T.MeshStandardMaterial,
+  surface: 'wood' | 'stone' | 'wall'
+) {
+  material.customProgramCacheKey = () => 'shop-finish-' + surface;
+  material.onBeforeCompile = (shader) => {
+    const tile = `
+      vec2 cell = floor(instanceMatrix[3].xz / 0.61 + 0.5);
+      vec2 patchIndex = mod(vec2(cell.x + cell.y, 2.0 * cell.x + cell.y), 4.0);
+      vMapUv = (patchIndex + uv) * 0.25;
+    `;
+    const box = `
+      vec3 extent = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+      vec2 faceSize = abs(normal.x) > 0.5 ? extent.zy : (abs(normal.y) > 0.5 ? extent.xz : extent.xy);
+      vec2 metric = (uv - 0.5) * faceSize;
+      ${
+        surface === 'wood'
+          ? 'vMapUv = (faceSize.x > faceSize.y ? metric.yx : metric) / 1.5 + 0.5;'
+          : 'vNormalMapUv = metric / 1.25 + 0.5;'
+      }
+    `;
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <uv_vertex>',
+      `#include <uv_vertex>
+      #ifdef USE_INSTANCING
+      ${surface === 'stone' ? tile : box}
+      #endif`
+    );
+    if (surface === 'stone') {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+        roughnessFactor += (1.0 - sampledDiffuseColor.g) * 0.48;`
+      );
+    }
+  };
 }

@@ -182,7 +182,7 @@ function chocolate({ r }: Kit, x: number, y: number, z: number, j: number) {
   }
 }
 
-function checkout({ r, accent }: Kit) {
+function checkout({ r, accent, round }: Kit) {
   const { box } = r;
   box(steel, -1.31, 1.07, -1.49, 1.72, 0.05, 0.51);
   box(ink, -1.31, 1.102, -1.49, 1.66, 0.016, 0.44);
@@ -192,11 +192,82 @@ function checkout({ r, accent }: Kit) {
   for (const dir of [-1, 1]) {
     box(accent, -1.72 + dir * 0.26, 1.235, -1.49, 0.021, 0.22, 0.36);
     for (let i = -4; i <= 4; i++)
-      box(accent, -1.72 + i * 0.056, 1.235, -1.49 + dir * 0.17, 0.032, 0.22, 0.023);
+      box(
+        accent,
+        -1.72 + i * 0.056,
+        1.235,
+        -1.49 + dir * 0.17,
+        0.032,
+        0.22,
+        0.023
+      );
     box(accent, -1.72, 1.346, -1.49 + dir * 0.17, 0.55, 0.042, 0.024);
-    box(ink, -1.72 + dir * 0.15, 1.432, -1.49, 0.028, 0.188, 0.023, 0, 0, dir * 0.39);
+    box(
+      ink,
+      -1.72 + dir * 0.15,
+      1.432,
+      -1.49,
+      0.028,
+      0.188,
+      0.023,
+      0,
+      0,
+      dir * 0.39
+    );
   }
   box(ink, -1.72, 1.516, -1.49, 0.25, 0.03, 0.03);
+  // Anchor the carrying handle to the two rims. Each arm previously
+  // ended in mid-air over the empty centre of the basket.
+  for (const dir of [-1, 1])
+    box(ink, -1.72 + dir * 0.186, 1.347, -1.49, 0.029, 0.028, 0.34);
+  const drink = (x: number, z: number, base: number, color: number) => {
+    round(color, x, base + 0.112, z, 0.091, 0.224);
+    round(ivory, x, base + 0.128, z, 0.093, 0.084);
+    round(color, x, base + 0.254, z, 0.048, 0.06);
+    round(steel, x, base + 0.292, z, 0.051, 0.016);
+    box(color, x, base + 0.126, z + 0.046, 0.038, 0.026, 0.003);
+  };
+  drink(-1.722, -1.566, 1.15, 0x47694b);
+  drink(-1.829, -1.566, 1.15, 0x9b422b);
+  drink(-1.06, -1.61, 1.11, 0x456682);
+  // Folded cartons on the conveyor, with the seam above both sloping faces.
+  for (const [x, c] of [
+    [-1.327, 0xc17430],
+    [-1.201, 0x4c796e]
+  ]) {
+    box(ivory, x, 1.202, -1.418, 0.11, 0.184, 0.088);
+    box(c, x, 1.196, -1.418, 0.111, 0.093, 0.089);
+    for (const side of [-1, 1])
+      box(
+        ivory,
+        x,
+        1.312,
+        -1.418 + side * 0.022,
+        0.11,
+        0.007,
+        0.058,
+        side * 0.68
+      );
+    box(c, x, 1.338, -1.418, 0.111, 0.018, 0.008);
+  }
+  // Belt guides, scanner and receipt. No prices or store-specific inventory.
+  for (const side of [-1, 1])
+    box(steel, -1.31, 1.11, -1.49 + side * 0.23, 1.68, 0.03, 0.016);
+  box(steel, -0.66, 1.125, -1.42, 0.276, 0.03, 0.167);
+  box(ink, -0.66, 1.142, -1.42, 0.202, 0.006, 0.117);
+  r.part('glow', 0xdf514b, -0.66, 1.146, -1.42, 0.165, 0.002, 0.005);
+  box(ivory, -0.66, 1.443, -1.64, 0.1, 0.082, 0.004, 0.28);
+  for (let i = 0; i < 5; i++)
+    box(
+      ink,
+      -0.66,
+      1.423 + i * 0.01,
+      -1.643 + i * 0.00285,
+      0.08 - (i % 3) * 0.013,
+      0.003,
+      0.002,
+      0.28
+    );
 }
 function scale({ r, round }: Kit) {
   r.box(ink, -1.24, 1.123, -1.49, 0.55, 0.156, 0.43);

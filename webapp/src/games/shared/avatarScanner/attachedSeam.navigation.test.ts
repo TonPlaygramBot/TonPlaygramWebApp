@@ -126,6 +126,25 @@ function checkJoin(group:T.Group){
  }
 }
 
+test('each outer jaw edge meets the replacement collar in both directions',()=>{
+ const {head}=scan(true)
+ const release=previewNeck(head)!
+ try{
+  const index=(head.getObjectByName('Scalp') as T.Mesh).geometry.index!
+  const edges=new Map<number,number>()
+  for(let i=0;i<index.count;i+=3)for(let k=0;k<3;k++){
+   const a=index.getX(i+k),b=index.getX(i+(k+1)%3)
+   const key=a*65536+b
+   edges.set(key,(edges.get(key)??0)+1)
+  }
+  const check=(a:number,b:number)=>{
+   expect([edges.get(a*65536+b),edges.get(b*65536+a)],'jaw edge '+a+' / '+b).toEqual([1,1])
+  }
+  for(const y of [2,38])for(let x=48;x<96;x++)check(y*145+x,y*145+x+1)
+  for(const x of [48,96])for(let y=2;y<38;y++)check(y*145+x,(y+1)*145+x)
+ }finally{release()}
+})
+
 test.each([false,true])('the inspection collar shares a single border with the scalp (atlas %s)',atlas=>{
  const {head,restored}=scan(atlas)
  const release=previewNeck(head)!

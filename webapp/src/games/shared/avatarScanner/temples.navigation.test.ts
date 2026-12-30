@@ -162,7 +162,8 @@ test('registered temples recover independent two-pixel hairs from bounded crops 
  const surface={points,crown:{rise:42}} as Surface
  const shell=mapHead(surface,cameras,frames)!
  expect(shell.views).toBe(3)
- expect(reads.map(r=>r[0])).toEqual([-35,35])
+ expect(reads.map(r=>r[0])).toEqual([0,-35,35])
+ expect(reads[0][3]*reads[0][4]).toBeLessThanOrEqual(512*384)
  for(const [,x,y,w,h] of reads){
   expect(w*h).toBeLessThanOrEqual(512*768)
   expect(x>=0&&y>=0&&x+w<=1600&&y+h<=1600).toBe(true)
@@ -179,4 +180,53 @@ test('registered temples recover independent two-pixel hairs from bounded crops 
   expect(strip(shell.paint,meridian,2-ch)).toEqual(Array(16).fill(125))
   expect(strip(fallback.paint,meridian,ch)).toEqual(Array(16).fill(125))
  }
+},30000)
+
+test('crown and nape use only visible detail from their own registered photos, without changing the fitted skull',()=>{
+ const points=topology.base.map(([x,y,z])=>new Vector3(10*x,10*(y-2.66),10*(z+2.43)))
+ const W=1600
+ let reads=0
+ const image=(rear:boolean)=>({width:W,height:W,getContext:()=>({
+  getImageData:(x:number,y:number,w:number,h:number)=>{
+   reads++
+   expect(w*h).toBeLessThanOrEqual(512*(rear?768:384))
+   const data=new Uint8ClampedArray(w*h*4)
+   for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+    const k=(j*w+i)*4
+    const stripe=(i+x)%6<3?60:190
+    data[k]=rear?125:stripe
+    data[k+1]=112
+    data[k+2]=rear?stripe:125
+    data[k+3]=255
+    // An opaque distraction inside the image but excluded by the mask.
+    if(i+x<750&&j+y<650)data[k+1]=255
+   }
+   return {data}
+  }
+ })}) as unknown as HTMLCanvasElement
+ const front=image(false),back=image(true)
+ const photo:Calibrated={...measure({image:front,index:0,points:points.map(p=>({
+  x:.5+p.x/260,y:.5-p.y/260,z:0
+ }))}),direction:'front'}
+ const frame:Outline={w:640,h:640,inside:(x,y)=>x>=300||y>=260,
+  sample:(x,y)=>frame.inside(x,y)?[125,112,125]:undefined,
+  span:(_x,y)=>{
+   const dx=200*Math.sqrt(1-((y-318)/265)**2)
+   return dx>0?{l:320-dx,r:320+dx,width:dx*2}:undefined
+  }}
+ const surface={points,crown:{rise:42},rear:{breadth:1,registration:{
+  width:.625,cx:.5,top:.083,aspect:1.3,height:.8
+ }}} as Surface
+ const shell=mapHead(surface,[photo],new Map([[front,frame],[back,frame]]),back)!
+ expect(shell.views).toBe(2)
+ expect(reads).toBe(2)
+ let red=0,blue=0
+ for(let i=0;i<shell.paint.length;i+=4){
+  if(!shell.paint[i+3])continue
+  if(Math.abs(shell.paint[i]-125)>40)red++
+  if(Math.abs(shell.paint[i+2]-125)>40)blue++
+  if(shell.paint[i+1]!==112)throw Error('Outside-mask sample')
+ }
+ expect(red).toBeGreaterThan(250)
+ expect(blue).toBeGreaterThan(250)
 },30000)

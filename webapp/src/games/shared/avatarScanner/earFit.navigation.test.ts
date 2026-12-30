@@ -173,6 +173,46 @@ test('a change in the registered near camera corrects depth without shifting the
  }
 })
 
+// Compare the finished triangles to the continuous, pre-rasterization
+// outline in photo(). The scan sees integer pixels. Sample between rows
+// in both cameras instead of measuring the fit's own contour controls.
+function contourError(mesh:ReturnType<typeof ear>,photo:Calibrated,side:number,extent:number){
+ const p=mesh.geometry.getAttribute('position'),index=mesh.geometry.index!
+ const {u,origin}=photo.camera
+ const section=new Float64Array(44).fill(-Infinity)
+ const imageX=(i:number)=>side*(origin.x-160+u.x*p.getX(i)+u.z*p.getZ(i))
+ for(let k=0;k<index.count;k++){
+  const a=index.getX(k),b=index.getX(k%3===2?k-2:k+1)
+  const first=-origin.y-p.getY(a)-147.5,last=-origin.y-p.getY(b)-147.5
+  for(let i=Math.max(Math.ceil(first),0);i<last&&i<section.length;i++){
+   const t=(i-first)/(last-first)
+   section[i]=Math.max(section[i],(1-t)*imageX(a)+t*imageX(b))
+  }
+ }
+ return section.reduce((sum,x,i)=>sum+Math.abs(x-75-extent*(1-.00056*(147.5+i-158)**2)),0)/section.length
+}
+
+test.each([
+ [[17,35,35,10],[16,36,35,10]],
+ [[15,37,35,10],[15,35,41,12]],
+ [[18,34,32,11],[15,32,36,12]],
+ [[17,35,45,17],[19,35,41,12]]
+])('fits both camera contours through the lower arc (%j and %j)',(a,b)=>{
+ const front=calibrated(photo(a[0],b[0]),'front',0)
+ const left=calibrated(photo(a[1],b[0]),'left',-a[2],a[3])
+ const right=calibrated(photo(a[0],b[1]),'right',b[2],-b[3])
+ const fits=scanEars(front,skin,{left,right},[front,left,right])
+ for(const [sign,near,config] of [[1,left,a],[-1,right,b]] as const){
+  const mesh=ear(sign,skin,75,fits,undefined,0)
+  try{
+   expect(contourError(mesh,front,sign,config[0])).toBeLessThan(.26)
+   expect(contourError(mesh,near,sign,config[1])).toBeLessThan(.9)
+  }finally{
+   mesh.geometry.dispose();mesh.material.map?.dispose();mesh.material.dispose()
+  }
+ }
+})
+
 test('a local near-view indentation changes only the corresponding depth band, leaving frontal width intact',()=>{
  const front=calibrated(photo(17,17),'front',0)
  const left=calibrated(photo(35,17),'left',-35,10)

@@ -12,7 +12,7 @@ const {clamp,lerp,smoothstep}=MathUtils
 type Grid=ReturnType<typeof scalpGrid>
 export type RegisteredView={frame:Outline, u:Vector3,v:Vector3,w:Vector3, x:number,y:number, sx:number,sy:number,
   face?:[Float32Array,Float32Array],rim?:{x:number,y:number}[]}
-type View=RegisteredView & {detail?:ReturnType<typeof templePatch>}
+type View=RegisteredView & {detail?:ReturnType<typeof hairPatch>}
 type Direction=Calibrated['direction']|'rear'
 export type Plane={axis:Vector3,limit:number}
 export type Shell={pos:number[],paint:Uint8ClampedArray,views:number,error:number[]}
@@ -325,30 +325,51 @@ function sideStrip(grid:Grid,pos:number[],views:View[],ears:Surface['ears']){
  })
 }
 
-// The 640px silhouette is for registration. Recover fine hair and stubble
-// from a bounded, transient crop of the near side, never a full photo copy.
-// At most 1.5 MiB per oblique. No change to the exported scalp atlas.
-function templePatch(view:RegisteredView,image:HTMLCanvasElement){
+// The 640px silhouette is for registration. Read just the photographed
+// region the camera sees most directly, once per accepted view. Limit the
+// rear and each oblique to 1.5 MiB each and the hairline to 0.75 MiB.
+function hairPatch(view:RegisteredView,image:HTMLCanvasElement,direction:Direction,rise?:number){
  const {frame,rim,sx,sy,w}=view
  const kx=image.width/frame.w,ky=image.height/frame.h
- if(!rim||Math.abs(w.x)<=.27||Math.min(kx,ky)<1.25)return
- const cheek=rim[w.x>0?8:28]
- const patch=sourcePatch(image,(cheek.x+Math.sign(w.x)*sx*21)*kx,(cheek.y-sy*10)*ky,112*sx*kx,208*sy*ky)
- if(patch)return {patch,kx,ky}
+ if(Math.min(kx,ky)<1.25)return
+ let patch
+ if(direction==='rear'){
+  // The rear registration maps eye level to view.y. Include the nape
+  // and leave the side of the skull to the angled cameras.
+  patch=sourcePatch(image,view.x*kx,(view.y-27*sy)*ky,154*sx*kx,202*sy*ky)
+ }else if(direction==='front'){
+  if(!rise||!rim)return
+  const hairline=rim[0]
+  patch=sourcePatch(image,(hairline.x+view.u.y*rise*sx*.5)*kx,
+   (hairline.y-view.v.y*rise*sy*.5)*ky,148*sx*kx,Math.min(384,(rise+36)*sy*ky))
+ }else{
+  if(!rim||Math.abs(w.x)<=.27)return
+  const cheek=rim[w.x>0?8:28]
+  patch=sourcePatch(image,(cheek.x+Math.sign(w.x)*sx*21)*kx,(cheek.y-sy*10)*ky,112*sx*kx,208*sy*ky)
+ }
+ if(patch)return {patch,kx,ky,direction}
 }
 
 // Only refine a pixel if all four taps pass the original foreground
 // test. Fade the crop border and reject partial transparency.
-function templeSample({frame,detail}:View,x:number,y:number){
+function hairSample({frame,detail}:View,x:number,y:number){
+ const axial=detail?.direction==='front'||detail?.direction==='rear'
+ const patch=detail?.patch
+ const px=detail?x*detail.kx-detail.patch.x-.5:0,py=detail?y*detail.ky-detail.patch.y-.5:0
+ if(axial&&patch&&(px<=0||py<=0||px>=patch.width-1||py>=patch.height-1))return frame.sample(x,y)
  const i=Math.floor(x-.5),j=Math.floor(y-.5)
  const a=frame.sample(i,j),b=frame.sample(i+1,j),c=frame.sample(i,j+1),d=frame.sample(i+1,j+1)
  if(!a||!b||!c||!d)return frame.sample(x,y)
- const patch=detail?.patch,fine=patch&&patch(x*detail.kx,y*detail.ky)
+ const fine=detail&&detail.patch(x*detail.kx,y*detail.ky)
  let weight=0
- if(fine){
-  const px=x*detail.kx-patch.x-.5,py=y*detail.ky-patch.y-.5
+ if(fine&&patch){
   weight=smoothstep(Math.min(px,py,patch.width-1-px,patch.height-1-py),0,12)
   if(weight===1)return fine
+ }
+ if(axial){
+  const base=frame.sample(x,y)
+  if(!fine||!base)return base
+  return [lerp(base[0],fine[0],weight),lerp(base[1],fine[1],weight),lerp(base[2],fine[2],weight)]
  }
  const u=x-i-.5,v=y-j-.5,rgb=[]
  for(let k=0;k<3;k++){
@@ -398,7 +419,7 @@ function projectHair(grid:Grid,pos:number[],views:View[],ears:Surface['ears']){
     const {view,dx,dy,weight,limit}=side
     const fade=1-smoothstep(v,limit*.45,limit)
     const x=view.x+view.sx*p.dot(view.u)+dx*fade,y=view.y-view.sy*p.dot(view.v)+dy*fade
-    const sample=y<side.chin?templeSample(view,x,y):undefined
+    const sample=y<side.chin?hairSample(view,x,y):undefined
     if(sample){
      paint[off]=sample[0];paint[off+1]=sample[1];paint[off+2]=sample[2]
      // Feather the last millimetres of the side photo into the neck.
@@ -430,8 +451,9 @@ function projectHair(grid:Grid,pos:number[],views:View[],ears:Surface['ears']){
     // Feather the edges of each camera's contribution in model units.
     const gap=view.face?Math.max(view.face[0][row]-x,x-view.face[1][row]):Infinity
     if(!(gap>3))continue
-    const color=view.rim&&Math.abs(p.x)>48&&p.y<68&&p.z> -40?
-     templeSample(view,x,y):view.frame.sample(x,y)
+    const axial=view.detail?.direction==='rear'||view.detail?.direction==='front'
+    const color=axial||view.rim&&Math.abs(p.x)>48&&p.y<68&&p.z> -40?
+     hairSample(view,x,y):view.frame.sample(x,y)
     if(!color)continue
     // At grazing incidence, a single rear texel would be magnified into a
     // streak across the mastoid. Filter a small foreground-only footprint.
@@ -475,7 +497,7 @@ export function mapHead(surface:MultiSurface,photos:Calibrated[],frames:Map<HTML
   const fitted=consistentPlanes(grid.pos,support(view))
   // A misregistered camera must not paint over a sound fit from other views.
   if(fitted.length>=12){
-   if(image&&(direction==='left'||direction==='right'))view.detail=templePatch(view,image)
+   if(image)view.detail=hairPatch(view,image,direction,surface.crown?.rise)
    views.push(view);planes.push(...fitted)
   }
  }
@@ -486,7 +508,7 @@ export function mapHead(surface:MultiSurface,photos:Calibrated[],frames:Map<HTML
  const back=rear&&frames.get(rear)
  const reg=surface.rear?.registration
  const top=surface.crown?surface.points[10].y+surface.crown.rise:113*grid.rise
- if(back&&reg)add(behind(back,reg,top,164*grid.rearWidth),'rear')
+ if(back&&reg)add(behind(back,reg,top,164*grid.rearWidth),'rear',rear)
  if(surface.neck)Object.assign(surface.neck,wrapNeck(surface.neck,registered,surface.skin,i=>{
   if(surface.scan?.neckViews)surface.scan.neckViews[registered[i].direction]=true
  }))
