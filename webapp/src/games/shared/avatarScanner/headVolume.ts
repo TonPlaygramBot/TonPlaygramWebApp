@@ -62,15 +62,15 @@ function support(view:View){
  }
  if(edge.length<4*55*sy)return []
  const planes:Plane[]=[]
- for(let i=-10;i<=10;i++){
-  const angle=i*Math.PI/21,a=Math.sin(angle),b=Math.cos(angle)
+ for(let i=-20;i<=20;i++){
+  const angle=i*Math.PI/41,a=Math.sin(angle),b=Math.cos(angle)
   const samples:number[]=[]
   for(let j=0;j<edge.length;j+=2)samples.push(edge[j]*a+edge[j+1]*b)
   samples.sort((p,q)=>q-p)
-  const limit=samples[2]
+  const limit=samples[Math.max(2,Math.floor(samples.length*.008))]
   if(limit>55&&limit<160)planes.push({axis:u.clone().multiplyScalar(a).addScaledVector(v,b),limit})
  }
- return planes.length>=((view.extra||view.rearOblique)&&Math.abs(view.w.x)>.68?14:15)?planes:[]
+ return planes.length>=((view.extra||view.rearOblique)&&Math.abs(view.w.x)>.68?27:29)?planes:[]
 }
 
 function projected(p:number[],i:number,n:Vector3){

@@ -1,6 +1,7 @@
-import {useEffect,useRef,useState} from 'react'
+import {useEffect,useMemo,useRef,useState} from 'react'
 import {BODY_DIRECTIONS,reviewBodySilhouettes,type BodyDirection,type BodyMasks,type BodySilhouetteReview} from './bodySilhouette'
 import {bodyPhotoMask} from './bodyPhotoMask'
+import {reviewDenseReference} from './denseReference'
 import {decodePhoto} from './scan'
 const labels={front:'Front',right:'Right side',back:'Back',left:'Left side'}
 const reasons:Record<string,string>={
@@ -43,6 +44,7 @@ export default function BodyCoverageReview({enabled}:{enabled:boolean}){
  }
  const observations=review.stations.flatMap(s=>[s.width,s.depth])
  const good=observations.filter(v=>v.status==='observed').length
+ const dense=useMemo(()=>reviewDenseReference(masks.current),[review])
  return <details className="tpg-body-coverage" open={open} onToggle={e=>setOpen(e.currentTarget.open)}>
   <summary>Body 360° capture review · optional</summary>
   {open&&<>
@@ -56,8 +58,13 @@ export default function BodyCoverageReview({enabled}:{enabled:boolean}){
      <span className="tpg-body-coverage-status">{processing===direction?'Checking locally…':errors[direction]??(view.status==='usable'?'Outline reviewed':reasons[view.reason??'missing-view'])}</span>
     </label>
    })}</div>
-   <p role="status">{good} / 8 paired outline measurements supported. {review.completeProjectionReview?'Four-view projection review complete. Body mesh is not yet reconstructed.':'Missing or conflicting details will remain unmeasured.'}</p>
-   {good>0&&<div className="tpg-body-coverage-status">
+   <p role="status">{dense.contourPoints} projected contour edge samples; {dense.pairedWidths} coherent torso widths and {dense.pairedDepths} side depths. {good} / 8 baseline paired measurements supported. {review.completeProjectionReview?'Four-view projection review complete. Body mesh is not yet reconstructed.':'Missing or conflicting details will remain unmeasured.'}</p>
+   {dense.contourPoints>0&&<div className="tpg-body-coverage-grid" aria-label="Observed projected body contour points">
+   {BODY_DIRECTIONS.map(direction=><div key={direction}><strong>{labels[direction]}</strong><svg viewBox="-.5 0 1 1" role="img" aria-label={labels[direction]+' measured silhouette edges'} style={{display:'block',width:'100%',maxHeight:160,background:'#17283c',borderRadius:8}}>
+     {dense.views[direction].flatMap((station,i)=>station.boundary.map((x,j)=><circle key={i+':'+j} cx={x} cy={station.at} r=".006" fill="#9be6ff"/>))}
+    </svg></div>)}
+  </div>}
+  {good>0&&<div className="tpg-body-coverage-status">
     {review.stations.map(s=><div key={s.station}>At {Math.round(s.station*100)}% down the silhouette: width {s.width.status==='observed'?Math.round(s.width.ratio*100)+'% of height':'unmeasured'}, depth {s.depth.status==='observed'?Math.round(s.depth.ratio*100)+'%':'unmeasured'}</div>)}
    </div>}
    <button type="button" onClick={clear}>Clear body review</button>
