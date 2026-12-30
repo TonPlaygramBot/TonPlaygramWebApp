@@ -12,6 +12,7 @@ import {saveDirections} from './inspectionCamera'
 import {captureReview,type CaptureReview} from './captureReview'
 import type {MultiSurface} from './multiView'
 import {type Layout} from './photoLayout'
+import ReferencePackPrompt from './ReferencePackPrompt'
 import {AI_REFERENCE_PROMPT,AI_REFERENCE_PANELS,AI_EXTENDED_PROMPT,AI_EXTENDED_PANELS,AI_REAR_PAIR_PROMPT,AI_COMPLETE_PANELS,AI_COMPLETE_PROMPT} from './aiReferencePrompt'
 import type {TorsoReference,BodyFitReport} from './bodyReferenceFit'
 import type {FullAvatarDownload} from './fullAvatar'
@@ -222,7 +223,8 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
   {mode==='ai'&&<section className="tpg-ai-reference">
    <strong>One photo → Sheet 1 · {precision} neutral views</strong>
    <div className="tpg-studio-modes" role="group" aria-label="AI sheet precision">{([12,8,6] as const).map(value=><button type="button" key={value} aria-pressed={precision===value} disabled={busy} onClick={()=>{if(precision!==value){setPrecision(value);setPhotos(empty());setRearPair(null);setCopyStatus('')}}}>{value===12?'12 views · complete':value===8?'8 views · more detail':'6 views · standard'}</button>)}</div>
-   <p>Attach your original photo to an image AI of your choice, paste this prompt, then upload its single resulting sheet below. No automatic upload, API or payment is required by TonPlayGram.</p>
+   {completeSheet&&<ReferencePackPrompt disabled={busy}/>}
+   <p>{completeSheet?'Alternatively, copy only the neutral sheet prompt below.':'Attach your original photo to an image AI of your choice and paste this prompt.'} No automatic upload, API or payment is required by TonPlayGram.</p>
    <div className="tpg-ai-reference-grid" style={precision>=8?{gridTemplateColumns:"repeat(4,minmax(0,1fr))"}:undefined} aria-label="Required panel order">{aiPanels.map((label,i)=><span key={label}>{i+1}. {label}</span>)}</div>
    <textarea ref={promptBox} aria-label="AI reference prompt" rows={5} readOnly value={aiPrompt}/>
    <button type="button" disabled={busy} onClick={copyReferencePrompt}>Copy reference prompt</button><small role="status">{copyStatus}</small>
