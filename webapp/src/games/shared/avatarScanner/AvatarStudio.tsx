@@ -13,6 +13,8 @@ import {captureReview,type CaptureReview} from './captureReview'
 import type {MultiSurface} from './multiView'
 import {type Layout} from './photoLayout'
 import {AI_REFERENCE_PROMPT,AI_REFERENCE_PANELS} from './aiReferencePrompt'
+import type {TorsoReference,BodyFitReport} from './bodyReferenceFit'
+import type {FullAvatarDownload} from './fullAvatar'
 import './avatarStudio.css'
 
 const BodyCoverageReview=lazy(()=>import('./BodyCoverageReview'))
@@ -63,6 +65,13 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
  const [inspect,setInspect]=useState(false)
  const [capture,setCapture]=useState<CaptureReview>()
  const [generatedPreview,setGeneratedPreview]=useState(false),[copyStatus,setCopyStatus]=useState('')
+ const [bodyReference,setBodyReference]=useState<TorsoReference|null>(null)
+ const [fitReport,setFitReport]=useState<BodyFitReport|null>(null)
+ const [fullReady,setFullReady]=useState(false)
+ const fullExporter=useRef<(()=>Promise<FullAvatarDownload>)|null>(null)
+ const onFullBodyReady=useCallback((exporter:(()=>Promise<FullAvatarDownload>)|null,report?:BodyFitReport)=>{
+  if(mounted.current){fullExporter.current=exporter;setFullReady(!!exporter);setFitReport(report??null)}
+ },[])
  const promptBox=useRef<HTMLTextAreaElement>(null)
  async function copyReferencePrompt(){
   try{await navigator.clipboard.writeText(AI_REFERENCE_PROMPT);setCopyStatus('Prompt copied.')}
@@ -138,6 +147,10 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
    setHair(style)
    try{install(studioHead(surface,style,hue),undefined,true)}catch(e){surface.face.dispose();throw e}
    setCapture(captureReview(surface,mode==='ai'?3:mode==='collage'?rear:undefined));setGeneratedPreview(mode==='ai')
+   let nextReference:TorsoReference|null=null
+   if(mode==='ai'){try{nextReference=await (await import('./bodyReferenceFit')).referenceFromSheet(photos[0]!)}catch{}}
+   if(!current())return
+   setBodyReference(nextReference)
    if(surface.bodyMatch)setBody(surface.bodyMatch.id)
    raw.current=surface;setPhotos(empty());setMessage('')
    requestAnimationFrame(()=>preview.current?.scrollIntoView({block:'nearest'}))
@@ -162,13 +175,23 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
   }catch(e){if(mounted.current)setMessage(String(e))}
   finally{if(mounted.current)setBusy(false)}
  }
+ const downloadFull=async()=>{
+  const exporter=fullExporter.current;if(!exporter||!reviewed||busy)return
+  setBusy(true);setMessage('Exporting complete rigged avatar…')
+  try{const result=await exporter();if(!mounted.current)return
+   const url=URL.createObjectURL(result.blob),link=document.createElement('a')
+   link.href=url;link.download='tonplaygram-full-avatar.glb';link.click();setTimeout(()=>URL.revokeObjectURL(url),30000)
+   setMessage('Full avatar exported · '+result.animations.length+' authored animation clips.')
+  }catch(e){if(mounted.current)setMessage(e instanceof Error?e.message:'Full avatar export failed.')}
+  finally{if(mounted.current)setBusy(false)}
+ }
  const remove=async()=>{
   if(!scope||busy)return
   revision.current++;setBusy(true)
   try{
    await removeAvatarHead(scope)
    if(mounted.current){
-    setSaved(false);install(null);raw.current=null;setCapture(undefined);setGeneratedPreview(false);setBody('turi');setUseCareer(false);setOutfit('original')
+    setSaved(false);install(null);raw.current=null;setCapture(undefined);setGeneratedPreview(false);setBodyReference(null);setBody('turi');setUseCareer(false);setOutfit('original')
     setMessage('Personal avatar removed. Turi is restored for the next game.')
    }
   }catch(e){if(mounted.current)setMessage(String(e))}
@@ -194,7 +217,7 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
    <div className="tpg-ai-reference-grid" aria-label="Required panel order">{AI_REFERENCE_PANELS.map((label,i)=><span key={label}>{i+1}. {label}</span>)}</div>
    <textarea ref={promptBox} aria-label="AI reference prompt" rows={5} readOnly value={AI_REFERENCE_PROMPT}/>
    <button type="button" disabled={busy} onClick={copyReferencePrompt}>Copy reference prompt</button><small role="status">{copyStatus}</small>
-   <small>Four head panels feed the head fit. Two full-body panels are references only; the current body is a rigged template, not a reconstructed scan. Synthetic angles are not observed details.</small>
+   <small>Four head panels feed the head fit. The two full-body panels support a bounded torso-width fit on compatible rigged bodies. Clothing, depth and other dimensions still use the body template; generated views are estimates.</small>
   </section>}
   <div className={'tpg-studio-photos '+(mode==='ai'?'collage':mode)}>
    {(mode==='ai'?['Six-view AI reference sheet']:mode==='collage'?['Four views in one image']:directions.slice(0,mode==='front'?1:4)).map((label,i)=>
@@ -249,9 +272,11 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
    </div>}
    <div className="tpg-studio-preview"><Suspense fallback={<p>Loading body…</p>}>
     <PlayerPreview key={retry} url={selected.url} label="Your personal avatar" outfit={selected.id!=='rpm-current'?outfit:'original'}
-     personalHead={head} onHeadReady={onHeadReady} onState={onPreview}/>
+     personalHead={head} onHeadReady={onHeadReady} onState={onPreview} bodyReference={bodyReference} onFullBodyReady={onFullBodyReady}/>
    </Suspense></div>
+   {generatedPreview&&<small>{fitReport?.applied?'Torso widths fitted from two agreeing synthetic body views.':'Body proportions are estimated from the selected template.'} Other dimensions remain estimated.</small>}
    <p role="status">{message}</p>
+   {fullReady&&<><button disabled={!reviewed||busy} onClick={downloadFull}>Download full rigged avatar (GLB)</button><small>Includes the fitted body, head and available authored clips with base template clothing. Local Career save still uses its existing head and body selection.</small></>}
    {!reviewed&&!busy&&<button onClick={()=>setRetry(v=>v+1)}>Reload preview</button>}
    </>}
   </section>

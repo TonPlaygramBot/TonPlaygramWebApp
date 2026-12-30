@@ -12,9 +12,11 @@ import {disposeWeaponResources} from './weaponModelResources';
 import {releasePreviewResources} from '../shared/avatarScanner/headModel';
 import {AVATAR_BODIES} from '../shared/avatarScanner/bodies';
 import {attachAvatarHead,type AvatarMount} from '../shared/avatarScanner/gameAdapter';
+import {fitAvatarTorso,type TorsoReference,type BodyFitReport} from '../shared/avatarScanner/bodyReferenceFit';
+import type {FullAvatarDownload} from '../shared/avatarScanner/fullAvatar';
 export type PreviewState = {url:string;ready:boolean;message:string;assetFailed?:boolean};
 /** One model and one WebGL context at a time, released before the game mounts. */
-export function PlayerPreview({url,label,outfit='original',onState,personalHead,onHeadReady}:{url:string|null;label:string;outfit?:TuriOutfit;personalHead?:T.Group;onHeadReady?:(renderer:T.WebGLRenderer,head:T.Group)=>void;onState:(state:PreviewState)=>void}) {
+export function PlayerPreview({url,label,outfit='original',onState,personalHead,onHeadReady,bodyReference,onFullBodyReady}:{url:string|null;label:string;outfit?:TuriOutfit;personalHead?:T.Group;bodyReference?:TorsoReference|null;onFullBodyReady?:(exporter:(()=>Promise<FullAvatarDownload>)|null,report?:BodyFitReport)=>void;onHeadReady?:(renderer:T.WebGLRenderer,head:T.Group)=>void;onState:(state:PreviewState)=>void}) {
   const host=useRef<HTMLDivElement>(null);
   const outfitRef=useRef(outfit);
   const wardrobe=useRef<ReturnType<typeof prepareTuriWardrobe>|undefined>(undefined);
@@ -24,7 +26,7 @@ export function PlayerPreview({url,label,outfit='original',onState,personalHead,
     const root=host.current,abort=new AbortController();
     let closed=false,contextLost=false,frame=0,model:T.Object3D|undefined,mixer:T.AnimationMixer|undefined,renderer:T.WebGLRenderer|undefined;
     const scene=new T.Scene();scene.background=new T.Color('#15232b');
-    let personalMount:AvatarMount|null=null;
+    let personalMount:AvatarMount|null=null;let bodyFit:BodyFitReport|undefined;
     let visibility:IntersectionObserver|undefined;
     let posture:ReturnType<typeof createTuriPosture>;
     const camera=new T.PerspectiveCamera(34,1,.05,30);camera.position.set(0,1.05,3.6);
@@ -93,6 +95,10 @@ export function PlayerPreview({url,label,outfit='original',onState,personalHead,
           if(body)personalMount=attachAvatarHead(model,personalHead,{replaceTuriHead:true,body:body.id});
           if(!personalMount){scene.add(model);report(false,'The personal head does not fit this body.');return;}
         }
+        if(personalMount&&onFullBodyReady){
+          bodyFit=fitAvatarTorso(model,bodyReference??null);
+          const owned=model;onFullBodyReady(async()=>{if(closed)throw Error('Preview is closed.');return (await import('../shared/avatarScanner/fullAvatar')).exportFullAvatar(owned,gltf.animations);},bodyFit);
+        }
         scene.add(model);
         const idle=gltf.animations.find(clip=>/idle/i.test(clip.name));
         if(idle){mixer=new T.AnimationMixer(model);mixer.clipAction(idle).play();}
@@ -101,10 +107,10 @@ export function PlayerPreview({url,label,outfit='original',onState,personalHead,
     }catch{report(false,'WebGL is unavailable. Enable hardware graphics, then retry.');}
     return ()=>{
       closed=true;wardrobe.current=undefined;clearTimeout(timer);abort.abort();cancelAnimationFrame(frame);observer?.disconnect();visibility?.disconnect();controls?.dispose();
-      mixer?.stopAllAction();if(model)mixer?.uncacheRoot(model);personalMount?.detach();releaseMaterials?.();disposeWeaponResources([scene]);loader.dispose();
+      onFullBodyReady?.(null);bodyFit?.release();mixer?.stopAllAction();if(model)mixer?.uncacheRoot(model);personalMount?.detach();releaseMaterials?.();disposeWeaponResources([scene]);loader.dispose();
       if(personalHead)releasePreviewResources(personalHead);
       renderer?.domElement.removeEventListener('webglcontextlost',lost);renderer?.dispose();renderer?.forceContextLoss();renderer?.domElement.remove();
     };
-  },[url,label,onState,personalHead,onHeadReady]);
+  },[url,label,onState,personalHead,onHeadReady,bodyReference,onFullBodyReady]);
   return <div ref={host} className="player-preview" />;
 }
