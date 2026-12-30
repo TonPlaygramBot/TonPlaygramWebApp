@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { ShopVisibility } from './ShopVisibility';
 
 // All coordinates in metres. The floor plan and walking limits share the same
 // furniture footprints. None of these meshes participate in street collisions.
@@ -7,6 +8,7 @@ type Shape =
 type Item = { matrix: T.Matrix4; color: number };
 export class BusinessRoom {
   readonly group = new T.Group();
+  private readonly visibility = new ShopVisibility();
   private batches = new Map<Shape, Item[]>();
   private blocks: { x: number; z: number; w: number; d: number }[] = [];
   private textures = new Set<T.Texture>();
@@ -225,11 +227,16 @@ export class BusinessRoom {
         mesh.setMatrixAt(i, matrix);
         mesh.setColorAt(i, color.setHex(tint));
       });
+      this.visibility.add(mesh);
       this.group.add(mesh);
     }
     this.batches.clear();
   }
+  cull(camera: T.PerspectiveCamera) {
+    this.visibility.update(camera);
+  }
   dispose() {
+    this.visibility.clear();
     if (this.dead) return;
     this.dead = true;
     for (const child of this.group.children) {

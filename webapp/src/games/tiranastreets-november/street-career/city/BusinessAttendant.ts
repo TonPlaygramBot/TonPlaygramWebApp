@@ -42,18 +42,30 @@ function prepareAttendant(model: T.Object3D, working: boolean) {
     greetForearm = forearm.quaternion.clone();
   const head = bones.get('head')!,
     chest = bones.get('spine1')!;
+  const neck = bones.get('neck'), hand = bones.get('righthand');
+  const restNeck = neck?.quaternion.clone(), restHand = hand?.quaternion.clone();
   const restHead = head.quaternion.clone(),
     restChest = chest.quaternion.clone();
   return {
     root,
     bones,
-    pose(look: number, breath: number, greeting: number) {
+    pose(look: number, breath: number, greeting: number, wave = 0) {
       upper.quaternion.slerpQuaternions(restUpper, greetUpper, greeting);
       forearm.quaternion.slerpQuaternions(restForearm, greetForearm, greeting);
       chest.quaternion.copy(restChest);
       chest.rotateX(breath);
+      // Keep the total gaze angle. Share it with the neck and avoid
+      // accumulating wrist rotation when a greeting is interrupted.
+      if (neck && restNeck) {
+        neck.quaternion.copy(restNeck);
+        neck.rotateY(look * 0.19);
+      }
+      if (hand && restHand) {
+        hand.quaternion.copy(restHand);
+        hand.rotateZ(wave);
+      }
       head.quaternion.copy(restHead);
-      head.rotateY(look);
+      head.rotateY(neck ? look * 0.81 : look);
       head.rotateX(0.095 * greeting);
     }
   };
@@ -132,6 +144,7 @@ export class BusinessAttendant {
     if (reduced) {
       if (this.wasReduced) return false;
       this.wasReduced = true;
+      this.tick = 0;
       if (this.work) this.work(this.rig.root, this.rig.bones, this.elapsed, x, z);
       else this.rig.pose(0, 0, 0);
       return true;
@@ -142,10 +155,14 @@ export class BusinessAttendant {
     const distanceSq = x * x + z * z;
     const close = z > 0 && distanceSq < (this.wasClose ? 25 : 16);
     this.tick += Math.min(dt, 0.15);
-    if (this.wasReduced === false && this.tick < (this.work ? 1 / 24 : close ? 1 / 20 : 1 / 10)) return false;
+    // Retain sub-frame time. Rounding each sample up independently cut
+    // 20 Hz to 15 Hz at a 30 Hz draw cap, and 18 Hz on a 90 Hz display.
+    const interval = this.work ? 1 / 24 : close ? 1 / 20 : 1 / 10;
+    const due = Math.floor((this.tick + 1e-9) / interval);
+    if (this.wasReduced === false && !due) return false;
+    const step = this.wasReduced === false ? due * interval : this.tick;
+    this.tick = Math.max(0, this.tick - step);
     this.wasReduced = false;
-    const step = this.tick;
-    this.tick = 0;
     this.elapsed += step;
     if (this.work) {
       this.work(this.rig.root, this.rig.bones, this.elapsed, x, z);
@@ -164,7 +181,8 @@ export class BusinessAttendant {
     const greeting =
       T.MathUtils.smoothstep(this.greetingAge, 0.12, 0.72) *
       (1 - T.MathUtils.smoothstep(this.greetingAge, 1, 1.77));
-    this.rig.pose(this.look, 0.012 * Math.sin(1.65 * phase), greeting);
+    const wave = greeting * 0.13 * Math.sin(10 * (this.greetingAge - 0.59));
+    this.rig.pose(this.look, 0.012 * Math.sin(1.65 * phase), greeting, wave);
     return true;
   }
 

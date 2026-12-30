@@ -56,7 +56,7 @@ function pedestrian(distance=72){
 }
 
 
-it.each([30,60,120])('retains the same walk phase and root on camera return at %i Hz',hz=>{
+it.each([30,60,90,120])('retains the same walk phase and root on camera return at %i Hz',hz=>{
   const run=pedestrian(),reference=pedestrian();
   const frame=()=>{
     run.step(hz);

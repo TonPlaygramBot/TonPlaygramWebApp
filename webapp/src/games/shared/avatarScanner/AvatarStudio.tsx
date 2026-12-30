@@ -20,7 +20,6 @@ import type {FullAvatarDownload} from './fullAvatar'
 import './avatarStudio.css'
 
 const BodyCoverageReview=lazy(()=>import('./BodyCoverageReview'))
-const TuriVoiceLab=lazy(()=>import('./TuriVoiceLab'))
 const HeadInspector=lazy(()=>import('./HeadInspector'))
 const PlayerPreview=lazy(()=>import('../../tiranastreets-november/PlayerPreview').then(m=>({default:m.PlayerPreview})))
 const modes={front:'Front only',separate:'Separate photos',collage:'Collage',ai:'AI reference sheet'}
@@ -83,7 +82,6 @@ export default function AvatarStudio(props:Props){
  return <Studio key={scope??'guest'} {...props} scope={scope}/>
 }
 function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
- const [turiLab,setTuriLab]=useState(false)
  const [editingPhotos,setEditingPhotos]=useState(false)
  const [showFormats,setShowFormats]=useState(false)
  const [showTools,setShowTools]=useState(false)
@@ -191,7 +189,7 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
   const operation=++revision.current,controller=new AbortController()
   active.current=controller
   const current=()=>mounted.current&&operation===revision.current&&scope===avatarScope(accountId)
-  setTuriLab(false);setBusy(true);setMessage('Opening local scanner…')
+  setBusy(true);setMessage('Opening local scanner…')
   try{
    const {scanSet}=await import('./scan')
    const surface=await scanSet(photos.slice(0,count) as File[],m=>{if(current())setMessage(m)},
@@ -255,7 +253,7 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
  const photoStep=!head||editingPhotos
  const goBack=()=>{
   setMessage('');setPhotos(empty());setRearPair(null);setInspect(false);setReviewed(false)
-  setEditingPhotos(!photoStep);setShowFormats(false);setTuriLab(false);setShowTools(false);top()
+  setEditingPhotos(!photoStep);setShowFormats(false);setShowTools(false);top()
  }
  const inspectHead=()=>{setReviewed(false);setCloseUp(null);setInspect(!inspect);setMessage(inspect?'Opening preview…':'');top()}
  return <div className="tpg-studio-overlay" ref={overlay} role="dialog" aria-modal="true" aria-labelledby="tpg-studio-title">
@@ -328,12 +326,8 @@ function Studio({accountId,onClose,scope}:Props & {scope:string|null}){
   </div>
 
     <small>For better side detail, add separate angles or use a collage.</small>
-    <button type="button" disabled={busy} aria-expanded={showTools} onClick={()=>{setShowTools(!showTools);setTuriLab(false)}}>Studio tools</button>
-    {showTools&&<>
-     <button type="button" disabled={busy} aria-expanded={turiLab} onClick={()=>setTuriLab(!turiLab)}>{turiLab?'Close Turi voice lab':'Test Turi voice and expressions'}</button>
-     {turiLab&&<Suspense fallback={<p>Loading Turi voice lab…</p>}><TuriVoiceLab/></Suspense>}
-     <Suspense fallback={null}><BodyCoverageReview enabled={consent&&!busy}/></Suspense>
-    </>}
+    <button type="button" disabled={busy} aria-expanded={showTools} onClick={()=>setShowTools(!showTools)}>Studio tools</button>
+    {showTools&&<Suspense fallback={null}><BodyCoverageReview enabled={consent&&!busy}/></Suspense>}
    </>}
   </div>:<section className="tpg-studio-result">
    {generatedPreview&&<small>Generated views are estimates.</small>}

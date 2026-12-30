@@ -72,7 +72,8 @@ export class StreetRenderer extends CityRenderer {
   civicDialogueAllowed=false;
   private localCivicTuri?:T.Group;
   bindCivicDialogueAudio(audio:CivicDialogueAudioPort){
-    this.civicDialogue?.dispose();this.civicDialogue=new CivicDialogueRuntime(audio);
+    // Keep the playable cast caption-only. Only the ambient crowd gets a sound port here.
+    this.civicDialogue?.dispose();this.civicDialogue=new CivicDialogueRuntime();
     this.civicChorus?.dispose();this.civicChorus=new CivicChorus(audio);
   }
   private engineCrew?:FireEngine;

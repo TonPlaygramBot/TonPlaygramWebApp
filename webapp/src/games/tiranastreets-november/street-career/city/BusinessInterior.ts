@@ -182,6 +182,7 @@ export class BusinessInterior {
     }
     if (!this.dirty) return;
     this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
+    this.room.cull(this.camera);
     renderer.render(this.scene, this.camera);
     this.dirty = false;
   }

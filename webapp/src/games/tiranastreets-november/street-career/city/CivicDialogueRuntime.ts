@@ -43,9 +43,9 @@ export class CivicDialogueRuntime{
  private now=0
  private scene?:CivicScenario
  private disposed=false
- constructor(private readonly audio:CivicDialogueAudioPort,private readonly loadBank=loadCivicVoiceBank){}
+ constructor(private readonly audio?:CivicDialogueAudioPort,private readonly loadBank=loadCivicVoiceBank){}
  private prepare(){
-  if(this.bank||this.load||this.loadFailed||this.disposed)return
+  if(!this.audio?.civicDialogueReady||this.bank||this.load||this.loadFailed||this.disposed)return
   const controller=this.load=new AbortController()
   void this.loadBank(controller.signal).then(lines=>{
    if(!controller.signal.aborted&&!this.disposed)this.bank=new Map(lines.map(l=>[l.id,l]))
@@ -69,14 +69,14 @@ export class CivicDialogueRuntime{
   const rig=createFacialRig(actor.root);rig.emotion(turn.emotion,turn.strength)
   const a:Active={turn,actor,listener,rig,start:this.now,until:this.now+seconds(turn.text),stop:new AbortController(),voiced:false}
   this.active=a;actor.root.userData.civicDialogueRole='speaker';listener.root.userData.civicDialogueRole='listener'
-  const clip=turn.clipId&&this.bank?.get(turn.clipId)
+  const audio=this.audio,clip=turn.clipId&&this.bank?.get(turn.clipId)
   // A text-only fallback is explicit. Do not play a different line or
   // borrow a male synthetic voice for an unapproved role.
-  if(clip&&clip.text===turn.text&&civicEdonAllowed(actor.id)&&this.audio.civicDialogueReady){
-   void this.audio.prepareCivicDialogue(clip.audio,clip.duration,clip.sha256,a.stop.signal).then(ready=>{
-    if(!ready||this.active!==a||a.stop.signal.aborted||this.now-a.start>.9||!this.audio.civicDialogueReady)return
+  if(clip&&clip.text===turn.text&&civicEdonAllowed(actor.id)&&audio?.civicDialogueReady){
+   void audio.prepareCivicDialogue(clip.audio,clip.duration,clip.sha256,a.stop.signal).then(ready=>{
+    if(!ready||this.active!==a||a.stop.signal.aborted||this.now-a.start>.9||!audio.civicDialogueReady)return
     const pos=actor.root.getWorldPosition(worldPosition)
-    const playback=this.audio.playCivicDialogue(clip.audio,pos,turn.level)
+    const playback=audio.playCivicDialogue(clip.audio,pos,turn.level)
     if(!playback)return
     a.playback=playback;a.voiced=true;a.until=this.now+clip.duration+.15
     // Only the actual actor's named morphs respond. A static scan remains

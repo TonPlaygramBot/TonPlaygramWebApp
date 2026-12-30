@@ -52,7 +52,15 @@ export const FACADE_VISIBILITY = {
   battery: [{radius:180,count:25},{radius:400,count:6},{radius:640,count:4}],
   high: [{radius:340,count:75},{radius:750,count:15},{radius:1100,count:10}]
 } as const;
-type Batch = {mesh: THREE.InstancedMesh; local: THREE.Matrix4; variant: number; lod: boolean; size: THREE.Vector3; min: THREE.Vector3;};
+type Batch = {
+  parts: THREE.InstancedMesh[];
+  slots: Placement[];
+  local: THREE.Matrix4;
+  variant: number;
+  lod: boolean;
+  size: THREE.Vector3;
+  min: THREE.Vector3;
+};
 export class CityFacades {
   group = new THREE.Group();
   private batches: Batch[] = [];
@@ -83,20 +91,32 @@ export class CityFacades {
       template.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(template), size = box.getSize(new THREE.Vector3());
       if (![size.x,size.y,size.z].every(value=>Number.isFinite(value)&&value>0)) continue;
+      const batches: Batch[] = [];
       template.traverse((o) => {
         if (o instanceof THREE.Mesh) {
           for(const material of Array.isArray(o.material)?o.material:[o.material])if(material instanceof THREE.MeshStandardMaterial&&/glass|window|glazing/i.test(material.name))material.userData.environmentWindow=true;
           const mesh = new THREE.InstancedMesh(o.geometry, o.material, lod ? 120 : 10);
           mesh.count = 0;
-          mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+          mesh.visible = false;
+          // The authored block has several material primitives with identical
+          // placement and lifetime. Share the GPU attribute within this LOD,
+          // but keep transformed child meshes and geometry bounds independent.
+          const batch = batches.find(b => b.local.equals(o.matrixWorld));
+          if (batch) {
+            mesh.instanceMatrix = batch.parts[0].instanceMatrix;
+            batch.parts.push(mesh);
+          } else {
+            mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+            batches.push({parts: [mesh], slots: [], local: o.matrixWorld.clone(), variant, lod, size, min: box.min.clone()});
+          }
           mesh.castShadow = !lod;
           mesh.receiveShadow = true;
           // Recompute the aggregate bounds whenever active matrices change.
           mesh.frustumCulled = true;
           this.group.add(mesh);
-          this.batches.push({mesh, local: o.matrixWorld.clone(), variant, lod, size, min: box.min.clone()});
         }
       });
+      this.batches.push(...batches);
     }
   }
   update(target: Point, dt: number, battery: boolean, camera?: THREE.PerspectiveCamera) {
@@ -134,10 +154,17 @@ export class CityFacades {
     }
     this.fullIds=fullIds;
     for (const batch of this.batches) {
-      let count = 0;
+      const writer = batch.parts[0];
+      let count = 0, changed = false;
       for (const { item:p } of near) {
         const full = fullIds.has(p.id);
-        if (p.variant !== batch.variant || batch.lod === full || count >= batch.mesh.instanceMatrix.count) continue;
+        if (p.variant !== batch.variant || batch.lod === full || count >= writer.instanceMatrix.count) continue;
+        // VisibilityIndex returns the same immutable placements. A camera
+        // refresh needn't rewrite slots whose placement and order survived.
+        const slot = count++;
+        if (batch.slots[slot] === p) continue;
+        batch.slots[slot] = p;
+        changed = true;
         this.object.scale.set(p.width / batch.size.x, p.height / batch.size.y, p.depth / batch.size.z);
         this.object.rotation.set(0, p.yaw, 0);
         const cx = (batch.min.x + batch.size.x / 2) * this.object.scale.x;
@@ -146,12 +173,16 @@ export class CityFacades {
           0.03 - batch.min.y * this.object.scale.y, p.z + cx * Math.sin(p.yaw) - cz * Math.cos(p.yaw));
         this.object.updateMatrix();
         this.matrix.multiplyMatrices(this.object.matrix, batch.local);
-        batch.mesh.setMatrixAt(count++, this.matrix);
+        writer.setMatrixAt(slot, this.matrix);
       }
-      batch.mesh.count = count;
-      batch.mesh.instanceMatrix.needsUpdate = true;
-      batch.mesh.computeBoundingSphere();
-      batch.mesh.visible=count>0;
+      if (!changed && writer.count === count) continue;
+      batch.slots.length = count;
+      if (changed) writer.instanceMatrix.needsUpdate = true;
+      for (const part of batch.parts) {
+        part.count = count;
+        part.computeBoundingSphere();
+        part.visible = count > 0;
+      }
     }
     this.group.userData.visibleBuildings=near.length;
     this.group.userData.detailRadius=bands[bands.length-1].radius;

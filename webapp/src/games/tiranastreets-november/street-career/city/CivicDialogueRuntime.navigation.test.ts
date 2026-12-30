@@ -34,6 +34,32 @@ it('uses 16 explicit labels, varied civic calls and care prompts, and never choo
  expect(selector.select([{id:'venue-guest-1',group:'a',x:0,z:0},{id:'venue-guest-2',group:'b',x:1,z:0}],'civic')).toEqual([])
  expect(Object.keys(CIVIC_NAMES)).toHaveLength(17);expect(civicEdonAllowed('venue-guest-2')).toBe(false)
 })
+it('keeps Turi and the playable cast captioned without fetching or playing their voices in Career',async()=>{
+ const runtime=new CivicDialogueRuntime()
+ const group=new T.Group(),agron=guest('venue-guest-1',1,group),turi=new T.Group()
+ const speakers=civicSpeakers([group],turi)
+ const fetch=vi.fn()
+ vi.stubGlobal('fetch',fetch)
+ try{
+  runtime.update('leisure',speakers,viewer,0,false);await tick()
+  runtime.update('leisure',speakers,viewer,2.1,false);await tick()
+  expect(runtime.caption).toEqual({speaker:'Agron',text:'Kujdes!',voiced:false})
+  expect(agron.userData.civicDialogueRole).toBe('speaker')
+  runtime.update('leisure',speakers,viewer,8,false)
+  runtime.update('leisure',speakers,viewer,9,false);await tick()
+  expect(runtime.caption).toMatchObject({speaker:'Turi',voiced:false})
+  expect(turi.userData.civicDialogueRole).toBe('speaker')
+  runtime.update('civic',speakers,viewer,10,true)
+  runtime.update('civic',speakers,viewer,13,true);await tick()
+  expect(runtime.caption?.voiced).toBe(false)
+  expect(fetch).not.toHaveBeenCalled()
+ }finally{
+  runtime.dispose();vi.unstubAllGlobals()
+ }
+ expect(turi.userData.civicDialogueRole).toBeUndefined()
+ expect(agron.userData.civicDialogueRole).toBeUndefined()
+})
+
 it('starts automatic paired fictional turn with exact voice only on compatible actor; next incompatible role stays caption-only; stop clears actor roles',async()=>{
  const group=new T.Group(),male=guest('venue-guest-1',1,group),female=guest('venue-guest-2',2,group)
  const audio=source(),runtime=new CivicDialogueRuntime(audio,async()=>civic)
