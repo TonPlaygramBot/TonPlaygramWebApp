@@ -1,18 +1,25 @@
 import {BufferGeometry,Color,DataTexture,Float32BufferAttribute,LinearFilter,LinearMipmapLinearFilter,SRGBColorSpace,MathUtils,Mesh,MeshStandardMaterial,Vector3} from 'three'
 import type {Calibrated,Photo} from './multiView'
 import {wallGradient} from './wallGradient'
+import {sourcePatch} from './sourcePatch'
 
 const {lerp,clamp,smoothstep}=MathUtils
 type RGB=[number,number,number]
 type EarFit={
  height:number,centerY:number,flare:number,lobe:number,breadth:number,setback:number,
  tones:Uint8ClampedArray,oblique:boolean,outline:number[],crest?:number,detail?:Uint8Array,
+ detailScale?:number,
  registered?:ReturnType<typeof registeredRim>
 }
 export type EarFits={left?:EarFit,right?:EarFit}
 const cols=16,rows=24,detailWidth=64,detailHeight=96
 const median=(a:number[])=>a.sort((a,b)=>a-b)[a.length>>1]
 const difference=(a:number[],b:number[])=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2])
+function skinTone(rgb:RGB,skin:number[],interior:boolean){
+ const light=(rgb[0]+rgb[1]+rgb[2])/(skin[0]+skin[1]+skin[2]+1)
+ return light>=(interior ? .18 : .33)&&light<=1.42&&
+  Math.hypot(rgb[0]-skin[0]*light,rgb[1]-skin[1]*light,rgb[2]-skin[2]*light)<=52
+}
 
 // Face landmarks end at the cheek. Trace outward from the actual cheek
 // line to the first clean wall pixel. Do this once when fitting the head.
@@ -70,13 +77,11 @@ function trace({points,w,h,rgba,sx,sy,gradient}:Frame,sign:number,skin:number[])
    const rgb=raw(x+sign*u*px,y)
    if(!rgb)return
    // Preserve natural local shading, reject foreground with an unrelated hue.
-   const light=(rgb[0]+rgb[1]+rgb[2])/(skin[0]+skin[1]+skin[2]+1)
-   if(light<(interior ? .18 : .33)||light>1.42||difference(rgb,skin.map(v=>v*light))>52)return
-   return rgb
+   if(skinTone(rgb,skin,interior))return rgb
   }}
  }
  const samples=Array.from({length:92},(_,i)=>section(i-34))
- return {eye,y0:y0*sy,px:px*sy,at:(offset:number)=>samples[34+Math.round(offset)]}
+ return {eye,y0:y0*sy,px:px*sy,pxX:px*sx,sx,sy,sign,at:(offset:number)=>samples[34+Math.round(offset)]}
 }
 
 type Trace=NonNullable<ReturnType<typeof trace>>
@@ -201,8 +206,8 @@ function fit(front:Frame,skin:number[],sign:number,side?:SidePhoto,cameras?:Cali
   const widths=[-1,0,1].map(d=>view.at(clamp(y+d,top,bottom))?.width??0)
   return clamp(median(widths)/widest,0,1)
  })
- const detail=oblique&&angled?earDetail(angled,skin,top+shift,bottom+shift,breadth):undefined
- const result:EarFit={height,centerY,flare:clamp(widest,10,21),lobe,breadth,setback,tones,oblique,outline,crest,detail}
+ const patch=oblique&&angled&&side?earDetail(angled,skin,top+shift,bottom+shift,breadth,side.image):undefined
+ const result:EarFit={height,centerY,flare:clamp(widest,10,21),lobe,breadth,setback,tones,oblique,outline,crest,...patch}
  if(oblique&&angled&&cameras)result.registered=registeredRim(view,angled,sign,top,bottom,result,cameras)
  return result
 }
@@ -242,26 +247,41 @@ function span(v:number){
  return {lo,hi}
 }
 
-function earDetail(view:Trace,skin:number[],top:number,bottom:number,breadth:number){
- const data=new Uint8Array(detailWidth*detailHeight*4)
- for(let j=0;j<detailHeight;j++){
-  const t=(j+.5)/detailHeight,y=lerp(top,bottom,t)
+function earDetail(view:Trace,skin:number[],top:number,bottom:number,breadth:number,image:HTMLCanvasElement){
+ // Keep the low-res silhouette for registration. Only a visible near ear
+ // gets a temporary full-resolution readback, never the whole photograph.
+ const mid=(top+bottom)/2,anchor=view.at(mid)
+ const {pxX,px,sx,sy,sign,y0}=view
+ const sample=anchor&&Math.min(sx,sy)>=1.25
+  ?sourcePatch(image,anchor.edge-sign*pxX*breadth/2,y0+mid*px,65*pxX,(bottom-top+4)*px)
+  :undefined
+ const detailScale=sample&&pxX*breadth>=96&&px*(bottom-top)>=144?1.5:1
+ const w=detailWidth*detailScale,h=detailHeight*detailScale
+ const data=new Uint8Array(w*h*4)
+ for(let j=0;j<h;j++){
+  const t=(j+.5)/h,y=lerp(top,bottom,t)
   const {lo,hi}=span(1-2*t)
   const a=view.at(Math.floor(y)),b=view.at(Math.ceil(y))
-  for(let i=0;i<detailWidth;i++){
-   const u=(i+.5)*2/detailWidth-1,offset=(hi-u)*breadth*.5
-   const k=4*(j*detailWidth+i)
+  const f=y-Math.floor(y)
+  const edge=a&&b?lerp(a.edge,b.edge,f)+sx*.5:0
+  for(let i=0;i<w;i++){
+   const u=(i+.5)*2/w-1,offset=(hi-u)*breadth*.5
+   const k=4*(j*w+i)
    const inside=u>lo&&u<hi
    const p=inside&&a?.read(a.width-offset,true),q=inside&&b?.read(b.width-offset,true)
+   // Both bracketing rows must authorize the tap. Thin strands or holes
+   // in the larger crop cannot bypass the alpha and pigment checks.
+   const rgb=p&&q&&sample?.(edge-sign*offset*pxX,y0+y*px+sy*.5)
+   const fine=rgb&&skinTone(rgb,skin,true)?rgb:undefined
    const mix=smoothstep(offset,0,2)*smoothstep(u-lo,0,.16)*.84
    for(let ch=0;ch<3;ch++){
-    const color=p&&q?lerp(p[ch],q[ch],y-Math.floor(y)):p?p[ch]:q?q[ch]:skin[ch]
+    const color=fine?fine[ch]:p&&q?lerp(p[ch],q[ch],f):p?p[ch]:q?q[ch]:skin[ch]
     data[k+ch]=Math.round(lerp(skin[ch],color,mix))
    }
    data[k+3]=255
   }
  }
- return data
+ return {detail:data,detailScale}
 }
 
 // Fit a smooth lateral envelope to the actual pinna, from crest to lobe.
@@ -346,7 +366,7 @@ export function ear(side:number,skin:number[],width:number,fits?:EarFits,scalp?:
  const setback=earSetback(fit,cheekZ)
  const base=width+3+(flare-15)*.44
  let lift=0
- if(fit?.oblique&&scalp){
+ if(fit&&scalp){
   const p=scalp.getAttribute('position')
   let closest=Infinity
   for(let i=0;i<p.count;i++){
@@ -362,7 +382,7 @@ export function ear(side:number,skin:number[],width:number,fits?:EarFits,scalp?:
  // Sample the fitted scalp at the front of the bowl from lobe to crest.
  // Tilt the front out locally while leaving the measured outer edge fixed.
  function scalpAt(y:number,z:number){
-  if(!fit?.oblique||!scalp)return
+  if(!fit||!scalp)return
   const p=scalp.getAttribute('position')
   let total=0,lateral=0
   for(let k=0;k<p.count;k++){
@@ -469,7 +489,8 @@ export function ear(side:number,skin:number[],width:number,fits?:EarFits,scalp?:
  const material=new MeshStandardMaterial({vertexColors:true,roughness:.81})
  if(fit?.detail){
   geometry.setAttribute('uv',new Float32BufferAttribute(uv,2))
-  const map=new DataTexture(fit.detail,detailWidth,detailHeight)
+  const scale=fit.detailScale??1
+  const map=new DataTexture(fit.detail,detailWidth*scale,detailHeight*scale)
   map.colorSpace=SRGBColorSpace
   map.magFilter=LinearFilter;map.minFilter=LinearMipmapLinearFilter
   map.generateMipmaps=true;map.needsUpdate=true

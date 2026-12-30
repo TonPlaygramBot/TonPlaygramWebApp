@@ -1,9 +1,9 @@
 import {useEffect,useMemo,useRef,useState} from 'react'
-import {ACESFilmicToneMapping, DoubleSide, MeshBasicMaterial, MeshStandardMaterial, WebGLRenderer, type Group} from 'three'
+import {ACESFilmicToneMapping, DoubleSide, MeshBasicMaterial, MeshStandardMaterial, Vector2, WebGLRenderer, type Group} from 'three'
 import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js'
 import {releasePreviewResources} from './headModel'
 import {headScene} from './headViews'
-import {directions,readDirections,type Direction} from './inspectionCamera'
+import {centerInspection,directions,inspectDetail,inspectionTaps,readDirections,type Direction} from './inspectionCamera'
 import type {CaptureReview} from './captureReview'
 
 const modes=['Photo','Shape','Mesh'] as const
@@ -14,15 +14,17 @@ type Mode=typeof modes[number]
 export default function HeadInspector({head,capture}:{head:Group,capture?:CaptureReview}){
  const mount=useRef<HTMLDivElement>(null)
  const [mode,setMode]=useState<Mode>('Photo')
+ const [zoomed,setZoomed]=useState(false)
  const [failed,setFailed]=useState(false)
  const photos=useMemo(()=>readDirections(head),[head])
  const [angle,setAngle]=useState<Direction|null>('Front')
  const check=angle&&capture?.[angle]
- const api=useRef<{view:(v:Direction)=>void;show:(m:Mode)=>void}|null>(null)
+ const api=useRef<{view:(v:Direction)=>void;show:(m:Mode)=>void;zoom:()=>void}|null>(null)
  useEffect(()=>{
   const node=mount.current
   if(!node)return
   setFailed(false)
+  setZoomed(false)
   const stage=headScene(head)
   if(!stage){setFailed(true);return}
   const {camera,scene}=stage
@@ -71,15 +73,41 @@ export default function HeadInspector({head,capture}:{head:Group,capture?:Captur
   if(observer)observer.observe(node)
   else window.addEventListener('resize',resize)
   resize()
-  const orbit=()=>setAngle(null)
-  controls.addEventListener('start',orbit)
-  controls.addEventListener('change',draw)
+  const preset=camera.quaternion.clone()
+  let focused=false
+  const zoom=(point?:Vector2)=>{
+   if(!inspectDetail(camera,controls.target,stage.pivot,!focused,point))return
+   focused=!focused
+   setZoomed(focused)
+   draw()
+  }
+  const tap=inspectionTaps((x,y)=>{
+   const rect=canvas.getBoundingClientRect()
+   if(!rect.width||!rect.height)return
+   zoom(new Vector2(2*(x-rect.left)/rect.width-1,1-2*(y-rect.top)/rect.height))
+  })
+  const events=['pointerdown','pointermove','pointerup','pointercancel'] as const
+  for(const type of events)canvas.addEventListener(type,tap)
+  const change=()=>{
+   // Touching or pinching the model does not invalidate its photo angle.
+   if(preset.angleTo(camera.quaternion)>1e-5)setAngle(null)
+   if(focused&&camera.zoom<=1){
+    centerInspection(camera,controls.target)
+    focused=false
+    setZoomed(false)
+   }
+   draw()
+  }
+  controls.addEventListener('change',change)
   canvas.addEventListener('webglcontextrestored',resize)
   api.current={
+   zoom,
    view:v=>{
-    controls.removeEventListener('change',draw)
+    controls.removeEventListener('change',change)
     controls.reset()
-    controls.addEventListener('change',draw)
+    controls.addEventListener('change',change)
+    focused=false
+    setZoomed(false)
     half=stage.frame(v)
     setAngle(v)
     resize()
@@ -93,8 +121,8 @@ export default function HeadInspector({head,capture}:{head:Group,capture?:Captur
    api.current=null
    observer?.disconnect()
    window.removeEventListener('resize',resize)
-   controls.removeEventListener('start',orbit)
-   controls.removeEventListener('change',draw)
+   for(const type of events)canvas.removeEventListener(type,tap)
+   controls.removeEventListener('change',change)
    canvas.removeEventListener('webglcontextrestored',resize)
    controls.dispose()
    stage.dispose()
@@ -106,8 +134,10 @@ export default function HeadInspector({head,capture}:{head:Group,capture?:Captur
  },[head])
  useEffect(()=>{api.current?.show(mode)},[head,mode])
  return <>
-  <div className="tpg-map-tools" role="group" aria-label="Head map display">
+  <div className="tpg-map-tools tpg-map-display" role="group" aria-label="Head map display">
    {modes.map(m=><button key={m} disabled={failed} aria-pressed={mode===m} onClick={()=>setMode(m)}>{m}</button>)}
+   <button type="button" disabled={failed} aria-label="Inspect detail at 3×" aria-pressed={zoomed}
+    onClick={()=>api.current?.zoom()}>{zoomed?'Fit':'3×'}</button>
    <button disabled={failed} onClick={()=>api.current?.view('Front')}>Reset</button>
   </div>
   <div ref={mount} className="tpg-head-map" hidden={failed}/>
@@ -126,6 +156,6 @@ export default function HeadInspector({head,capture}:{head:Group,capture?:Captur
    <div>{check.detail}</div>
    {check.retake&&<div className="tpg-map-retake">Retake suggested. {check.retake}</div>}
   </div>}
-  <small>{failed?'Head viewer unavailable. You can still try the body preview.':'Drag to rotate · Pinch to zoom. Hidden areas are estimated.'}</small>
+  <small>{failed?'Head viewer unavailable. You can still try the body preview.':'Double-tap a detail for 3×. Tap twice again to fit. Drag to rotate or pinch to zoom. Hidden areas are estimated.'}</small>
  </>
 }

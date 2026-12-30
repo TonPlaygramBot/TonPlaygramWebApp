@@ -1,4 +1,5 @@
 import {earSetback} from './earFit'
+import {sourcePatch} from './sourcePatch'
 import {anatomicalSection} from './anatomicalSection'
 import { MathUtils, Vector3 } from 'three'
 import { oval, type Outline } from './outline'
@@ -11,7 +12,7 @@ const {clamp,lerp,smoothstep}=MathUtils
 type Grid=ReturnType<typeof scalpGrid>
 export type RegisteredView={frame:Outline, u:Vector3,v:Vector3,w:Vector3, x:number,y:number, sx:number,sy:number,
   face?:[Float32Array,Float32Array],rim?:{x:number,y:number}[]}
-type View=RegisteredView
+type View=RegisteredView & {detail?:ReturnType<typeof templePatch>}
 type Direction=Calibrated['direction']|'rear'
 export type Plane={axis:Vector3,limit:number}
 export type Shell={pos:number[],paint:Uint8ClampedArray,views:number,error:number[]}
@@ -312,14 +313,36 @@ function sideStrip(grid:Grid,pos:number[],views:View[],ears:Surface['ears']){
  })
 }
 
-// The temple and sideburn are magnified in profile. Sample around pixel
-// centres and fall back to a single valid texel at a masked edge.
-function templeSample(frame:Outline,x:number,y:number){
+// The 640px silhouette is for registration. Recover fine hair and stubble
+// from a bounded, transient crop of the near side, never a full photo copy.
+// At most 1.5 MiB per oblique. No change to the exported scalp atlas.
+function templePatch(view:RegisteredView,image:HTMLCanvasElement){
+ const {frame,rim,sx,sy,w}=view
+ const kx=image.width/frame.w,ky=image.height/frame.h
+ if(!rim||Math.abs(w.x)<=.27||Math.min(kx,ky)<1.25)return
+ const cheek=rim[w.x>0?8:28]
+ const patch=sourcePatch(image,(cheek.x+Math.sign(w.x)*sx*21)*kx,(cheek.y-sy*10)*ky,112*sx*kx,208*sy*ky)
+ if(patch)return {patch,kx,ky}
+}
+
+// Only refine a pixel if all four taps pass the original foreground
+// test. Fade the crop border and reject partial transparency.
+function templeSample({frame,detail}:View,x:number,y:number){
  const i=Math.floor(x-.5),j=Math.floor(y-.5)
  const a=frame.sample(i,j),b=frame.sample(i+1,j),c=frame.sample(i,j+1),d=frame.sample(i+1,j+1)
  if(!a||!b||!c||!d)return frame.sample(x,y)
+ const patch=detail?.patch,fine=patch&&patch(x*detail.kx,y*detail.ky)
+ let weight=0
+ if(fine){
+  const px=x*detail.kx-patch.x-.5,py=y*detail.ky-patch.y-.5
+  weight=smoothstep(Math.min(px,py,patch.width-1-px,patch.height-1-py),0,12)
+  if(weight===1)return fine
+ }
  const u=x-i-.5,v=y-j-.5,rgb=[]
- for(let k=0;k<3;k++)rgb.push(lerp(lerp(a[k],b[k],u),lerp(c[k],d[k],u),v))
+ for(let k=0;k<3;k++){
+  const base=lerp(lerp(a[k],b[k],u),lerp(c[k],d[k],u),v)
+  rgb.push(fine?lerp(base,fine[k],weight):base)
+ }
  return rgb
 }
 
@@ -363,7 +386,7 @@ function projectHair(grid:Grid,pos:number[],views:View[],ears:Surface['ears']){
     const {view,dx,dy,weight,limit}=side
     const fade=1-smoothstep(v,limit*.45,limit)
     const x=view.x+view.sx*p.dot(view.u)+dx*fade,y=view.y-view.sy*p.dot(view.v)+dy*fade
-    const sample=y<side.chin?templeSample(view.frame,x,y):undefined
+    const sample=y<side.chin?templeSample(view,x,y):undefined
     if(sample){
      paint[off]=sample[0];paint[off+1]=sample[1];paint[off+2]=sample[2]
      // Feather the last millimetres of the side photo into the neck.
@@ -396,7 +419,7 @@ function projectHair(grid:Grid,pos:number[],views:View[],ears:Surface['ears']){
     const gap=view.face?Math.max(view.face[0][row]-x,x-view.face[1][row]):Infinity
     if(!(gap>3))continue
     const color=view.rim&&Math.abs(p.x)>48&&p.y<68&&p.z> -40?
-     templeSample(view.frame,x,y):view.frame.sample(x,y)
+     templeSample(view,x,y):view.frame.sample(x,y)
     if(!color)continue
     // At grazing incidence, a single rear texel would be magnified into a
     // streak across the mastoid. Filter a small foreground-only footprint.
@@ -435,15 +458,18 @@ function projectHair(grid:Grid,pos:number[],views:View[],ears:Surface['ears']){
 export function mapHead(surface:MultiSurface,photos:Calibrated[],frames:Map<HTMLCanvasElement,Outline>,rear?:HTMLCanvasElement):Shell|undefined{
  const grid=scalpGrid(surface,'photo')
  const views:View[]=[],registered:(View & {direction:Direction})[]=[],planes:Plane[]=[]
- function add(view:View,direction:Direction){
+ function add(view:View,direction:Direction,image?:HTMLCanvasElement){
   registered.push({...view,direction})
   const fitted=consistentPlanes(grid.pos,support(view))
   // A misregistered camera must not paint over a sound fit from other views.
-  if(fitted.length>=12){views.push(view);planes.push(...fitted)}
+  if(fitted.length>=12){
+   if(image&&(direction==='left'||direction==='right'))view.detail=templePatch(view,image)
+   views.push(view);planes.push(...fitted)
+  }
  }
  for(const photo of photos){
   const frame=frames.get(photo.image)
-  if(frame)add(camera(photo,frame),photo.direction)
+  if(frame)add(camera(photo,frame),photo.direction,photo.image)
  }
  const back=rear&&frames.get(rear)
  const reg=surface.rear?.registration

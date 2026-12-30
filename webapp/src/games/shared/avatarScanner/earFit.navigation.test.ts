@@ -331,6 +331,50 @@ test('masked oblique textures preserve separate upper and lower details in each 
  }
 })
 
+test('only a clear high-resolution ear supplies submillimetre detail within its own outline',()=>{
+ // The mask sees a smooth ear. A narrow stripe survives in the original
+ // side image at four pixels per millimetre. The wall is never a source.
+ const front=photo(17,15),left=photo(36,15),right=photo(17,35)
+ const coarse=(left.image as unknown as Canvas).pixels
+ const image=left.image as unknown as Canvas
+ image.width=image.height=1280
+ image.pixels=new Uint8ClampedArray(640*640*4)
+ for(let y=0;y<640;y++)for(let x=0;x<640;x++){
+  const k=4*(320*(y>>1)+(x>>1))
+  image.pixels.set(coarse.subarray(k,k+4),4*(640*y+x))
+ }
+ for(const p of left.points)p.y*=360/320
+ let colour=[87,63,51,255]
+ const patch=vi.fn((x:number,y:number,w:number,h:number)=>{
+  const data=new Uint8ClampedArray(w*h*4)
+  for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+   const v=y+j
+   data.set(v>=640&&v<643?colour:[...skin,255],(j*w+i)*4)
+  }
+  return {data}
+ })
+ Object.assign(image,{getImageData:patch})
+ const scan=()=>scanEars(front,skin,{left,right})
+ const fit=scan()
+ expect(patch).toHaveBeenCalledTimes(1)
+ expect(patch.mock.calls[0][2]*patch.mock.calls[0][3]).toBeLessThan(120000)
+ const model=ear(1,skin,75,fit)
+ try{
+  const {width,height,data}=model.material.map!.image as {width:number,height:number,data:Uint8Array}
+  expect([width,height]).toEqual([96,144])
+  const reds=Array.from({length:height},(_,j)=>data[4*(j*width+width/2)])
+  expect(Math.min(...reds)).toBeLessThan(130)
+  expect(reds.filter(r=>r<145).length).toBeLessThan(4)
+  expect(fit.right!.detailScale).toBe(1)
+ }finally{model.geometry.dispose();model.material.map?.dispose();model.material.dispose()}
+ for(colour of [[87,63,51,0],[7,25,248,255]]){
+  const d=scan().left!.detail!
+  expect(d.every((v,i)=>v===(i%4===3?255:skin[i%4]))).toBe(true)
+ }
+ patch.mockImplementation(()=>{throw Error('unavailable')})
+ expect(scan().left!.detailScale).toBe(1)
+})
+
 test('ear placement follows measured cheek depth while the forward folds clear the temple',()=>{
  const fits=scanEars(photo(17,17),skin,{left:{...photo(37,17),yaw:-36},right:{...photo(17,37),yaw:36}})
  const fit=fits.left!,back=earSetback(fit,-8)
@@ -354,6 +398,25 @@ test('ear placement follows measured cheek depth while the forward folds clear t
   }finally{mesh.geometry.dispose();mesh.material.map?.dispose();mesh.material.dispose()}
  }
  scalp.dispose()
+})
+
+test('a single front view seats each ear on its own temple without burying the bowl',()=>{
+ const fits=scanEars(photo(17,17),skin)
+ const scalp=new BufferGeometry(),samples:number[]=[]
+ for(let y=-65;y<8;y+=3)for(let z=-44;z<=6;z+=3)samples.push(-75,y,z,78,y,z)
+ scalp.setAttribute('position',new Float32BufferAttribute(samples,3))
+ try{
+  for(const side of [1,-1]){
+   const mesh=ear(side,skin,75,fits,scalp)
+   try{
+    const position=mesh.geometry.getAttribute('position'),temple=side>0?78:75
+    expect(mesh.material.map).toBeNull()
+    expect(side*position.getX(0)).toBeGreaterThan(temple)
+    expect(side*position.getX(position.count-1)).toBeLessThan(temple)
+    expect(mesh.geometry.index!.count).toBe(6*(position.count-2))
+   }finally{mesh.geometry.dispose();mesh.material.dispose()}
+  }
+ }finally{scalp.dispose()}
 })
 
 test('a narrow skull meets the back of the bowl without drawing the visible rim inward',()=>{

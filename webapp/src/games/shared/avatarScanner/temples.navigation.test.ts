@@ -3,7 +3,10 @@ import {expect,test} from 'vitest'
 import {Vector3} from 'three'
 import topology from './topology'
 import {faceMesh,rimSegments} from './faceMesh'
-import {fitTemples} from './headVolume'
+import {fitTemples,mapHead} from './headVolume'
+import {measure,type Calibrated} from './multiView'
+import type {Outline} from './outline'
+import {sourcePatch} from './sourcePatch'
 import {oval,scalpGrid,templeEdge,type Surface} from './portrait'
 
 test('the temples and jaw continue the portrait tangent without moving the neck or reversing a triangle',()=>{
@@ -77,3 +80,69 @@ test('both scalp edges follow the blended portrait texels between landmarks, wit
  expect(read(5)).toEqual([30,45,0])
  expect(read(6)).toEqual([150,45,0])
 })
+
+test('the detail crop uses original pixel centres, with safe boundaries and no transparent bleed',()=>{
+ const data=new Uint8ClampedArray([10,20,30,255,30,40,50,255,50,60,70,255,70,80,90,255])
+ const image={width:10,height:12,getContext:()=>({getImageData:()=>({data})})} as unknown as HTMLCanvasElement
+ const patch=sourcePatch(image,10,11,2,2)!
+ expect([patch.x,patch.y]).toEqual([8,10])
+ expect(patch(8.5,10.5)).toEqual([10,20,30])
+ expect(patch(9,11)).toEqual([40,50,60])
+ expect(patch(9.5,11.5)).toEqual([70,80,90])
+ expect(patch(9.51,11)).toBeUndefined()
+ expect(patch(NaN,11)).toBeUndefined()
+ data[3]=0
+ expect(patch(9,11)).toBeUndefined()
+ expect(sourcePatch(image,5,5,4,4)).toBeUndefined() // short canvas read
+})
+
+test('registered temples recover independent two-pixel hairs from bounded crops and respect transparency',()=>{
+ const points=topology.base.map(([x,y,z])=>new Vector3(10*x,10*(y-2.66),10*(z+2.43)))
+ const reads:number[][]=[]
+ let unavailable=false
+ const view=(yaw:number,direction:Calibrated['direction']):Calibrated=>{
+  const a=yaw*Math.PI/180,c=Math.cos(a),s=Math.sin(a)
+  const image={width:1600,height:1600,getContext:()=>({getImageData:(x:number,y:number,w:number,h:number)=>{
+   reads.push([yaw,x,y,w,h])
+   if(unavailable)throw Error('Canvas readback unavailable')
+   const data=new Uint8ClampedArray(w*h*4)
+   for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+    const k=4*(j*w+i),stripe=(i+x)%4<2?64:196
+    if(j+y<660){data[k+1]=255;continue} // invisible green must never reach the atlas
+    data[k]=yaw<0?stripe:125;data[k+1]=112;data[k+2]=yaw>0?stripe:125;data[k+3]=255
+   }
+   return {data}
+  }})} as unknown as HTMLCanvasElement
+  return {...measure({image,index:0,points:points.map(p=>({
+   x:.5+(p.x*c+p.z*s)/260,y:.5-p.y/260,z:0
+  }))}),direction}
+ }
+ // The downscaled mask is flat grey. Hair detail exists only in the photos.
+ const frame:Outline={w:640,h:640,inside:()=>true,sample:()=>[125,112,125],
+  span:(_x,y)=>{
+   const dx=200*Math.sqrt(1-((y-318)/265)**2)
+   return dx>0?{l:320-dx,r:320+dx,width:dx*2}:undefined
+  }}
+ const cameras=[view(0,'front'),view(-35,'left'),view(35,'right')]
+ const frames=new Map(cameras.map(c=>[c.image,frame]))
+ const surface={points,crown:{rise:42}} as Surface
+ const shell=mapHead(surface,cameras,frames)!
+ expect(shell.views).toBe(3)
+ expect(reads.map(r=>r[0])).toEqual([-35,35])
+ for(const [,x,y,w,h] of reads){
+  expect(w*h).toBeLessThanOrEqual(512*768)
+  expect(x>=0&&y>=0&&x+w<=1600&&y+h<=1600).toBe(true)
+ }
+ expect(shell.paint.some((v,i)=>i%4===1&&v>112)).toBe(false)
+ const strip=(data:Uint8ClampedArray,meridian:number,ch:number)=>Array.from({length:16},(_,i)=>
+  data[4*((4+2*i)*1024+Math.round(meridian/36*1023))+ch])
+ unavailable=true
+ const fallback=mapHead(surface,cameras,frames)!
+ expect(fallback.pos).toEqual(shell.pos)
+ for(const [meridian,ch] of [[6,0],[30,2]]){
+  const hair=strip(shell.paint,meridian,ch)
+  expect(Math.max(...hair)-Math.min(...hair)).toBeGreaterThan(110)
+  expect(strip(shell.paint,meridian,2-ch)).toEqual(Array(16).fill(125))
+  expect(strip(fallback.paint,meridian,ch)).toEqual(Array(16).fill(125))
+ }
+},30000)

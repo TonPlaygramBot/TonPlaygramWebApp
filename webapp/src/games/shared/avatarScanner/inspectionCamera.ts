@@ -1,4 +1,4 @@
-import {Box3,MathUtils,Matrix4,Quaternion,Vector3,type Group} from 'three'
+import {Box3,MathUtils,Matrix4,Quaternion,Raycaster,type Vector2,Vector3,type Group,type OrthographicCamera} from 'three'
 
 export const directions=['Front','Left','Right','Back'] as const
 export type Direction=typeof directions[number]
@@ -61,4 +61,60 @@ export function frameDirection(pivot:Group,view:Direction,photos:ReturnType<type
  pivot.position.copy(bounds.getCenter(new Vector3())).negate()
  const extent=bounds.getSize(new Vector3())
  return .565*Math.max(extent.x,extent.y,extent.z)
+}
+
+// Shift camera and orbit centre by the same amount so magnifying a detail
+// never changes the measured photo angle. The hit is the new orbit pivot,
+// even after switching between photo, shape and wireframe.
+export function centerInspection(camera:OrthographicCamera,target:Vector3,point?:Vector3){
+ camera.position.sub(target)
+ target.set(0,0,0)
+ if(point){
+  target.copy(point)
+  camera.position.add(point)
+ }
+}
+
+export function inspectDetail(camera:OrthographicCamera,target:Vector3,pivot:Group,zoomIn:boolean,ndc?:Vector2){
+ let point:Vector3|undefined
+ if(zoomIn&&ndc){
+  // Only pick on a deliberate double tap. Background taps do nothing.
+  const ray=new Raycaster()
+  camera.updateMatrixWorld()
+  pivot.updateWorldMatrix(true,true)
+  ray.setFromCamera(ndc,camera)
+  point=ray.intersectObject(pivot,true).find(hit=>hit.object.visible)?.point
+  if(!point)return false
+ }
+ centerInspection(camera,target,point)
+ camera.zoom=zoomIn?3:1
+ camera.updateProjectionMatrix()
+ return true
+}
+
+type Tap=Pick<PointerEvent,'type'|'timeStamp'|'pointerId'|'pointerType'|'button'|'isPrimary'|'clientX'|'clientY'>
+
+// Observe pointer events without capturing or preventing OrbitControls input.
+// Native double-click is not reliable on touch and may follow a pinch.
+export function inspectionTaps(inspect:(x:number,y:number)=>void){
+ let down:Tap|undefined,last:Tap|undefined
+ const distance=(a:Tap,b:Tap)=>Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)
+ return (event:Tap)=>{
+  if(event.type==='pointerdown'&&!down&&event.isPrimary&&event.button===0){
+   down=event
+   return
+  }
+  if(!down)return
+  if(event.type==='pointercancel'||event.type==='pointerdown'||event.pointerId!==down.pointerId||
+     distance(down,event)>9||event.timeStamp-down.timeStamp>300){
+   down=last=undefined
+   return
+  }
+  if(event.type!=='pointerup')return
+  down=undefined
+  if(last&&event.pointerType===last.pointerType&&event.timeStamp-last.timeStamp<=360&&distance(last,event)<=24){
+   last=undefined
+   inspect(event.clientX,event.clientY)
+  }else last=event
+ }
 }
