@@ -1,0 +1,55 @@
+name: Isolated Tirana regression QA (branch only)
+on:
+  push:
+    branches:
+      - dot/tirana-qa-sandbox-20261231
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout exact main plus declaration candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: d4541669f6683e448ef4dc7ab8541c770d52243b
+          persist-credentials: false
+          fetch-depth: 1
+          lfs: false
+          sparse-checkout: |
+            webapp/src
+            test
+      - name: Verify exact SHA
+        run: |
+          test "$(git rev-parse HEAD)" = d4541669f6683e448ef4dc7ab8541c770d52243b
+          node --version
+          npm --version
+      - name: Install locked web dependencies without lifecycle scripts
+        id: deps
+        run: npm ci --prefix webapp --ignore-scripts --no-audit --no-fund
+      - name: Node quarter source regression
+        if: always() && steps.deps.outcome == 'success'
+        run: node --test test/tiranaTabakeveQuarter.test.mjs
+      - name: Actual Three.js quarter instanced-layer regression
+        if: always() && steps.deps.outcome == 'success'
+        working-directory: webapp
+        run: ./node_modules/.bin/vitest run src/games/tirana-tabakeve/tabakeveSharedOwnership.test.ts --maxWorkers=1
+      - name: ETC first-frame billboard regression
+        if: always() && steps.deps.outcome == 'success'
+        working-directory: webapp
+        run: ./node_modules/.bin/vitest run --config vitest.navigation.config.mjs src/games/tirana-street-life/billboardArtwork.navigation.test.ts --maxWorkers=1
+      - name: Typecheck declaration and nearby index contract
+        if: always() && steps.deps.outcome == 'success'
+        working-directory: webapp
+        run: |
+          cat > src/games/tirana-tabakeve/qa-type-contract.tmp.ts <<'TS'
+          import {currentQuarterFacadeBuildings} from './quarterCore.mjs';
+          import {nearbyIndex} from '../tirana-street-life/streetModels.mjs';
+          const items = [{id:'test',x:1,z:2,h:3.2,tag:'retained'}];
+          const hosts = [{id:'test',h:3.2}];
+          const selected = currentQuarterFacadeBuildings(items, hosts);
+          const result: {id:string;x:number;z:number;h:number;tag:string}[] = nearbyIndex(selected)({x:1,z:2},10,10);
+          void result;
+          TS
+          ./node_modules/.bin/tsc --noEmit --strict --skipLibCheck --target ESNext --module NodeNext src/games/tirana-tabakeve/qa-type-contract.tmp.ts
