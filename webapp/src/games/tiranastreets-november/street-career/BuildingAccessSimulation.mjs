@@ -1,4 +1,4 @@
-import { buildingAccessSites, CAFE_REVOLUTION_SECONDS } from '../shared/buildingAccess.mjs';
+import { buildingAccessSites, entranceLabel, CAFE_REVOLUTION_SECONDS } from '../shared/buildingAccess.mjs';
 import { cancelActions, MOTOR } from './playerCore.mjs';
 import {stepRoyaleGlide} from '../battle-royale/royaleInsertion.mjs';
 import { direction3 } from './spatialCore.mjs';
@@ -27,7 +27,7 @@ export class BuildingAccessSimulation {
   };
   for(const site of this.sites){
    if(site.economyId&&site.kind!=='bank'&&!this.sim.economy?.owns(site.economyId))continue;
-   add(site,site.entrance,'access-enter',site.kind==='cafe'?'HYR · SKY TOWER':'HYR · '+site.name,4);
+   add(site,site.entrance,'access-enter',site.kind==='cafe'?'HYR · SKY TOWER':entranceLabel(site,this.sim.streetKitOnly),4);
    add(site,site.lobbyPoint,'access-leave','DALJE NË RRUGË');
    if(site.economyId||site.kind==='public-foyer')continue;
    if(!site.stairs){

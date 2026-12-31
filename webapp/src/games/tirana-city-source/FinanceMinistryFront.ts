@@ -107,14 +107,6 @@ export function financeMinistryFront(edges: FacadeEdge[], h: number, trim: numbe
     o.ledge(f,trim,0,height/2,4.072+j*.179,height,1.028+j*.259);
   }
 
-  o.finish((color,g) => {
-    if (color === glass) {
-      // Each daylight opening uses the civic shader's local pane UVs.
-      const uv = g.getAttribute('uv').array;
-      const pane = [0,0,1,0,1,1,1,1,0,1,0,0];
-      for (let i=0; i<uv.length; i+=12) uv.set(pane,i);
-    }
-    add(color,g);
-  });
+  o.finish(add,glass);
   return owned;
 }

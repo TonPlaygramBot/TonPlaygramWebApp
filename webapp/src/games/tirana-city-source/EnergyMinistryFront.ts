@@ -131,15 +131,7 @@ export function energyMinistryFront(edges: FacadeEdge[], height: number, trim: n
     o.ledge(f,trim,0,h/2,3.37+.22*step,h,.5+.26*step);
   }
 
-  o.finish((color,g)=>{
-    if (color===glass) {
-      // The shared civic sky and frame shader require local pane UVs.
-      const uv=g.getAttribute('uv').array;
-      const corners=[0,0,1,0,1,1,1,1,0,1,0,0];
-      for(let i=0;i<uv.length;i+=corners.length)uv.set(corners,i);
-    }
-    add(color,g);
-  });
+  o.finish(add,glass);
   // Mark only the rose-coloured insets before the shared plaster UV pass.
   panels.finish((color,g)=>{
     g.getAttribute('uv').array.fill(-1);

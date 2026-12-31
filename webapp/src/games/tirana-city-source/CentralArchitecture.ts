@@ -43,12 +43,19 @@ export class Exterior {
     const edge=(i:number)=>f(Math.cos(Math.PI*i/n)*r,spring+Math.sin(Math.PI*i/n)*r,out);
     for(let i=0;i<n;i++)this.triangle(c,f(0,spring,out),edge(i),edge(i+1));
   }
-  finish(add:Add){
+  // Only specify a glass colour for batches built entirely from pane().
+  // The civic window shader reads a separate [0,1] UV square per opening.
+  finish(add:Add, paneColour?:number){
     for(const [c,points] of this.byColour){
       const g=new T.BufferGeometry();
       g.setAttribute('position',new T.Float32BufferAttribute(points,3));
       // The host also merges extrusions, which have UVs.
-      g.setAttribute('uv',new T.BufferAttribute(new Float32Array(points.length/3*2),2));
+      const uv=new Float32Array(points.length/3*2);
+      if(c===paneColour){
+        const corners=[0,0,1,0,1,1,1,1,0,1,0,0];
+        for(let i=0;i<uv.length;i+=corners.length)uv.set(corners,i);
+      }
+      g.setAttribute('uv',new T.BufferAttribute(uv,2));
       g.computeVertexNormals();
       add(c,g);
     }

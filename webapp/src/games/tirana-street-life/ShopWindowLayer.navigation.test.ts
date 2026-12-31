@@ -187,13 +187,33 @@ it('keeps the original room on SVG failure and releases pending work on scene ex
   }
 });
 
-it('loads the retail page independently, keeps room fittings and never paints a stock display across the door',()=>{
+it('isolates the two Career bookshop planes while reusing the other retail artwork byte for byte',()=>{
+  const classic=[...shopDisplayParts(1)];
+  const career=[...shopDisplayParts(1,true)];
+  // The generator emits definitions, one rear/front pair per trade and a footer.
+  const pair=1+(14-8);
+  expect(career).toHaveLength(classic.length);
+  for(const [index,entry] of classic.entries()){
+    if(index!==pair)expect(career[index]).toBe(entry);
+  }
+  expect(classic[pair]).not.toContain('shelfWash');
+  expect(career[pair]).toContain('shelfWash');
+  expect(career[pair]).not.toMatch(/<text|<image|href=|NaN|undefined/);
+  // Four flat 10px volumes below the raised jacket, two on the plinth.
+  for(const [x,base] of [[30,206-4*10],[96,206],[160,206]])
+    expect(career[pair]).toContain(`translate(${x} ${base})`);
+  for(const page of [0,2,3] as const)expect([...shopDisplayParts(page,true)]).toEqual([...shopDisplayParts(page)]);
+});
+
+it.each([false,true])('shares the deferred retail page, keeps room fittings and leaves the door clear (Career %s)',career=>{
+
   vi.useFakeTimers();
-  const create=vi.fn(()=>'blob:stock-page'),revoke=vi.fn();
+  const create=vi.fn((_svg:Blob)=>'blob:stock-page'),revoke=vi.fn();
   const images=[new Image(),new Image()];
   let next=0;
   const request=vi.spyOn(T.ImageLoader.prototype,'load').mockImplementation(()=>new Image());
-  const layerA=layer(),layerB=layer();
+  const layerA=new ShopWindowLayer(48,undefined,career),layerB=new ShopWindowLayer(48,undefined,career);
+  layers.push(layerA,layerB);
   const phone=windowPlan({id:'m',buildingId:'100',kind:'mobile_phone',width:4})!;
   function drawPhone(street:ShopWindowLayer,flip:boolean) {
     street.begin();
@@ -209,6 +229,7 @@ it('loads the retail page independently, keeps room fittings and never paints a 
     vi.runAllTimers();
     const attrs=layerA.mesh.geometry.attributes;
     expect(create).toHaveBeenCalledTimes(1);
+    expect(create.mock.calls[0][0].size).toBe(new Blob([...shopDisplayParts(1,career)]).size);
     expect(attrs.room.getY(0)).toBe(2);
     expect(attrs.windowDisplay.getX(0)).toBe(0);
     images[0].onload!(new Event('load'));
