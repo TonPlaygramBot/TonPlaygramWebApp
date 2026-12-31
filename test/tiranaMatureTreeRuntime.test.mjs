@@ -7,7 +7,7 @@ import {pathToFileURL} from 'node:url';
 import {build} from '../webapp/node_modules/esbuild/lib/main.js';
 const dir=await mkdtemp(join(tmpdir(),'tirana-mature-runtime-'));
 let api;
-try{const file=join(dir,'api.mjs');await build({stdin:{contents:`export * as T from 'three';export {MatureTreeLayer} from './src/games/tirana-street-life/MatureTreeLayer';`,resolveDir:new URL('../webapp/',import.meta.url).pathname,loader:'ts'},bundle:true,format:'esm',platform:'node',outfile:file});api=await import(pathToFileURL(file));}finally{await rm(dir,{recursive:true,force:true});}
+try{const file=join(dir,'api.mjs');await build({stdin:{contents:`export * as T from 'three';export {MatureTreeLayer} from './src/games/tirana-street-life/MatureTreeLayer';export {StaticCityView} from './src/games/tiranastreets-november/street-career/StaticCityView';`,resolveDir:new URL('../webapp/',import.meta.url).pathname,loader:'ts'},bundle:true,format:'esm',platform:'node',outfile:file});api=await import(pathToFileURL(file));}finally{await rm(dir,{recursive:true,force:true});}
 const {T,MatureTreeLayer}=api;
 const tick=()=>new Promise(r=>setTimeout(r,0));
 const source=()=>{const g=new T.Group();g.add(new T.Mesh(new T.BoxGeometry(3,5,3),new T.MeshStandardMaterial()));return g;};
@@ -179,4 +179,67 @@ test('near tree clipping follows translated sectors, elevation and the current c
   assert.equal(mesh.count,1,'a moved sector must be rechecked without a layer update');
   mesh.onAfterRender();
  }finally{layer.dispose();}
+});
+
+test('Career packs near and medium canopies against the final lens on the first frame and on rapid turns',()=>{
+ const trees=[-25,15,33,-90,95].map((z,i)=>({...tree('view'+i,0,'column'),z,seed:i+1}));
+ const layer=fixture(trees,{careerDetail:true});
+ const view=new api.StaticCityView();
+ view.trees=[layer.useDrawCamera()];
+ const camera=new T.PerspectiveCamera(65,390/844,.1,250);
+ const viewer={x:0,z:0};
+ const near=layer.batches.find(b=>b.lod===0),medium=layer.batches.find(b=>b.lod===1);
+ const check=(batch,expected,total)=>{
+  for(const mesh of [batch.wood,batch.leaves]){
+   mesh.onBeforeRender(null,null,camera);
+   assert.equal(mesh.count,expected.length);
+   assert.deepEqual(expected,Array.from({length:mesh.count},(_,i)=>mesh.instanceMatrix.array[16*i+14]));
+   mesh.onAfterRender();
+   assert.equal(mesh.count,total);
+   mesh.onBeforeShadow();
+   assert.equal(mesh.count,total);
+  }
+ };
+ try{
+  // At the layer tick the camera is still facing backwards. The final
+  // render looks down -Z, and must not draw all the stale +Z candidates.
+  camera.rotation.y=Math.PI;
+  layer.update(0,viewer,false,false,camera);
+  viewer.x=1000; // No reference to a subsequently mutated simulation point.
+  camera.rotation.y=0;
+  view.select(camera);
+  check(near,[-25],3);check(medium,[-90],2);
+  const version=near.leaves.instanceMatrix.version;
+  view.restore();
+  view.select(camera);
+  assert.equal(near.leaves.instanceMatrix.version,version);
+  viewer.x=0;
+  layer.update(.01,viewer,false,false,camera);
+  camera.rotation.y=Math.PI;
+  view.select(camera);
+  check(near,[15,33],3);check(medium,[95],2);
+  // Same lens, changed pool. A cached clip count must not leak across LODs.
+  layer.update(.02,viewer,true,true,camera);
+  view.select(camera,false);
+  check(near,[],0);check(medium,[15,33,95],5);
+  layer.update(.03,viewer,false,true,camera);
+  layer.retire();
+  view.select(camera);
+  check(near,[],0);
+ }finally{layer.dispose();}
+});
+
+test('an unregistered view keeps ordinary and no-camera tree updates synchronous',()=>{
+ const camera=new T.PerspectiveCamera(65,360/800,.1,150);
+ const trees=[tree('one',10,'column')];
+ const classic=fixture(trees).useDrawCamera(),career=fixture(trees,{careerDetail:true}).useDrawCamera();
+ try{
+  classic.update(0,{x:0,z:0},false,false,camera);
+  assert.equal(generated(classic),1);
+  career.update(0,{x:4000,z:0},false,true,camera);
+  career.update(1,{x:0,z:0});
+  assert.equal(generated(career),1);
+  career.selectTreeView(camera);
+  assert.equal(generated(career),1);
+ }finally{classic.dispose();career.dispose();}
 });

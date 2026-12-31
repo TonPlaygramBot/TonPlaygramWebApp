@@ -233,18 +233,6 @@ function arcadeClip(ctx: AudioContext, noise: AudioBuffer, texture: string) {
       brush(0,.51,.48,.031,.49);
       for (let i=0;i<4;i++) sweep(.02+.021*i*i,1568/(1+.25*i),38,.076,.15);
       break;
-    case 'response':
-      // One short choral response per crowd beat. The loose unison keeps
-      // the group recognisable under the denser per-material transients.
-      for (let j=0;j<4;j++) {
-        const base = 129+17*j, at = j*.013;
-        for (const h of [1,2,3,4,7]) {
-          sweep(at,base*h,-38*h,.11+.009*j,h===3?.084:.054);
-          sweep(at+.112,base*h*.91,11*h,.072,.029);
-        }
-      }
-      brush(.01,.28,.31,.046,.4);
-      break;
     case 'flare': {
       // Glass transient, deep bloom and a lower-mid octave for phones.
       // A second diffuse reflection gives the street a sense of space.
@@ -356,7 +344,7 @@ function kartLoop(ctx: AudioContext, chase: boolean) {
   for (let i=0;i<data.length;i++) {
     const t = turn*i/rate;
     if (chase) {
-      // A pair of soft sweeps with space between calls for crowd feedback.
+      // A pair of soft sweeps with space between calls for nearby effects.
       const phase = 613*t - 73*Math.cos(t);
       const swell = Math.sin(.5*t);
       data[i] = swell*swell*(.71*Math.sin(phase)+.18*Math.sin(phase*2));
@@ -391,13 +379,11 @@ function startLoop(ctx: AudioContext, master: GainNode, clip: AudioBuffer) {
 export class MarchAudio {
   private ctx?: AudioContext;
   private master?: GainNode;
-  private crowd?: GainNode;
   private noise?: AudioBuffer;
   private bases: Partial<Record<Surface, AudioBuffer>> = {};
   private clips = new Map<string, AudioBuffer>();
   private arcadeVoices = new Map<AudioBufferSourceNode, () => void>();
   private recent = new Set<string>();
-  private nextResponse = 0;
   private lastLanding = -Infinity;
   private currentDuel?: ArcadeFrame['duel'];
   private art?: AudioBuffer;
@@ -460,20 +446,10 @@ export class MarchAudio {
         this.master = ctx.createGain();
         this.master.connect(ctx.destination);
 
-        // A low band of voices behind the drums, using the same noise as the snare.
-        this.noise = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate);
+        // One-shot effects only. The longest noise cue is the 1.83 s drain.
+        this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
         const data = this.noise.getChannelData(0);
         for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-        const bed = ctx.createBufferSource();
-        bed.buffer = this.noise;
-        bed.loop = true;
-        const band = ctx.createBiquadFilter();
-        band.type = 'bandpass';
-        band.frequency.value = 460;
-        this.crowd = ctx.createGain();
-        this.crowd.gain.value = 0;
-        bed.connect(band).connect(this.crowd).connect(this.master);
-        bed.start();
         this.artRequest = new AbortController();
         const {signal} = this.artRequest;
         // Flaka and Career smoke grenades share this clip. Keep the generated
@@ -507,7 +483,6 @@ export class MarchAudio {
       }
       this.arcadeVoices.clear();
       this.recent.clear();
-      this.nextResponse = 0;
       this.currentDuel = duel;
       this.lastLanding = duel?.drone?.landedAt ?? -Infinity;
       this.pulse = this.footTake = 0;
@@ -533,7 +508,6 @@ export class MarchAudio {
       const view = frame.session?.camera;
       const eye = view?.kind === 'spectator' ? view : frame.player;
       const yaw = view?.yaw ?? duel.player.facing;
-      const now = ctx.currentTime ?? 0;
       // Three fixed passes through the consumed queue. Turi's own cues
       // always take precedence over other contacts in the same frame.
       for (let rank=2; rank>=0; rank--) for (const event of cues) {
@@ -547,25 +521,20 @@ export class MarchAudio {
         const { pan, volume } = spatialCue(eye, yaw, event);
         if (volume<.035) continue;
         const air = !event.material && !event.airburst && event.result!=='chime';
-        const response = !air && event.group && now>=this.nextResponse;
         // A short, lower-pitched report at the quad. Reuse the first pop,
         // reserving the longer flare recording for the actual smoke burst.
         const launch = event.kind==='quadLaunch';
         const layer = launch ? novaPops[0] : air ? 'miss' : event.variant==='mist' ? 'mist' :
           event.kind==='nova' ? novaPops[(event.novaBeat ?? event.id ?? 0)%novaPops.length] : event.pebble ? 'chalk' : event.kind;
-        // Keep the short pulse cue audible even during a full crowd response.
+        // Reserve a slot for the short pulse even during simultaneous contacts.
         const reserve = duel.player.action?.kind==='nova' ? 1 : 0;
         const slots = voiceLimit - (rank===2 ? reserve : 4) - this.arcadeVoices.size;
         if (slots<=0) continue;
         const direct = event.author === -1 && !air &&
           (event.kind==='flare' || event.kind==='nova' || layer==='chalk');
         const textures = !event.material || direct && slots===1 ? [layer] : [event.material,layer];
-        if (response && slots>2) {
-          textures.push('response');
-          this.nextResponse=now+.95;
-        }
         // Retain perspective while bringing the player's distant pop above
-        // the drum and crowd bed. Keep nearby peaks at the normal level.
+        // the drums. Keep nearby peaks at the normal level.
         const smokeBurst = event.result==='chime' && event.kind==='flare';
         const gain = launch ? Math.sqrt(volume)*.50 : direct || smokeBurst ? Math.sqrt(volume)*.65 :
           volume*(air ? .35 : event.group ? .36 : event.result==='miss' ? .48 : .65);
@@ -708,34 +677,32 @@ export class MarchAudio {
     source.stop(at + length);
   }
 
-  // Shape a short swell from the same noise as the street crowd. A rising
-  // vowel answers the chant, while a falling one trails a lost exchange.
-  private swell(at: number, from: number, to: number) {
+  // The short high-frequency impact sweep accompanies the heartbeat.
+  private impactWhoosh(at: number) {
     const ctx = this.ctx!;
-    const voices = ctx.createBufferSource();
-    voices.buffer = this.noise!;
+    const source = ctx.createBufferSource();
+    source.buffer = this.noise!;
     const band = ctx.createBiquadFilter();
     band.type = 'bandpass';
     band.Q.value = 5;
-    band.frequency.setValueAtTime(from, at);
-    band.frequency.exponentialRampToValueAtTime(to, at + .28);
+    band.frequency.setValueAtTime(3800, at);
+    band.frequency.exponentialRampToValueAtTime(2250, at + .28);
     const envelope = ctx.createGain();
     envelope.gain.setValueAtTime(0, at);
     envelope.gain.linearRampToValueAtTime(.55, at + .06);
     envelope.gain.linearRampToValueAtTime(.36, at + .18);
     envelope.gain.linearRampToValueAtTime(0, at + .42);
-    voices.connect(band).connect(envelope).connect(this.master!);
-    voices.start(at);
-    voices.stop(at + .42);
+    source.connect(band).connect(envelope).connect(this.master!);
+    source.start(at);
+    source.stop(at + .42);
   }
 
-  tick(timeSeconds: number, intensity: number, clash = false) {
+  tick(_timeSeconds: number, intensity: number, clash = false) {
     if (!this.enabled || this.ctx?.state !== 'running') return;
     const now = this.ctx.currentTime;
     if (now + 0.06 < this.nextBeat) return;
     const beat = Math.max(this.nextBeat, now);
     this.nextBeat = beat + 60 / (90 + intensity * 36);
-    this.crowd!.gain.setTargetAtTime(0.14 + 0.1 * intensity + 0.04 * Math.sin(timeSeconds * 2), beat, 0.22);
     // The match clock supplies the drum cue precisely when the tap window opens.
     if (clash) return;
     if (this.beat++ % 2 === 0) this.note(beat, 156, 0.3, 0.36, 58);
@@ -798,21 +765,17 @@ export class MarchAudio {
         }
         return;
       case 'surrender':
-        // A crowd reply as the shields lower, then the first notes of the
-        // victory theme as the officers raise their hands.
-        this.swell(now, 480, 920);
-        this.swell(now + .35, 550, 1060);
         for (const [i, pitch] of [294, 440, 587, 740].entries()) {
           this.note(now + .68 + i * .13, pitch, 1.4, .17, pitch, 'sine');
         }
         return;
       case 'lineWarning':
-        // A two-part whistle cuts through the chanting at a modest level.
+        // Keep the two-part warning whistle at a modest level.
         this.note(now, 1540, .32, .11, 2050, 'sine');
         this.note(now + .135, 1830, .43, .12, 2160, 'sine');
         return;
       case 'disoriented':
-        this.swell(now, 3800, 2250);
+        this.impactWhoosh(now);
         // Two soft heartbeat pairs. A quiet overtone keeps the pulse audible on phones.
         for (const at of [now, now + .45]) {
           this.note(at, 105, .34, .38, 58, 'sine');
@@ -832,7 +795,6 @@ export class MarchAudio {
         this.note(now, 0, .09, .095);
         return;
       case 'clashCall':
-        this.swell(now, 530, 1040);
         this.note(now, 0, .1, .19);
         this.note(now + .013, 294, .29, .18, 392);
         this.note(now + .046, 301, .35, .13, 399);
@@ -845,7 +807,6 @@ export class MarchAudio {
         }
         return;
       case 'clashBreak':
-        this.swell(now, 1010, 320);
         this.note(now, 329, .42, .22, 196);
         this.note(now + .145, 196, .55, .26, 82);
         return;
@@ -939,10 +900,6 @@ export class MarchAudio {
         return;
     }
     const ending = name === 'win' || name === 'lose';
-    if (ending) {
-      this.crowd!.gain.cancelScheduledValues(now);
-      this.crowd!.gain.setTargetAtTime(0, now, 0.2);
-    }
     const step = ending ? 0.19 : name === 'warning' ? 0.15 : 0.09;
     phrases[name].forEach((hz, i) => {
       this.note(now + i * step, hz, ending ? 0.65 : 0.28, 0.29, name === 'hit' ? 44 : hz);
@@ -960,7 +917,7 @@ export class MarchAudio {
     this.bases = {};
     this.burst = this.pulse = 0;
     void this.ctx?.close().catch(() => {});
-    this.ctx = this.master = this.noise = this.crowd = undefined;
+    this.ctx = this.master = this.noise = undefined;
     this.nextBeat = this.beat = 0;
   }
 }

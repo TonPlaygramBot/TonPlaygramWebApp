@@ -88,17 +88,17 @@ function recording(t) {
 
 const group={kind:'chalk',id:1,author:3,group:true,x:2,z:-3,result:'blocked',material:'shield'};
 
-test('one crowd response, two spatial materials, and a dry miss use different cached audio',t=>{
+test('group contacts play only their spatial material and effect, even after a pause between hits',t=>{
   const s=street(), {audio,played,buses,pans,ctx}=recording(t);
   const body={...group,material:'body',result:'hit',x:-4,id:2};
   s.duel.sounds.push(group,{...group},body);
   audio.arcade(s);
-  assert.equal(played.length,5);
-  assert.notEqual(played[0].buffer,played[3].buffer);
-  assert.equal(played[1].buffer,played[4].buffer);
+  assert.equal(played.length,4);
+  assert.notEqual(played[0].buffer,played[2].buffer);
+  assert.equal(played[1].buffer,played[3].buffer);
   assert.ok(pans[0].pan.value>0 && pans[1].pan.value<0);
   assert.ok(buses[0].gain.value>buses[1].gain.value);
-  assert.notEqual(played[1].playbackRate.value,played[4].playbackRate.value);
+  assert.notEqual(played[1].playbackRate.value,played[3].playbackRate.value);
   for(const voice of played) {
     const wave=voice.buffer.getChannelData(0);
     assert.ok(wave.every(v=>Number.isFinite(v) && Math.abs(v)<=1));
@@ -109,15 +109,16 @@ test('one crowd response, two spatial materials, and a dry miss use different ca
   assert.ok([...played,...buses,...pans].every(n=>n.disconnected));
   s.duel.sounds.push(group,{...group,id:3,material:'',result:'miss'});
   audio.arcade(s);
-  assert.equal(played.length,6);
-  const miss=played[5].buffer;
-  assert.ok(played.slice(0,5).every(source=>source.buffer!==miss));
+  assert.equal(played.length,5);
+  const miss=played[4].buffer;
+  assert.ok(played.slice(0,4).every(source=>source.buffer!==miss));
   assert.ok(miss.getChannelData(0).some(v=>Math.abs(v)>.04));
   ctx.currentTime=1.2;
   s.duel.sounds.push({...group,id:4});
   audio.arcade(s);
-  assert.equal(played.length,9);
-  assert.equal(played[8].buffer,played[2].buffer);
+  assert.equal(played.length,7);
+  assert.equal(played[5].buffer,played[0].buffer);
+  assert.equal(played[6].buffer,played[1].buffer);
 });
 
 test('a crowded frame reserves direct feedback and retires its voices and buses on a new run',t=>{
@@ -132,4 +133,50 @@ test('a crowded frame reserves direct feedback and retires its voices and buses 
   audio.arcade(street());
   assert.ok(played.every(v=>v.stopped));
   assert.ok([...played,...buses,...pans].every(n=>n.disconnected));
+});
+
+test('unlock and march cues have no crowd loop or vocal swells, retaining drums, whistle and impact sweep',t=>{
+  const original=globalThis.AudioContext;
+  const audio=new MarchAudio();
+  t.after(()=>{
+    audio.dispose();
+    if(original) globalThis.AudioContext=original;
+    else delete globalThis.AudioContext;
+  });
+  const sources=[], tones=[], filters=[];
+  const param=()=>({
+    setValueAtTime(value){this.start=value;},
+    exponentialRampToValueAtTime(value){this.end=value;},
+    linearRampToValueAtTime(){}
+  });
+  const node={connect(target){return target;},start(){},stop(){}};
+  globalThis.AudioContext=class {
+    sampleRate=8000;
+    state='running';
+    currentTime=0;
+    createBuffer(_,length){const data=new Float32Array(length);return {getChannelData:()=>data};}
+    createGain(){return {...node,gain:param()};}
+    createBufferSource(){const source={...node};sources.push(source);return source;}
+    createOscillator(){const tone={...node,frequency:param()};tones.push(tone);return tone;}
+    createBiquadFilter(){const band={...node,frequency:param(),Q:{}};filters.push(band);return band;}
+    async resume(){}
+    async suspend(){}
+    async close(){}
+  };
+  t.mock.method(audio,'loadRecording',async()=>undefined);
+  audio.enable(true);
+  assert.equal(sources.length,0);
+  audio.tick(0,.3);
+  assert.equal(tones[0].frequency.start,156);
+  audio.cue('lineWarning');
+  assert.deepEqual(tones.slice(1).map(t=>t.frequency.start),[1540,1830]);
+  for(const cue of ['clashCall','clashBreak','surrender','win','lose'])audio.cue(cue);
+  assert.equal(filters.length,0);
+  assert.equal(sources.length,1); // clashCall percussion
+  assert.ok(!sources[0].loop);
+  audio.cue('disoriented');
+  assert.equal(filters.length,1);
+  assert.equal(filters[0].frequency.start,3800);
+  assert.equal(filters[0].frequency.end,2250);
+  assert.equal(sources.length,2);
 });

@@ -56,7 +56,7 @@ function loadRuntime(){
     './StreetRenderer':{StreetRenderer:class{
       renderer={domElement:{addEventListener:noop}};
       humans={setNeutralDetailPreference:noop};
-      bindCivicDialogueAudio(){} setQuality(){} setRoute(){}
+      initCivicCaptions(){} setQuality(){} setRoute(){}
     }},
     '../audio':{CityAudio:class{}},
     '../radio/VehicleRadio':{VehicleRadio:class{}},

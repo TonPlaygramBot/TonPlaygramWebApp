@@ -4,6 +4,7 @@ import * as T from 'three';
 import {bindStreetSky,streetSkyKey} from '../tirana-neighbourhood/streetSky';
 import type {StreetGlassWeather} from '../tirana-neighbourhood/upperFacade';
 import {storeBead,storeGlassUniforms,storeReflection} from './shopGlassFinish';
+import {shopCafeActivity} from './shopCafeActivity';
 import {shopFixtures} from './shopFixtures';
 import {shopDisplayParts} from './shopDisplayArt.mjs';
 import type { WindowPlan } from './shopWindows.mjs';
@@ -124,6 +125,7 @@ function glassShader(shader:T.WebGLProgramParametersWithUniforms,weather?:Street
   `);
   shader.fragmentShader = varying + shopFixtures + `
     ${weather?storeGlassUniforms:''}
+    ${leaves?shopCafeActivity:''}
     uniform sampler2D shopGoods;
     uniform sampler2D shopRetail;
     uniform sampler2D shopWorkshop;
@@ -307,13 +309,27 @@ function glassShader(shader:T.WebGLProgramParametersWithUniforms,weather?:Street
         // Keep the original phone, book or jewelry case until the new
         // artwork resolves, then fade between them instead of stacking both.
         if(page>.5 && fitting>.5) interior=mix(interior,unfurnished,amount);
+        ${leaves?`
+        #ifdef TIRANA_CAFE_ACTIVITY
+        // Slot zero is the café on the first page. Other trades, the door
+        // and the unloaded atlas never enter these close-up effects.
+        float cafeDetail=!paneEconomy && slot==0.?amount*(1.-smoothstep(.005,.015,footprint)):0.;
+        #endif`:''}
         if(depth>.53) {
           vec2 shelfUV=(local+.53*ray)*scale+vec2(.5,0.);
           interior=counterLayer(interior,cell,shelfUV,amount,page,palette);
+          ${leaves?`
+          #ifdef TIRANA_CAFE_ACTIVITY
+          if(cafeDetail>.0)interior=espressoMachine(interior,shelfUV,cafeDetail,max(.15,footprint*.5*240.*abs(scale.x)));
+          #endif`:''}
         }
         if(vDisplay.x>0.) {
           vec2 frontUV=(local+.15*ray)*scale+vec2(.5,0.);
           interior=counterLayer(interior,cell-vec2(0.,2.),frontUV,amount,page,palette);
+          ${leaves?`
+          #ifdef TIRANA_CAFE_ACTIVITY
+          if(cafeDetail>.0)interior=coffeeSteam(interior,frontUV,cafeDetail);
+          #endif`:''}
         }
       }
       float lit = smoothstep(0.,.48,totalEmissiveRadiance.r);

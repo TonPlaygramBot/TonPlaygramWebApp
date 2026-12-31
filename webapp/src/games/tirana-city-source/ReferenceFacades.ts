@@ -28,6 +28,8 @@ import { CLASSICAL_WINDOW_PANE, civicBuildingDetails, parliamentFront } from './
 import { landmarkDetails } from './LandmarkDetails';
 import {ROGNER_RED} from './RognerRoof';
 import {hotelMunicipalEntrances} from './HotelMunicipalEntrances';
+import {bakeBashkiaRelief,BASHKIA_BRASS} from './BashkiaFront';
+import {tintMinistryPanels} from './EnergyMinistryFront';
 import {NEIGHBOURHOOD_REFERENCE_PROFILES} from './neighbourhoodProfiles.mjs';
 import {neighbourhoodBuildingDetails} from './NeighbourhoodBuildingDetails';
 import {businessBuildingDetails} from './BusinessBuildingDetails';
@@ -159,7 +161,7 @@ export class ReferenceFacades {
       if(nameBay)policeLettering(nameBay,height,add);
       const corner=profile.style==='qemal-stafa-corner';
       if(corner)qemalCornerDetails(b,edges,wall);
-      const detailed=corner||centralArchitecture(profile,edges,height,add)||pyramidKioskDetails(profile,edges,wall)||vila31Details(profile,edges,height,wall)||westernFacadeDetails(profile,edges,height,add,wall)||cityBusinessDetails(profile,edges,height,add,wall)||businessBuildingDetails(profile,edges,height,add,wall)||neighbourhoodBuildingDetails(profile,edges,height,add,wall)||civicBuildingDetails(profile,edges,height,b.p,b.holes??[],add,box,wall)||landmarkDetails(profile,edges,height,add,box,wall,centre);
+      const detailed=corner||centralArchitecture(profile,edges,height,add)||pyramidKioskDetails(profile,edges,wall)||vila31Details(profile,edges,height,wall)||westernFacadeDetails(profile,edges,height,add,wall)||cityBusinessDetails(profile,edges,height,add,wall)||businessBuildingDetails(profile,edges,height,add,wall)||neighbourhoodBuildingDetails(profile,edges,height,add,wall)||civicBuildingDetails(profile,edges,height,b.p,b.holes??[],add,box,wall,careerDetail&&b.id==='462244352')||landmarkDetails(profile,edges,height,add,box,wall,centre);
       const shutterRelief=careerDetail && !!civicWeather && profile.style==='city-hall';
       const municipalFacade=hotelMunicipalEntrances(profile,edges,add,wall,height,shutterRelief);
       if(profile.style==='stadium'&&b.holes?.length){
@@ -315,7 +317,10 @@ export class ReferenceFacades {
         const etcDowntownGlass=etcDowntownGlassFinish&&etcDowntownPane(profile.style,color);
         const mondialWall=mondialLighting&&profile.style==='mondial'&&color===profile.color&&reviewedMondial(b,height);
         const bankTrim=bank&&color===profile.trim;
-        const key=bankTrim?'bank:stone':brick?'square:brick:'+color:civicPane?'civic:exterior-glazing':etcDowntownGlass?`commercial-pane:${profile.style}:${color}`:commercialGlass?`${COMMERCIAL_GLASS_KEY}:${color}`:mondialWall?MONDIAL_SOFFIT_KEY:financePane?'finance:exterior-glazing':finish?`finance:${finish}:${color}`:etcGlazing?`etc-curtain:${color}`:color;
+        const bashkiaRelief=shutterRelief && bakeBashkiaRelief(geometry,color,profile.trim);
+        const brass=shutterRelief && color===BASHKIA_BRASS;
+        const energyTint=careerDetail && b.id==='462244352' && color===0xdfc782 && tintMinistryPanels(geometry);
+        const key=energyTint?'energy:plaster':bashkiaRelief||brass?'bashkia:relief:'+color:bankTrim?'bank:stone':brick?'square:brick:'+color:civicPane?'civic:exterior-glazing':etcDowntownGlass?`commercial-pane:${profile.style}:${color}`:commercialGlass?`${COMMERCIAL_GLASS_KEY}:${color}`:mondialWall?MONDIAL_SOFFIT_KEY:financePane?'finance:exterior-glazing':finish?`finance:${finish}:${color}`:etcGlazing?`etc-curtain:${color}`:color;
         if(finish||brick)financeFinishUV(geometry);
         if(!this.materials.has(key)){
           if(finish&&finish!=='shutter')this.financeTile??=financeFinishTile();
@@ -323,10 +328,13 @@ export class ReferenceFacades {
             :brick?firedBrick(color,this.brickTile??=firedBrickTile()):civicPane?civicWindowMaterial(color,civicWeather!):(commercialGlass||etcDowntownGlass)?commercialGlassMaterial(color,this.commercialGlassNight):mondialWall?mondialSoffitMaterial(color,this.mondialNight):financePane?new T.MeshStandardMaterial({
             name:'Tirana:finance:exterior-glazing',color,roughness:.29,metalness:0
           }):finish?financeFinishMaterial(color,finish,this.financeTile)
-            :new T.MeshStandardMaterial({color,roughness:glass?.33:.88,metalness:glass?.22:0}));
+            :new T.MeshStandardMaterial({color,vertexColors:bashkiaRelief,roughness:glass?.33:.88,metalness:glass?.22:0}));
         }
         const material=this.materials.get(key)!;
-        if(bank&&color===BANK_GILT){
+        if(energyTint)material.vertexColors=true;
+        if(brass){
+          material.roughness=.37;material.metalness=.52;
+        }else if(bank&&color===BANK_GILT){
           material.roughness=.44;material.metalness=.36;
         }else if(color===POLICE_BLUE){
           material.emissive.setHex(0x2465ff);material.emissiveIntensity=.94;

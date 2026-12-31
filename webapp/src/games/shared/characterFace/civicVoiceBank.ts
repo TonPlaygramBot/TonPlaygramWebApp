@@ -13,12 +13,10 @@ function parseBank(raw:unknown,first:number,length:number):CivicVoiceLine[]{
 }
 export const parseCivicVoiceBank=(raw:unknown)=>parseBank(raw,7,12)
 export const parseOfficerVoiceBank=(raw:unknown)=>parseBank(raw,39,8)
-async function loadBank(file:'civic'|'officer',parse:(x:unknown)=>CivicVoiceLine[],signal?:AbortSignal){
- const response=await fetch('/assets/character-voice/'+file+'-alignment.json',{credentials:'same-origin',signal})
+export async function loadCivicVoiceBank(signal?:AbortSignal){
+ const response=await fetch('/assets/character-voice/civic-alignment.json',{credentials:'same-origin',signal})
  if(!response.ok||Number(response.headers.get('content-length')||0)>150000)throw Error('Local civic dialogue unavailable.')
  const data=await response.text()
  if(data.length>150000)throw Error('Local civic dialogue exceeds budget.')
- return parse(JSON.parse(data))
+ return parseCivicVoiceBank(JSON.parse(data))
 }
-export const loadCivicVoiceBank=(signal?:AbortSignal)=>loadBank('civic',parseCivicVoiceBank,signal)
-export const loadOfficerVoiceBank=(signal?:AbortSignal)=>loadBank('officer',parseOfficerVoiceBank,signal)

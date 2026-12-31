@@ -2,6 +2,7 @@ import * as T from 'three';
 import {linkStreetSky} from '../tirana-neighbourhood/streetSky';
 import {afterEach, expect, it, vi} from 'vitest';
 import {ShopWindowLayer} from './ShopWindowLayer';
+import {shopDisplayParts} from './shopDisplayArt.mjs';
 import {windowPlan} from './shopWindows.mjs';
 
 const plan = windowPlan({id:'cafe', buildingId:'42', width:4, kind:'cafe'})!;
@@ -453,6 +454,43 @@ it('animates nearby retail glass from the Career sky without another program per
   expect(shader.uniforms.paneTime.value).toBe(4);
   expect(shader.uniforms.paneEconomy.value).toBe(true);
   expect(display.mesh.material.customProgramCacheKey()).toBe(capable);
+});
+
+it('keeps both group heads and both cup rims aligned with the source café artwork',()=>{
+  for(const kind of ['cafe','coffee','restaurant','bar','bakery']){
+    const kit=windowPlan({id:'display',buildingId:'42',width:4,kind})!;
+    expect(kit.showcase===0).toBe(kind==='cafe'||kind==='coffee');
+  }
+  const source=shopDisplayParts(0);
+  source.next(); // atlas definitions
+  const coffee=source.next().value as string;
+  for(const x of [45,107]) expect(coffee).toContain(`translate(${x} 109)`);
+  for(const [x,scale] of [[51,1],[105,.87]])
+    expect(coffee).toContain(`translate(${x} 199) rotate(0) scale(${scale})`);
+});
+
+it('keeps café activity on separate parallax planes inside the Career blind with no extra samplers',()=>{
+  const weather={value:new T.Vector2()};
+  const time={value:12};
+  linkStreetSky(weather,{time,paneRain:{value:0},economy:{value:false}});
+  const compile=(career:boolean)=>{
+    const view=new ShopWindowLayer(48,weather,career);
+    layers.push(view);
+    const shader={...T.ShaderLib.standard,uniforms:{}} as T.WebGLProgramParametersWithUniforms;
+    view.mesh.material.onBeforeCompile(shader,{} as T.WebGLRenderer);
+    return shader;
+  };
+  const shared=compile(false).fragmentShader;
+  expect(shared).not.toContain('espressoMachine');
+  const shader=compile(true);
+  expect(shader.uniforms.paneTime).toBe(time);
+  const src=shader.fragmentShader;
+  expect(src).toContain('#define TIRANA_ROOM_DEPTH');
+  expect(src).toContain('!paneEconomy && slot==0.');
+  expect(src).toContain('espressoMachine(interior,shelfUV');
+  expect(src).toContain('coffeeSteam(interior,frontUV');
+  expect(src.indexOf('coffeeSteam(interior,frontUV')).toBeLessThan(src.indexOf('vec2 shutter='));
+  expect(src.match(/uniform sampler2D/g)).toHaveLength((shared.match(/uniform sampler2D/g)?.length??0)+1); // existing shutter leaf
 });
 
 it('uses physical pane dimensions for the gasket without moving the door or shutter',()=>{

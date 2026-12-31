@@ -1,7 +1,6 @@
 export type SoundPoint = { x: number; y?: number; z: number };
 import type {AmbientWeather} from './soloCityAmbience.mjs';
 export type CivicDialoguePlayback={readonly duration:number;readonly currentTime:number;readonly paused:boolean;readonly ended:boolean;stop:()=>void};
-const civicDialogueUrl=(url:string)=>/^\/assets\/character-voice\/line-(?:0[7-9]|1[0-8]|39|4[0-6])\.wav$/.test(url);
 import {LUDO_CAPTURE_MISSILE_LAUNCH_SOUND_URL,LUDO_CAPTURE_MISSILE_IMPACT_SOUND_URL} from '../../utils/ludoSfx.js';
 import {CITY_MIX_AUDIO_FILES, cityMixClip, worldCityCue, type MotorMix} from './cityMixAudio.mjs';
 import {gameAudioLayers, type GameAudioLayer} from './gameAudioLayers.mjs';
@@ -17,7 +16,6 @@ type Placement = { offset?: number; rate?: number; pan?: number; endPan?: number
 type Voice = { source: AudioScheduledSourceNode; nodes: AudioNode[]; clean: () => void; group?: VoiceGroup; gain?: GainNode };
 type Loop = { source: OscillatorNode; gain: GainNode; filter: BiquadFilterNode; pan: StereoPannerNode };
 type Ambience = { source: AudioBufferSourceNode; gain: GainNode; filter: BiquadFilterNode; recorded: boolean };
-const civicChorusUrl=(url:string)=>/^\/assets\/character-voice\/line-(?:19|2\d|30)\.wav$/.test(url);
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 /** Game-owned audio, shipped CC0 recordings, and decoded-file fallbacks on one bounded bus. */
 export class SceneSound {
@@ -33,8 +31,6 @@ export class SceneSound {
   private fadingAmbience = new Set<Ambience>();
   private requestedVariations = false;
   private recordings = new Map<string, AudioBuffer>();
-  private dialogueRecordings = new Map<string,{buffer:AudioBuffer;sha256:string}>();
-  get civicDialogueReady(){return !!this.context&&this.context.state==='running'&&!this.paused&&!this.disposed&&this.gain>0;}
   private listener: SoundPoint = { x: 0, y: 0, z: 0 };
   private yaw = 0;
   private gain = 1;
@@ -198,57 +194,6 @@ export class SceneSound {
     if (slice) source.start(when, slice.start, slice.duration);
     else source.start(when);
     return true;
-  }
-  // Only the bundled fictional dialogue bank, decoded on the existing
-  // unlocked game audio context. No microphone, TTS API or autoplay unlock.
-  async prepareCivicDialogue(url:string,duration:number,sha256:string,signal:AbortSignal):Promise<boolean>{
-    const c=this.context;
-    if(!(civicDialogueUrl(url)||civicChorusUrl(url))||!c||!this.civicDialogueReady||signal.aborted||
-       !Number.isFinite(duration)||duration<=0||duration>12||!/^([a-f0-9]{64})$/.test(sha256)||!globalThis.crypto?.subtle)return false;
-    const existing=this.dialogueRecordings.get(url);
-    if(existing?.sha256===sha256)return Math.abs(existing.buffer.duration-duration)<.025;
-    if(existing)this.dialogueRecordings.delete(url);
-    try{
-      const response=await fetch(url,{credentials:'same-origin',signal});
-      if(!response.ok||Number(response.headers.get('content-length')||0)>600000)return false;
-      const bytes=await response.arrayBuffer();
-      if(bytes.byteLength>600000||signal.aborted)return false;
-      const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('');
-      if(digest!==sha256||signal.aborted)return false;
-      const buffer=await c.decodeAudioData(bytes);
-      if(signal.aborted||c!==this.context||this.disposed||Math.abs(buffer.duration-duration)>.025)return false;
-      // Bound the decoded memory budget to one modest set of short clips.
-      if(this.dialogueRecordings.size>=24)this.dialogueRecordings.delete(this.dialogueRecordings.keys().next().value!);
-      this.dialogueRecordings.set(url,{buffer,sha256});
-      return true;
-    }catch{return false;}
-  }
-  playCivicDialogue(url:string,at:SoundPoint,level=.9,megaphone=false):CivicDialoguePlayback|null{
-    const c=this.context,buffer=this.dialogueRecordings.get(url)?.buffer;
-    if(!(civicDialogueUrl(url)||civicChorusUrl(url))||!c||!buffer||!this.master||!this.civicDialogueReady||
-       this.voices.size>=this.maxVoices-2)return null;
-    const space=this.spatial(at);
-    if(space.gain<=0)return null;
-    const source=c.createBufferSource(),gain=c.createGain(),pan=c.createStereoPanner();
-    source.buffer=buffer;gain.gain.value=clamp(level,0,1)*space.gain;pan.pan.value=space.pan;
-    const nodes:AudioNode[]=[source,gain,pan]
-    if(megaphone){
-      // Fictional megaphone coloration on a pre-recorded verbal safety
-      // announcement; keep dialogue intelligible and bounded by master gain.
-      const high=c.createBiquadFilter(),low=c.createBiquadFilter()
-      high.type='highpass';high.frequency.value=360;high.Q.value=.7
-      low.type='lowpass';low.frequency.value=3100;low.Q.value=.7
-      source.connect(high).connect(low).connect(gain);nodes.push(high,low)
-    }else source.connect(gain)
-    gain.connect(pan).connect(this.master);
-    let ended=false;
-    const start=c.currentTime+.015+Math.min(.03,space.delay);
-    const voice:Voice={source,gain,nodes,clean:()=>{}};
-    voice.clean=()=>{ended=true;if(!this.voices.delete(voice))return;for(const node of voice.nodes)node.disconnect();};
-    source.onended=voice.clean;this.voices.add(voice);source.start(start);
-    return {duration:buffer.duration,get currentTime(){return clamp(c.currentTime-start,0,buffer.duration);},
-      get paused(){return ended||c.state!=='running'||c.currentTime<start;},get ended(){return ended||c.currentTime>=start+buffer.duration;},
-      stop(){if(!ended){try{source.stop();}catch{}voice.clean();}}};
   }
   private sample(key: string, at?: SoundPoint) {
     const buffer = this.samples.get(key);
@@ -663,7 +608,7 @@ export class SceneSound {
   dispose() {
     if (this.disposed) return;
     this.suspend(); this.disposed = true;
-    this.sampleAbort.abort();this.recordings.clear();this.dialogueRecordings.clear();this.samples.clear();this.sampleBytes.clear();this.foleyBuffers.clear();this.foleySequence.clear();
+    this.sampleAbort.abort();this.recordings.clear();this.samples.clear();this.sampleBytes.clear();this.foleyBuffers.clear();this.foleySequence.clear();
     this.loops.forEach(l => { l.source.stop(); l.source.disconnect(); l.filter.disconnect(); l.gain.disconnect(); l.pan.disconnect(); });
     this.ambienceLoops.forEach(l => { l.source.stop(); l.source.disconnect(); l.filter.disconnect(); l.gain.disconnect(); });
     this.ambienceLoops.clear();

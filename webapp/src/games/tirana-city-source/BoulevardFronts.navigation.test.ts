@@ -7,7 +7,7 @@ import {BUSINESS_SIGNS} from './businessSignRegistry.mjs';
 import {ROGNER_RED} from './RognerRoof';
 import {automaticBusinessPanel,exteriorFrontage} from './entranceCore.mjs';
 import {ReferenceFacades} from './ReferenceFacades';
-import {BASHKIA_DECORATIVE_IRON} from './BashkiaFront';
+import {BASHKIA_BRASS,BASHKIA_DECORATIVE_IRON} from './BashkiaFront';
 import {landmarkBuildings} from './landmarkCatalog.mjs';
 
 it('aligns the limestone frieze, curved hotel windows and assembly pediment to the retained buildings',()=>{
@@ -221,10 +221,32 @@ it('seats the west windows behind the shutters and reuses the civic sky in Caree
     for(let i=0;i<uv.length;i+=12)
       expect([...uv.slice(i,i+12)]).toEqual([0,0,1,0,1,1,1,1,0,1,0,0]);
     const louvre=meshes.find(m=>m.material.color.getHex()===0x536945)!;
-    const blades=louvre.geometry.attributes.normal;
+    const painted=meshes.filter(m=>m.material.vertexColors);
+    expect(painted).toHaveLength(2);
+    for(const part of painted){
+      const {position,uv,color}=part.geometry.attributes;
+      expect(color.array).toBeInstanceOf(Uint8Array);
+      expect(color.normalized).toBe(true);
+      expect(color.count).toBe(position.count);
+      expect(uv).toBeUndefined();
+      expect(stock.find(m=>m.material.color.equals(part.material.color))!.material.vertexColors).toBe(false);
+    }
+    const {normal:blades,color:tint}=louvre.geometry.attributes;
     let angled=0;
-    for(let i=0;i<blades.count;i+=3)if(blades.getY(i)>.2&&blades.getY(i)<.8)angled++;
-    expect(angled).toBeGreaterThan(1000);
+    for(let i=0;i<blades.count;i+=6){
+      if(blades.getY(i)<=.2 || blades.getY(i)>=.8)continue;
+      // Lower edge exposed, upper edge shaded. The two triangles meet
+      // without a lighting seam at either end of the diagonal.
+      const light=tint.getY(i),dark=tint.getY(i+2);
+      if(light<=dark || light!==tint.getY(i+5) || dark!==tint.getY(i+3))throw Error('Blade edge mismatch');
+      angled++;
+    }
+    expect(angled).toBeGreaterThan(500);
+    const brass=(group:typeof meshes)=>group.find(m=>m.material.color.getHex()===BASHKIA_BRASS)!;
+    expect(brass(meshes).material.metalness).toBeGreaterThan(brass(stock).material.metalness);
+    // Four of the existing black fan sectors per door rosette turn brass.
+    const brassTriangles=(group:typeof meshes)=>brass(group).geometry.attributes.position.count/3;
+    expect(brassTriangles(meshes)-brassTriangles(stock)).toBe(4*10);
     const normal=new T.Vector3(front.nx,0,front.nz);
     const right=new T.Vector3(front.nz,0,-front.nx);
     const eye=new T.Vector3(front.x,2.96,front.z).addScaledVector(right,-.35*front.length);
