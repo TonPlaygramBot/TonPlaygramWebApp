@@ -79,3 +79,26 @@ test('a distant vehicle needs no orientation calculation and idle props request 
   const props = new ThrowableSimulation({ cars(){assert.fail('unused fleet');} });
   props.step(1/60);
 });
+
+test('street solids keep walk and cast queries in sync across cell seams and moves', () => {
+  const box = (id, x, z) => ({
+    id, baseY:0, h:2, p:[[x-1,z-1],[x+1,z-1],[x+1,z+1],[x-1,z+1]]
+  });
+  const extent = 32768 * 40;
+  const scene = new StreetWorld([
+    box('cart', -40, 40), box('east', extent+10, 5), box('west', -extent+10, 5)
+  ], false);
+  const [cart, east, west] = scene.solids;
+  for (const x of [-40.01, -40]) for (const z of [39.99, 40]) {
+    assert.deepEqual(scene.nearby(x, z), [cart]);
+  }
+  assert.deepEqual(scene.nearby(extent+10, 5), [east]);
+  assert.deepEqual(scene.nearby(-extent+10, 5), [west]);
+  const cast = () => scene.cast({x:-103,y:1,z:40}, {x:1,y:0,z:0}, 90);
+  assert.equal(cast().objectId, 'cart');
+  scene.removeFromCells(cart);
+  assert.deepEqual(scene.nearby(-40,40), []);
+  assert.notEqual(cast().objectId, 'cart');
+  scene.addToCells(cart);
+  assert.equal(cast().objectId, 'cart');
+});

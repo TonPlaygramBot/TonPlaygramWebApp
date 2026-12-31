@@ -212,7 +212,8 @@ function sideRoute(b,edges,space,{ground,inside,atRoad,homes},others){
 function canWalkRoute(space,route){
  const preview=Object.assign(Object.create(space),{cells:new Map(),solids:[]});
  for(const solid of route.solids)preview.indexSolid(solid);
- preview.nearby=(x,z)=>[...space.nearby(x,z),...(preview.cells.get(Math.floor(x/40)+','+Math.floor(z/40))||[])];
+ const overlayNearby=preview.nearby.bind(preview);
+ preview.nearby=(x,z)=>[...space.nearby(x,z),...overlayNearby(x,z)];
  const p={...route.start};
  if(!preview.clearance(p,1.78))return false;
  const path=route.turn?[...route.treads.slice(0,-1),route.turn,route.treads.at(-1)]:route.treads;

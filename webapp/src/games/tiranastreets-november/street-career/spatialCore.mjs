@@ -1,3 +1,4 @@
+import {cellKey} from '../shared/spatialKeys.mjs';
 import {withGroundedFootprint} from '../shared/footprintBounds.mjs';
 import {StreetImpacts} from './StreetImpacts.mjs';
 import {PYRAMID,pyramidWalk} from './pyramidWalk.mjs';
@@ -139,26 +140,21 @@ export class StreetWorld {
     this.addToCells(solid);
   }
   addToCells(solid) {
-    const {minX,maxX,minZ,maxZ}=solid;
-    for (
-        let x = Math.floor((minX - 1) / 40);
-        x <= Math.floor((maxX + 1) / 40);
-        x++
-      )
-        for (
-          let z = Math.floor((minZ - 1) / 40);
-          z <= Math.floor((maxZ + 1) / 40);
-          z++
-        ) {
-          const key = x + ',' + z;
-          if (!this.cells.has(key)) this.cells.set(key, []);
-          this.cells.get(key).push(solid);
-        }
+    const x0 = Math.floor((solid.minX - 1) / 40), x1 = Math.floor((solid.maxX + 1) / 40);
+    const z0 = Math.floor((solid.minZ - 1) / 40), z1 = Math.floor((solid.maxZ + 1) / 40);
+    for (let x = x0; x <= x1; x++) {
+      for (let z = z0; z <= z1; z++) {
+        const key = cellKey(x, z);
+        const row = this.cells.get(key);
+        if (row) row.push(solid);
+        else this.cells.set(key, [solid]);
+      }
+    }
   }
   removeFromCells(solid) {
     for(let i=Math.floor((solid.minX-1)/40);i<=Math.floor((solid.maxX+1)/40);i++)
       for(let j=Math.floor((solid.minZ-1)/40);j<=Math.floor((solid.maxZ+1)/40);j++){
-        const row=this.cells.get(i+','+j),k=row?.indexOf(solid);
+        const row=this.cells.get(cellKey(i,j)),k=row?.indexOf(solid);
         if(k>=0)row.splice(k,1);
       }
   }
@@ -177,7 +173,7 @@ export class StreetWorld {
     return true;
   }
   nearby(x, z) {
-    return this.cells.get(Math.floor(x / 40) + ',' + Math.floor(z / 40)) || [];
+    return this.cells.get(cellKey(Math.floor(x / 40), Math.floor(z / 40))) || [];
   }
   fracture(objectId, point, radius) {
     if (this.fractures.length >= 12 || !this.solids.some(b=>!b.fixture && String(b.id)===String(objectId)&&b.h-b.minY>4)) return null;
@@ -296,7 +292,8 @@ export class StreetWorld {
     let nx = sx ? ((cx + (sx > 0 ? 1 : 0)) * 40 - a.x) / d.x : Infinity,
       nz = sz ? ((cz + (sz > 0 ? 1 : 0)) * 40 - a.z) / d.z : Infinity;
     for (let limit = 0; at <= max && limit < 512; limit++) {
-      crossed.push(this.cells.get(cx + ',' + cz) || []);
+      const row = this.cells.get(cellKey(cx, cz));
+      if (row) crossed.push(row);
       if (nx < nz) {
         at = nx;
         nx += tx;
