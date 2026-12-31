@@ -6,7 +6,7 @@ import {commercialGlassMaterial,etcDowntownPane} from './CommercialExteriorGlass
 import {internationalHotelExterior} from './InternationalHotelExterior';
 import {INTERNATIONAL_HOTEL_WAY} from './internationalHotelVolumes.mjs';
 import {MONDIAL_SOFFIT_KEY,mondialNightWeight,mondialSoffitMaterial,reviewedMondial} from './MondialSoffitLighting';
-import {financeFinishKind,financeFinishMaterial,financeFinishTile,financeFinishUV} from './FinanceFacadeFinish';
+import {financeFinishKind,financeFinishMaterial,financeFinishTile,financeFinishUV,isMinistryPaintFinish} from './FinanceFacadeFinish';
 import {artsFront} from './ArtsFront';
 import {POLICE_BLUE,policeBayFinish,policeLettering,policeNameBay} from './PoliceLettering';
 import {CORNER_GLASS,qemalCornerDetails} from './QemalStafaCorner';
@@ -320,6 +320,7 @@ export class ReferenceFacades {
           (profile.style==='city-hall'&&color===0xa44a36));
         const townHall=careerDetail && profile.style==='city-hall' && color===profile.color;
         const finish=townHall?'plaster':stone?'limestone':financeFinish?financeFinishKind(profile.style,color,profile.color,profile.trim,!!civicWeather):undefined;
+        const ministryPaint=careerDetail&&isMinistryPaintFinish(profile.style,finish);
         const civicPane=civicWeather&&color===CLASSICAL_WINDOW_PANE&&(shutterRelief||hasCivicWindows(profile.style));
         // Keep the former stock Finance glass for hosts without a city sky.
         const financePane=financeFinish&&profile.style==='finance'&&color===CLASSICAL_WINDOW_PANE;
@@ -333,14 +334,14 @@ export class ReferenceFacades {
         const bashkiaRelief=(shutterRelief || (municipalDetail && color===profile.trim)) && bakeBashkiaRelief(geometry,color,profile.trim);
         const brass=shutterRelief && color===BASHKIA_BRASS;
         const ministryTint=careerDetail && (b.id==='462244352'||b.id==='460696070') && color===0xdfc782 && tintMinistryPanels(geometry);
-        const key=ministryTint?'energy:plaster':bashkiaRelief||brass?'bashkia:relief:'+color:bankTrim?'bank:stone':brick?'square:brick:'+color:civicPane?'civic:exterior-glazing':etcDowntownGlass?`commercial-pane:${profile.style}:${color}`:commercialGlass?`${COMMERCIAL_GLASS_KEY}:${color}`:mondialWall?MONDIAL_SOFFIT_KEY:financePane?'finance:exterior-glazing':finish?`finance:${finish}:${color}`:etcGlazing?`etc-curtain:${color}`:color;
+        const key=ministryTint?'energy:plaster':bashkiaRelief||brass?'bashkia:relief:'+color:bankTrim?'bank:stone':brick?'square:brick:'+color:civicPane?'civic:exterior-glazing':etcDowntownGlass?`commercial-pane:${profile.style}:${color}`:commercialGlass?`${COMMERCIAL_GLASS_KEY}:${color}`:mondialWall?MONDIAL_SOFFIT_KEY:financePane?'finance:exterior-glazing':finish?`finance:${finish}:${color}${ministryPaint?':ministry':''}`:etcGlazing?`etc-curtain:${color}`:color;
         if(finish||brick)financeFinishUV(geometry);
         if(!this.materials.has(key)){
           if(finish&&finish!=='shutter')this.financeTile??=financeFinishTile();
           this.materials.set(key,bankTrim?bankPierFinish(geometry,bank,color,this.brickTile??=firedBrickTile())
             :brick?firedBrick(color,this.brickTile??=firedBrickTile()):civicPane?civicWindowMaterial(color,civicWeather!):(commercialGlass||etcDowntownGlass)?commercialGlassMaterial(color,this.commercialGlassNight):mondialWall?mondialSoffitMaterial(color,this.mondialNight):financePane?new T.MeshStandardMaterial({
             name:'Tirana:finance:exterior-glazing',color,roughness:.29,metalness:0
-          }):finish?financeFinishMaterial(color,finish,this.financeTile)
+          }):finish?financeFinishMaterial(color,finish,this.financeTile,ministryPaint)
             :new T.MeshStandardMaterial({color,vertexColors:bashkiaRelief,roughness:glass?.33:.88,metalness:glass?.22:0}));
         }
         const material=this.materials.get(key)!;

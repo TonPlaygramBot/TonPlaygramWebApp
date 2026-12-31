@@ -3,6 +3,16 @@ import { buildingSurfaceUV } from '../tirana-environment/buildingSurfaceUV.mjs';
 
 const classicalStyles=new Set(['interior','infrastructure','agriculture','education']);
 type Finish='plaster'|'trim'|'shutter'|'limestone';
+// Material-only refinement for the existing classical ministry ensemble.
+// Neither the geometric shapes nor the existing paint colors are changed.
+export function isMinistryPaintFinish(style:string,kind:Finish|undefined){
+  return (style==='finance'||classicalStyles.has(style))&&(kind==='plaster'||kind==='trim');
+}
+const ministryPaintResponse={grain:.13,broad:.075,min:.79,max:.98} as const;
+export function ministryPaintRoughness(base:number,grain:number,broad:number,fade:number){
+  return Math.min(ministryPaintResponse.max,Math.max(ministryPaintResponse.min,
+    base+(grain-.5)*ministryPaintResponse.grain*fade+(broad-.5)*ministryPaintResponse.broad));
+}
 /** The same painted stucco and shutter kit is also used by four other ministries.
  * Neither their reference colours nor the glazing are re-authored. */
 export function financeFinishKind(style:string,color:number,wall:number,trim:number,civic=false):Finish|undefined{
@@ -53,12 +63,13 @@ export function financeFinishUV(geometry:T.BufferGeometry){
   geometry.setAttribute('uv',new T.BufferAttribute(out,2));
 }
 
-export function financeFinishMaterial(color:number,kind:Finish,tile?:T.DataTexture){
+export function financeFinishMaterial(color:number,kind:Finish,tile?:T.DataTexture,ministryPaint=false){
   const shutter=kind==='shutter',trim=kind==='trim';
+  const refined=!!tile&&ministryPaint&&(trim||kind==='plaster');
   const material=new T.MeshStandardMaterial({color,roughness:shutter?.71:.89,
-    bumpMap:shutter?null:tile??null,bumpScale:trim?.009:.019});
+    bumpMap:shutter?null:tile??null,bumpScale:refined?(trim?.0105:.022):(trim?.009:.019)});
   material.name='Tirana:finance:'+kind;
-  material.customProgramCacheKey=()=> 'tirana-finance-finish-v1:'+kind;
+  material.customProgramCacheKey=()=> 'tirana-finance-finish-v1:'+kind+(refined?':ministry-paint-v1':'');
   material.onBeforeCompile=shader=>{
     shader.vertexShader=shader.vertexShader
       .replace('#include <common>','#include <common>\nvarying vec2 vFinanceMetres;')
@@ -104,6 +115,15 @@ export function financeFinishMaterial(color:number,kind:Finish,tile?:T.DataTextu
           diffuseColor.rgb*=vec3(.94,.99,1.035)*(1.+resolve*((variation-.5)*.52-.43*seam+.11*lip));
           `:''}
         `);
+      // Reuse the existing two texture samples. Do not allocate a second
+      // map or add a sample; micro-roughness and fine grain fade together.
+      if(refined)shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',`
+        #include <roughnessmap_fragment>
+        roughnessFactor=clamp(roughnessFactor+
+          (grain.b-.5)*${ministryPaintResponse.grain}*fade+
+          (broad-.5)*${ministryPaintResponse.broad},
+          ${ministryPaintResponse.min},${ministryPaintResponse.max});
+      `);
     }
   };
   return material;
