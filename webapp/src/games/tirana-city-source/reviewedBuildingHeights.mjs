@@ -15,6 +15,26 @@ export const REVIEWED_BUILDING_HEIGHTS=Object.freeze({
  ...REVIEWED_WEST_LAKE_LEVELS,
  ...REVIEWED_CORRIDOR_LEVELS,
  ...PHOTO_CHECKED_OCCUPANCY,
+ // Named public hotels; independent signed exteriors give only conservative
+ // visual storey minima. Source names and exact ordered rings are mandatory.
+ '682795203':{previous:3.2,anchor:[285.7,-464.94],vertices:13,levels:6,
+  method:'named-exterior',label:"Starlight Hotel",street:"Rruga Ali Begeja",use:"apartments",
+  evidence:"Minimum visible from signed street exterior: entrance tier and at least five further window rows; roof/stepped wing heights not surveyed",reviewedOn:'2026-12-31',
+  reference:"https://starlight.al/contact/",
+  photo:"https://www.tripadvisor.com/Hotel_Review-g294446-d26344264-Reviews-StarLight_Hotel-Tirana_Tirana_County.html",
+  cm:[28570,-46494,28492,-46675,29483,-47101,29549,-46947,30458,-44824,29830,-44556,29528,-45262,29164,-45107,29057,-45316,28458,-45021,27953,-46010,28321,-46236,28321,-46361]},
+ '475693726':{previous:3.2,anchor:[-1073.19,-533.21],vertices:4,levels:4,
+  method:'named-exterior',label:"Eler Hotel",street:"Rruga e Durrësit",use:"yes",
+  evidence:"Minimum visible from the signed street elevation: arched ground entrance and three upper rows of windows; street identity corroborated by HVAC contractor's installed-project page",reviewedOn:'2026-12-31',
+  reference:"https://uni-klima.com/project/2591-2/",
+  photo:"https://www.hotels.com/ho1734090496/eler-hotel-tirana-albania/",
+  cm:[-107319,-53321,-108362,-50952,-109014,-51238,-107904,-53594]},
+ '726958441':{previous:3.2,anchor:[1015.22,-1531.28],vertices:6,levels:4,
+  method:'named-exterior',label:"Hotel Victoria",street:"Rruga e Dibrës",use:"hotel",
+  evidence:"Minimum visible from signed exterior: entrance and three occupied-looking window rows below rooftop terrace; hotel's published Floor 5 restaurant does not establish full solid shell height",reviewedOn:'2026-12-31',
+  reference:"https://hotelvictoria.al/",
+  photo:"https://reserving.com/hotels/europe/albania/tirana/tirana/hotel-victoria",
+  cm:[101522,-153128,102854,-153506,103024,-152666,103194,-152381,101832,-151607,101632,-152217]},
  '404972899':{previous:12,anchor:[288.24,-222.82],vertices:65,version:4,levels:17,
   method:'name',label:'17 katëshi',evidence:'Mapped apartment name “17 katëshi”, no numeric height or levels tag'},
  '405763973':{previous:3,anchor:[-471.67,134.13],vertices:8,version:6,levels:3,
@@ -153,13 +173,14 @@ export function reviewedBuildingHeight(b,buildings){
  // the conflicting Tahir Sinani pair only while it is still exactly 1 / 8.
  const height=b.tags?.height,levels=b.tags?.['building:levels'];
  if(row.previous===1?height!=='1'||levels!=='8':height!=null||levels!=null)return b;
- if(row.method==='name'&&b.name!==row.label)return b;
- if(row.method==='photo'||row.method==='occupancy'||row.method==='street'){
+ if((row.method==='name'||row.method==='named-exterior')&&b.name!==row.label)return b;
+ if(row.method==='named-exterior'&&(b.tags?.name!==row.label||b.tags?.['addr:street']!==row.street||b.tags?.tourism!=='hotel'||b.roofShape!=null||b.tags?.['roof:shape']!=null||b.tags?.['building:parts']!=null))return b;
+ if(row.method==='photo'||row.method==='occupancy'||row.method==='street'||row.method==='named-exterior'){
   if(b.tags?.building!==row.use||b.heightSource!=='unknown'||b.levels!=null||b.holes?.length||
      b.p.some(([x,z],i)=>Math.round(x*100)!==row.cm[i*2]||Math.round(z*100)!==row.cm[i*2+1]))return b;
   if(row.method==='photo')b={...b,reviewedWall:row.wall};
   else if(b.roofHeight!=null||b.tags?.['building:part']!=null||b.tags?.['building:min_level']!=null||
-          b.tags?.min_height!=null||b.tags?.['roof:levels']!=null||row.method==='street'&&b.tags?.['roof:height']!=null||b.polygons?.length)return b;
+          b.tags?.min_height!=null||b.tags?.['roof:levels']!=null||(row.method==='street'||row.method==='named-exterior')&&b.tags?.['roof:height']!=null||b.polygons?.length)return b;
   // Unlike a height observation, a street finish is optional. Explicit
   // material data always takes precedence over this visual approximation.
   if(row.method==='street'&&row.wall!=null&&!b.tags?.['building:colour']&&!b.tags?.['building:material'])
