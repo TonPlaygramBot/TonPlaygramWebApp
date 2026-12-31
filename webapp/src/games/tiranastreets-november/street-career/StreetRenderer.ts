@@ -8,7 +8,7 @@ import {VenueMediaGroup} from './city/VenueMediaGroup';
 import {NeutralVenueVisit} from './city/NeutralVenueGuest';
 import {SquareCivicCast} from './city/SquareCivicCast';
 import {squareCivicCastPlan,squareCastAnchors,squareCastAllowed,squareCastBudget,type CivicCastGroup} from './city/squareCivicCastPolicy.mjs';
-import {guestAllowed,guestAnchors,peacefulCastSeed,nextPeacefulCast} from './city/venueGuestPolicy.mjs';
+import {guestAllowed,guestAnchors,westCourtCastSeed,nextPeacefulCast} from './city/venueGuestPolicy.mjs';
 import {PyramidCrown} from './PyramidCrown';
 import {PeerStream} from './city/PeerStream';
 import {royaleWeatherForRound,withRoyaleWeather,type RoyaleWeatherCondition} from '../battle-royale/royaleWeather.mjs';
@@ -783,7 +783,7 @@ export class StreetRenderer extends CityRenderer {
         const randomSeed=crypto.getRandomValues(new Uint32Array(1))[0];
         const next=nextPeacefulCast(this.peacefulCastCursor??randomSeed);
         if(!this.venueGuestPreference)this.peacefulCastCursor=next.next;
-        const seed=this.venueGuestPreference?peacefulCastSeed(this.venueGuestPreference,randomSeed):next.seed;
+        const seed=this.venueGuestPreference?westCourtCastSeed(this.venueGuestPreference,randomSeed):next.seed;
         this.venueGuest=new NeutralVenueVisit(seed);
         this.scene.add(this.venueGuest.group);
       }

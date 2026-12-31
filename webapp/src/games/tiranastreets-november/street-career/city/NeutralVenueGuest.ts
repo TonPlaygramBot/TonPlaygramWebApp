@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
-import {guestAtVisit,guestVisit,type VenueGuest} from './venueGuestPolicy.mjs';
+import {ANDREA_WEST_COURT,guestAtVisit,westCourtVisit,type VenueGuest} from './venueGuestPolicy.mjs';
 import {humanoidBones,HumanoidLegPose} from '../humanoidRig.mjs';
 import {createNeutralVenueFlag,type NeutralVenueFlag} from './neutralVenueFlag.mjs';
 import {mountNeutralGuestPlacard,type NeutralGuestPlacard} from './neutralGuestPlacard.mjs';
@@ -14,6 +14,20 @@ function disposeModel(root:T.Object3D) {
  for(const m of materials)m.dispose();for(const g of geometries)g.dispose();root.removeFromParent();
 }
 export function verifyGuestModel(model:T.Object3D,asset:VenueGuest) {
+ if(asset===ANDREA_WEST_COURT){
+  // This exact reviewed asset has 5 skinned body pieces and 8 rigid,
+  // head-bone-attached anatomical meshes; do not relax the generic guest gate.
+  const bones=humanoidBones(model),head=bones.get('head');
+  if(!head||!['hips','spine1','leftarm','rightarm','leftleg','rightleg'].every(n=>bones.has(n)))return false;
+  let draws=0,skins=0,headPieces=0,triangles=0,valid=true;
+  model.traverse(o=>{if(!(o instanceof T.Mesh))return;
+   draws++;const g=o.geometry;const count=g.index?.count??0;triangles+=count/3;
+   if(!count||count%3||!g.attributes.position||!g.attributes.normal)valid=false;
+   if(o instanceof T.SkinnedMesh){skins++;if(o.skeleton.bones.length!==52||!g.attributes.skinWeight||!g.attributes.skinIndex||!o.skeleton.bones.includes(head))valid=false;}
+   else{let parent=o.parent;while(parent&&parent!==head)parent=parent.parent;if(parent!==head)valid=false;headPieces++;}
+  });
+  return valid&&draws===13&&skins===5&&headPieces===8&&triangles===asset.triangles;
+ }
  let draws=0,valid=true;model.traverse(o=>{if(o instanceof T.Mesh){draws++;if(!(o instanceof T.SkinnedMesh)||o.skeleton.bones.length!==asset.joints||!o.geometry.attributes.skinWeight||!o.geometry.attributes.skinIndex||(o.geometry.index?.count??0)!==asset.triangles*3)valid=false;}});
  return valid&&draws===1&&['hips','spine1','head','leftarm','rightarm','leftleg','rightleg'].every(n=>humanoidBones(model).has(n));
 }
@@ -46,9 +60,9 @@ export class NeutralVenueGuest {
  private leisureLegPose?:HumanoidLegPose;
  private leisureYaw?:number;
  private leisureFacing?:number;
- constructor(seed:number,flagTextureOverride?:T.Texture,assetOverride?:VenueGuest,facing=.28,decorations:boolean|'march'=true){this.facing=facing;this.decorations=decorations;this.asset=assetOverride??guestAtVisit(seed);this.flagTextureOverride=flagTextureOverride;this.group.name='Neutral leisure guest';this.group.visible=false;if(decorations!=='march')this.group.userData.civicDialogueGuestId=this.asset.id;}
+ constructor(seed:number,flagTextureOverride?:T.Texture,assetOverride?:VenueGuest,facing=.28,decorations:boolean|'march'=true){this.facing=facing;this.decorations=decorations;this.asset=assetOverride??guestAtVisit(seed);this.flagTextureOverride=flagTextureOverride;this.group.name='Neutral leisure guest';this.group.visible=false;if(decorations!=='march'&&this.asset!==ANDREA_WEST_COURT)this.group.userData.civicDialogueGuestId=this.asset.id;}
  update(allowed:boolean,anchor:{x:number;y:number;z:number}|null,time:number,calmMotion:boolean,conversationRole?:'speaker'|'listener') {
-  this.allowed=allowed&&anchor!==null&&!this.dead;
+  this.allowed=allowed&&anchor!==null&&!this.dead&&!(this.asset===ANDREA_WEST_COURT&&this.decorations==='march');
   this.group.visible=this.allowed&&!!this.model;
   if(!this.allowed||!anchor){this.abort?.abort();return;}
   this.group.position.set(anchor.x,anchor.y,anchor.z);
@@ -142,12 +156,12 @@ export class NeutralVenueGuest {
    this.normalizer.add(decoded);this.group.add(this.normalizer);this.model=decoded;decoded=undefined;
    const bones=humanoidBones(this.model);this.chest=bones.get('spine1');this.head=bones.get('head');
    this.chestRest=this.chest?.quaternion.clone();this.headRest=this.head?.quaternion.clone();
-   if(this.decorations===true || (this.decorations==='march' &&
-       (this.asset.id==='venue-guest-1'||this.asset.id==='venue-guest-3'||this.asset.id==='venue-guest-9'))){
+   if(this.asset!==ANDREA_WEST_COURT&&(this.decorations===true || (this.decorations==='march' &&
+       (this.asset.id==='venue-guest-1'||this.asset.id==='venue-guest-3'||this.asset.id==='venue-guest-9')))){
     this.venueFlag=createNeutralVenueFlag(this.model,this.group,this.asset.url,this.flagTextureOverride)??undefined;
    }
-   if(this.decorations===true)this.accessories=mountNeutralGuestAccessories(this.model,this.asset.id);
-   if(this.decorations)this.placard=mountNeutralGuestPlacard(this.model,this.asset.id);
+   if(this.decorations===true&&this.asset!==ANDREA_WEST_COURT)this.accessories=mountNeutralGuestAccessories(this.model,this.asset.id);
+   if(this.decorations&&this.asset!==ANDREA_WEST_COURT)this.placard=mountNeutralGuestPlacard(this.model,this.asset.id);
    if(this.decorations && this.asset.id==='venue-guest-7'){
     this.irisWardrobe=mountNeutralIrisWardrobe(this.model,this.asset.id);
     if(!this.irisWardrobe){
@@ -160,7 +174,7 @@ export class NeutralVenueGuest {
     }
    }
    this.model.traverse(o=>{if(o instanceof T.Mesh){o.castShadow=false;o.receiveShadow=true;}});
-   this.group.visible=this.allowed;if(this.decorations!=='march')this.group.userData.civicDialogueReady=true;
+   this.group.visible=this.allowed;if(this.decorations!=='march'&&this.asset!==ANDREA_WEST_COURT)this.group.userData.civicDialogueReady=true;
   }catch{if(!abort.signal.aborted&&!this.dead)this.failed=true;}
   finally{if(decoded)disposeModel(decoded);clearTimeout(timeout);if(this.abort===abort)this.abort=undefined;}
  }
@@ -178,7 +192,7 @@ export class NeutralVenueVisit {
  readonly meetsFriends:boolean;
  readonly ids:readonly string[];
  constructor(seed:number){
-  const assets=guestVisit(seed);
+  const assets=westCourtVisit(seed);
   this.ids=assets.map(a=>a.id);
   this.count=assets.length;
   this.meetsFriends=this.count===1 && assets[0].url.endsWith('/arber.glb');

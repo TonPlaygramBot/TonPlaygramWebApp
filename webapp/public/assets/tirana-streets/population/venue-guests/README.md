@@ -65,3 +65,36 @@ paired idle pose samples, failed second-source hide and disposal passed.
 Racing excludes the complete optional guest directory and Home/native
 retains the exact runtime variant files. Full Career map and hardware
 rendering still pending; keep draft.
+
+West Court-only Andrea appearance candidate (owner visual approval, 31 Dec).
+The exact approved v4 GLB is a locally authored artistic reconstruction using
+estimated multi-view references; subject and supplied-photo permission were
+confirmed by the owner. No source news photograph, news text, or external raw
+reference images are added. No claim of exact scanned anatomy. The body is
+adapted from MakeHuman/MPFB official CC0 system graphics, source repository
+`webapp/public/assets/tirana-streets/population/neutral-detail-male-ab894360.glb`
+at commit `3002ed2d4ec15f1fabb12c5858a999ffcd5f27c3`. Embedded WALK clip derived
+from RAI Institute/Boston Dynamics HOLD (performer Jonathan Foster), CC BY 4.0:
+https://github.com/rai-opensource/hold/tree/f80b04d384d4ec8922c88deada878c88597a3cf9
+and https://creativecommons.org/licenses/by/4.0/ . Garment UVs, scarf, head,
+estimated textures and geometry were locally customized. The clip is preserved
+in the asset but not played by the West Court visit; only bounded idle gestures.
+No voice, props, combat, arrest, player selection, simulation ID or public
+allegation depiction. Existing cast and player catalogs remain unchanged.
+
+Exact model: 7,267,944 bytes, SHA-256
+`68b79144f20fadbad1a884142efe05b394a546d7a716a6288bfc19c04ffa1e60`,
+64,320 triangles, 52 joints, five skinned meshes and eight head-bone-attached
+pieces, seven embedded images. The existing generic 22-joint/single-draw gate
+is unchanged. The dedicated higher-detail candidate can only be explicitly
+selected in the existing manual+effective High/8GB/6 cores/no data saver,
+calm local solo West Court leisure route. It is never automatically rotated
+or included in the square/march/player catalogs. No other model removed.
+
+Focused runtime check from webapp:
+`node --experimental-strip-types src/games/tiranastreets-november/street-career/city/andreaWestCourt.qa.mjs`
+Actual Three 0.164.1 geometry/skin load, image dimensions stubbed in Node,
+selection, 60 finite idle pose updates, ground normalization, hide, disposal,
+no voice metadata and explicit rejection of the march constructor passed.
+Full Career renderer/map placement, mobile performance, packaging and CI are
+not verified; hold candidate until release gates pass.
