@@ -102,3 +102,37 @@ test('Tirana photo estimates apply only to the exact mapped footprints and retai
   }
  }
 });
+
+test('three named public hotel exteriors support conservative storey minima on their exact retained outlines',async()=>{
+ const {NEIGHBOURHOOD}=await import('../webapp/src/games/tirana-neighbourhood/data.mjs');
+ const cases=[['682795203',6,'Starlight Hotel'],['475693726',4,'Eler Hotel'],['726958441',4,'Hotel Victoria']];
+ for(const [id,count,name] of cases){
+  const raw=NEIGHBOURHOOD.buildings.find(b=>b.id===id),row=records[id];
+  assert.equal(raw.name,name);
+  assert.equal(raw.h,3.2);
+  assert.equal(row.method,'named-exterior');
+  assert.equal(row.reviewedOn,'2026-12-31');
+  assert.match(row.photo,/^https:\/\//);
+  assert.match(row.reference,/^https:\/\//);
+  const updated=reviewedBuildingHeight(raw);
+  assert.equal(updated.h,count*32/10);
+  assert.equal(updated.visualLevels,count);
+  assert.equal(updated.originalHeight,3.2);
+  assert.equal(updated.p,raw.p);
+  assert.equal(updated.tags,raw.tags);
+  assert.equal(updated.heightSource,'unknown');
+  assert.equal(updated.visualHeightSource,row.photo);
+  assert.match(updated.heightBasis,/Minimum visible/);
+  assert.equal(reviewedBuildingHeight(updated),updated);
+  const moved=raw.p.map(([x,z],i)=>[x+(i===1?.01:0),z]);
+  for(const patch of [
+    {name:'Different hotel'},{p:moved},{part:true},{minHeight:1},{roofHeight:1},{roofShape:'gabled'},{holes:[raw.p]},{polygons:[raw.p]},
+    {h:5},{heightSource:'height'},{levels:1},{originalHeight:3.2},
+    ...[['name','Other'],['addr:street','Different road'],['tourism','motel'],['building','retail'],['building:levels','9'],['height','20'],['roof:height','2'],['roof:levels','1'],['building:part','yes'],['building:parts','vertical'],['roof:shape','gabled'],['min_height','1']]
+     .map(([key,value])=>({tags:{...raw.tags,[key]:value}}))
+  ]){
+   const revised={...raw,...patch};
+   assert.equal(reviewedBuildingHeight(revised),revised,id);
+  }
+ }
+});
