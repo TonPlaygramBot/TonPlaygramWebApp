@@ -1,8 +1,11 @@
 import {Group,Mesh,Texture,Material} from 'three'
+import {assertHeadGeometryIntegrity} from './headGeometryIntegrity.mjs'
 import {budgetedHeadBytes,canKeepObservedPortrait} from './portraitTextureBudget'
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js'
 const SIZE=8*1024*1024
 export async function exportHead(head:Group):Promise<Blob>{
+ // Reject corrupt scanner geometry before GLTFExporter or a lower texture-budget retry.
+ head.traverseVisible(n=>{if(n instanceof Mesh)assertHeadGeometryIntegrity(n.geometry)})
  const {GLTFExporter}=await import('three/examples/jsm/exporters/GLTFExporter.js')
  const bytes=await budgetedHeadBytes(canKeepObservedPortrait(head),maxTextureSize=>new GLTFExporter().parseAsync(head,{binary:true,onlyVisible:true,maxTextureSize}),validateHeadGLB)
  return new Blob([bytes],{type:'model/gltf-binary'})
