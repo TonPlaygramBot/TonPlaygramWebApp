@@ -6,7 +6,7 @@ import { marchColour } from './marchPalette.mjs';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { loadCityAssetBytes } from '../cityAssetBytes.mjs';
+import { loadCityAssetBytes, type CityAssetByteSource } from '../cityAssetBytes.mjs';
 import { humanoidBoneGroups, solveHumanoidLimb } from '../street-career/humanoidRig.mjs';
 
 const { PI, sin, cos } = Math;
@@ -339,8 +339,8 @@ function uniform(source:T.Group) {
 
 // The bundled CC0 Quaternius athlete has its own full-size skeleton. Its
 // original hair is skinned to a duplicate armature, so animate both groups.
-export function loadVolunteerBytes(signal:AbortSignal) {
-  return loadCityAssetBytes('/assets/table-tennis/athlete-female.glb',{signal});
+export function loadVolunteerBytes(signal:AbortSignal,onSource?:(source:CityAssetByteSource)=>void) {
+  return loadCityAssetBytes('/assets/table-tennis/athlete-female.glb',{signal,onSource});
 }
 
 export async function loadVolunteer(signal:AbortSignal, stagedBytes?:ArrayBuffer) {

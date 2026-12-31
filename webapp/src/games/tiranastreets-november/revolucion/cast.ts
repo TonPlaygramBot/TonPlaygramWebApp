@@ -2,6 +2,7 @@ import { CITY_CIVILIAN_URL } from '../cityCivilian';
 import { marchPalette, protestPalette } from './marchPalette.mjs';
 import { crowdWardrobe, loadVolunteer, loadVolunteerBytes } from './crowdWardrobe';
 import {stageOptionalVisualBytes} from './stageOptionalVisualBytes.mjs';
+import type {MarchVisualTiming} from '../street-career/city/marchVisualTiming.mjs';
 import { marcherFaces } from './marcherFace';
 import { marcherClips } from './marcherClips';
 import { flagCloth } from './flagCloth';
@@ -138,19 +139,24 @@ function prepareBody(source: THREE.Group, owned: THREE.Object3D[], volunteer?: T
 
 /** Quaternius Universal Base + Ultimate Modular Characters, CC0. See living/ATTRIBUTION.md.
  * Use the civilian idle, walking and running animations. */
-export async function loadCrowd(signal: AbortSignal) {
+export async function loadCrowd(signal: AbortSignal, timing?:MarchVisualTiming) {
   const flag = new Image();
   flag.src = '/assets/tirana-streets/revolucion/crest.svg';
   const core = Promise.all([
-    loadCityAssetBytes(CITY_CIVILIAN_URL, {signal}), flag.decode()
+    loadCityAssetBytes(CITY_CIVILIAN_URL, {signal,onSource:source=>timing?.source('required',source)})
+      .then(bytes=>{timing?.mark('requiredBytesReady');return bytes;},error=>{timing?.mark('requiredBytesFailed');throw error;}),
+    flag.decode()
   ]);
   // Begin the already-required optional visual transfer now, while keeping
   // both GLTF parses and all scene ownership in their original order.
-  const volunteerStage = stageOptionalVisualBytes(signal, loadVolunteerBytes);
+  const volunteerStage = stageOptionalVisualBytes(signal, owner=>
+    loadVolunteerBytes(owner,source=>timing?.source('optional',source))
+      .then(bytes=>{timing?.mark('optionalBytesReady');return bytes;},error=>{timing?.mark('optionalBytesFailed');throw error;}));
   let parsed: Awaited<ReturnType<GLTFLoader['parseAsync']>>;
   try {
     const [bytes] = await core;
     parsed = await new GLTFLoader().parseAsync(bytes, '');
+    timing?.mark('requiredParsed');
   } catch (error) {
     volunteerStage.cancel();
     throw error;
@@ -176,7 +182,7 @@ export async function loadCrowd(signal: AbortSignal) {
     // Retain a working, scarfed helper on the regular rig if unavailable.
     const stagedBytes = await volunteerStage.bytes;
     const volunteer = stagedBytes
-      ? await loadVolunteer(signal, stagedBytes).catch(() => undefined)
+      ? await loadVolunteer(signal, stagedBytes).then(scene=>{timing?.mark('optionalParsed');return scene;},()=>{timing?.mark('optionalParseFailed');return undefined;})
       : undefined;
     const outfitFor = crowdWardrobe(volunteer,owned);
     detachGear=outfitFor.detach;

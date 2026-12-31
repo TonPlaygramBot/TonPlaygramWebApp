@@ -1,3 +1,4 @@
+import {createMarchVisualTiming,type MarchVisualTiming} from './marchVisualTiming.mjs';
 import {throwSeconds} from '../../revolucion/festivalIgnition.mjs';
 import type { StreetRenderer } from '../StreetRenderer';
 import type { StreetSimulation, StreetIntent } from '../StreetSimulation.mjs';
@@ -42,6 +43,7 @@ export class CareerDistricts {
   private audio?:MarchAudio;
   private site?:Site;
   private generation=0;
+  private visualTiming?:MarchVisualTiming;
   private get preparing() { return !!this.loading; }
   private failureUntil=0;
   private previous={x:0,z:0};
@@ -141,9 +143,12 @@ export class CareerDistricts {
     if (inFlight) return;
     const token=++this.generation;
     this.failureUntil=0;
+    const timing=this.visualTiming=createMarchVisualTiming();
+    if(this.renderer.scene?.userData)this.renderer.scene.userData.careerVisualStartup=timing.record;
     void this.loadLayer().then(async layer=>{
       if (token!==this.generation) return;
-      const view=new layer.CareerMarchView(this.renderer.scene,this.renderer.camera,this.guests);
+      timing.mark('importsReady');
+      const view=new layer.CareerMarchView(this.renderer.scene,this.renderer.camera,this.guests,timing);
       this.view=view;
       const ready=await view.ready;
       if (token!==this.generation || !this.loading) return;
@@ -152,9 +157,11 @@ export class CareerDistricts {
       this.refresh(this.loading.events,this.loading.player,layer.CareerMarch);
       this.March=layer.CareerMarch;
       this.loading=undefined;
+      timing.mark('sceneReady');timing.finish('ready');
     }).catch(error=>{
       if (token!==this.generation) return;
       const failedSite=this.site;
+      timing.finish('failed');
       this.clear();
       this.site=failedSite;
       this.failureUntil=Date.now()+30000;
@@ -366,6 +373,7 @@ export class CareerDistricts {
   }
 
   clear() {
+    this.visualTiming?.finish('cancelled');this.visualTiming=undefined;
     ++this.generation;
     this.optedOut=undefined;
     this.leave();

@@ -1,4 +1,5 @@
 import * as T from 'three';
+import type {MarchVisualTiming} from './marchVisualTiming.mjs';
 import { CareerMarchGuests, type GuestContext } from './CareerMarchGuests';
 import { CareerCastRoot } from './CareerCastRoot';
 import { disposeWeaponResources } from '../../weaponModelResources';
@@ -114,7 +115,7 @@ export class CareerMarchView {
   private standaloneMarker?: T.Object3D;
   readonly ready: Promise<boolean>;
 
-  constructor(scene: T.Scene, private readonly camera: T.PerspectiveCamera, guests?:GuestContext) {
+  constructor(scene: T.Scene, private readonly camera: T.PerspectiveCamera, guests?:GuestContext, private readonly timing?:MarchVisualTiming) {
     if(guests)this.guests=new CareerMarchGuests(this.root,guests);
     this.root.name = 'Career · Revolucion';
     this.root.visible = false;
@@ -131,7 +132,7 @@ export class CareerMarchView {
 
   private async loadActors() {
     const {signal} = this.abort;
-    const [people, forces] = await Promise.allSettled([loadCrowd(signal), loadPolice(signal,true)]);
+    const [people, forces] = await Promise.allSettled([loadCrowd(signal,this.timing), loadPolice(signal,true)]);
     if (signal.aborted || people.status === 'rejected' || forces.status === 'rejected') {
       if (people.status === 'fulfilled') people.value.dispose();
       if (forces.status === 'fulfilled') forces.value.dispose();
@@ -140,6 +141,7 @@ export class CareerMarchView {
         forces.status === 'rejected' ? forces.reason : undefined);
       return false;
     }
+    this.timing?.mark('modelsReady');
     const crowd = this.crowd = people.value;
     const police = this.police = forces.value;
     const models = createGearModels();
@@ -171,6 +173,7 @@ export class CareerMarchView {
     }
     this.cast = createDynamicCast(this.root, marchers, officers);
     this.standaloneMarker = this.root.getObjectByName('Active player');
+    this.timing?.mark('actorsReady');
     return true;
   }
 
@@ -279,6 +282,8 @@ export class CareerMarchView {
     if (cast) {
       this.guests?.update({index,crowd:session.crowd,x:0,y:0,z:0,yaw:0},neighbours,eye.position,elapsed,calm);
       cast.draw(march, eye, dt, 0, calm, look, neighbours, false, walkers, this.guests?.replaced);
+      // CPU presentation only; not a GPU submission or an accepted input.
+      if(this.timing && this.timing.record.marks.firstVisualUpdate===undefined)this.timing.mark('firstVisualUpdate');
       if (this.standaloneMarker) this.standaloneMarker.visible = false;
       let count = 0;
       for (const rig of this.rigs) {

@@ -59,9 +59,12 @@ export function createCityAssetByteCache({maxBytes = 40 * MiB, maxEntries = 6, m
       });
     }
   }
-  function load(url, {signal, reload = false, priority = false, warming = false} = {}) {
+  function load(url, {signal, reload = false, priority = false, warming = false, onSource} = {}) {
     if (signal?.aborted) return Promise.reject(aborted());
     const key = String(url), cached = ready.get(key);
+    // Diagnostic consumers get application byte-cache state, not an HTTP
+    // cache guarantee. An observer can never interrupt loading.
+    const report = source => {try{onSource?.(source);}catch{}};
     const rejected = rejectedParses.has(key);
     // A speculative warm-up must not repeat a known bad core-model download.
     // The next user-started priority load can make one normal bounded reload.
@@ -71,6 +74,7 @@ export function createCityAssetByteCache({maxBytes = 40 * MiB, maxEntries = 6, m
     else if (cached) {
       if (cached.warming && priority) remember(key, cached.bytes);
       else {ready.delete(key);ready.set(key,cached);}
+      report('memory-ready');
       return Promise.resolve(cached.bytes);
     }
     let request = pending.get(key);
@@ -83,7 +87,8 @@ export function createCityAssetByteCache({maxBytes = 40 * MiB, maxEntries = 6, m
         item.settled=true;if(pending.get(key)===item)pending.delete(key);
       });
       pending.set(key,item);queue.push(item);
-    }
+      report('new-transfer');
+    } else report('shared-transfer');
     // A Play request can promote an already queued warm-up. Do not interrupt
     // active transfers, and retain FIFO ordering within both priority bands.
     if(priority && request.warming){

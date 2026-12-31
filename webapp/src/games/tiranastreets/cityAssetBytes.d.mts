@@ -1,4 +1,5 @@
-export type CityAssetByteOptions = {signal?:AbortSignal;reload?:boolean;priority?:boolean;warming?:boolean};
+export type CityAssetByteSource='memory-ready'|'shared-transfer'|'new-transfer';
+export type CityAssetByteOptions = {signal?:AbortSignal;reload?:boolean;priority?:boolean;warming?:boolean;onSource?:(source:CityAssetByteSource)=>void};
 export type CityAssetByteCache = {
   load(url:string,options?:CityAssetByteOptions):Promise<ArrayBuffer>;
   evict(url:string):void;
