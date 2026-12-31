@@ -1,4 +1,5 @@
 import {InactiveActorPool} from './street-career/InactiveActorPool';
+import {CivilianTrafficView} from './street-career/CivilianTrafficView';
 import {RoadContacts} from './street-career/RoadContacts';
 import {prepareCareerGlazing} from './CareerGlazing';
 import {CareerRoadModels} from './street-career/CareerRoadModels';
@@ -157,6 +158,7 @@ export class CityRenderer {
   protected readonly streetGlassWeather={value:new THREE.Vector2(),wetness:{value:0}};
   private surfaceMaterials=new EnvironmentMaterials(true, true);
   private readonly roadContacts?:RoadContacts;
+  private readonly trafficView?:CivilianTrafficView;
   private readonly vehicleTarget=new THREE.Vector3();
   protected readonly staticView?:StaticCityView;
   private readonly centralReliefQuality={value:0,careerDetail:false};
@@ -185,7 +187,7 @@ export class CityRenderer {
   private facades: CityFacades | null = null;
   private skanderbegBuilding=new SkanderbegBuildingLayer();
   private living: LivingVisuals;
-  private forces = new AlbanianForcesVisuals();
+  private readonly forces:AlbanianForcesVisuals;
   private outdoorEnvironment:OutdoorEnvironment;
   private racingFleet = new ImportedAssetVisuals();
   private readonly civilianRegistrations=new CivilianPlateRegistry();
@@ -208,7 +210,7 @@ export class CityRenderer {
     this.centralReliefQuality.careerDetail=careerDetail;
     this.urbanRoads=new UrbanRoadCells(true,true,squarePathContact(WORLD),careerDetail);
     this.root = root;
-    this.referenceFacades = new ReferenceFacades(undefined,undefined,{careerDetail,bankPortico:careerDetail,civicWeather:this.streetGlassWeather,financeFinish:true,etcCurtainFinish:true,etcDowntownGlassFinish:true,operaPorticoFinish:true,mondialLighting:true,internationalHotel:true,commercialGlassFinish:true});
+    this.referenceFacades = new ReferenceFacades(undefined,undefined,{careerDetail,abdiToptani:careerDetail,bankPortico:careerDetail,civicWeather:this.streetGlassWeather,financeFinish:true,etcCurtainFinish:true,etcDowntownGlassFinish:true,operaPorticoFinish:true,mondialLighting:true,internationalHotel:true,commercialGlassFinish:true});
     this.renderer = createWebGLRenderer();
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -240,6 +242,7 @@ export class CityRenderer {
     this.landscape.lighting.paving=this.urbanRoads;
     this.scene.add(this.landscape.group);
     if(careerDetail){
+      this.trafficView=new CivilianTrafficView();
       this.roadContacts=new RoadContacts();
       this.scene.add(this.roadContacts.mesh);
       this.staticView=new StaticCityView(this.sunlight);
@@ -251,6 +254,7 @@ export class CityRenderer {
     if(careerDetail)this.atmosphere.puddles.drainage=(seconds,rain)=>this.urbanRoads.updateDrainage(seconds,rain);
     if(this.renderer.capabilities.maxTextures>=16)linkStreetSky(this.streetGlassWeather,this.atmosphere.skyUniforms);
     this.outdoorEnvironment=new OutdoorEnvironment(this.scene,this.renderer,this.atmosphere.skyUniforms);
+    this.forces=new AlbanianForcesVisuals(careerDetail);
     this.forces.configure(this.renderer);
     this.racingFleet.configure(this.renderer);
     this.living = new LivingVisuals();
@@ -1298,6 +1302,8 @@ export class CityRenderer {
     this.sampleGraphics(stamp, state, dt, lobby);
     let target = new THREE.Vector3(SPAWN.x, 1, SPAWN.z);
     const p = state?.players[playerId];
+    const trafficView=this.ready && !lobby && state?.mode==='solo' &&
+      !this.renderer.clippingPlanes?.length && !this.renderer.localClippingEnabled ? this.trafficView : undefined;
     const drivenCar=p?.carId?state?.cars.find(c=>c.id===p.carId):undefined;
     if(this.firstPerson&&drivenCar){
       if(this.lastDriven?.id===drivenCar.id)this.yaw+=Math.atan2(Math.sin(drivenCar.heading-this.lastDriven.heading),Math.cos(drivenCar.heading-this.lastDriven.heading));
@@ -1362,6 +1368,7 @@ export class CityRenderer {
         a.civilianAppearance?.showPlates(distance<=45||p?.carId===car.id);
         if (p?.carId === car.id) this.presentDrivenCar(a, state, playerId);
         this.presentVehicle(a, car, i<roadCars.length, i<state.cars.length);
+        if(trafficView && i<roadCars.length && car.id!==p?.carId)trafficView.consider(a,car,distance);
       }
       for (const pl of Object.values(state.players)) {
         const a = this.actor(pl.id===playerId?this.playerModel:"character", `player-${pl.id}`);
@@ -1631,8 +1638,10 @@ export class CityRenderer {
         }
         this.roadContacts.flush(shadows);
       }
-      this.relief.draw(this.renderer,this.scene,this.camera,this.landscape.lighting.localLights);
+      const hidden=trafficView?.select(this.camera,this.scene,this.referenceFacades.group);
+      this.relief.draw(this.renderer,this.scene,this.camera,this.landscape.lighting.localLights,hidden);
     }finally{
+      trafficView?.clear();
       this.staticView?.restore();
       if(exterior)exterior.visible=visible!;
     }

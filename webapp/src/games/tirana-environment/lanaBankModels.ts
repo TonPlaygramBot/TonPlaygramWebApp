@@ -56,16 +56,50 @@ export function riverLantern(){
 
 // A bent blade, a branch and a leaf each have explicit faces. Avoid opacity
 // sorting, extra images and a billboard horizon along the sloped riverbank.
-export function bankPatch(shrub:boolean){
-  const positions:number[]=[],colors:number[]=[];
+export function bankPatch(shrub:boolean,detailed=false){
+  const positions:number[]=[],colors:number[]=[],indices:number[]=[];
   let seed=shrub?271:517;
   const random=()=>((seed=Math.imul(seed,1664525)+1013904223)>>>0)/4294967296;
   const face=(a:T.Vector3,b:T.Vector3,c:T.Vector3,base:T.Color,shade=.68)=>{
+    if(detailed){const i=positions.length/3;indices.push(i,i+1,i+2);}
     positions.push(a.x,a.y,a.z,b.x,b.y,b.z,c.x,c.y,c.z);
     colors.push(base.r*shade,base.g*shade,base.b*shade,base.r,base.g,base.b,base.r,base.g,base.b);
   };
-  const blade=(root:T.Vector3,yaw:number,reach:number,h:number,w:number,tint:T.Color)=>{
+  const blade=(root:T.Vector3,yaw:number,reach:number,h:number,w:number,tint:T.Color,i:number,leaf=false)=>{
     const dx=Math.sin(yaw),dz=Math.cos(yaw);
+    if(detailed){
+      // Local frame along the blade and across it. Reuse the shoulder
+      // vertices for continuous normals and grade from shade to fresh tips.
+      const point=(along:number,rise:number,across:number,shade:number,warmth=1)=>{
+        positions.push(root.x+dx*reach*along+dz*w*across,root.y+rise,root.z+dz*reach*along-dx*w*across);
+        colors.push(tint.r*shade*warmth,tint.g*shade,tint.b*shade);
+      };
+      const n=positions.length/3;
+      if(leaf){
+        // Fold the two sides over the midrib. Offset the shoulders so
+        // adjacent leaf edges don't line up in a rigid fan.
+        point(0,0,0,.52);
+        point(.39,h*.43-w*.29,.79,.83);
+        point(1,h,dx*.36,1.48,1.06);
+        point(.56,h*.56-w*.48,-.84,1.04);
+        indices.push(n,n+1,n+2,n,n+2,n+3);
+      }else if(i%4===0){
+        // Three arching blades per tuft, with narrow basal leaves between
+        // them. 3×3 + 8×1 + 5×1 keeps the original 22 triangles per root.
+        point(0,0,.76,.32);point(0,0,-.76,.32);
+        point(.39,h*.78,.67,.96);point(.39,h*.78,-.67,.96);
+        point(1,h,dz,1.65,1.19);
+        indices.push(n,n+2,n+1,n+1,n+2,n+3,n+3,n+2,n+4);
+      }else{
+        point(0,0,.57,.44);point(0,0,-.57,.44);point(1,h,0,1.63,1.14);
+        indices.push(n,n+2,n+1);
+        if(i<=6){
+          point(0,0,.5,.41);point(0,0,-.5,.41);point(.62,h*.69,3.9,1.41,1.22);
+          indices.push(n+3,n+5,n+4);
+        }
+      }
+      return;
+    }
     const end=root.clone().add(new T.Vector3(dx*reach,h,dz*reach));
     const mid=root.clone().lerp(end,.52);mid.y+=w*.53;
     const a=mid.clone().add(new T.Vector3(w*dz,-w*.23,-w*dx));
@@ -78,7 +112,7 @@ export function bankPatch(shrub:boolean){
     const root=new T.Vector3(x,-z*1.625/4.2-.055,z);
     const height=shrub?.42+random()*.48:.16+random()*.27;
     for(let i=0;i<11;i++)blade(root,random()*6.283,.04+random()*.27,height*(.54+.42*random()),.012+random()*.017,
-       new T.Color().setHSL(.158+random()*.074,.29+random()*.23,.105+random()*.118));
+       new T.Color().setHSL(.158+random()*.074,.29+random()*.23,.105+random()*.118),i);
     if(!shrub)continue;
     for(let j=0;j<5;j++){
       const az=j*2.4+random()*.5;
@@ -87,12 +121,15 @@ export function bankPatch(shrub:boolean){
       for(let i=0;i<11;i++){
         const pos=root.clone().lerp(tip,.33+.067*i);
         blade(pos,az+i*2.4,.13+random()*.119,.018+random()*.14,.05+random()*.056,
-          new T.Color().setHSL(.198+random()*.065,.32+random()*.18,.064+.009*i+random()*.041));
+          new T.Color().setHSL(.198+random()*.065,.32+random()*.18,.064+.009*i+random()*.041),i,true);
       }
     }
   }
   const geometry=new T.BufferGeometry();
   geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
-  geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  if(detailed){
+    geometry.setIndex(indices);
+    geometry.setAttribute('color',new T.Uint8BufferAttribute(colors.map(c=>Math.round(c*255)),3,true));
+  }else geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
   geometry.computeVertexNormals();return geometry;
 }

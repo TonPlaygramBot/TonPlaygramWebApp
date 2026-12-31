@@ -84,7 +84,7 @@ export class CityRelief {
   private readonly originals=new WeakMap<Compile,Compile>();
   private readonly raised:T.PointLight[]=[];
   private readonly heights:number[]=[];
-  draw(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.Camera,lights?:readonly T.PointLight[]){
+  draw(renderer:T.WebGLRenderer,scene:T.Scene,camera:T.Camera,lights?:readonly T.PointLight[],hiddenFromEye?:ReadonlySet<T.Object3D>){
     if(!this.metres.value){
       const texture=new T.DataTexture(cityHeightField(),grid.nx,grid.nz,T.RedFormat,T.FloatType);
       texture.name='Tirana · terrain metres';texture.needsUpdate=true;
@@ -94,6 +94,8 @@ export class CityRelief {
     this.datum.value=cityAltitude(this.cameraPoint.x,this.cameraPoint.z);
     const direct=renderer.renderBufferDirect;
     const draw:Draw=(eye,world,geometry,material,object,group)=>{
+      // Reject only this main eye's final draw, never the sun/depth pass.
+      if(hiddenFromEye && eye===camera && world===scene && hiddenFromEye.has(object))return;
       if(material.userData.tiranaAbsolute || ((material as T.ShaderMaterial).isShaderMaterial && !material.userData.tiranaProjectVertex)){
         return direct.call(renderer,eye,world,geometry,material,object,group);
       }

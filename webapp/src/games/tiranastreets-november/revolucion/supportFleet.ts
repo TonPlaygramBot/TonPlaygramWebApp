@@ -1,3 +1,4 @@
+import {finishCareerForceVehicle} from '../forceVehicleFinish';
 import { pyramidVans } from './pyramidVans';
 import { scorch } from './vehicleFire.mjs';
 import { scorchedBody } from './scorchedBody';
@@ -126,7 +127,7 @@ function addBeacon(root: THREE.Group, roof: number) {
   return phase;
 }
 
-export function createSupportFleet(shadeTemplate: THREE.Mesh) {
+export function createSupportFleet(shadeTemplate: THREE.Mesh,careerDetail=false) {
   const group = new THREE.Group();
   group.name = 'Revolucion · parked units';
   group.visible = false;
@@ -155,6 +156,7 @@ export function createSupportFleet(shadeTemplate: THREE.Mesh) {
       root.add(model);
       if (signal.aborted) return;
       prepareVehicleMaterials(model);
+      if(careerDetail&&space.name==='FNSH')finishCareerForceVehicle(model,vanBay.id);
       // Career vehicles face +X. Centre the complete imported scene without
       // altering the wheel pivots or the individual model transforms.
       root.name = space.name;
@@ -245,7 +247,7 @@ export function createSupportFleet(shadeTemplate: THREE.Mesh) {
       if (light) light.value = calm ? .75 : elapsed*4.4;
     }
     if (pyramid && !reserves) {
-      reserves=pyramidVans(shadeTemplate);
+      reserves=pyramidVans(shadeTemplate,careerDetail);
       group.add(reserves.group);
     }
     if (reserves) {

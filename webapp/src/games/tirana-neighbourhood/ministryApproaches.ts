@@ -60,3 +60,23 @@ export const ministryGutterGLSL=`
      trafficWear.y*=1.-.12*deposit;
      tiranaRunoff=max(tiranaRunoff,deposit);
     }`;
+
+// One longitudinal coordinate for the twelve mapped segments between the
+// municipal crossing and the turn by Toptani. Small changes in the road
+// tangent used to change the phase of the 42 cm pavers and 96 cm kerbs.
+// Project onto a straight run and its tangent arc (visual fit to the last
+// three segments, not a change to the road, slope or collision geometry).
+const length=Math.hypot(308.39-50.51,8.08-38.09);
+const east=(308.39-50.51)/length, north=(8.08-38.09)/length;
+const bend=308.39*east+8.08*north;
+function abdiStation(x:number,z:number){
+  const along=x*east+z*north;
+  if(along<=bend)return along;
+  const across=(z-8.08)*east-(x-308.39)*north;
+  return bend+32*Math.atan2(along-bend,32+across);
+}
+
+export function abdiPavingAxis<F extends {profile:number;x:number;z:number}>(road:Road,frame:F){
+  if(frame.profile!==1||road.name!=='Rruga Abdi Toptani'||!ministryCarriageway(road))return frame;
+  return {...frame,x:east,z:north,along:abdiStation};
+}
