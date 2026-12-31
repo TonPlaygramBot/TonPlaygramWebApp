@@ -161,3 +161,9 @@ still creates complete buffers. Subsequent changes mark only the populated
 prefix of each matrix, colour or per-instance attribute for upload. These
 are Three.js allocation and dirty-range counts, independent of device FPS.
 See `retailBatches.navigation.test.ts` and `coffeeCounters.navigation.test.ts`.
+
+### Harli sliding glass detail (local candidate)
+
+The architect's [2022 Barrikadave project](https://studioarch4.com/portfolio_page/harli-coffee-3/) identifies a glazed frontage with movable sections and an exterior seating area. The existing mapped Harli bay receives two narrow vertical dividers and two horizontal track profiles on its fixed display pane. The three-leaf arrangement is a visual interpretation of the design description, not a survey of the installed rails. The external source photos are not copied into the game. The existing facade, sign, cloth, door opening and pavement furniture remain unchanged. This adds four box instances to the existing close trim batch (48 box triangles when admitted), no new batch, material or downloaded texture. No additional terrace seating is inferred from this reference: the documented sidewalk clearance still decides which placements can be admitted.
+
+The `NineShopFinish.navigation.test.ts` fixture checks that the new rails stay inside the fixed pane and avoid the neighboring door, including unchanged cloth and original parts. Full WebGL image and physical-device performance comparison remain release gates.

@@ -89,6 +89,17 @@ export function finishNineShop(site:Storefront,model:Model){
   const trim=model.trim??=[];
   for(const side of [-1,1])trim.push({shape:'box',color:edge,
    p:[side*(w/2-.041),1.492,.206],s:[.05,2.86,.032]});
+  // The 2022 Studioarch4 project identifies this Barrikadave branch's
+  // sliding glass frontage. Show three leaves and tracks within the existing
+  // display pane, independent of the door, awning and pavement furniture.
+  // Exact divisions and rail finish are original interpretations.
+  if(site.id==='node/10101347122'&&site.name==='Harli'&&use==='cafe'){
+   const pane=panes[0], [x,y]=pane.p, [width,height]=pane.s;
+   for(const side of [-1,1]){
+    trim.push({shape:'box',color:edge,p:[x+side*width/6,y,.178],s:[.031,height,.028]});
+    trim.push({shape:'box',color:edge,p:[x,y+side*(height/2-.018),.178],s:[width,.036,.028]});
+   }
+  }
   return;
  }
  const rail=model.parts.find(p=>p.p[1]===3.21&&p.s[1]===.48);

@@ -159,3 +159,39 @@ it('keeps the PizzArte stonework within its own jambs, with no lamp posts across
  for(const p of piers)expect(Math.abs(p.p[0])+p.s[0]/2).toBeCloseTo(site.width/2,4);
  expect(trim.filter(p=>p.color===0xffedcb)).toHaveLength(1);
 });
+
+it('gives ONLY Harli a three-leaf glazed display and slim tracks, without changing the existing door, cloth or furniture',()=>{
+ const harli=shops.find(s=>s.id==='node/10101347122')!;
+ const model=buildStreetModel(harli,'storefront'), trim:StreetPart[]=[];
+ const originalParts=structuredClone(model.parts), glass=model.parts.filter(p=>p.shape==='glass')[0];
+ const door=model.parts.filter(p=>p.shape==='glass')[1];
+ const opening=windowPlan(harli,model.parts);
+ const cover=awningPlan(model,harli)!;
+ const cloth=structuredClone(cover.spans);
+ finishNineShop(harli,{...model,trim,cover});
+ expect(model.parts).toEqual(originalParts);
+ expect(windowPlan(harli,model.parts)).toEqual(opening);
+ expect(cover.spans).toEqual(cloth);
+ expect(trim).toHaveLength(6);
+ const rails=trim.slice(2);
+ expect(rails.filter(p=>p.s[1]===glass.s[1])).toHaveLength(2);
+ expect(rails.filter(p=>p.s[0]===glass.s[0])).toHaveLength(2);
+ for(const rail of rails){
+  expect(rail.shape).toBe('box');
+  expect(Math.abs(rail.p[0]-glass.p[0])+rail.s[0]/2).toBeLessThanOrEqual(glass.s[0]/2+1e-6);
+  expect(Math.abs(rail.p[1]-glass.p[1])+rail.s[1]/2).toBeLessThanOrEqual(glass.s[1]/2+1e-6);
+  expect(rail.p[0]+rail.s[0]/2).toBeLessThan(door.p[0]-door.s[0]/2);
+  expect(rail.p[2]+rail.s[2]/2).toBeLessThan(.206+.032/2);
+ }
+ for(const s of shops.filter(s=>s.lowGallery&&s.id!==harli.id)){
+  const other=buildStreetModel(s,'storefront'), trim:StreetPart[]=[];
+  const parts=structuredClone(other.parts), cover=awningPlan(other,s);
+  finishNineShop(s,{...other,trim,cover});
+  expect(other.parts,s.name).toEqual(parts);
+  expect(trim,s.name).toHaveLength(2);
+ }
+ const replacement=buildStreetModel(harli,'storefront'), replacementTrim:StreetPart[]=[];
+ replacement.signs[0].text='Replacement cafe';
+ finishNineShop({...harli,name:'Replacement cafe'},{...replacement,trim:replacementTrim});
+ expect(replacementTrim).toHaveLength(2);
+});
