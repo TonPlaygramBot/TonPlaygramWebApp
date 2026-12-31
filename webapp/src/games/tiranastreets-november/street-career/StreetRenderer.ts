@@ -282,6 +282,7 @@ export class StreetRenderer extends CityRenderer {
   careerBenchmarkEnabled=false;
   private readonly careerStartup:{readyMs?:number;firstActiveDrawMs?:number}={};
   recordCareerReady(ms:number){if(Number.isFinite(ms)&&ms>=0)this.careerStartup.readyMs=ms;}
+  recordCareerBenchmarkCallback(now:number){this.careerBenchmark.recordCallback(now);}
   suspendCareerBenchmark(){this.careerBenchmark.suspend();this.metrics.benchmark=undefined;}
   private autoNeutralStats=new GameplayFrameStats();
   private autoNeutralPolicy=new AutoNeutralHostPolicy();

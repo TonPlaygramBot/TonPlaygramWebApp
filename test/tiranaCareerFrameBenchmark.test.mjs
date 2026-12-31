@@ -23,7 +23,7 @@ test('counts completed frames and unrounded percentiles for a genuine minute at 
     assert.ok(Math.abs(actual-1000/60)<1e-8);
   assert.equal(stats.record(62000,true,'high'),receipt);
 });
-test('counts dropped refreshes rather than reporting a nominal 60', () => {
+test('counts slow completed-render intervals rather than reporting a nominal 60', () => {
   const stats=new CareerFrameBenchmark();
   let now=0, receipt=stats.record(now,true,'high');
   for (let i=1;receipt.phase!=='complete';i++){
@@ -69,4 +69,37 @@ test('uses one progress receipt per elapsed second and pins the completed measur
   assert.equal(next.seconds,1);
   assert.equal(stats.record(1016,true,'high'),next);
   assert.equal(stats.record(1016,true,'high'),next);
+});
+
+test('observed 120 Hz callbacks remain separate from a 60 FPS completed-render cadence', () => {
+  const stats=new CareerFrameBenchmark();
+  let receipt;
+  for(let i=0;i<=7200;i++) {
+    const now=i*1000/120;
+    stats.recordCallback(now);
+    if(i%2===0)receipt=stats.record(now,true,'high');
+  }
+  assert.equal(receipt.phase,'complete');
+  assert.equal(receipt.fps,60);
+  assert.equal(receipt.samples,3600);
+  assert.equal(receipt.callbackIntervals,7199);
+  assert.ok(Math.abs(receipt.callbackHz-120)<1e-8);
+  assert.ok(receipt.callbackDurationMs<receipt.durationMs);
+});
+test('a render stall is one slow interval and one callback interval; pause resets both clocks', () => {
+  const stats=new CareerFrameBenchmark();
+  stats.record(0,true,'high');
+  stats.recordCallback(10);
+  stats.recordCallback(20);
+  assert.equal(stats.record(30000,true,'high').phase,'progress');
+  stats.suspend();
+  stats.record(100000,true,'high');
+  stats.recordCallback(100020);
+  stats.recordCallback(165000);
+  const receipt=stats.record(165000,true,'high');
+  assert.equal(receipt.phase,'complete');
+  assert.equal(receipt.overBudget,1);
+  assert.equal(receipt.callbackIntervals,1);
+  assert.equal(receipt.longestMs,65000);
+  assert.equal(receipt.callbackDurationMs,64980);
 });

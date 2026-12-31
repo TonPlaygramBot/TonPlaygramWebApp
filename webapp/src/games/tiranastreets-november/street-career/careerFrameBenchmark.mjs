@@ -23,11 +23,28 @@ export class CareerFrameBenchmark {
   #overBudget = 0;
   #receipt;
   #publishedSecond = -1;
+  #callbackLast;
+  #callbackCount = 0;
+  #callbackElapsed = 0;
 
   suspend() {
     this.#last = this.#key = this.#receipt = undefined;
     this.#count = this.#elapsed = this.#overBudget = 0;
     this.#publishedSecond = -1;
+    this.#callbackLast = undefined;
+    this.#callbackCount = this.#callbackElapsed = 0;
+  }
+
+  // Observed rAF callbacks may be throttled by long frames. Count them
+  // independently of completed-render intervals; this is not panel Hz.
+  recordCallback(now) {
+    if (this.#last === undefined || this.#receipt?.phase === 'complete' || !Number.isFinite(now)) return;
+    const previous = this.#callbackLast;
+    if (previous !== undefined && now <= previous) return;
+    this.#callbackLast = now;
+    if (previous === undefined) return;
+    this.#callbackElapsed += now - previous;
+    this.#callbackCount++;
   }
 
   record(now, active, key) {
@@ -59,7 +76,9 @@ export class CareerFrameBenchmark {
         phase: 'complete', durationMs: this.#elapsed, samples: this.#count,
         fps: this.#count * 1000 / this.#elapsed,
         p50: percentile(.5), p95: percentile(.95), p99: percentile(.99),
-        longestMs: sorted[this.#count - 1], overBudget: this.#overBudget
+        longestMs: sorted[this.#count - 1], overBudget: this.#overBudget,
+        callbackHz: this.#callbackElapsed > 0 ? this.#callbackCount * 1000 / this.#callbackElapsed : undefined,
+        callbackIntervals: this.#callbackCount, callbackDurationMs: this.#callbackElapsed
       };
     }
     const second = Math.floor(this.#elapsed / 1000);
