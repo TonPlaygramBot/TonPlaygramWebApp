@@ -81,7 +81,9 @@ export function firedBrickTile(){
       const at=(x+y*size)*4;
       data[at]=74+relief*110+grain;
       data[at+1]=237-relief*29+grain;
-      data[at+2]=255; data[at+3]=255;
+      // Brick reads only R (height) and G (roughness). Keep the same noise
+      // sample in spare B for the bank stone without a second texture.
+      data[at+2]=seed>>>24; data[at+3]=255;
     }
   }
   const map=new T.DataTexture(data,size,size);

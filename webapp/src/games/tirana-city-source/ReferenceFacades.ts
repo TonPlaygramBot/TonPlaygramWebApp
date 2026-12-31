@@ -1,4 +1,4 @@
-import {bankFront,bankEntrance,bankStreetWindows,BANK_GILT} from './BankPortico';
+import {bankFront,bankEntrance,bankStreetWindows,bankPierFinish,BANK_GILT} from './BankPortico';
 import {firedBrick,firedBrickTile} from './SquareFinish';
 import {civicWindowMaterial,hasCivicWindows} from './CivicWindowFinish';
 import type {StreetGlassWeather} from '../tirana-neighbourhood/upperFacade';
@@ -314,11 +314,13 @@ export class ReferenceFacades {
         const commercialGlass=commercialGlassFinish&&isCommercialGlass(profile.style,color);
         const etcDowntownGlass=etcDowntownGlassFinish&&etcDowntownPane(profile.style,color);
         const mondialWall=mondialLighting&&profile.style==='mondial'&&color===profile.color&&reviewedMondial(b,height);
-        const key=brick?'square:brick:'+color:civicPane?'civic:exterior-glazing':etcDowntownGlass?`commercial-pane:${profile.style}:${color}`:commercialGlass?`${COMMERCIAL_GLASS_KEY}:${color}`:mondialWall?MONDIAL_SOFFIT_KEY:financePane?'finance:exterior-glazing':finish?`finance:${finish}:${color}`:etcGlazing?`etc-curtain:${color}`:color;
+        const bankTrim=bank&&color===profile.trim;
+        const key=bankTrim?'bank:stone':brick?'square:brick:'+color:civicPane?'civic:exterior-glazing':etcDowntownGlass?`commercial-pane:${profile.style}:${color}`:commercialGlass?`${COMMERCIAL_GLASS_KEY}:${color}`:mondialWall?MONDIAL_SOFFIT_KEY:financePane?'finance:exterior-glazing':finish?`finance:${finish}:${color}`:etcGlazing?`etc-curtain:${color}`:color;
         if(finish||brick)financeFinishUV(geometry);
         if(!this.materials.has(key)){
           if(finish&&finish!=='shutter')this.financeTile??=financeFinishTile();
-          this.materials.set(key,brick?firedBrick(color,this.brickTile??=firedBrickTile()):civicPane?civicWindowMaterial(color,civicWeather!):(commercialGlass||etcDowntownGlass)?commercialGlassMaterial(color,this.commercialGlassNight):mondialWall?mondialSoffitMaterial(color,this.mondialNight):financePane?new T.MeshStandardMaterial({
+          this.materials.set(key,bankTrim?bankPierFinish(geometry,bank,color,this.brickTile??=firedBrickTile())
+            :brick?firedBrick(color,this.brickTile??=firedBrickTile()):civicPane?civicWindowMaterial(color,civicWeather!):(commercialGlass||etcDowntownGlass)?commercialGlassMaterial(color,this.commercialGlassNight):mondialWall?mondialSoffitMaterial(color,this.mondialNight):financePane?new T.MeshStandardMaterial({
             name:'Tirana:finance:exterior-glazing',color,roughness:.29,metalness:0
           }):finish?financeFinishMaterial(color,finish,this.financeTile)
             :new T.MeshStandardMaterial({color,roughness:glass?.33:.88,metalness:glass?.22:0}));

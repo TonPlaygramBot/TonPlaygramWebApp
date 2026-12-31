@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {CITY_GRID,cityHeightField} from '../tirana-east/cityTerrain.mjs';
 import {bindStreetSky,streetSkyKey} from '../tirana-neighbourhood/streetSky';
 import type {StreetGlassWeather} from '../tirana-neighbourhood/upperFacade';
 import {nearbyIndex} from '../tirana-street-life/streetModels.mjs';
@@ -6,12 +7,30 @@ import {LANA_PLANTS,LANA_VERGE} from './lanaBankData.mjs';
 import {promenadeSeat,riverLantern,bankPatch} from './lanaBankModels';
 
 type Viewer={x:number;z:number};
-type Feature=Viewer&{yaw:number;y:number;seed:number};
+type Feature=Viewer&{yaw:number;y:number;seed:number;bounds?:T.Sphere};
 type Veto=(x:number,z:number,pad:number)=>boolean;
 const index=(items:Feature[],cellSize:number)=>nearbyIndex(items,cellSize);
 const benchRange=122,lampRange=186;
 
 export {seatBankTrees,LANA_TREES} from './lanaBankTrees.mjs';
+
+// CityRelief lifts each vertex after instancing. Its triangle interpolation
+// stays between the extrema of the grid nodes covering the patch, even as
+// the shader shrinks its blades towards the root. Cache this once per site.
+function patchBounds(row:Feature,radius:number){
+  const {x,z,nx,nz,step}=CITY_GRID,field=cityHeightField();
+  const x0=T.MathUtils.clamp(Math.floor((row.x-radius-x)/step),0,nx-1);
+  const x1=T.MathUtils.clamp(Math.ceil((row.x+radius-x)/step),0,nx-1);
+  const z0=T.MathUtils.clamp(Math.floor((row.z-radius-z)/step),0,nz-1);
+  const z1=T.MathUtils.clamp(Math.ceil((row.z+radius-z)/step),0,nz-1);
+  let low=Infinity,high=-Infinity;
+  for(let j=z0;j<=z1;j++)for(let i=x0;i<=x1;i++){
+    const h=field[j*nx+i];
+    low=Math.min(low,h);
+    high=Math.max(high,h);
+  }
+  return new T.Sphere(new T.Vector3(row.x,row.y+(low+high)/2,row.z),radius+(high-low)/2);
+}
 
 function makePool(weather?:StreetGlassWeather){
   const painted=new T.MeshStandardMaterial({vertexColors:true,roughness:.77});
@@ -105,7 +124,27 @@ function makePool(weather?:StreetGlassWeather){
   const setBenches=stream([seats]),setLamps=stream([lamps,lenses]);
   const setShrubs=stream([shrubs],true),setGrass=stream([grass],true);
   const bushes:Feature[]=[],clumps:Feature[]=[];
-  function update(benches:Feature[],lanterns:Feature[],plants:Feature[],battery:boolean){
+  // Only the leaves have no shadow pass. Filter after the usual species
+  // caps so turning never changes which patches are eligible to appear.
+  const visible:Feature[]=[];
+  let lastView=-1;
+  function select(rows:Feature[],frustum:T.Frustum,x:number,z:number,apply:(rows:Feature[])=>void){
+    visible.length=0;
+    const farSq=(vergeBand.value.y+.02)**2;
+    for(const row of rows){
+      if((row.x-x)**2+(row.z-z)**2>farSq)continue;
+      // Bounds include the maximum tangent / height scale and float roundoff.
+      if(frustum.intersectsSphere(row.bounds??=patchBounds(row,2.6)))visible.push(row);
+    }
+    apply(visible);
+  }
+  function selectPlantView(frustum:T.Frustum,x:number,z:number,revision:number){
+    if(revision===lastView)return;
+    lastView=revision;
+    select(bushes,frustum,x,z,setShrubs);
+    select(clumps,frustum,x,z,setGrass);
+  }
+  function update(benches:Feature[],lanterns:Feature[],plants:Feature[],battery:boolean,deferPlants:boolean){
     if(battery)vergeBand.value.set(32,49);else vergeBand.value.set(76,112);
     setBenches(benches);
     setLamps(lanterns);
@@ -116,10 +155,10 @@ function makePool(weather?:StreetGlassWeather){
         if(bushes.length<(battery?15:36))bushes.push(plant);
       }else if(clumps.length<(battery?31:60))clumps.push(plant);
     }
-    setShrubs(bushes);
-    setGrass(clumps);
+    lastView=-1;
+    if(!deferPlants){setShrubs(bushes);setGrass(clumps);}
   }
-  return {update,lamp,materials:[painted,leaves,lamp],meshes:[seats,lamps,lenses,grass,shrubs]};
+  return {update,selectPlantView,lamp,materials:[painted,leaves,lamp],meshes:[seats,lamps,lenses,grass,shrubs]};
 }
 
 export class LanaBanks {
@@ -133,6 +172,7 @@ export class LanaBanks {
   private last=-Infinity;
   private previous?:boolean;
   private dead=false;
+  private deferPlants=false;
 
   constructor(blocked?:Veto, private readonly weather?:StreetGlassWeather){
     this.group.name='Tirana · banks of the Lana';
@@ -168,7 +208,15 @@ export class LanaBanks {
       this.pool.lamp.emissiveIntensity=intensity;
       this.group.add(...this.pool.meshes);
     }
-    this.pool.update(seats,lamps,plants,battery);
+    this.pool.update(seats,lamps,plants,battery,this.deferPlants);
+  }
+  // Career selects again after the camera settles, including stationary pans.
+  usePlantView(){
+    this.deferPlants=true;
+    return this;
+  }
+  selectPlantView(frustum:T.Frustum,x:number,z:number,revision:number){
+    if(this.group.visible)this.pool?.selectPlantView(frustum,x,z,revision);
   }
   retire(){this.dead=true;this.group.visible=false;}
   dispose(){
