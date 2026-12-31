@@ -14,12 +14,13 @@ import {createQuarterCassetteSample} from './shutterCassetteSample';
 import * as T from 'three';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {QUARTER} from './quarterData.mjs';
+import {WORLD} from '../tiranastreets/shared/world.mjs';
 import {petroNiniFrontages} from './petroNiniFrontages.mjs';
 import {petroMarketRow,petroMarketSteps,petroVjosaBay,PETRO_VJOSA_ID,type MarketBay} from './petroMarketRow.mjs';
 import {todiSparFrontages} from './todiSparFrontages.mjs';
 import {petroTodiBlockFacades,petroTodiBlockParts} from './petroTodiBlocks.mjs';
 import {NEIGHBOURHOOD} from '../tirana-neighbourhood/data.mjs';
-import {BRIDGE,BRIDGE_CURB,bridgeDeckHeight,bridgeDeckSections,quarterFacadeParts} from './quarterCore.mjs';
+import {BRIDGE,BRIDGE_CURB,bridgeDeckHeight,bridgeDeckSections,currentQuarterFacadeBuildings,quarterFacadeParts} from './quarterCore.mjs';
 import {nearbyIndex} from '../tirana-street-life/streetModels.mjs';
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
 import type {StreetDetailOptions} from '../tirana-street-detail/StreetDetailLayer';
@@ -27,6 +28,7 @@ import type {StreetDetailOptions} from '../tirana-street-detail/StreetDetailLaye
  * street identities retain their existing owner. Repeated details are instanced. */
 const PETRO_TODI=petroTodiBlockFacades(NEIGHBOURHOOD.buildings).map(b=>({...b,parts:petroTodiBlockParts(b)}));
 const TREATMENT_IDS=new Set(PETRO_TODI.map(b=>b.id));
+const CURRENT_QUARTER_FACADES=currentQuarterFacadeBuildings(QUARTER.buildings,WORLD.buildings);
 export class TabakeveQuarterLayer {
  readonly group=new T.Group();
  readonly bridge=new T.Group();
@@ -46,7 +48,7 @@ export class TabakeveQuarterLayer {
  get roofTankBatch(){return this.batches.get('tank');}
  get bakeryEntrance(){return this.signs.visible?this.bakeryDoor:undefined;}
  private signs=new T.Group();private todiSigns=new T.Group();private materials:T.Material[]=[];private textures:T.Texture[]=[];
- private near=nearbyIndex(QUARTER.buildings);
+ private near=nearbyIndex(CURRENT_QUARTER_FACADES);
  private cache=new Map<string,ReturnType<typeof quarterFacadeParts>>();
  private last=-Infinity;private dead=false;private disposed=false;
  private dummy=new T.Object3D();private color=new T.Color();

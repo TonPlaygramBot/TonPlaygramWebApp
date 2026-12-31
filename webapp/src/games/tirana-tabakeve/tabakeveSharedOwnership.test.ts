@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import * as T from 'three';
 import {expect,it,vi} from 'vitest';
-import {BRIDGE} from './quarterCore.mjs';
+import {BRIDGE,quarterFacadeParts} from './quarterCore.mjs';
+import {QUARTER} from './quarterData.mjs';
 import {TabakeveQuarterLayer} from './TabakeveQuarterLayer';
 import {TABAKEVE_MASONRY_URL} from './tabakeveMasonry';
 
@@ -51,4 +52,29 @@ it('shows the same detailed bakery in both render profiles and excludes a crossi
   expect(clear.group.getObjectByName('BYREKTORE')?.visible).toBe(true);
   expect(covered.group.getObjectByName('BYREKTORE')?.visible).toBe(false);
  }finally{street.dispose();clear.dispose();covered.dispose();context.mockRestore();}
+});
+
+it('does not stream the obsolete 3.2 m trim on six already raised map shells in either game profile',()=>{
+ const context=stubDrawingContext();
+ const street=new TabakeveQuarterLayer({profile:'street'});
+ const racing=new TabakeveQuarterLayer({profile:'fps'});
+ const matrix=new T.Matrix4(),position=new T.Vector3();
+ let time=0;
+ try{
+  for(const id of ['651919188','726001462','726180756','1210708942','1210708944','1267688573']){
+   const legacy=QUARTER.buildings.find((b:any)=>b.id===id)!;
+   const cornices=quarterFacadeParts(legacy).filter((p:any)=>Math.abs(p.y-2.97)<1e-8);
+   expect(cornices.length).toBeGreaterThan(0);
+   for(const layer of [street,racing]){
+    // Include the building itself in the closest visible batch.
+    layer.update(time+=10,{x:legacy.x,z:legacy.z},false);
+    const boxes=layer.group.children.filter((o):o is T.InstancedMesh=>o instanceof T.InstancedMesh&&o.geometry instanceof T.BoxGeometry);
+    expect(boxes.some(m=>m.count>0)).toBe(true);
+    for(const mesh of boxes)for(let i=0;i<mesh.count;i++){
+     mesh.getMatrixAt(i,matrix);position.setFromMatrixPosition(matrix);
+     expect(cornices.some((p:any)=>Math.hypot(p.x-position.x,p.y-position.y,p.z-position.z)<.001)).toBe(false);
+    }
+   }
+  }
+ }finally{street.dispose();racing.dispose();context.mockRestore();}
 });

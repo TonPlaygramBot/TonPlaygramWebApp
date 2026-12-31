@@ -82,6 +82,17 @@ export function roofAnchor(building){
 }
 /** Supplemental architectural details only: the mapped shell, its existing
  * windows, public identity and collision footprint keep their original owner. */
+/** Frozen quarter trim is valid only while its host shell keeps the same
+ * height. The shared current world already owns updated façade and roof
+ * geometry; stale legacy cornices, corner bands and water tanks must not
+ * cut through it. Keep the snapshot unchanged for separately owned shops. */
+export function currentQuarterFacadeBuildings(records,buildings){
+ const current=new Map(buildings.map(b=>[b.id,b]));
+ return records.filter(b=>{
+  const host=current.get(b.id);
+  return host&&Number.isFinite(host.h)&&Math.abs(host.h-b.h)<.01;
+ });
+}
 export function quarterFacadeParts(b,ownsLejLaj=false){
  const parts=[],school=/school|kindergarten|college/.test(b.kind),palette=[0xd8c9ad,0xe4dbbd,0xcf846d,0xb7c6bb,0xc5b6a2],trim=school?0xe5dfcc:palette[b.seed%palette.length];
  const wall=(e,u,y,w,h,d,color,offset=.13)=>parts.push({...wallPoint(e,u,offset),y,w,h,d,color,yaw:Math.atan2(e.nx,e.nz),model:'box',buildingId:b.id});
