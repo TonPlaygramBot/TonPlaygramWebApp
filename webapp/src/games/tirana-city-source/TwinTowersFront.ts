@@ -14,6 +14,68 @@ export function podiumFace(building?: {id:string; p:number[][]; h:number}) {
 
 const pitch = 5.2, height = 16;
 const rows = [[3.54,5.48],[8.42,10.34],[14.08,15.99]] as const;
+const podiumLabels=['Fibank','','','Fibank','T W I N   T O W E R S','BKT','','VINOPOLY',''] as const;
+const fasciaBase=2.63,fasciaHeight=.91,fibankY=3.07,fibankSize=.46,fibankInk='#253f72';
+/** Exact UV bounds of the two Fibank bays authored in this atlas.
+ * Plane UV rises from the ground, matching CanvasTexture.flipY. */
+export function fibankUvRectangles(width:number){
+  return podiumLabels.flatMap((name,i)=>name==='Fibank'
+    ? [[.5+((i-4)*pitch-pitch/2)/width,fasciaBase/height,pitch/width,fasciaHeight/height] as const] : []);
+}
+export function fibankSignLight(night:number){
+  // Match the bounded shared landmark lettering envelope, with no new day emission.
+  return .94*Math.min(1,Math.max(0,Number.isFinite(night)?night:0));
+}
+function drawPodiumLetter(c:CanvasRenderingContext2D,x:number,y:number,size:number,label:string,ink:string,bold=600){
+  c.fillStyle=ink;c.textAlign='center';c.textBaseline='middle';
+  c.font=bold+' 32px Arial, sans-serif';c.save();
+  c.translate(x,y);c.scale(size/32,size/32);c.fillText(label,0,0);c.restore();
+}
+/** Only the existing glyphs, not the fascia or windows: one small reused
+ * transparent mask for both bays (64 KiB base level, no photographic assets). */
+function fibankGlyphMask(){
+  if(typeof document==='undefined')return;
+  const canvas=document.createElement('canvas');canvas.width=256;canvas.height=64;
+  const c=canvas.getContext('2d');if(!c)return;
+  c.scale(canvas.width/pitch,canvas.height/fasciaHeight);
+  drawPodiumLetter(c,pitch/2,fasciaBase+fasciaHeight-fibankY,fibankSize,'Fibank','#ffffff',700);
+  const texture=new T.CanvasTexture(canvas);
+  texture.colorSpace=T.NoColorSpace;
+  return texture;
+}
+function installFibankLighting(material:T.MeshStandardMaterial,mask:T.Texture,width:number,night:{value:number}){
+  const ranges=fibankUvRectangles(width);
+  material.customProgramCacheKey=()=>'tirana-podium-fibank-glyph-v1';
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.tiranaFibankMask={value:mask};
+    shader.uniforms.tiranaFibankNight=night;
+    shader.uniforms.tiranaFibankA={value:new T.Vector4(...ranges[0])};
+    shader.uniforms.tiranaFibankB={value:new T.Vector4(...ranges[1])};
+    // Same authored navy ink, amplified for the illuminated lettering.
+    shader.uniforms.tiranaFibankColor={value:new T.Color(fibankInk).multiplyScalar(3)};
+    shader.fragmentShader=shader.fragmentShader
+      .replace('#include <common>',`#include <common>
+        uniform sampler2D tiranaFibankMask;
+        uniform float tiranaFibankNight;
+        uniform vec4 tiranaFibankA;
+        uniform vec4 tiranaFibankB;
+        uniform vec3 tiranaFibankColor;`)
+      .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+        if(tiranaFibankNight>0.){
+          vec2 a=(vMapUv-tiranaFibankA.xy)/tiranaFibankA.zw;
+          vec2 b=(vMapUv-tiranaFibankB.xy)/tiranaFibankB.zw;
+          // Derivatives before the branch: stable glyph filtering at oblique angles.
+          vec2 gX=dFdx(a),gY=dFdy(a);
+          float glyph=0.;
+          if(all(greaterThanEqual(a,vec2(0.)))&&all(lessThanEqual(a,vec2(1.)))){
+            glyph=textureGrad(tiranaFibankMask,a,gX,gY).a;
+          }else if(all(greaterThanEqual(b,vec2(0.)))&&all(lessThanEqual(b,vec2(1.)))){
+            glyph=textureGrad(tiranaFibankMask,b,gX,gY).a;
+          }
+          totalEmissiveRadiance+=tiranaFibankColor*(glyph*tiranaFibankNight);
+        }`);
+  };
+}
 
 // Original procedural glazing. All nine bays use one atlas and the existing
 // business identity layer owns the OTP lettering. No photographic pixels.
@@ -34,9 +96,7 @@ function windowAtlas(width:number) {
     return g;
   };
   const letter=(x:number,y:number,size:number,label:string,ink:string,bold=600)=>{
-    c.fillStyle=ink;c.textAlign='center';c.textBaseline='middle';
-    c.font=bold+' 32px Arial, sans-serif'; c.save();
-    c.translate(x,height-y);c.scale(size/32,size/32);c.fillText(label,0,0);c.restore();
+    drawPodiumLetter(c,x,height-y,size,label,ink,bold);
   };
   rect(0,0,width,height,'#393631');
   rect(0,10,width,4.3,gradient(10,14.3,['#152938','#235177','#5386ad','#7199ae']));
@@ -105,10 +165,10 @@ function windowAtlas(width:number) {
       letter(x,7.03,.56,'N O A','#45596a');
       letter(x,6.63,.19,'T R A D I N G','#495868');
     } else for(let j=0;j<12;j++) rect(x,5.6+j*.22,4.96,.032,'#cbd9db6f');
-    const label=['Fibank','','', 'Fibank','T W I N   T O W E R S','BKT','','VINOPOLY',''][i+4];
+    const label=podiumLabels[i+4];
     const fascia=i===2?'#00794b':i===1?'#a6262e':(i===-3 || label==='Fibank')?'#d8d9d7':'#201f20';
-    rect(x,2.63,pitch,.91,fascia);
-    letter(x,3.07,lobby?.32:.46,label,lobby?'#e5c585':label==='Fibank'?'#253f72':'#eee9de',lobby?500:700);
+    rect(x,fasciaBase,pitch,fasciaHeight,fascia);
+    letter(x,fibankY,lobby?.32:fibankSize,label,lobby?'#e5c585':label==='Fibank'?fibankInk:'#eee9de',lobby?500:700);
   }
   const texture=new T.CanvasTexture(canvas);
   texture.colorSpace=T.SRGBColorSpace;
@@ -119,6 +179,8 @@ function windowAtlas(width:number) {
 export class TwinTowersFront {
   readonly group=new T.Group();
   private atlas?:T.CanvasTexture;
+  private fibankMask?:T.CanvasTexture;
+  private readonly fibankNight={value:0};
   private retired=false;
   constructor(private edge:FacadeEdge) {
     const e=this.edge;
@@ -128,8 +190,9 @@ export class TwinTowersFront {
     this.group.userData.osmWay=podiumId;
     this.group.visible=false;
   }
-  update(viewer:{x:number;z:number},battery:boolean){
+  update(viewer:{x:number;z:number},battery:boolean,night=0){
     if(this.retired)return;
+    this.fibankNight.value=fibankSignLight(night);
     const {x,z}=this.edge;
     this.group.visible=Math.hypot(viewer.x-x,viewer.z-z)<(battery?105:210);
     if(this.group.visible && !this.group.children.length) this.mount();
@@ -153,6 +216,10 @@ export class TwinTowersFront {
     const panes=new T.Mesh(new T.PlaneGeometry(width,height),
       new T.MeshStandardMaterial({map:this.atlas??null, color:this.atlas?0xffffff:0x527184,roughness:.26,metalness:.08,
         emissiveMap:this.atlas??null,emissive:this.atlas?0x777777:0}));
+    if(this.atlas){
+      this.fibankMask=fibankGlyphMask();
+      if(this.fibankMask)installFibankLighting(panes.material,this.fibankMask,width,this.fibankNight);
+    }
     panes.name='Tirana:podium glazing';panes.position.set(0,height/2,.28);
     this.group.add(panes);
     for(const [base,top] of rows){
@@ -218,7 +285,7 @@ export class TwinTowersFront {
   }
   dispose(){
     if(this.retired)return;
-    this.retired=true;this.atlas?.dispose();
+    this.retired=true;this.atlas?.dispose();this.fibankMask?.dispose();
     for(const mesh of this.group.children)if(mesh instanceof T.Mesh){
       mesh.geometry.dispose();mesh.material.dispose();
     }

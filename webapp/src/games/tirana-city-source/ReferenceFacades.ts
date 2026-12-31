@@ -381,7 +381,7 @@ export class ReferenceFacades {
     if(lettering)lettering.emissiveIntensity=.045+.94*T.MathUtils.clamp(night,0,1);
     this.corridor?.update(viewer,battery);
     this.administration?.update(viewer,battery);
-    this.podium?.update(viewer,battery);this.mosque?.update(viewer,battery);
+    this.podium?.update(viewer,battery,night);this.mosque?.update(viewer,battery);
     if(this.opera){
       const {centre,fine}=this.opera;
       fine.visible=Math.hypot(centre.x-viewer.x,centre.z-viewer.z)<(battery?105:245);
