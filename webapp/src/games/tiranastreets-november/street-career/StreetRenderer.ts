@@ -316,7 +316,10 @@ export class StreetRenderer extends CityRenderer {
     this.setFirstPerson(true);
     this.scene.add(this.humans.group);
     this.details = this.cityDetails;
-    if(this.staticView)this.staticView.overhead=this.details.boulevardLights;
+    if(this.staticView){
+      this.staticView.overhead=this.details.boulevardLights;
+      if(careerDetail)this.staticView.banks=this.details.lanaBanks.usePlantView();
+    }
     if(careerDetail)this.rooftopLeaks=new RooftopLeaks(
       this.scene,this.agedHousing,this.details.regionalArchitecture,this.details.tabakeve
     );

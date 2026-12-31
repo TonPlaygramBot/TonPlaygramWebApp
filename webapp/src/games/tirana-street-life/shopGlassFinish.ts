@@ -6,6 +6,9 @@ export const storeGlassUniforms = /* glsl */ `
     // Reuse the active atmosphere's colours, without sampling its cloud map.
     uniform vec3 paneTop, paneHorizon;
     uniform bool paneEconomy;
+    #ifdef TIRANA_PANE_RAIN
+      uniform float paneRain, paneTime;
+    #endif
   #endif
 `;
 
@@ -56,4 +59,38 @@ export const storeBead = /* glsl */ `
     // A closed shutter contributes only its actual transmitted slots.
     sheen=mix(sheen,transmittedRoom*(.028+.36*bevel)*metal,cover);
   }
+  #ifdef TIRANA_PANE_RAIN
+  // Beads sit on the outside, independent of the room's parallax and blind.
+  // Cull before the drop diameter falls below a pixel or touches the gasket.
+  if (!paneEconomy && paneRain>.01 && aa<.004 && rim>.028) {
+    float wet=paneRain*smoothstep(.028,.05,rim)*(1.-smoothstep(.0013,.004,aa));
+    vec2 pane=vShopUV*vRoom.zw;
+    vec2 grid=pane*vec2(19.,13.);
+    vec3 seed=fract(vec3(floor(grid),roomID+.37)*vec3(.1031,.11369,.13787));
+    seed+=dot(seed,seed.yzx+19.19);
+    vec3 jitter=fract((seed.xxy+seed.yzz)*seed.zyx);
+    vec2 bead=(fract(grid)-.14-.72*jitter.xy)/vec2(19.,13.);
+    float radius=.0013+.0022*jitter.z;
+    float drop=1.-smoothstep(radius-aa,radius+aa,length(bead));
+    float glint=drop*clamp(.45-bead.y/(radius+aa),0.,1.);
+
+    // A heavier drop leaves a thinning meniscus behind it. Each lane has
+    // its own speed and phase on the existing city weather clock.
+    float lane=pane.x*17.;
+    float key=fract((floor(lane)+.43*roomID)*.618034);
+    float x=(fract(lane)-.2-.6*fract(key*13.))/17.;
+    float spacing=.42+.39*fract(key*31.);
+    float y=spacing*fract(pane.y/spacing+key*17.+paneTime*(.18+.46*key))-.12;
+    float trail=(1.-smoothstep(.0008,.002+aa,abs(x)))*smoothstep(-.004,.008,y)*(1.-smoothstep(.02,.19,y));
+    float head=1.-smoothstep(.003-aa,.004+aa,length(vec2(x,.63*y)));
+    float flow=smoothstep(.12,.82,key)*smoothstep(.08,.68,paneRain);
+    float cover=wet*max(drop,flow*(head+.24*trail));
+    float shine=wet*(glint+flow*(head*clamp(.56-82.*y,0.,1.)+.18*trail));
+    transmission*=1.-.48*cover;
+    diffuseColor.rgb*=1.-.36*cover;
+    // Use the actual light passing through the shutter slots, so closed
+    // metal slats cannot backlight the water with the hidden room.
+    sheen+=shine*(1.55*air+(.92+3.16*lit)*transmittedRoom);
+  }
+  #endif
 `;

@@ -10,6 +10,8 @@ import * as royaleStarter from '../webapp/src/games/tiranastreets-november/battl
 import * as startingLoadout from '../webapp/src/games/tiranastreets-november/startingLoadout.mjs';
 import * as engine from '../webapp/src/games/tiranastreets-november/shared/engine.mjs';
 import * as simulation from '../webapp/src/games/tiranastreets-november/street-career/StreetSimulation.mjs';
+import * as careerLoadout from '../webapp/src/games/tiranastreets-november/street-career/careerLoadout.mjs';
+import * as cityEvents from '../webapp/src/games/tiranastreets-november/street-career/city/events.mjs';
 import * as careerStorage from '../webapp/src/games/tiranastreets-november/street-career/careerStorage.mjs';
 import {LANA_WALK_STOPS} from '../webapp/src/games/tiranastreets-november/street-career/lanaBridgeWalk.mjs';
 import * as mapCore from '../webapp/src/games/tiranastreets-november/map/mapCore.mjs';
@@ -40,6 +42,9 @@ function loadRuntime(){
     '../shared/engine.mjs':engine,
     './StreetSimulation.mjs':simulation,
     './careerStorage.mjs':careerStorage,
+    './careerLoadout.mjs':careerLoadout,
+    './city/events.mjs':cityEvents,
+    './city/OfficerAnnouncements':{OfficerAnnouncements:class{stop(){}}},
     './campaignCore.mjs':{createCampaign:()=>({
       load:()=>({completed:[],loadout:{inventory:{}}}),apply:noop,abandon:p=>p,saveExplore:p=>p
     })},
@@ -51,7 +56,7 @@ function loadRuntime(){
     './StreetRenderer':{StreetRenderer:class{
       renderer={domElement:{addEventListener:noop}};
       humans={setNeutralDetailPreference:noop};
-      setQuality(){} setRoute(){}
+      bindCivicDialogueAudio(){} setQuality(){} setRoute(){}
     }},
     '../audio':{CityAudio:class{}},
     '../radio/VehicleRadio':{VehicleRadio:class{}},

@@ -64,6 +64,33 @@ it('exposes the recessed entrance only with the Career opt-in and disposes its b
 
     const meshes = career.group.children[0].children as T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>[];
     expect(meshes.length).toBeLessThanOrEqual(8);
+    const stone = meshes.find(m => m.material.name === 'Career:bank-piers')!;
+    const brick = meshes.find(m => m.material.name === 'Career:brick')!;
+    expect(stone.material.map).toBeTruthy();
+    expect(stone.material.map).toBe(brick.material.bumpMap);
+    for (const layer of [stock, other]) {
+      const parts = layer.group.children[0].children as typeof meshes;
+      expect(parts.some(m => m.material.name === stone.material.name)).toBe(false);
+    }
+
+    // Four vertical sides of four piers, each face made of two triangles.
+    // No seams on window trim, soffits or the horizontal faces at the base.
+    const { position, normal, uv } = stone.geometry.attributes;
+    const { sill, soffit } = bankFront(bank.p, bank.h)!;
+    const counts = [0, 0, 0, 0];
+    for (let i = 0; i < position.count; i += 3) {
+      if (uv.getY(i) < 0) continue;
+      const pier = Math.floor(uv.getX(i) / 2);
+      counts[pier]++;
+      for (let j = i; j < i + 3; j++) {
+        expect([0, 1]).toContain(uv.getX(j) - 2 * pier);
+        expect(normal.getY(j)).toBe(0);
+        expect([0, 14]).toContain(uv.getY(j));
+        expect(position.getY(j)).toBeCloseTo(uv.getY(j) === 0 ? sill : soffit, 4);
+      }
+    }
+    expect(counts).toEqual([8, 8, 8, 8]);
+
     const resources = new Set<T.BufferGeometry | T.Material | T.Texture>();
     let triangles = 0;
     for (const mesh of meshes) {

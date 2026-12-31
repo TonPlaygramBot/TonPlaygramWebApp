@@ -424,6 +424,37 @@ it('borrows the Career horizon after late sky linking and leaves shared rooms un
   expect(shader.fragmentShader.match(/texture2D\(/g)).toEqual(ordinaryShader.fragmentShader.match(/texture2D\(/g));
 });
 
+it('animates nearby retail glass from the Career sky without another program per shower or texture read',()=>{
+  const weather={value:new T.Vector2(.8,0)};
+  const display=new ShopWindowLayer(48,weather,true);
+  layers.push(display);
+  function compile() {
+    const shader={...T.ShaderLib.standard,uniforms:{}} as T.WebGLProgramParametersWithUniforms;
+    display.mesh.material.onBeforeCompile(shader,{} as T.WebGLRenderer);
+    return shader;
+  }
+  const sky={top:{value:new T.Color()},horizon:{value:new T.Color()},economy:{value:false},time:{value:1}};
+  linkStreetSky(weather,sky);
+  const dry=compile();
+  const fallback=display.mesh.material.customProgramCacheKey();
+  expect(dry.fragmentShader).not.toContain('#define TIRANA_PANE_RAIN');
+  const paneRain={value:0};
+  linkStreetSky(weather,{...sky,paneRain});
+  const capable=display.mesh.material.customProgramCacheKey();
+  expect(capable).not.toBe(fallback);
+  const shader=compile();
+  expect(shader.fragmentShader).toContain('#define TIRANA_PANE_RAIN');
+  expect(shader.fragmentShader).toContain('!paneEconomy && paneRain>');
+  expect(shader.fragmentShader.match(/texture\w*\(/g)).toEqual(dry.fragmentShader.match(/texture\w*\(/g));
+  paneRain.value=.97;
+  sky.time.value+=3;
+  sky.economy.value=true;
+  expect(shader.uniforms.paneRain.value).toBe(.97);
+  expect(shader.uniforms.paneTime.value).toBe(4);
+  expect(shader.uniforms.paneEconomy.value).toBe(true);
+  expect(display.mesh.material.customProgramCacheKey()).toBe(capable);
+});
+
 it('uses physical pane dimensions for the gasket without moving the door or shutter',()=>{
   const request=vi.spyOn(T.ImageLoader.prototype,'load').mockImplementation(()=>new Image());
   const career=new ShopWindowLayer(48,{value:new T.Vector2()});
