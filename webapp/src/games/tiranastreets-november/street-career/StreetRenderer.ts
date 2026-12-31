@@ -615,6 +615,9 @@ export class StreetRenderer extends CityRenderer {
   }
   protected override beforeDraw(_state: State | null, _id: string, dt: number) {
     const sim=this.simulation;
+    // Do not wait for the incremental material registry's next scan to light
+    // the already-streamed facade billboard on the first active frame.
+    if(this.careerDetail)this.details.streetLife.setCareerSignLight(this.atmosphere.current);
     if(this.careerDetail && sim?.state.mode==='solo'){
       this.entrance??=new CareerEntrance(this.referenceFacades.group);
       this.entrance.update(this.camera.position,this.quality==='battery',this.atmosphere.current.night);
