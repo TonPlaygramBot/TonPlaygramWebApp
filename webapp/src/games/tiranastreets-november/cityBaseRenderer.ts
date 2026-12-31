@@ -187,7 +187,7 @@ export class CityRenderer {
   private facades: CityFacades | null = null;
   private skanderbegBuilding=new SkanderbegBuildingLayer();
   private living: LivingVisuals;
-  private forces = new AlbanianForcesVisuals();
+  private readonly forces:AlbanianForcesVisuals;
   private outdoorEnvironment:OutdoorEnvironment;
   private racingFleet = new ImportedAssetVisuals();
   private readonly civilianRegistrations=new CivilianPlateRegistry();
@@ -254,6 +254,7 @@ export class CityRenderer {
     if(careerDetail)this.atmosphere.puddles.drainage=(seconds,rain)=>this.urbanRoads.updateDrainage(seconds,rain);
     if(this.renderer.capabilities.maxTextures>=16)linkStreetSky(this.streetGlassWeather,this.atmosphere.skyUniforms);
     this.outdoorEnvironment=new OutdoorEnvironment(this.scene,this.renderer,this.atmosphere.skyUniforms);
+    this.forces=new AlbanianForcesVisuals(careerDetail);
     this.forces.configure(this.renderer);
     this.racingFleet.configure(this.renderer);
     this.living = new LivingVisuals();

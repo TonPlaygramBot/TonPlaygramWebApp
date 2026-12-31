@@ -1,3 +1,4 @@
+import { officerBuild } from '../careerOfficerIdentity';
 import { seats as quadSeats } from './quadSeats.mjs';
 import { districts } from './districtLocations.mjs';
 import { escortCycle } from './custodyMotion.mjs';
@@ -331,7 +332,8 @@ function createBatches(scene: THREE.Group, people: Person[], officers: Officer[]
       if (a.pyramidHood && a.frontRow!=null) {
         hoodedScale(transform.scale,a.id,a.frontRow);
         transform.scale.divide(bakedScale);
-      } else transform.scale.setScalar(a.faction === 'marcher' ? .96 + .015 * (a.id % 7) : 1);
+      } else if (a.faction === 'police' && officers[0]?.identity) officerBuild(transform.scale,a.id);
+      else transform.scale.setScalar(a.faction === 'marcher' ? .96 + .015 * (a.id % 7) : 1);
       transform.updateMatrix();
       actor.setMatrixAt(index,transform.matrix);
       const frame = Math.floor(phase);
@@ -783,6 +785,7 @@ export function createDynamicCast(scene: THREE.Group, people: Person[], officers
         pose.pyramidRow = pyramidRow;
         if (actor.skin) actor.skin.material = a.frontRow!=null && !a.helper ? dark : wardrobe.get(a.helper ? 1 : pose.colour)!;
         if ('seed' in actor.actor) actor.actor.outfit?.assign(a.id,!!a.helper,a.frontRow,a.part,pyramidRow>=0);
+        else actor.actor.identity?.assign(a.id);
       }
       const cue = pose.street;
       if (s.mode === 'free' && !travelling) sampleStreetPose(cue,a,s.crowd.agents,march.contact,march.elapsed,dt,calm,pose.beacon);
