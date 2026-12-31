@@ -1,6 +1,7 @@
 import * as T from 'three';
 import type {ReferenceProfile} from './profiles.mjs';
 import type {FacadeEdge} from './sourceCore.mjs';
+import {STADIUM_FIN_TONES} from './StadiumFinFinish';
 
 type Add=(color:number,geometry:T.BufferGeometry)=>void;
 type Box=(color:number,x:number,y:number,z:number,w:number,h:number,d:number,yaw?:number)=>void;
@@ -168,7 +169,7 @@ export function landmarkDetails(profile:ReferenceProfile,edges:FacadeEdge[],heig
    const bays=Math.max(1,Math.round(e.length/1.84)),pitch=e.length/bays;
    wall(e,glass,e.length/2,(low+high)/2,e.length,high-low,.16,.11);
    wall(e,0x223445,e.length/2,low-.12,e.length,.24,.36,.18);
-   const tones=[0x9d1632,0xde2f46,0x651c37];
+   const tones=STADIUM_FIN_TONES;
    for(let i=0;i<bays;i++){
     const u=(i+.5)*pitch;
     const phase=(i*7+Math.round(e.a[0]))%3;

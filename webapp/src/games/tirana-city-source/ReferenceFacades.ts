@@ -7,6 +7,7 @@ import {internationalHotelExterior} from './InternationalHotelExterior';
 import {INTERNATIONAL_HOTEL_WAY} from './internationalHotelVolumes.mjs';
 import {MONDIAL_SOFFIT_KEY,mondialNightWeight,mondialSoffitMaterial,reviewedMondial} from './MondialSoffitLighting';
 import {financeFinishKind,financeFinishMaterial,financeFinishTile,financeFinishUV} from './FinanceFacadeFinish';
+import {isStadiumFin,stadiumFinMaterial} from './StadiumFinFinish';
 import {artsFront} from './ArtsFront';
 import {POLICE_BLUE,policeBayFinish,policeLettering,policeNameBay} from './PoliceLettering';
 import {CORNER_GLASS,qemalCornerDetails} from './QemalStafaCorner';
@@ -327,17 +328,18 @@ export class ReferenceFacades {
         // An opt-in key avoids removing lights from shared colors elsewhere.
         const etcGlazing=etcCurtainFinish&&profile.style==='etc'&&glass;
         const commercialGlass=commercialGlassFinish&&isCommercialGlass(profile.style,color);
+        const stadiumFin=isStadiumFin(profile.style,color);
         const etcDowntownGlass=etcDowntownGlassFinish&&etcDowntownPane(profile.style,color);
         const mondialWall=mondialLighting&&profile.style==='mondial'&&color===profile.color&&reviewedMondial(b,height);
         const bankTrim=bank&&color===profile.trim;
         const bashkiaRelief=(shutterRelief || (municipalDetail && color===profile.trim)) && bakeBashkiaRelief(geometry,color,profile.trim);
         const brass=shutterRelief && color===BASHKIA_BRASS;
         const ministryTint=careerDetail && (b.id==='462244352'||b.id==='460696070') && color===0xdfc782 && tintMinistryPanels(geometry);
-        const key=ministryTint?'energy:plaster':bashkiaRelief||brass?'bashkia:relief:'+color:bankTrim?'bank:stone':brick?'square:brick:'+color:civicPane?'civic:exterior-glazing':etcDowntownGlass?`commercial-pane:${profile.style}:${color}`:commercialGlass?`${COMMERCIAL_GLASS_KEY}:${color}`:mondialWall?MONDIAL_SOFFIT_KEY:financePane?'finance:exterior-glazing':finish?`finance:${finish}:${color}`:etcGlazing?`etc-curtain:${color}`:color;
-        if(finish||brick)financeFinishUV(geometry);
+        const key=stadiumFin?`stadium:fin:${color}`:ministryTint?'energy:plaster':bashkiaRelief||brass?'bashkia:relief:'+color:bankTrim?'bank:stone':brick?'square:brick:'+color:civicPane?'civic:exterior-glazing':etcDowntownGlass?`commercial-pane:${profile.style}:${color}`:commercialGlass?`${COMMERCIAL_GLASS_KEY}:${color}`:mondialWall?MONDIAL_SOFFIT_KEY:financePane?'finance:exterior-glazing':finish?`finance:${finish}:${color}`:etcGlazing?`etc-curtain:${color}`:color;
+        if(finish||brick||stadiumFin)financeFinishUV(geometry);
         if(!this.materials.has(key)){
           if(finish&&finish!=='shutter')this.financeTile??=financeFinishTile();
-          this.materials.set(key,bankTrim?bankPierFinish(geometry,bank,color,this.brickTile??=firedBrickTile())
+          this.materials.set(key,stadiumFin?stadiumFinMaterial(color):bankTrim?bankPierFinish(geometry,bank,color,this.brickTile??=firedBrickTile())
             :brick?firedBrick(color,this.brickTile??=firedBrickTile()):civicPane?civicWindowMaterial(color,civicWeather!):(commercialGlass||etcDowntownGlass)?commercialGlassMaterial(color,this.commercialGlassNight):mondialWall?mondialSoffitMaterial(color,this.mondialNight):financePane?new T.MeshStandardMaterial({
             name:'Tirana:finance:exterior-glazing',color,roughness:.29,metalness:0
           }):finish?financeFinishMaterial(color,finish,this.financeTile)
