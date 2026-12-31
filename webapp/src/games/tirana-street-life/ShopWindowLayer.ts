@@ -4,6 +4,7 @@ import * as T from 'three';
 import {bindStreetSky,streetSkyKey} from '../tirana-neighbourhood/streetSky';
 import type {StreetGlassWeather} from '../tirana-neighbourhood/upperFacade';
 import {storeBead,storeGlassUniforms,storeReflection} from './shopGlassFinish';
+import {shopDiningFinish} from './shopDiningFinish';
 import {shopCafeActivity} from './shopCafeActivity';
 import {shopFixtures} from './shopFixtures';
 import {shopDisplayParts} from './shopDisplayArt.mjs';
@@ -125,7 +126,7 @@ function glassShader(shader:T.WebGLProgramParametersWithUniforms,weather?:Street
   `);
   shader.fragmentShader = varying + shopFixtures + `
     ${weather?storeGlassUniforms:''}
-    ${leaves?shopCafeActivity:''}
+    ${leaves?shopCafeActivity+shopDiningFinish:''}
     uniform sampler2D shopGoods;
     uniform sampler2D shopRetail;
     uniform sampler2D shopWorkshop;
@@ -329,6 +330,13 @@ function glassShader(shader:T.WebGLProgramParametersWithUniforms,weather?:Street
           ${leaves?`
           #ifdef TIRANA_CAFE_ACTIVITY
           if(cafeDetail>.0)interior=coffeeSteam(interior,frontUV,cafeDetail);
+          #endif
+          #ifdef TIRANA_DINING_FINISH
+          if(slot==1. && !paneEconomy && footprint<.015) {
+            float detail=amount*(1.-smoothstep(.005,.015,footprint));
+            float aa=max(.18,120.*footprint*abs(scale.x));
+            interior=diningTable(interior,frontUV,detail,aa,eye.x*sign(scale.x));
+          }
           #endif`:''}
         }
       }
