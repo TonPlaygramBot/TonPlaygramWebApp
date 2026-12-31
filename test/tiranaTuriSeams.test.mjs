@@ -4,7 +4,7 @@ import {readFile} from 'node:fs/promises';
 import * as T from '../webapp/node_modules/three/build/three.module.js';
 import {GLTFLoader} from '../webapp/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from '../webapp/node_modules/three/examples/jsm/libs/meshopt_decoder.module.js';
-import {turiSurfaceSeams as liveSeams} from '../webapp/src/games/tiranastreets-november/street-career/turiSurfaceContinuity.mjs';
+import {turiSurfaceSeams as liveSeams, repairTuriAtlasPixels as liveRepair} from '../webapp/src/games/tiranastreets-november/street-career/turiSurfaceContinuity.mjs';
 import {turiSurfaceSeams,repairTuriAtlasPixels,prepareTuriSurfaceContinuity} from '../webapp/src/games/tiranastreets/street-career/turiSurfaceContinuity.mjs';
 import {weaponHandFrame} from '../webapp/src/games/tiranastreets/street-career/weaponPose.mjs';
 
@@ -25,6 +25,7 @@ test('stitched UV islands share exposure at the join without rewriting the sourc
   const before=pixels.slice(),seams=turiSurfaceSeams(geometry);
   assert.equal(seams.edges.length,1);
   const repaired=repairTuriAtlasPixels(geometry,pixels,64,64,seams);
+  assert.deepEqual(liveRepair(geometry,pixels,64,64,seams),repaired,'live filter retains the bounded seam algorithm');
   assert.deepEqual(pixels,before,'original embedded atlas remains immutable');
   const sample=(x,y)=>repaired[(y*64+x)*4];
   assert.ok(Math.abs(sample(13,24)-sample(38,24))<12,'the two sides converge toward a common exposure');

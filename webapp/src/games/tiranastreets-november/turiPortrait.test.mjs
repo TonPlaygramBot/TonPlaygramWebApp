@@ -8,6 +8,7 @@ import {clone} from 'three/examples/jsm/utils/SkeletonUtils.js';
 import {ORIGINAL_TURI_URL, selectedPlayerUrl} from './playerCatalog.mjs';
 import {prepareTuriWardrobe} from './turiWardrobe.mjs';
 import {prepareTuriPortrait, prepareTiranaPortrait, setTiranaPortraitDetail} from './turiPortrait.mjs';
+import {turiPortraitSeamTexture} from './street-career/turiSurfaceContinuity.mjs';
 
 async function load(url) {
   const bytes = await readFile(new URL('../../../public' + url, import.meta.url));
@@ -121,6 +122,15 @@ test('Tirana lights the corrected Hija atlas once and retains the original shade
   assert.ok(shade < lit.fragmentShader.indexOf('#include <lights_physical_fragment>'));
   const normals = lit.vertexShader.indexOf('objectNormal = normalize(mix(');
   assert.ok(normals > 0 && normals < lit.vertexShader.indexOf('#include <skinnormal_vertex>'));
+  // The loader fixture intentionally doesn't decode textures. Provide an
+  // image-sized owned source view to exercise the actual canonical geometry,
+  // emissive slot and ownership guard without replacing the original map.
+  const colour=head.material.emissiveMap, originalSource=source.emissiveMap.source;
+  const preparedSource=colour.source;
+  colour.source=new T.Source({width:64,height:64});
+  assert.equal(turiPortraitSeamTexture(head,model),colour);
+  assert.equal(source.emissiveMap.source,originalSource);
+  colour.source=preparedSource;
   release();
   assert.equal(head.material, source);
 });
@@ -152,4 +162,39 @@ test('High filters only Hija’s colour maps up to the GPU limit, including live
     setTiranaPortraitDetail(model, true);
     assert.ok(maps.every(map => map.anisotropy === Math.min(limit, 8)));
   }
+});
+
+test('Hija atlas correction chooses only the owned visible color slot and fails closed on unsafe copies',()=>{
+ const texture=(width=2048,height=2048)=>({image:{width,height},colorSpace:T.SRGBColorSpace,userData:{}});
+ const map=texture(), emissive=texture(), normal=texture();
+ function fixture(count=130154,indexCount=288306){
+  const mesh={
+   isMesh:true,isSkinnedMesh:true,
+   material:{name:'Turi multi-view head',userData:{humanSurfacePrepared:true},map,emissiveMap:emissive,normalMap:normal},
+   geometry:{getAttribute:()=>({count}),getIndex:()=>({count:indexCount}),userData:{}}
+  };
+  return [mesh,{traverse(fn){fn(mesh)}}];
+ }
+ let [mesh,root]=fixture();
+ assert.equal(turiPortraitSeamTexture(mesh,root),emissive);
+ mesh.material.emissiveMap=undefined;
+ assert.equal(turiPortraitSeamTexture(mesh,root),map); // diffuse-only legacy path
+ [mesh,root]=fixture(46515,244644);
+ assert.equal(turiPortraitSeamTexture(mesh,root),map);
+ [mesh,root]=fixture();mesh.material.userData.humanSurfacePrepared=false;
+ assert.equal(turiPortraitSeamTexture(mesh,root),undefined);
+ [mesh,root]=fixture();mesh.material.emissiveMap=texture(4096,4096);
+ assert.equal(turiPortraitSeamTexture(mesh,root),undefined);
+ [mesh,root]=fixture();
+ root.traverse=fn=>{fn(mesh);fn({isMesh:true,material:{map:emissive}})};
+ assert.equal(turiPortraitSeamTexture(mesh,root),undefined);
+ [mesh,root]=fixture();mesh.material.normalMap=emissive;
+ assert.equal(turiPortraitSeamTexture(mesh,root),undefined);
+ [mesh,root]=fixture();mesh.material.emissiveMap={...emissive,colorSpace:T.NoColorSpace};
+ assert.equal(turiPortraitSeamTexture(mesh,root),undefined);
+ [mesh,root]=fixture();mesh.material.emissiveMap={...emissive,userData:{turiSeamsRepaired:true}};
+ assert.equal(turiPortraitSeamTexture(mesh,root),undefined);
+ [mesh,root]=fixture(130294,288510);mesh.geometry.userData.turiOralSlit='c99d2b79-oral-v1';
+ assert.equal(turiPortraitSeamTexture(mesh,root),undefined);
+ assert.equal(emissive.image.width,2048);
 });

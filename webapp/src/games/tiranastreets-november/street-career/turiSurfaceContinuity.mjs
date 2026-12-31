@@ -2,6 +2,7 @@ import * as T from 'three';
 import {TURI_COLLAR_PATCH} from './turiCollarPatch.mjs';
 
 const HEAD_MATERIAL = 'Turi multi-view head';
+const PORTRAIT_REPAIR_MAX_EDGE = 2048;
 const keyFor = (p, i) => `${Math.round(p.getX(i) * 1e5)},${Math.round(p.getY(i) * 1e5)},${Math.round(p.getZ(i) * 1e5)}`;
 
 /** Find the two authored UV edges representing one physical edge. A UV island
@@ -166,6 +167,39 @@ function prepareTuriCollar(mesh, canvasFactory){
   }
 }
 
+/** Hija's visible portrait is its emissive color atlas. Only choose it on the
+ * exact prepared canonical head; the historic diffuse-only Turi is unchanged.
+ * A 2048^2 maximum also bounds the temporary RGBA/seam-weight buffers.
+ * Higher-resolution atlases stay native, unmodified until offline QA. */
+export function turiPortraitSeamTexture(mesh, root) {
+  const material = mesh.material, geometry = mesh.geometry;
+  const head = mesh.isSkinnedMesh && material?.name === HEAD_MATERIAL;
+  const positions = geometry.getAttribute('position')?.count, indices = geometry.getIndex()?.count;
+  const canonical = head && positions === 130154 && indices === 288306;
+  // The authored optional oral slit is installed after this source repair.
+  // Do not reprocess that altered lip topology if handed an installed rig.
+  if (head && geometry.userData?.turiOralSlit === 'c99d2b79-oral-v1' &&
+      positions === 130294 && indices === 288510 && material.emissiveMap) return undefined;
+  if (!canonical || !material.emissiveMap) return material?.map;
+  const texture = material.emissiveMap, image = texture.image;
+  if (!material.userData?.humanSurfacePrepared || texture.colorSpace !== T.SRGBColorSpace ||
+      texture.userData?.turiSeamsRepaired ||
+      !Number.isInteger(image?.width) || !Number.isInteger(image?.height) ||
+      image.width < 1 || image.height < 1 || image.width > PORTRAIT_REPAIR_MAX_EDGE || image.height > PORTRAIT_REPAIR_MAX_EDGE)
+    return undefined;
+  let shared = false;
+  root.traverse(other => {
+    if (other === mesh || !other.isMesh) return;
+    for (const m of Array.isArray(other.material) ? other.material : [other.material])
+      if (m && Object.values(m).includes(texture)) shared = true;
+  });
+  // Do not recolor another material slot/mesh or allocate a second atlas.
+  // An emissive texture used by this head's data slots is not a color-only atlas.
+  if (shared || Object.entries(material).some(([key,value]) =>
+    value === texture && key !== 'map' && key !== 'emissiveMap')) return undefined;
+  return texture;
+}
+
 /** Turi-only preparation, called once before skeleton cloning. Shared source
  * geometry and source images remain immutable; disposal restores live clones. */
 export function prepareTuriSurfaceContinuity(root) {
@@ -187,7 +221,7 @@ export function prepareTuriSurfaceContinuity(root) {
     }
     normal.needsUpdate = true; mesh.geometry = geometry; owned.push({mesh, source, geometry});
     mesh.userData.turiSurfaceSeams = seams.edges.length;
-    const texture = mesh.material.map, image = texture?.image;
+    const texture = turiPortraitSeamTexture(mesh, root), image = texture?.image;
     if (!canvasFactory || !image || !image.width || !image.height) return;
     try {
       const canvas = canvasFactory(); canvas.width = image.width; canvas.height = image.height;
