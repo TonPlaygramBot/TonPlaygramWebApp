@@ -2,6 +2,11 @@ import * as T from 'three';
 import {facadeEdges} from '../tirana-city-source/sourceCore.mjs';
 
 type Point = [number,number,number];
+type Tone = readonly [number,number,number,number];
+// General contact dirt and matte face variation, baked into the existing
+// vertex colors. No added faces, texture fetches or shader work.
+const concreteFace:Tone=[.91,.93,1,.98];
+const paintedSheet:Tone=[.88,.90,.99,1];
 type Site = {id:string; p:number[][]; h:number; minHeight?:number; siteUnderConstruction?:boolean};
 const palette = new Map<number,T.Color>();
 const paletteColour = (hex:number)=>{
@@ -18,10 +23,16 @@ export function siteFormwork(site:Site) {
   const seed = Number(site.id) >>> 0;
   const concrete=[0xb7b3a8,0xa9a9a0,0xbbb8b2][seed%3];
   const metal=[0x647579,0x526b7d,0x6b797d,0x637a74][seed%4];
-  function quad(a:Point,b:Point,c:Point,d:Point,hex:number,shade=1){
+  function quad(a:Point,b:Point,c:Point,d:Point,hex:number,shade=1,tone?:Tone){
     const {r,g,b:blue}=paletteColour(hex);
     positions.push(...a,...b,...c,...a,...c,...d);
-    for(let i=0;i<6;i++) colours.push(r*shade,g*shade,blue*shade);
+    // Shared corners have identical colors across the two triangles.
+    if(tone){
+      for(const corner of [0,1,2,0,2,3]){
+        const light=shade*tone[corner];
+        colours.push(r*light,g*light,blue*light);
+      }
+    }else for(let i=0;i<6;i++) colours.push(r*shade,g*shade,blue*shade);
   }
   const edges=facadeEdges(site.p).filter(e=>e.length>=1.6).sort((a,b)=>b.length-a.length);
   let remaining=44;
@@ -34,12 +45,12 @@ export function siteFormwork(site:Site) {
     const p=(u:number,y:number,d:number):Point=>[
       e.x+(u-length/2)*nz+nx*d, low+y, e.z-(u-length/2)*nx+nz*d
     ];
-    function panel(u:number,v:number,y:number,h:number,d:number,hex:number){
-      quad(p(u,y,d),p(v,y,d),p(v,h,d),p(u,h,d),hex);
+    function panel(u:number,v:number,y:number,h:number,d:number,hex:number,tone?:Tone){
+      quad(p(u,y,d),p(v,y,d),p(v,h,d),p(u,h,d),hex,1,tone);
     }
     // A framed edge projects a little further than the recessed panels.
     function beam(u:number,v:number,y:number,h:number,d:number,hex:number){
-      panel(u,v,y,h,d,hex);
+      panel(u,v,y,h,d,hex,concreteFace);
       quad(p(u,y,.01),p(u,y,d),p(u,h,d),p(u,h,.01),hex,.72);
       quad(p(v,y,d),p(v,y,.01),p(v,h,.01),p(v,h,d),hex,.72);
       quad(p(u,h,d),p(v,h,d),p(v,h,.01),p(u,h,.01),hex,.94);
@@ -64,7 +75,7 @@ export function siteFormwork(site:Site) {
         if(!infill){
           quad(p(l,fence,.04),p(r,top-.09,.04),p(r,top-.03,.04),p(l,fence+.06,.04),0xaab1ab);
         }
-        panel(start+.01,end-.01,.035,fence,.113,i%2?metal:0x5e727b);
+        panel(start+.01,end-.01,.035,fence,.113,i%2?metal:0x5e727b,paintedSheet);
         panel(start+.01,end-.01,fence-.063,fence,.122,0xb8c2c1);
         continue;
       }
@@ -89,12 +100,12 @@ export function siteFormwork(site:Site) {
       // Folded sheet-metal hoarding and a two-leaf work gate.
       const h=gate?Math.min(top-.1,2.12):fence;
       const col=gate?0x374a53:metal;
-      panel(start+.01,end-.01,.035,h,.113,col);
+      panel(start+.01,end-.01,.035,h,.113,col,gate?undefined:paintedSheet);
       const folds=Math.min(18,Math.ceil(span/.3));
       for(let j=1;j<folds;j++){
         const x=start+span*j/folds;
-        panel(x-.023,x,.04,h,.119,gate?0x263637:0x445960);
-        panel(x,x+.02,.04,h,.119,gate?0x526365:0x839493);
+        panel(x-.023,x,.04,h,.119,gate?0x263637:0x445960,gate?undefined:paintedSheet);
+        panel(x,x+.02,.04,h,.119,gate?0x526365:0x839493,gate?undefined:paintedSheet);
       }
       panel(start+.01,end-.01,h-.063,h,.122,0xb8c2c1);
       if(gate){

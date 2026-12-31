@@ -61,3 +61,9 @@ node --test --test-isolation=none test/tiranaWallWindows.test.mjs test/tiranaApa
 Suggested checks include way 835267497 on Rruga Shijaku, way 1207886679 on
 Rruga Hamdi Pepo and way 1300722842 on Rruga e Kavajës for active works, and
 way 1222375129 on Rruga Jordan Misja for the updated apartment treatment.
+
+## Generic formwork colour refinement (local candidate)
+
+The existing procedural concrete and matte metal hoarding receive a subtle vertical colour gradient representing ordinary contact dirt and weather exposure. It is an original material interpretation, not a site survey. The four existing fixture corners keep identical colour values across the two triangles of each face, so the gradient creates no artificial seam. The existing dimensions, triangles, UVs, mesh ownership, collision, material, draw batches and dark/yellow safety markings are unchanged; the colour refinement does not create or modify any physical access path. There are no new signs, assets, textures or per-frame operations.
+
+Four fictional geometry fixtures in the navigation test pin the pre-change position and UV hashes for 730, 310, 738 and 2,254 triangles respectively. This test is distinct from a photorealistic WebGL comparison or physical mobile FPS measurement. A stationary crane asset in a fictional neutral scene would be a separate visual project and is not part of this candidate.

@@ -78,3 +78,39 @@ test('both shell LODs add glass on reclassified buildings, batch relief on activ
     cells.dispose();wall.dispose();glass.dispose();
   }
 },30000);
+
+test('generic construction face tone adds no mesh or texture work and retains byte-exact position/UV buffers',()=>{
+ // Fictional rectangular and irregular fixtures; not placed in the city.
+ const fixtures=[
+  {id:'fictional-a',p:[[0,0],[16,0],[16,7],[0,7]],h:7,triangles:730,position:'85d11b7d',uv:'89fd5c85'},
+  {id:'fictional-narrow',p:[[0,0],[3,0],[3,5],[0,5]],h:2.4,triangles:310,position:'18033368',uv:'27e0fd05'},
+  {id:'fictional-raised',p:[[0,0],[16,2],[12,8],[8,6],[0,8]],h:9,minHeight:3,triangles:738,position:'def94b48',uv:'c0780385'},
+  {id:'fictional-wide',p:[[0,0],[68,0],[68,8],[0,8]],h:15,triangles:2254,position:'b04088ee',uv:'bb5d0205'}
+ ];
+ // FNV-1a hashes of the existing pre-tone geometry on these four fixtures.
+ const hash=(a:Float32Array)=>{
+  let value=2166136261;
+  for(const b of new Uint8Array(a.buffer,a.byteOffset,a.byteLength))
+   value=Math.imul(value^b,16777619)>>>0;
+  return value.toString(16).padStart(8,'0');
+ };
+ for(const f of fixtures){
+  const g=siteFormwork({...f,siteUnderConstruction:true})!;
+  assert.equal(g.getAttribute('position').count/3,f.triangles);
+  assert.equal(hash(g.getAttribute('position').array as Float32Array),f.position);
+  assert.equal(hash(g.getAttribute('uv').array as Float32Array),f.uv);
+  const c=g.getAttribute('color').array;
+  assert.ok(c.every(n=>Number.isFinite(n)&&n>=0&&n<=1));
+  let toned=0;
+  for(let i=0;i<c.length;i+=18){
+   for(let k=0;k<3;k++){
+    assert.equal(c[i+k],c[i+9+k]); // shared bottom corner
+    assert.equal(c[i+6+k],c[i+12+k]); // shared upper corner
+   }
+   if(c[i]!==c[i+3]||c[i]!==c[i+6])toned++;
+  }
+  assert.ok(toned>0,f.id);
+  assert.equal(siteFormwork({...f,siteUnderConstruction:false}),null);
+  g.dispose();
+ }
+});
