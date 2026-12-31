@@ -9,7 +9,7 @@ import { readPinnedThumbnail } from './pinnedThumbnails.mjs';
 const { sourcePins } = JSON.parse(await readFile(new URL('./source-lock.json', import.meta.url), 'utf8'));
 const sources = [
   'fabric_leather_01', 'wood_peeling_paint_weathered',
-  'dark_wood', 'gallinera_table', 'plastic_monobloc_chair_01', 'wood_table_001'
+  'dark_wood', 'gallinera_table', 'plastic_monobloc_chair_01', 'wood_table_001', 'rosewood_veneer1'
 ].map(
   name => `https://cdn.polyhaven.com/asset_img/thumbs/${name}.png?width=256&height=256`
 );
@@ -47,7 +47,8 @@ test('recovered public previews retain their original PNG dimensions and frozen 
     dark_wood: [256, 256],
     gallinera_table: [255, 179],
     plastic_monobloc_chair_01: [173, 256],
-    wood_table_001: [256, 256]
+    wood_table_001: [256, 256],
+    rosewood_veneer1: [256, 256]
   };
   for (const [name, size] of Object.entries(dimensions)) {
     const url = `https://cdn.polyhaven.com/asset_img/thumbs/${name}.png?width=256&height=256`;

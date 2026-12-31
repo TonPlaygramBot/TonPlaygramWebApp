@@ -1,10 +1,11 @@
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 
-// This is the exact legacy source shim used by the frozen lock. The upstream
-// generated greeting changed; the reviewed module graph has not been upgraded.
+// Exact legacy source shims used by the frozen lock. The upstream generated
+// greeting changed; the reviewed module graph has not been upgraded.
 const files=new Map([
- ['https://esm.sh/three@0.159.0/examples/jsm/loaders/GLTFLoader.js','three-0159-gltf-loader.js']
+ ['https://esm.sh/three@0.159.0/examples/jsm/loaders/GLTFLoader.js','three-0159-gltf-loader.js'],
+ ['https://esm.sh/three@0.159.0/examples/jsm/controls/OrbitControls.js','three-0159-orbit-controls.js']
 ]);
 
 export async function readPinnedModule(sourceUrl,expectedSha256,read=readFile) {
