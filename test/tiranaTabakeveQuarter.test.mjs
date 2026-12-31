@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {QUARTER} from '../webapp/src/games/tirana-tabakeve/quarterData.mjs';
-import {BRIDGE,bridgeDeckHeight,tabakeveBridgeHeight,quarterFacadeParts,generateQuarterTrees} from '../webapp/src/games/tirana-tabakeve/quarterCore.mjs';
+import {BRIDGE,bridgeDeckHeight,tabakeveBridgeHeight,quarterFacadeParts,currentQuarterFacadeBuildings,generateQuarterTrees} from '../webapp/src/games/tirana-tabakeve/quarterCore.mjs';
 import {WORLD} from '../webapp/src/games/tiranastreets/shared/world.mjs';
 import {CANOPY_TREES} from '../webapp/src/games/tirana-street-life/canopyRegistry.mjs';
 import {clearStreetPoint} from '../webapp/src/games/tiranastreets/shared/streetSafety.mjs';
@@ -13,12 +13,37 @@ const byId=new Map(WORLD.buildings.map(b=>[b.id,b]));
 
 test('quarter improves retained building outlines and schools without adding duplicate shells',()=>{
  assert.ok(QUARTER.buildings.length>=200);assert.equal(new Set(QUARTER.buildings.map(b=>b.id)).size,QUARTER.buildings.length);
- for(const b of QUARTER.buildings){const source=byId.get(b.id);assert.ok(source,b.id);assert.equal(b.h,source.h);
+ for(const b of currentQuarterFacadeBuildings(QUARTER.buildings,WORLD.buildings)){const source=byId.get(b.id);assert.ok(source,b.id);assert.ok(Math.abs(b.h-source.h)<.01,b.id);
   for(const e of b.edges)assert.ok(facadeEdges(source.p).some(s=>s.a[0]===e.a[0]&&s.a[1]===e.a[1]&&s.b[0]===e.b[0]&&s.b[1]===e.b[1]),b.id);
   if(b.roof)assert.ok(inside(b.roof.x,b.roof.z,source.p,source.holes||[]),`Roof tank inside ${b.id}`);
   for(const p of quarterFacadeParts(b)){for(const key of ['x','y','z','w','h','d','yaw'])assert.ok(Number.isFinite(p[key]),`${b.id}:${key}`);assert.ok(p.w>0&&p.h>0&&p.d>0);assert.ok(p.y-p.h/2>=-.01);assert.ok(p.y+p.h/2<=b.h+1.13);}
  }
  for(const name of ['Koreografike','Aristoteli','Mihal Grameno','Ali Demi'])assert.ok(QUARTER.buildings.some(b=>b.name.includes(name)),name);
+});
+
+test('resolved shell heights prevent stale cornices and roof tanks in Petro Nini and Ali Demi',()=>{
+ const active=currentQuarterFacadeBuildings(QUARTER.buildings,WORLD.buildings);
+ const activeIds=new Set(active.map(b=>b.id));
+ const reviewed={'651919188':16,'726001462':6.4,'726180756':16,'1210708942':19.2,'1210708944':12.8,'1267688573':12.8};
+ for(const [id,height] of Object.entries(reviewed)){
+  const old=QUARTER.buildings.find(b=>b.id===id),host=byId.get(id);
+  assert.equal(old?.h,3.2,id);
+  assert.equal(host?.h,height,id);
+  assert.ok(host.visualHeightSource,id);
+  assert.ok(!activeIds.has(id),`Stale legacy façade retained for ${id}`);
+  assert.ok(quarterFacadeParts(old).some(p=>Math.abs(p.y-(3.2-.23))<1e-8),id);
+ }
+ // Preserve unaffected records by identity instead of rebuilding them from
+ // guessed heights. A missing host or future source revision must fail safe.
+ for(const b of QUARTER.buildings){
+  const host=byId.get(b.id);
+  assert.equal(active.includes(b),!!host&&Math.abs(b.h-host.h)<.01,b.id);
+ }
+ const example=active[0];
+ assert.ok(example);
+ assert.deepEqual(currentQuarterFacadeBuildings([example],[{id:example.id,h:example.h+3.2}]),[]);
+ assert.deepEqual(currentQuarterFacadeBuildings([example],[]),[]);
+ assert.equal(currentQuarterFacadeBuildings([example],[{id:example.id,h:example.h}])[0],example);
 });
 
 test('roadside and riverbank trees populate both sides without road, water or building obstruction',()=>{
