@@ -87,7 +87,7 @@ it('excludes holes and fixtures, only refreshes entering sites, and scales down 
   cover.dispose();lawn.dispose();scan.dispose();
 });
 
-it('keeps the terrain pass, presses rooted blades on contact, eases the trail and resets on a jump in time',()=>{
+it('keeps the terrain pass and turns resolved travel into separate fading grass contacts',()=>{
   const grass=new CareerGrass();
   try{
     const mat=grass.mesh.material;
@@ -96,18 +96,29 @@ it('keeps the terrain pass, presses rooted blades on contact, eases the trail an
     expect(shader.vertexShader).toContain('#include <project_vertex>');
     expect(shader.vertexShader).toContain('abs(stepAt.z-grassSite.y)');
     expect(shader.vertexShader).toContain('h * flex');
+    expect(shader.vertexShader).toContain('uniform vec2 grassStepDirections[4]');
+    expect(shader.vertexShader).toContain('min(dot(heel,heel),dot(toe,toe))');
     const steps=shader.uniforms.grassSteps.value as T.Vector4[];
-    grass.footfall(1,{x:1,z:2},.08,false);
+    const direction=shader.uniforms.grassStepDirections.value as T.Vector2[];
+    grass.footfall(1,{x:1,z:2,heading:-Math.PI/2},.08,false);
+    expect(steps[0].x).toBeCloseTo(1);
+    expect(steps[0].y).toBeCloseTo(2.095);
+    expect(steps[1].y).toBeCloseTo(1.905);
+    expect(steps[0].w).toBe(1);
     grass.footfall(1.1,{x:1.35,z:2},.08,false);
-    expect(steps[0].toArray()).toEqual([1.35,2,.08,1]);
-    expect(steps[1].x).toBe(1);
-    expect(steps[1].w).toBeGreaterThan(.8);
+    expect(steps[0].x).toBeCloseTo(1); // No sliding shoe pressure
+    grass.footfall(1.2,{x:1.6,z:2},.08,false);
+    expect(steps[0].x).toBeCloseTo(1.52);
+    expect(steps[0].y).toBeCloseTo(1.905);
+    expect(direction[0].x).toBeCloseTo(1);
+    expect(direction[0].y).toBeCloseTo(0);
     grass.footfall(1.3,undefined,.08,true);
-    expect(steps[1].w).toBeCloseTo(.5);
+    expect(steps[0].w).toBeGreaterThan(.9);
+    expect(steps[0].w).toBeLessThan(1);
     expect(shader.uniforms.grassView.value.w).toBe(0);
-    grass.footfall(1.8,undefined,.08,false);
+    grass.footfall(3.1,undefined,.08,false);
     expect(steps.every(p=>p.w===0)).toBe(true);
-    grass.footfall(2,{x:1,z:2},.08,false);
+    grass.footfall(4,{x:1,z:2},.08,false);
     grass.footfall(0,undefined,.08,false);
     expect(steps.every(p=>p.w===0)).toBe(true);
   }finally{grass.dispose();}
