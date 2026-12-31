@@ -327,15 +327,17 @@ function beauty(){
    series(6,i=>at(192,166,brush(i),.82+(i%3)*.1,-25+i*10))+
    rect(173,158,38,35,gold,4)+rect(173,161,38,3,warm)];
 }
-function bookshop(){
+function bookshop(career=false){
  const colours=['#273d58','#843b29','#836837','#2e604a','#b9a67e','#674757','#c99964','#23434b','#963541'];
  const row=j=>series(20,i=>{
-   const n=i+j*17,h=31+((n*7+j*13)%14);
-   const spine=rect(0,-h,10,h,colours[(n*i+2*i+j)%9],1)+dark(rect(7,-h,2,h,ink))+
+   const n=i+j*17,h=career?27+(n*11+j*3)%16:31+((n*7+j*13)%14);
+   const spine=rect(0,-h,10,h,colours[career?(n*7+i*i+j)%9:(n*i+2*i+j)%9],1)+
+     (career?rect(0,-h,10,h,gradient('binding'),1):dark(rect(7,-h,2,h,ink)))+
      rect(1,-h+3,7,1.4,gold)+rect(2,-h+6,4,1,cream)+
      (i%2?stroke('M4 -10V-22',cream,.8):oval(4,-14,2,3,gold))+rect(1,-4,7,1,cream);
    return at(14+10.5*i,0,spine,1,i<18?0:9);
  });
+ if(career)return readingWindow(row);
  const volume=(i,title)=>{
   const cover=i===1?gradient('slate'):i?gradient('suede'):gradient('velvet');
   return rect(0,0,52,74,cover,1)+rect(0,2,3,70,ink,1)+rect(4,1,1,72,gold)+
@@ -349,6 +351,55 @@ function bookshop(){
    rect(10,0,220,6,oak)+rect(10,0,220,1,gold)+dark(rect(12,6,216,3,ink)))),
    plinth(8,206,224,32,gradient('suede'))+at(17,206,stack)+at(26,105,volume(0,true),.84,-6)+
    at(99,127,volume(1,false),1.07,2)+at(161,137,volume(2,true),.95,-3)];
+}
+// Original dust jackets, without tenant names, real titles or lettering
+// that would read backwards in mirrored windows. Bake the relief once at
+// atlas creation, including on battery mode. Nothing runs per frame.
+function readingWindow(row){
+ const defs='<defs>'+
+  '<linearGradient id="binding"><stop stop-opacity=".61"/><stop offset=".22" stop-color="#fbdcaf" stop-opacity=".24"/><stop offset=".49" stop-opacity="0"/><stop offset="1" stop-opacity=".74"/></linearGradient>'+
+  '<linearGradient id="shelfWash" x2="0" y2="1"><stop stop-color="#ffe9a1" stop-opacity=".63"/><stop offset=".5" stop-color="#ffc979" stop-opacity=".08"/><stop offset="1" stop-opacity=".54"/></linearGradient>'+
+  fade('bookcase',['#221810','#67412d','#623521','#321d15'],true)+
+  fade('paper',['#a57c58','#fbebc4','#efe3c3','#b68c61'],true)+'</defs>';
+ const rear=rect(5,9,230,229,gradient('bookcase'),3)+
+  series(4,j=>at(0,65+j*50,
+    rect(10,-46,220,46,'#211613')+row(j)+rect(10,-45,220,45,gradient('shelfWash'))+
+    rect(10,0,220,6,oak)+rect(10,0,220,1,gold)+rect(14,-47,212,2,warm)))+
+  series(2,i=>rect(5+225*i,11,5,217,gradient('binding')))+rect(5,9,230,5,oak);
+ const jackets=[
+  // Dajti at sunset.
+  oval(31,29,9,9,warm)+path('M6 48L14 35L18 37L26 28L35 42L40 38L50 46V56H6Z','#b98253')+
+   path('M6 44L13 48L17 43L24 50L32 39L38 44L50 34V56H6Z',ink),
+  // A clock tower.
+  oval(28,37,18,18,gradient('twilight'))+
+   path('M21 56V34H19L28 20L37 34H35V56Z','#e3bd82')+rect(31,34,4,22,'#9b6240')+
+   rect(20,33,16,2,ink)+oval(27,40,4,4,ink)+stroke('M27 37V40L29 41',warm,1),
+  // A stone arch over water.
+  oval(30,34,14,14,gradient('twilight'))+
+   path('M6 47L10 38Q27 29 50 38V47H41C38 34 19 34 16 47Z',cream)+
+   stroke('M9 50H36M42 50H47M18 53H44',gold,1.4)
+ ];
+ const volume=(i,x,base,s)=>{
+  // Use the lower edge as the origin. The left-hand book from the
+  // original cell must rest on the stack rather than hover above it.
+  const cover=gradient(['velvet','slate','silk'][i]);
+  return at(x,base,shadow(28,1,35,4)+rect(0,-74,57,74,ink,2)+
+    path('M50 -73L57 -71V-2L50 -1Z',gradient('paper'))+
+    rect(0,-74,52,74,cover,1)+rect(0,-74,6,74,gradient('binding'))+
+    rect(6,-74,1,74,gold)+at(0,-74,
+      stroke('M10 5H48V69H10Z',gold,.8)+rect(15,10,28,2,cream)+rect(20,14,18,1,gold)+
+      jackets[i]+rect(14,61,30,1.6,gold)+rect(22,65,14,1,cream))+
+    rect(2,-8,48,8,gradient('shelfWash')),s);
+ };
+ const stack=series(4,j=>at(15+[0,5,1,4][j],206-j*10,
+   rect(0,-10,73,10,['#374e55','#7f382b','#865829','#344039'][j],2)+
+   rect(4,-9,68,7,gradient('paper'))+dark(stroke('M9 -6H65M16 -4H61','#8d7354',.7))));
+ const front=plinth(8,206,224,32,gradient('bookcase'))+
+   series(3,i=>at(14+i*72,214,rect(0,0,67,16,ink,1)+rect(1,1,65,14,oak,1)+
+     rect(24,3,19,8,gold,1)+rect(26,5,15,4,cream)))+
+   shadow(54,206,50,5)+stack+path('M63 189H70V214L66 210L63 214Z','#a6281d')+
+   volume(0,30,166,.84)+volume(1,96,206,1.05)+volume(2,160,206,.96);
+ return [defs+rear,front];
 }
 function jewelry(){
  const necklace=i=>{
@@ -588,13 +639,13 @@ function exchangeDesk(){
  return [lightBox()+board,counter(182,gradient('marble'))+hatch+at(39,164,plant(),.72)];
 }
 
-export function* shopDisplayParts(page=0){
+export function* shopDisplayParts(page=0,career=false){
  const trades=page===3
    ? [eyewear,travelOffice,propertyOffice,post,motorHire,gelateria,keepsakes,exchangeDesk]
    : page===2
    ? [cycles,hardware,appliances,laundry,paint,lighting,homewares,sports]
    : page===1
-   ? [fashion,footwear,phones,electronics,florist,beauty,bookshop,jewelry]
+   ? [fashion,footwear,phones,electronics,florist,beauty,()=>bookshop(career),jewelry]
    : [coffee,dining,bread,produce,()=>stock(false),()=>stock(true),salon,bar];
  yield '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><defs>'+
    definitions+(page?retailDefs:'')+'</defs>';

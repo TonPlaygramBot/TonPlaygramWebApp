@@ -7,6 +7,7 @@ import {internationalHotelExterior} from './InternationalHotelExterior';
 import {INTERNATIONAL_HOTEL_WAY} from './internationalHotelVolumes.mjs';
 import {MONDIAL_SOFFIT_KEY,mondialNightWeight,mondialSoffitMaterial,reviewedMondial} from './MondialSoffitLighting';
 import {financeFinishKind,financeFinishMaterial,financeFinishTile,financeFinishUV} from './FinanceFacadeFinish';
+import {artsFront} from './ArtsFront';
 import {POLICE_BLUE,policeBayFinish,policeLettering,policeNameBay} from './PoliceLettering';
 import {CORNER_GLASS,qemalCornerDetails} from './QemalStafaCorner';
 import {operaPalace,OPERA_WAY} from './OperaPalace';
@@ -200,6 +201,7 @@ export class ReferenceFacades {
           }
           continue;
         }
+        if(careerDetail&&b.id==='410277122'&&profile.style==='arts'&&artsFront(e,edges,height,profile.trim,add))continue;
         if(careerDetail&&e===nameBay&&policeBayFinish(e,height,profile,add))continue;
         // Segment-by-segment cornices preserve rounded and irregular corners.
         wall(e,profile.trim,e.length/2,height-.12,e.length+.02,.24,.32,.06);
@@ -303,7 +305,8 @@ export class ReferenceFacades {
       for(const [color,part] of parts){
         const geometry=part.finish();if(!geometry)continue;
         const glass=[MARKET_GLAZING,0x28434a,0x345663,0x354349,0x48605f,0x435c68,0x425864].includes(color);
-        const stone=(profile.style==='polytechnic-tower'||profile.style==='polytechnic-wing')&&color===profile.color;
+        const stone=(profile.style==='polytechnic-tower'||profile.style==='polytechnic-wing'||
+          (careerDetail&&b.id==='410277122'&&profile.style==='arts'))&&color===profile.color;
         const brick=careerDetail && ((profile.style==='bank'&&color===profile.color)||
           (profile.style==='city-hall'&&color===0xa44a36));
         const townHall=careerDetail && profile.style==='city-hall' && color===profile.color;

@@ -2,6 +2,7 @@ import * as T from 'three';
 import {exteriorFrontage, facadeRuns} from './entranceCore.mjs';
 import {kryeministriaFront} from './KryeministriaFront';
 import {financeMinistryFront} from './FinanceMinistryFront';
+import {educationMinistryFront} from './EducationMinistryFront';
 import {energyMinistryFront} from './EnergyMinistryFront';
 import type {ReferenceProfile} from './profiles.mjs';
 import type {FacadeEdge} from './sourceCore.mjs';
@@ -102,7 +103,8 @@ export function civicBuildingDetails(p:ReferenceProfile,edges:FacadeEdge[],heigh
   for(let i=0;i<4;i++)window(front,front.length/2+(i-1.5)*3.2,8.15,2,2.35);
  }
  const ministry=careerWay==='462244352' && style==='infrastructure' ? energyMinistryFront(edges,h,p.trim,glass,add)
-   : careerWay==='460695437' && style==='finance' ? financeMinistryFront(edges,h,p.trim,glass,add) : undefined;
+   : careerWay==='460695437' && style==='finance' ? financeMinistryFront(edges,h,p.trim,glass,add)
+   : careerWay==='356918582' && style==='education' ? educationMinistryFront(edges,h,p.color,p.trim,glass,add) : undefined;
  for(const e of edges){
   if(ministry?.has(e))continue;
   wall(e,p.trim,e.length/2,h-.18,e.length,.36,.45,.09);
@@ -261,7 +263,7 @@ export function civicBuildingDetails(p:ReferenceProfile,edges:FacadeEdge[],heigh
   } else if(style==='sacred-heart'){
    arch(e,u,.1,4,6,wood);pediment(e,u,h,e.length,5);
    const pos=at(e,u,h+1,.5);add(p.trim,new T.TorusGeometry(1.6,.22,6,24).rotateY(Math.atan2(e.nx,e.nz)).translate(pos.x,pos.y,pos.z));cross(pos.x,pos.z,height+2);
-  } else if(style==='education'){
+  } else if(style==='education'&&!ministry){
    for(const y of [4.6,8.1]){wall(e,p.trim,u,y,Math.min(9,e.length),.3,1.6,.7);wall(e,p.trim,u,y+.6,Math.min(9,e.length),.8,.2,1.4);}
   }
  }

@@ -42,7 +42,7 @@ export class ParkAttractions {
   const z=points.reduce((sum,p)=>sum+p[1],0)/points.length;
   const radius=Math.max(...points.map(p=>Math.hypot(p[0]-x,p[1]-z)))+2;
   // Do not just set visibility once: the fountain updates its own visibility.
-  if(!blocked?.(x,z,radius))this.fountain=new RiniaFountain(options.riniaWaterFinish);
+  if(!blocked?.(x,z,radius))this.fountain=new RiniaFountain(options.riniaWaterFinish,options.careerDetail);
   const pond=operaPond(world,blocked);
   if(pond){
    this.opera=new OperaFountain(pond);

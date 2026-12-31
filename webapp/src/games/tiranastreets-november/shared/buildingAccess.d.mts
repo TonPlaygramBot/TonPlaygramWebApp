@@ -6,3 +6,5 @@ export function buildingAccessSites(world?:any):AccessSite[];
 export function siteVolumes(site:AccessSite):{p:number[][];minY:number;h:number}[];
 export function stairTreads(site:AccessSite):{id:string;x:number;z:number;y:number;w:number;d:number;h:number;landing:boolean}[];
 export function accessCollisionSolids(solids:any[],sites?:AccessSite[]):any[];
+
+export function entranceLabel(site:AccessSite,careerDetail?:boolean):string;

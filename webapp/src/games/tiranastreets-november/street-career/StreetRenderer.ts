@@ -308,7 +308,7 @@ export class StreetRenderer extends CityRenderer {
     this.missileMeshes = new MissileVisuals(this.scene);
     this.pockets = new PocketVisuals(this.scene);
     this.equipmentVisuals = new EquipmentVisuals(this.scene,this.renderer);
-    this.buildingAccess = new BuildingAccessVisuals(this.scene);
+    this.buildingAccess = new BuildingAccessVisuals(this.scene,undefined,undefined,careerDetail);
     if(careerDetail)this.foyerFittings = new PublicFoyerFittings(this.scene,this.buildingAccess.sites);
     this.airMobility.authoritativeMissiles = true;
     this.camera.near = 0.035;

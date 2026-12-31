@@ -94,6 +94,12 @@ export function buildingAccessSites(world=WORLD) {
  }
  cache.set(world,sites);return sites;
 }
+// Never rename the map or cached access sites. Career uses the authored
+// Albanian institution names for both the street sign and the tap prompt.
+export function entranceLabel(site,careerDetail=false){
+ const name=careerDetail && site.kind==='institution' ? BUILDING_PROFILES[site.buildingId]?.name : undefined;
+ return 'HYR · '+(name||site.name);
+}
 export function siteVolumes(site){
  const volumes=[{p:site.lobby,minY:site.ground+.02,h:Math.min(site.roofY-.2,site.ground+3.45)}];
  if(site.stairs)volumes.push({p:site.room,minY:site.ground+.02,h:site.roofY+.1});
