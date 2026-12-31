@@ -26,9 +26,81 @@ function tegDoors(edges:FacadeEdge[],wall:Wall,frame:number){
  }
 }
 
+// Abdi Toptani side of OSM 177186612. The two outer points are
+// entrance=yes nodes 4900686006 and 5429166826. The four short faces
+// between the two wings form a recess, not a third mapped entrance.
+const toptaniNorth=[[329.67,11.13],[309.45,15.17],[307.27,19.21],[305.3,20.34],
+ [302.76,20.3],[297.52,16.33],[268.77,20.87]] as const;
+
+// Interpret the stepped, frosted cladding over recessed glazing in
+// commons.wikimedia.org/wiki/File:Toptani_Shopping_Center.jpg (Ivanbranco,
+// 2024-06-18). Widths, joint layout and door leaves are estimates. Leave
+// the shell, access points, promenade and all other sides untouched.
+function mallNorthFace(e:FacadeEdge,index:number,wall:Wall,glass:number,trim:number){
+ const wing=index===20||index===25,frame=0xbac5c0;
+ const edge=wing ? .12 : .15,span=e.length-2*edge,mid=e.length/2;
+ const fromCorner=(u:number)=>index===25?e.length-u:u;
+ if(!wing){
+  wall(e,glass,mid,17.9,span,35.6,.08,.08);
+  // Fit even the 2.27 m return. Original uniform bays missed it entirely.
+  const n=Math.max(1,Math.round(span/1.65));
+  for(let j=0;j<=n;j++)wall(e,trim,edge+.04+(span-.08)*j/n,17.9,.08,35.6,.08,.16);
+  for(let y=3;y<35.7;y+=3)wall(e,frame,mid,y,span,.07,.08,.19);
+  wall(e,trim,mid,.25,span,.34,.25,.16);
+  return;
+ }
+ // Slim glazed grid below the overhanging panels. Fit each joint to its
+ // exposed band instead of drawing concealed mullions behind the slabs.
+ const open=[4.8,6.4,4.8,6.4,0,0];
+ for(let floor=0;floor<open.length;floor++){
+  const y=6*floor,w=open[floor],bottom=y+(floor===0 ? .76 : .025),top=y+(floor===5?5.7:5.975);
+  const width=span-w;
+  const u=fromCorner(edge+w+width/2);
+  wall(e,trim,u,(top+bottom)/2,width,top-bottom,.44,.33);
+  const panels=Math.ceil(width/1.8);
+  for(let j=1;j<panels;j++){
+   const seam=fromCorner(edge+w+width*j/panels);
+   wall(e,glass,seam,(top+bottom)/2,.025,top-bottom,.04,.54);
+   wall(e,frame,seam,bottom+.35,.082,.13,.04,.56);
+  }
+  if(floor>0)wall(e,glass,mid,y,span,.05,.04,.38);
+  if(!w)continue;
+  const n=Math.round(w/1.6),low=floor===0?3.15:y;
+  wall(e,glass,fromCorner(edge+w/2),y+3,w,6,.08,.08);
+  for(let j=0;j<=n;j++){
+   wall(e,trim,fromCorner(edge+.035+(w-.07)*j/n),(low+y+6)/2,.07,y+6-low,.08,.15);
+  }
+  for(const h of [3,5.96])wall(e,trim,fromCorner(edge+w/2),y+h,w,.08,.08,.18);
+ }
+ const bay=open[0],door=fromCorner(edge+bay/2);
+ wall(e,frame,fromCorner(edge+(span+bay)/2),.42,span-bay,.64,.46,.3);
+ wall(e,frame,door,3.07,bay,.16,.32,.25);
+ for(const sign of [-1,1]){
+  for(const dx of [1.20,2.34])wall(e,frame,door+sign*dx,1.55,.12,2.88,.25,.22);
+  wall(e,frame,door+sign*.16,1.27,.05,.74,.08,.26);
+ }
+ wall(e,frame,door,1.55,.075,2.88,.08,.18);
+ wall(e,frame,door,.16,bay,.14,.08,.2);
+}
+
+// 51N4E, TID Tower, finishedt_029-tid-2017.jpg. Street glass runs to
+// the pavement. Hang the stone fins from the existing first-storey grid.
+function plazaGround(e:FacadeEdge,wall:Wall,glass:number,trim:number){
+ const span=e.length-1.04,columns=Math.round(span/1.85),pitch=span/columns;
+ wall(e,glass,e.length/2,1.78,span,3.36,.08,.18);
+ wall(e,trim,e.length/2,.13,span,.1,.36,.24);
+ wall(e,trim,e.length/2,3.39,span,.19,.54,.35);
+ wall(e,trim,e.length/2,3.07,span,.055,.06,.27);
+ for(let i=0;i<=columns;i++){
+  const u=.52+i*pitch;
+  wall(e,trim,u,1.73,.048,3.1,.08,.23);
+  if(i>0&&i<columns&&i%2===1)wall(e,trim,u,2.64,.15,1.31,.56,.39);
+ }
+}
+
 /** Batched facade details; colours and bay spacing are photo interpretations.
  * No per-window materials, textures, lights or animation loops. */
-export function landmarkDetails(profile:ReferenceProfile,edges:FacadeEdge[],height:number,add:Add,box:Box,wall:Wall,centre:{x:number;z:number}) {
+export function landmarkDetails(profile:ReferenceProfile,edges:FacadeEdge[],height:number,add:Add,box:Box,wall:Wall,centre:{x:number;z:number},abdiToptani=false) {
  const style=profile.style;
  if(style==='intercontinental'){
   const storey=height/33,podium=storey*3;
@@ -77,10 +149,18 @@ export function landmarkDetails(profile:ReferenceProfile,edges:FacadeEdge[],heig
  }
  if(!['grand','mangalem','delijorgji','studenti','studenti-renovated','teg','qtu','ring','toptani','sky','sheraton','stadium','plaza','congress'].includes(style))return false;
  const glass=0x365867,white=profile.trim;
+ const mall=abdiToptani&&style==='toptani'&&height===36&&edges.length===33&&
+  toptaniNorth.every(([x,z],i)=>edges[20+i].a[0]===x&&edges[20+i].a[1]===z);
+ const plaza=abdiToptani&&style==='plaza'&&height===85&&edges.length===5&&
+  edges[2].a[0]===248.86&&edges[2].a[1]===3.11&&edges[2].b[0]===218.16&&edges[2].b[1]===9.26;
  const broadToptaniEdge=style==='toptani'?edges.reduce<FacadeEdge|undefined>((best,e)=>!best||e.length>best.length?e:best,undefined):undefined;
  for(const e of edges){
   wall(e,white,e.length/2,height-.14,e.length,.28,.36,.09);
   if(e.length<1)continue;
+  if(mall){
+   const i=edges.indexOf(e);
+   if(i>=20&&i<=25){mallNorthFace(e,i,wall,glass,white);continue;}
+  }
   if(style==='stadium'){
    // Air Albania, 2024 exterior. Break the vertical runs at staggered
    // joints. Fit each strip between the existing slab and the roof trim.
@@ -218,6 +298,7 @@ export function landmarkDetails(profile:ReferenceProfile,edges:FacadeEdge[],heig
   const pitch=style==='plaza'?2.8:style==='mangalem'?3.6:3.8;
   const count=Math.max(1,Math.floor(e.length/pitch));
   for(let y=1.8;y<height-.9;y+=floor){
+   if(plaza&&e===edges[2]&&y===1.8){plazaGround(e,wall,glass,white);continue;}
    if(style==='plaza'&&y>4&&e.length>=4){
     // TID Tower's architect describes an approximately half-open,
     // half-closed rough skin. Interpret the alternating angled stone

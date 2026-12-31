@@ -48,13 +48,32 @@ it('centres the Career portal on node 11194743987, retaining the standard materi
     const tinted = meshes(career).filter(m => m.material.vertexColors);
     expect(tinted).toHaveLength(1);
     const tint = tinted[0].geometry.getAttribute('color');
-    let insets = 0;
-    for (let i = 0; i < tint.count; i++) if (tint.getY(i) < .5) insets++;
+    let insets = 0, panels = 0;
+    for (let i = 0; i < tint.count; i++) {
+      if (Math.round(tint.getX(i)*255) === 180) insets++;
+      if (Math.round(tint.getX(i)*255) === 6) panels++;
+    }
     expect(insets).toBe(8 * 6);
+    expect(panels).toBe((20 + 1) * 6); // panel centres and door backing
     expect(meshes(standard).some(m => m.material.vertexColors)).toBe(false);
-    const door = hit(career, 1.35, .42).object as typeof tinted[number];
-    expect(door.material.name).toBe('Tirana:civic:recessed-glass');
-    expect(hit(standard, 1.35, .42).object).not.toBe(meshes(standard).find(m => m.material.name === door.material.name));
+    const glazing = meshes(career).find(m => m.material.name === 'Tirana:civic:recessed-glass');
+    expect(glazing).toBeDefined();
+    // The original showed glazing over the whole door. Only the transom
+    // above the panelled leaves should reflect the sky here.
+    for (const side of [-1,1]) {
+      expect(hit(career,1.316,side*.25).object).toBe(tinted[0]);
+      expect(3 - hit(career,1.316,side*.25).distance).toBeCloseTo(.181,2);
+      expect(hit(career,3.09,side*.43).object).toBe(glazing);
+      expect(hit(career,3.09,side*.182).object).not.toBe(glazing);
+      for(const y of [1.141,2.221,3.301]){
+        const roundel=hit(career,y,side*1.501);
+        expect(roundel.object).toBe(tinted[0]);
+        expect(3 - roundel.distance).toBeGreaterThan(.46);
+      }
+    }
+    for (const [y,projection] of [[3.81,.592],[3.95,.812],[4.076,.963]]) {
+      expect(3 - hit(career,y).distance).toBeCloseTo(projection,2);
+    }
     for (let i = 0; i < 4; i++) {
       expect(3 - hit(career, .078 + i * .155).distance).toBeCloseTo(1.28 - .26 * i, 2);
     }

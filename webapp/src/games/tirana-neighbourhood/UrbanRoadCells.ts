@@ -1,4 +1,4 @@
-import {ministryCarriageway,ministryPaving,ministryBondGLSL,ministryGutterGLSL} from './ministryApproaches';
+import {abdiPavingAxis,ministryCarriageway,ministryPaving,ministryBondGLSL,ministryGutterGLSL} from './ministryApproaches';
 import {RoadExposure} from '../tirana-environment/RoadExposure';
 import {STREET_MOTTLE_GLSL} from './asphaltShoulder';
 import {applyCloseStreetScan,closeStreetRange} from './closeStreetScan';
@@ -987,7 +987,8 @@ export class UrbanRoadCells {
    const footings=footingsForCell(this.pavingPanels,cell.bounds);
    for(const item of pavingCell(cell,this.bends,footings)){
     if(!item){yield;continue;}
-    const {r,polygon:cleared,frame,base,projection,right,raised}=item;
+    const {r,polygon:cleared,base,projection,right,raised}=item;
+    const frame=this.careerDetail&&raised&&item.frame?abdiPavingAxis(r,item.frame):item.frame;
     const whollyInside=!raised&&cleared.every(ring=>this.plazaContact?.(r,ring));
     const pieces=(!raised&&!whollyInside?this.plazaContact?.split(r,cleared):undefined)
       ?? [{polygon:cleared,inside:whollyInside}];

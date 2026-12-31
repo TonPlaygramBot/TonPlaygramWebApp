@@ -1,9 +1,9 @@
 // @vitest-environment node
 import {expect, it} from 'vitest';
 import {WORLD} from '../tiranastreets/shared/centralWorld.mjs';
-import {pavementFinish, pavementFrame} from '../tirana-environment/pavementFinish.mjs';
+import {alignPavement, pavementFinish, pavementFrame} from '../tirana-environment/pavementFinish.mjs';
 import {streetSurfaceStyle, reviewedSurface} from './streetCorridorMaterial.mjs';
-import {ministryCarriageway, ministryPaving} from './ministryApproaches';
+import {abdiPavingAxis, ministryCarriageway, ministryPaving} from './ministryApproaches';
 
 const roads = WORLD.roads.map(reviewedSurface);
 const paving = (r:typeof roads[number], right?:boolean) => {
@@ -47,4 +47,27 @@ it('retains the asphalt paths beside the entrance and at the north end of Sermed
       if(style>=23 && style<=25)throw Error('Ambiguous pavement code on '+r.name);
     }
   }
+});
+
+it('keeps paver and kerb joints continuous at all eleven Abdi Toptani seams',()=>{
+  const segments=roads.filter(r=>r.name==='Rruga Abdi Toptani' && ministryCarriageway(r));
+  expect(segments).toHaveLength(12);
+  const at=(r:typeof segments[number],x:number,z:number)=>{
+    const frame=abdiPavingAxis(r,pavementFrame(r)!);
+    let station=NaN;
+    alignPavement(frame,{x:0,z:0,bias:-1},{count:1,getX:()=>x,getZ:()=>z},
+      {setXY:(_,u)=>{station=u;}},new Uint8Array(2),1);
+    return station;
+  };
+  for(let i=1;i<segments.length;i++){
+    const road=segments[i],prev=segments[i-1],[x,z]=road.a;
+    expect(prev.b).toEqual(road.a);
+    for(const offset of [-3.12,0,3.12]){
+      expect(at(prev,x,z+offset)).toBeCloseTo(at(road,x,z+offset),6);
+      expect(at(road,road.b[0],road.b[1]+offset)).toBeGreaterThan(at(road,x,z+offset));
+    }
+  }
+  const other=roads.find(r=>r.name!=='Rruga Abdi Toptani' && ministryCarriageway(r))!;
+  const axis=pavementFrame(other)!;
+  expect(abdiPavingAxis(other,axis)).toBe(axis);
 });
