@@ -35,3 +35,22 @@ test('other buildings and stale/moved maps fall back to the original shell',()=>
  expect(bllokuCubeCladding({...mapped,p:mapped.p.map(([x,z])=>[x+1,z])})).toBeUndefined();
  expect(bllokuCubeCladding({...mapped,h:34})).toBeUndefined();
 });
+
+test('standard shader keeps the folded screen and recessed glass in the same material',()=>{
+ const mesh=bllokuCubeCladding(mapped)!;
+ const material=mesh.material;
+ const shader={vertexShader:T.ShaderLib.standard.vertexShader,fragmentShader:T.ShaderLib.standard.fragmentShader,uniforms:{}};
+ material.onBeforeCompile(shader as never,{} as T.WebGLRenderer);
+ const f=shader.fragmentShader;
+ expect(material.customProgramCacheKey()).toBe('tirana-blloku-cube-cladding-v2');
+ expect(material.roughness).toBe(.58);expect(material.metalness).toBe(.16);
+ expect(material.transparent).toBe(false);
+ expect(material.map).toBeNull();expect(material.roughnessMap).toBeNull();expect(material.metalnessMap).toBeNull();
+ const ordered=['float underFold=', 'float cubeSurfaceWeight=', '#include <roughnessmap_fragment>', 'roughnessFactor=mix(', '#include <metalnessmap_fragment>', 'metalnessFactor=mix(', '#include <normal_fragment_maps>', 'inversesqrt(basis)*detail*(1.-underFold)'];
+ let last=-1;
+ for(const token of ordered){const i=f.indexOf(token);expect(i).toBeGreaterThan(last);last=i;}
+ expect(f).toContain('float cubeSurfaceWeight=detail*(1.-clear);');
+ expect(f).toContain('diffuseColor.rgb=mix(vec3(.36,.32,.25),metal,detail);');
+ expect(f).not.toContain('sampler2D cube');
+ mesh.geometry.dispose();material.dispose();
+});

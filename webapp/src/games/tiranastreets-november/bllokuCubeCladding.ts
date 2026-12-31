@@ -41,7 +41,7 @@ export function bllokuCubeCladding(shell:Shell){
   geometry.computeBoundingSphere();
   const material=new T.MeshStandardMaterial({color:0xa3967f,roughness:.58,metalness:.16});
   material.name='Tirana:Blloku Cube:folded aluminium';
-  material.customProgramCacheKey=()=> 'tirana-blloku-cube-cladding-v1';
+  material.customProgramCacheKey=()=> 'tirana-blloku-cube-cladding-v2';
   material.onBeforeCompile=shader=>{
     shader.vertexShader=shader.vertexShader
       .replace('#include <common>','#include <common>\nattribute vec2 cubePanel; varying vec2 vCubePanel;')
@@ -66,12 +66,29 @@ export function bllokuCubeCladding(shell:Shell){
         // Slight, material-level tone variation (no painted logos or signs).
         float patina=fract(sin(dot(tile,vec2(23.14,73.33)))*15278.34);
         vec3 cold=vec3(.39,.40,.39), warm=vec3(.57,.45,.28), notch=vec3(.068,.078,.081);
+        // Stefano Boeri Architetti, Blloku Cube (2017–2025), public
+        // project description: folded aluminium over a glass curtain wall.
+        // https://www.stefanoboeriarchitetti.net/en/project/blloku-cube/
+        // Suggest recessed glass optically in the existing surface proxy;
+        // no actual transparency or new mesh.
+        vec3 recessedGlass=vec3(.072,.10,.112);
         vec3 metal=mix(cold,warm,fold);
         metal*=.86+.16*patina;
         float underFold=(1.-fold)*crossFold;
-        metal=mix(metal,notch,.92*underFold);
+        metal=mix(metal,recessedGlass,.92*underFold);
         metal=mix(metal,notch,clear*.64);
         diffuseColor.rgb=mix(vec3(.36,.32,.25),metal,detail);
+        // Authored PBR response, not manufacturer measurements. Preserve the
+        // previous scalar response at distance and on the dark joint lines.
+        float cubeSurfaceWeight=detail*(1.-clear);
+      `)
+      .replace('#include <roughnessmap_fragment>',`
+        #include <roughnessmap_fragment>
+        roughnessFactor=mix(roughnessFactor,mix(.43,.26,underFold),cubeSurfaceWeight);
+      `)
+      .replace('#include <metalnessmap_fragment>',`
+        #include <metalnessmap_fragment>
+        metalnessFactor=mix(metalnessFactor,mix(.48,.06,underFold),cubeSurfaceWeight);
       `)
       .replace('#include <normal_fragment_maps>',`
         #include <normal_fragment_maps>
@@ -81,7 +98,7 @@ export function bllokuCubeCladding(shell:Shell){
         vec3 up=cross(cy,normal)*ux.y+cross(normal,cx)*uy.y;
         float basis=max(dot(tangent,tangent),dot(up,up));
         vec2 relief=vec2(mix(.44,-.39,fold)*(1.-2.*flip),mix(.22,-.17,crossFold));
-        if(basis>1.e-12) normal=normalize(normal+(tangent*relief.x+up*relief.y)*inversesqrt(basis)*detail);
+        if(basis>1.e-12) normal=normalize(normal+(tangent*relief.x+up*relief.y)*inversesqrt(basis)*detail*(1.-underFold));
       `);
   };
   const mesh=new T.Mesh(geometry,material);
