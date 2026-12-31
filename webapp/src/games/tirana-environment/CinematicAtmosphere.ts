@@ -182,7 +182,7 @@ export class CinematicAtmosphere {
     }
     for(const m of this.registry.materials){
       if(!m.userData.environmentLight)continue;
-      if(!m.emissiveMap)m.emissive.set('#ffe2b4');
+      if(!m.emissiveMap&&m.userData.preserveEnvironmentEmissiveColor!==true)m.emissive.set('#ffe2b4');
       m.emissiveIntensity=urbanLightLevel(p,m.userData.environmentLight)*(m.userData.nightIntensity||1);
     }
     for(const [m,dry] of this.surfaces){

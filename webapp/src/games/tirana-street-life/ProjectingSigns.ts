@@ -116,6 +116,7 @@ export class ProjectingSigns{
   geometry.setAttribute('enamel',this.fields);
   const mat=new T.MeshStandardMaterial({roughness:.41,metalness:.12,vertexColors:true,emissive:0xffffff,emissiveIntensity:0});
   mat.userData.environmentLight='business';mat.userData.nightIntensity=.92;
+  mat.userData.preserveEnvironmentEmissiveColor=true;
   mat.onBeforeCompile=shader=>{
    shader.vertexShader='attribute vec2 enamel; varying vec2 vBlade;\n'+shader.vertexShader.replace('#include <uv_vertex>',`
     #include <uv_vertex>

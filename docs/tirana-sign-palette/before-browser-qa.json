@@ -1,0 +1,34 @@
+[
+  {
+    "mode": "day",
+    "ready": "true",
+    "result": {
+      "hour": 12.992886730987166,
+      "emissive": "ffe2b4",
+      "intensity": 0,
+      "visible": true,
+      "draws": 4,
+      "triangles": 986,
+      "webgl": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+      "errorCode": 0,
+      "consoleErrors": []
+    },
+    "errors": []
+  },
+  {
+    "mode": "night",
+    "ready": "true",
+    "result": {
+      "hour": 21.992886730987166,
+      "emissive": "ffe2b4",
+      "intensity": 0.92,
+      "visible": true,
+      "draws": 4,
+      "triangles": 986,
+      "webgl": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+      "errorCode": 0,
+      "consoleErrors": []
+    },
+    "errors": []
+  }
+]

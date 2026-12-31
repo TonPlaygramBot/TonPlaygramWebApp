@@ -1,0 +1,32 @@
+{
+  "day": {
+    "max_abs_pixel_channel": 0,
+    "pixels_changed": 0,
+    "mean_abs_channel": 0.0,
+    "sign_center_before_RGB": [
+      31,
+      8,
+      5
+    ],
+    "sign_center_after_RGB": [
+      31,
+      8,
+      5
+    ]
+  },
+  "night": {
+    "max_abs_pixel_channel": 45,
+    "pixels_changed": 40237,
+    "mean_abs_channel": 0.851044776119403,
+    "sign_center_before_RGB": [
+      81,
+      24,
+      10
+    ],
+    "sign_center_after_RGB": [
+      83,
+      31,
+      22
+    ]
+  }
+}
