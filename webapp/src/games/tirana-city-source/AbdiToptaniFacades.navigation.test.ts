@@ -42,6 +42,13 @@ it('limits Abdi Toptani glazing to the retained mall and hotel frontages without
       expect(sample(active,e,at(2.52+sign*.16),1.27).depth).toBeCloseTo(.3,3);
       expect(sample(active,e,at(2.52+sign*.7),.65).color).toBe(0x365867);
      }
+     // Added dark fascia and sill joints remain within the existing bay.
+     const fascia=sample(active,e,at(2.52),3.07);
+     expect(fascia.color).toBe(0x365867);
+     expect(fascia.depth).toBeCloseTo(.4425,3);
+     const sill=sample(active,e,at(2.52),.16);
+     expect(sill.color).toBe(0x365867);
+     expect(sill.depth).toBeCloseTo(.2535,3);
      expect(sample(active,e,at(5.42),3.7).depth).toBeCloseTo(.55,3);
      expect(sample(active,e,at(5.42),7.7).depth).toBeCloseTo(.12,3);
     }

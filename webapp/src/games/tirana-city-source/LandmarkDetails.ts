@@ -75,12 +75,19 @@ function mallNorthFace(e:FacadeEdge,index:number,wall:Wall,glass:number,trim:num
  const bay=open[0],door=fromCorner(edge+bay/2);
  wall(e,frame,fromCorner(edge+(span+bay)/2),.42,span-bay,.64,.46,.3);
  wall(e,frame,door,3.07,bay,.16,.32,.25);
+ // Public Toptani advertising brochure, p.21: dark fascia above silver
+ // framed glass. Apply a dark centre strip to the existing header, and
+ // retain the silver margins. Static surface detail only; no new portal,
+ // sliding mechanism or changes to the mapped shell.
+ wall(e,glass,door,3.07,bay-.18,.085,.035,.425);
  for(const sign of [-1,1]){
   for(const dx of [1.20,2.34])wall(e,frame,door+sign*dx,1.55,.12,2.88,.25,.22);
   wall(e,frame,door+sign*.16,1.27,.05,.74,.08,.26);
  }
  wall(e,frame,door,1.55,.075,2.88,.08,.18);
  wall(e,frame,door,.16,bay,.14,.08,.2);
+ // A slim shadow joint across the existing stone/metal sill, not a step.
+ wall(e,glass,door,.16,bay-.12,.028,.025,.241);
 }
 
 // 51N4E, TID Tower, finishedt_029-tid-2017.jpg. Street glass runs to
