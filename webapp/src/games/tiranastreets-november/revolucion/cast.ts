@@ -1,6 +1,7 @@
 import { CITY_CIVILIAN_URL } from '../cityCivilian';
 import { marchPalette, protestPalette } from './marchPalette.mjs';
-import { crowdWardrobe, loadVolunteer } from './crowdWardrobe';
+import { crowdWardrobe, loadVolunteer, loadVolunteerBytes } from './crowdWardrobe';
+import {stageOptionalVisualBytes} from './stageOptionalVisualBytes.mjs';
 import { marcherFaces } from './marcherFace';
 import { marcherClips } from './marcherClips';
 import { flagCloth } from './flagCloth';
@@ -140,10 +141,21 @@ function prepareBody(source: THREE.Group, owned: THREE.Object3D[], volunteer?: T
 export async function loadCrowd(signal: AbortSignal) {
   const flag = new Image();
   flag.src = '/assets/tirana-streets/revolucion/crest.svg';
-  const [bytes] = await Promise.all([
+  const core = Promise.all([
     loadCityAssetBytes(CITY_CIVILIAN_URL, {signal}), flag.decode()
   ]);
-  const {scene, animations} = await new GLTFLoader().parseAsync(bytes, '');
+  // Begin the already-required optional visual transfer now, while keeping
+  // both GLTF parses and all scene ownership in their original order.
+  const volunteerStage = stageOptionalVisualBytes(signal, loadVolunteerBytes);
+  let parsed: Awaited<ReturnType<GLTFLoader['parseAsync']>>;
+  try {
+    const [bytes] = await core;
+    parsed = await new GLTFLoader().parseAsync(bytes, '');
+  } catch (error) {
+    volunteerStage.cancel();
+    throw error;
+  }
+  const {scene, animations} = parsed;
   const owned: THREE.Object3D[] = [scene];
   const actors = new Map<THREE.Group, THREE.AnimationMixer>();
   let detachGear:(()=>void)|undefined;
@@ -162,7 +174,10 @@ export async function loadCrowd(signal: AbortSignal) {
     signal.throwIfAborted();
     // The volunteer skin is optional for installations with older city packs.
     // Retain a working, scarfed helper on the regular rig if unavailable.
-    const volunteer = await loadVolunteer(signal).catch(() => undefined);
+    const stagedBytes = await volunteerStage.bytes;
+    const volunteer = stagedBytes
+      ? await loadVolunteer(signal, stagedBytes).catch(() => undefined)
+      : undefined;
     const outfitFor = crowdWardrobe(volunteer,owned);
     detachGear=outfitFor.detach;
     signal.throwIfAborted();
@@ -405,6 +420,8 @@ export async function loadCrowd(signal: AbortSignal) {
   } catch (error) {
     dispose();
     throw error;
+  } finally {
+    volunteerStage.cancel();
   }
 }
 

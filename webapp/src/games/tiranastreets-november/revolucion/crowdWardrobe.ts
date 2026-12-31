@@ -339,8 +339,13 @@ function uniform(source:T.Group) {
 
 // The bundled CC0 Quaternius athlete has its own full-size skeleton. Its
 // original hair is skinned to a duplicate armature, so animate both groups.
-export async function loadVolunteer(signal:AbortSignal) {
-  const bytes=await loadCityAssetBytes('/assets/table-tennis/athlete-female.glb',{signal});
+export function loadVolunteerBytes(signal:AbortSignal) {
+  return loadCityAssetBytes('/assets/table-tennis/athlete-female.glb',{signal});
+}
+
+export async function loadVolunteer(signal:AbortSignal, stagedBytes?:ArrayBuffer) {
+  const bytes=stagedBytes ?? await loadVolunteerBytes(signal);
+  signal.throwIfAborted();
   const {scene}=await new GLTFLoader().parseAsync(bytes,'');
   return scene;
 }
