@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {exteriorFrontage, facadeRuns} from './entranceCore.mjs';
 import {kryeministriaFront} from './KryeministriaFront';
+import {agricultureFront} from './AgricultureFront';
 import {financeMinistryFront} from './FinanceMinistryFront';
 import {educationMinistryFront} from './EducationMinistryFront';
 import {energyMinistryFront} from './EnergyMinistryFront';
@@ -103,6 +104,7 @@ export function civicBuildingDetails(p:ReferenceProfile,edges:FacadeEdge[],heigh
   for(let i=0;i<4;i++)window(front,front.length/2+(i-1.5)*3.2,8.15,2,2.35);
  }
  const ministry=careerWay==='462244352' && style==='infrastructure' ? energyMinistryFront(edges,h,p.trim,glass,add)
+   : careerWay==='460696070' && style==='agriculture' ? agricultureFront(edges,h,p.trim,glass,add)
    : careerWay==='460695437' && style==='finance' ? financeMinistryFront(edges,h,p.trim,glass,add)
    : careerWay==='356918582' && style==='education' ? educationMinistryFront(edges,h,p.color,p.trim,glass,add) : undefined;
  for(const e of edges){

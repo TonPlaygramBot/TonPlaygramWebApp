@@ -5,7 +5,10 @@ import {centralTrim,centralStreets,drawBusMark} from '../webapp/src/games/tirana
 import {STREET_LIFE} from '../webapp/src/games/tirana-street-life/streetLifeData.mjs';
 import {ADDITIONAL_COMMERCIAL_FRONTAGES} from '../webapp/src/games/tirana-street-life/additionalCommercialFrontages.mjs';
 import {boulevardStorefronts,LAGUNA_BOULEVARD_ID} from '../webapp/src/games/tirana-street-life/boulevardBusinesses.mjs';
-import {windowPlan} from '../webapp/src/games/tirana-street-life/shopWindows.mjs';
+import {windowPlan,shopTrim} from '../webapp/src/games/tirana-street-life/shopWindows.mjs';
+import {reviewedRetailSites} from '../webapp/src/games/tirana-street-life/reviewedRetailSites.mjs';
+import {counterTrim} from '../webapp/src/games/tirana-street-life/coffeeCounters.mjs';
+import {businessDoor,careerWindowPlan} from '../webapp/src/games/tirana-street-life/businessDoor.mjs';
 
 const shops=boulevardStorefronts([...STREET_LIFE.storefronts,...ADDITIONAL_COMMERCIAL_FRONTAGES]);
 const central=shops.filter(s=>centralStreets.has(s.street));
@@ -108,4 +111,60 @@ test('Abdi Toptani fittings follow the recessed door and keep the centre and han
   const parts=buildStreetModel(site,'storefront').parts;
   assert.deepEqual(centralTrim(site,parts,true),centralTrim(site,parts));
  }
+});
+
+// Only the original awning arms and their trim rotate about X. Project both
+// boxes onto both sets of local axes, allowing contact at the hinge mount.
+function overlaps(fitting,part){
+ const [x,y,z]=fitting.p.map((v,i)=>v-part.p[i]);
+ const [w,h,d]=fitting.s,[bw,bh,bd]=part.s;
+ if(2*Math.abs(x)+1e-6>=w+bw)return false;
+ const c=Math.cos(part.pitch||0),s=Math.sin(part.pitch||0);
+ return [[1,0],[0,1],[c,s],[-s,c]].every(([u,v])=>
+   2*Math.abs(y*u+z*v)+1e-6<h*Math.abs(u)+d*Math.abs(v)+bh*Math.abs(c*u+s*v)+bd*Math.abs(c*v-s*u));
+}
+
+test('Career door hardware fits mapped Blloku bays, clear of existing glass, signs, pulls and awnings',()=>{
+ const streets=new Map(['Rruga Sami Frashëri','Rruga Vaso Pasha','Rruga Pjetër Bogdani','Rruga Abdyl Frashëri'].map(k=>[k,0]));
+ let paired=0,shallow=0;
+ for(const site of reviewedRetailSites(shops)){
+  if(!streets.has(site.street))continue;
+  const {parts}=buildStreetModel(site,'storefront');
+  const plan=careerWindowPlan(site,parts),portal=businessDoor(site,plan);
+  assert.deepEqual(centralTrim(site,parts),[]);
+  const hardware=centralTrim(site,parts,true);
+  if(!hardware.length)continue;
+  streets.set(site.street,streets.get(site.street)+1);
+  const door=parts.filter(p=>p.shape==='glass').at(-1);
+  const grips=parts.filter(p=>p.doorPull);
+  if(grips.length===2)paired++;
+  if(site.shallowMount)shallow++;
+  assert(hardware.length<=10&&hardware.length>=9,site.id);
+  assert.deepEqual(businessDoor(site,careerWindowPlan(site,parts)),portal);
+  const occupied=[...parts,...(plan?shopTrim(site,plan,parts):[]),...(plan?.tile<=5?counterTrim(site,plan):[])];
+  for(const p of hardware){
+   const [x,y,z]=p.p,[w,h,d]=p.s;
+   assert(valid(p)&&p.shape==='box',site.id);
+   assert(Math.abs(x-door.p[0])+w/2<door.s[0]/2,site.id);
+   assert(y+h/2<=door.p[1]+door.s[1]/2+1e-6,site.id);
+   assert(z-d/2>=door.p[2]+door.s[2]/2-1e-6,site.id);
+   assert(z+d/2<(site.shallowMount?.21:.34),site.id);
+   if(y-h/2<2.15)assert(Math.abs(x-door.p[0])-w/2>door.s[0]*.29,site.id);
+   assert(!occupied.some(other=>overlaps(p,other)),site.id);
+   occupied.push(p);
+  }
+ }
+ for(const [street,n] of streets)assert(n>=15,street);
+ assert(paired>10&&shallow>20);
+});
+
+test('Career entrance pass requires the existing door and never dresses menu boards or estimated shops',()=>{
+ const site=shops.find(s=>s.id==='node/3508550545');
+ const {parts}=buildStreetModel(site,'storefront');
+ assert(centralTrim(site,parts,true).length>0);
+ for(const change of [{lowGallery:true},{wallPlaque:true},{visualStyle:'special'},{kind:'fast_food'},
+   {buildingId:null},{facadeEntrance:true},{placementMatch:'estimated-adjacent-footprint'}])
+  assert.deepEqual(centralTrim({...site,...change},parts,true),[]);
+ assert.deepEqual(centralTrim(site,parts.filter(p=>!p.doorPull),true),[]);
+ assert.deepEqual(centralTrim(site,parts.filter(p=>p.shape!=='glass'),true),[]);
 });

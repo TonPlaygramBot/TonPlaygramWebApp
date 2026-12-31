@@ -951,7 +951,14 @@ export class UrbanRoadCells {
    }
   }
   this.districtJobs.sync(selected.filter(d=>!d.root).map(d=>({key:d.key,create:()=>this.buildDistrict(d)})));
-  for(const d of this.districtCache){d.root!.visible=this.selectedDistricts.has(d);if(!d.root!.visible&&distanceToBounds(viewer,d.bounds)>RETAIN_RADIUS)this.releaseDistrict(d);}
+  for(const d of this.districtCache){
+   const root=d.root!,visible=this.selectedDistricts.has(d);
+   if(root.visible!==visible){
+    root.visible=visible;
+    this.covers?.visibilityChanged(root);
+   }
+   if(!visible&&distanceToBounds(viewer,d.bounds)>RETAIN_RADIUS)this.releaseDistrict(d);
+  }
   this.trimDistrictCache();
  }
  private trimDistrictCache(){

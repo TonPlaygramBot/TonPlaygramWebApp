@@ -81,8 +81,9 @@ function makePool(weather?:StreetGlassWeather){
   const seats=batch('Lana · timber and steel benches',promenadeSeat(),painted,10);
   const lamps=batch('Lana · riverside lamps',riverLantern(),painted,14);
   const lenses=batch('Lana · opal glass',new T.CylinderGeometry(.201,.105,.34,12).translate(0,4.278,0),lamp,14);
-  const shrubs=batch('Lana · broadleaf shrubs',bankPatch(true),leaves,36);
-  const grass=batch('Lana · meadow clumps',bankPatch(false),leaves,60);
+  const detailed=!!streetSkyKey(weather);
+  const shrubs=batch('Lana · broadleaf shrubs',bankPatch(true,detailed),leaves,36);
+  const grass=batch('Lana · meadow clumps',bankPatch(false,detailed),leaves,60);
   seats.castShadow=lamps.castShadow=true;
   const matrix=new T.Matrix4(),scale=new T.Vector3(),tint=new T.Color();
 

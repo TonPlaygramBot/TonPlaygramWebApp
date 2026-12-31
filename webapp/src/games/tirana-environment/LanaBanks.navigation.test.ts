@@ -55,6 +55,41 @@ describe('Lana promenade and river planting',()=>{
   expect(band.value.toArray()).toEqual([76,112]);
   bank.dispose();
  });
+ it('folds and shades Career foliage within the same placement, triangle and culling budgets',()=>{
+  const weather={value:new T.Vector2()};
+  linkStreetSky(weather,{sunDirection:{value:new T.Vector3(0,1,0)}});
+  const base=new LanaBanks(),career=new LanaBanks(undefined,weather);
+  const bytes=(g:T.BufferGeometry)=>Object.values(g.attributes).reduce((sum,a)=>sum+a.array.byteLength,g.index?.array.byteLength??0);
+  const plants=(layer:LanaBanks)=>layer.group.children.slice(3) as T.InstancedMesh[];
+  for(const [time,id] of [1610,1786,1335,3444].entries()){
+    const [x,z]=LANA_PLANTS[id];
+    for(const layer of [base,career])layer.update(time,{x,z},time%2===1);
+    expect(plants(career)).toHaveLength(2);
+    plants(career).forEach((m,i)=>{
+      const ref=plants(base)[i];
+      expect(m.count).toBeGreaterThan(0);
+      expect(m.count).toBe(ref.count);
+      expect(m.instanceMatrix.array.every((v,k)=>v===ref.instanceMatrix.array[k])).toBe(true);
+      if(time!==0)return;
+      const g=m.geometry,original=ref.geometry;
+      expect(original.index).toBeNull();
+      expect(g.index?.count).toBe(original.attributes.position.count);
+      expect(bytes(g)).toBeLessThan(bytes(original)*.7);
+      const {position,normal,color}=g.attributes;
+      expect(color.normalized).toBe(true);
+      const v=new T.Vector3();
+      let minNormal=1,maxExtent=0;
+      for(let k=0;k<position.count;k++){
+        minNormal=Math.min(minNormal,v.fromBufferAttribute(normal,k).length());
+        v.fromBufferAttribute(position,k);
+        maxExtent=Math.max(maxExtent,Math.hypot(v.x*1.13,v.y*1.094,v.z));
+      }
+      expect(minNormal).toBeGreaterThan(.99);
+      expect(maxExtent).toBeLessThan(2.6);
+    });
+  }
+  base.dispose();career.dispose();
+ });
  it('shares the Career sun and weather while leaving other scenes on the original shader',()=>{
   const sunDirection={value:new T.Vector3(1,.5,0)},weather={value:new T.Vector2()};
   linkStreetSky(weather,{sunDirection});

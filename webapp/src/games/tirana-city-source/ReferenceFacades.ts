@@ -323,8 +323,8 @@ export class ReferenceFacades {
         const bankTrim=bank&&color===profile.trim;
         const bashkiaRelief=shutterRelief && bakeBashkiaRelief(geometry,color,profile.trim);
         const brass=shutterRelief && color===BASHKIA_BRASS;
-        const energyTint=careerDetail && b.id==='462244352' && color===0xdfc782 && tintMinistryPanels(geometry);
-        const key=energyTint?'energy:plaster':bashkiaRelief||brass?'bashkia:relief:'+color:bankTrim?'bank:stone':brick?'square:brick:'+color:civicPane?'civic:exterior-glazing':etcDowntownGlass?`commercial-pane:${profile.style}:${color}`:commercialGlass?`${COMMERCIAL_GLASS_KEY}:${color}`:mondialWall?MONDIAL_SOFFIT_KEY:financePane?'finance:exterior-glazing':finish?`finance:${finish}:${color}`:etcGlazing?`etc-curtain:${color}`:color;
+        const ministryTint=careerDetail && (b.id==='462244352'||b.id==='460696070') && color===0xdfc782 && tintMinistryPanels(geometry);
+        const key=ministryTint?'energy:plaster':bashkiaRelief||brass?'bashkia:relief:'+color:bankTrim?'bank:stone':brick?'square:brick:'+color:civicPane?'civic:exterior-glazing':etcDowntownGlass?`commercial-pane:${profile.style}:${color}`:commercialGlass?`${COMMERCIAL_GLASS_KEY}:${color}`:mondialWall?MONDIAL_SOFFIT_KEY:financePane?'finance:exterior-glazing':finish?`finance:${finish}:${color}`:etcGlazing?`etc-curtain:${color}`:color;
         if(finish||brick)financeFinishUV(geometry);
         if(!this.materials.has(key)){
           if(finish&&finish!=='shutter')this.financeTile??=financeFinishTile();
@@ -335,7 +335,7 @@ export class ReferenceFacades {
             :new T.MeshStandardMaterial({color,vertexColors:bashkiaRelief,roughness:glass?.33:.88,metalness:glass?.22:0}));
         }
         const material=this.materials.get(key)!;
-        if(energyTint)material.vertexColors=true;
+        if(ministryTint)material.vertexColors=true;
         if(brass){
           material.roughness=.37;material.metalness=.52;
         }else if(bank&&color===BANK_GILT){
