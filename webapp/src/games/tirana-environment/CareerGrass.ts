@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {GrassFootprints,GRASS_CONTACTS,type GrassFeet} from './grassFootprints.mjs';
 
 type Point={x:number;z:number};
 const STEP=.44, RADIUS=6.8, REFRESH=.85, SIDE=7;
@@ -51,10 +52,19 @@ const bend=/* glsl */`
       vec4 stepAt = grassSteps[i];
       vec2 away = root - stepAt.xy;
       float d2 = dot(away,away);
-      float contact = stepAt.w * (1.-smoothstep(.006,.135,d2));
-      if (contact > pressure && abs(stepAt.z-grassSite.y)<.23) {
-        pressure = contact;
-        push = away * inversesqrt(.0025+d2);
+      if (stepAt.w > 0. && d2 < .04 && abs(stepAt.z-grassSite.y)<.23) {
+        // Join a tapered heel and a wider toe in the direction of
+        // travel. Roots outside the sole remain erect between the steps.
+        vec2 forward = grassStepDirections[i];
+        vec2 sole = vec2(dot(away,vec2(-forward.y,forward.x)),dot(away,forward));
+        vec2 heel = vec2(sole.x/.048,(sole.y+.065)/.089);
+        vec2 toe = vec2(sole.x/.067,(sole.y-.051)/.105);
+        float shape = min(dot(heel,heel),dot(toe,toe));
+        float contact = stepAt.w * (1.-smoothstep(.48,1.12,shape));
+        if (contact > pressure) {
+          pressure = contact;
+          push = away * inversesqrt(.0025+d2);
+        }
       }
     }
   }
@@ -74,8 +84,9 @@ export class CareerGrass {
   private readonly sites=new T.InstancedInterleavedBuffer(new Float32Array(CAPACITY*6),6).setUsage(T.DynamicDrawUsage);
   private readonly view={value:new T.Vector4()};
   private readonly time={value:0};
-  private readonly steps={value:Array.from({length:4},()=>new T.Vector4(0,0,0,0))};
-  private readonly at=[-Infinity,-Infinity,-Infinity,-Infinity];
+  private readonly trail=new GrassFootprints();
+  private readonly steps={value:Array.from({length:GRASS_CONTACTS},()=>new T.Vector4(0,0,0,0))};
+  private readonly stepDirections={value:Array.from({length:GRASS_CONTACTS},()=>new T.Vector2(0,-1))};
   private lastX=Infinity;
   private lastZ=Infinity;
   private lastRadius=0;
@@ -91,16 +102,18 @@ export class CareerGrass {
     geometry.setAttribute('grassSite',new T.InterleavedBufferAttribute(this.sites,4,0));
     geometry.setAttribute('grassBasis',new T.InterleavedBufferAttribute(this.sites,2,4));
     geometry.boundingSphere=new T.Sphere();
-    material.customProgramCacheKey=()=> 'tirana-career-grass-v1';
+    material.customProgramCacheKey=()=> 'tirana-career-grass-v2';
     material.onBeforeCompile=shader=>{
       shader.uniforms.grassView=this.view;
       shader.uniforms.grassTime=this.time;
       shader.uniforms.grassSteps=this.steps;
+      shader.uniforms.grassStepDirections=this.stepDirections;
       shader.vertexShader=`
         attribute vec4 grassSite;
         attribute vec2 grassBasis;
         uniform vec4 grassView;
         uniform vec4 grassSteps[4];
+        uniform vec2 grassStepDirections[4];
         uniform float grassTime;
       `+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n'+bend);
       // Both leaf faces gather sky light. Use the lawn scan for fine
@@ -114,20 +127,14 @@ export class CareerGrass {
     };
   }
 
-  footfall(seconds:number,feet:Point|undefined,y:number,reduced:boolean){
-    const steps=this.steps.value,now=steps[0];
-    if(seconds<this.at[0]||feet&&(feet.x-now.x)**2+(feet.z-now.y)**2>9)this.at.fill(-Infinity);
-    if(feet){
-      // Keep a short trail of actual contacts, sampled by distance. Holding
-      // still pins the current contact while previous footprints spring up.
-      if(this.at[0]>seconds-.6&&(this.at[1]<seconds-.6||
-        (feet.x-steps[1].x)**2+(feet.z-steps[1].y)**2>.23**2)){
-        for(let i=3;i>0;i--){steps[i].copy(steps[i-1]);this.at[i]=this.at[i-1];}
-      }
-      now.set(feet.x,feet.z,y,1);this.at[0]=seconds;
+  footfall(seconds:number,feet:GrassFeet|undefined,y:number,reduced:boolean){
+    const contacts=this.trail.update(seconds,feet,y);
+    for(let i=0;i<GRASS_CONTACTS;i++){
+      const c=contacts[i];
+      this.steps.value[i].set(c.x,c.z,c.y,c.weight);
+      this.stepDirections.value[i].set(c.dx,c.dz);
     }
-    for(let i=0;i<4;i++)steps[i].w=1-T.MathUtils.smoothstep(seconds-this.at[i],0,.6);
-    this.time.value=(seconds%10)*Math.PI*.6;
+    this.time.value=Number.isFinite(seconds)?(seconds%10)*Math.PI*.6:0;
     this.view.value.w=reduced?0:1;
   }
 
