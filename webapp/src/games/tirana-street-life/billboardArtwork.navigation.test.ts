@@ -104,3 +104,43 @@ it('draws both sides upright through the existing street atlas, including night 
     expect(dispose).toHaveBeenCalledTimes(1);
   } finally {live.dispose();race.dispose();mock.mockRestore();}
 });
+
+
+it('lights the mapped ETC facade board on the first Career frame without waiting for scene discovery',()=>{
+  const {ctx}=context();
+  const canvas=vi.spyOn(HTMLCanvasElement.prototype,'getContext')
+    .mockImplementation((()=>ctx) as unknown as typeof HTMLCanvasElement.prototype.getContext);
+  const texture=vi.spyOn(T.TextureLoader.prototype,'load').mockImplementation(()=>new T.Texture());
+  const etc=walls.find(w=>w.id==='facade-board:etc-galeria')!;
+  expect(etc).toBeDefined();
+  const career=new StreetLifeLayer(STREET_LIFE,{careerDetail:true});
+  const legacy=new StreetLifeLayer({storefronts:[],stops:[],fuel:[],advertising:[STREET_LIFE.advertising[0]]},{profile:'racing'});
+  try{
+    career.update(0,etc,false,true);
+    const labels=career['labels'];
+    const tile=career['posters'].slots.get('gallery')!;
+    const uv=labels.geometry.getAttribute('instanceAtlas');
+    const power=labels.geometry.getAttribute('instanceShopPower');
+    const slot=Array.from({length:labels.count},(_,i)=>i).find(i=>
+      [uv.getX(i),uv.getY(i),uv.getZ(i),uv.getW(i)].every((v,j)=>Math.abs(v-tile.uv[j])<1e-6));
+    expect(slot).toBeDefined();
+    expect(power.getX(slot!)).toBe(1);
+    expect(power.getY(slot!)).toBe(0);
+    expect(career['signMaterial'].emissiveIntensity).toBe(0);
+    const before=new T.Matrix4(),after=new T.Matrix4(),count=labels.count;
+    labels.getMatrixAt(slot!,before);
+    // No EnvironmentMaterialRegistry update is performed in this test.
+    career.setCareerSignLight({hour:20,night:1,daylight:0});
+    expect(career['signMaterial'].emissiveIntensity).toBeCloseTo(1.4);
+    career.setCareerSignLight({hour:12,night:0,daylight:1});
+    expect(career['signMaterial'].emissiveIntensity).toBe(0);
+    career.setCareerSignLight({hour:23,night:1,daylight:0});
+    expect(career['signMaterial'].emissiveIntensity).toBeCloseTo(.224);
+    labels.getMatrixAt(slot!,after);
+    expect(after.equals(before)).toBe(true);
+    expect(labels.count).toBe(count);
+    const legacyIntensity=legacy['signMaterial'].emissiveIntensity;
+    legacy.setCareerSignLight({hour:20,night:1,daylight:0});
+    expect(legacy['signMaterial'].emissiveIntensity).toBe(legacyIntensity);
+  }finally{career.dispose();legacy.dispose();texture.mockRestore();canvas.mockRestore();}
+},60000);

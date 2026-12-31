@@ -1,5 +1,6 @@
 import {businessDoor, careerWindowPlan, doorDistance, type BusinessDoor, type BusinessSite} from './businessDoor.mjs';
 import {careerSignFace,installSignSpill,setSignSpill} from './businessSignLighting';
+import {urbanLightLevel} from '../tirana-environment/urbanLightingCore.mjs';
 import {shelterGlazing} from './shelterGlazing';
 import {paintGenericFasciaText} from './genericFasciaText';
 import {stopMount} from './stopMount';
@@ -515,6 +516,13 @@ export class StreetLifeLayer {
  signBacklight(id:string){
   const open=shopOpen(id,this.retailMinute);
   return this.signMaterial.emissiveIntensity*signPower(open,shutterTravel(id,this.retailMinute,open,this.minuteFraction));
+ }
+ // The atmosphere's bounded discovery pass may not see this streamed atlas
+ // before the first Career frame. Apply its existing light envelope directly
+ // to the already-owned sign material, after the current weather is sampled.
+ setCareerSignLight(environment:{night?:number;daylight?:number;hour?:number}){
+  if(!this.closeSigns||this.dead)return;
+  this.signMaterial.emissiveIntensity=urbanLightLevel(environment,'business')*this.signMaterial.userData.nightIntensity;
  }
  setNightRetail(){
   if(this.projecting)this.projecting.mesh.material.emissiveIntensity=.92;
