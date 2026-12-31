@@ -1171,7 +1171,7 @@ export class CityRenderer {
   }
   setFirstPerson(enabled: boolean) { this.firstPerson = enabled; this.pitch = enabled ? 0 : 0.32; }
   protected enableAerialRoadLighting() {
-    this.landscape.lighting.enableAerialLampView(this.urbanRoads.aerialLightingSurface);
+    this.landscape.lighting.enableAerialLampView(this.urbanRoads.aerialLightingSurface,this.careerDetail);
   }
   protected enableSidewalkTreeSoil(roots:readonly TreeSoilSeed[],
     cache:TreePaverFitCache=REVIEWED_TREE_PAVER_FITS,recoverOwner?:(cell:string)=>boolean|'wide'){

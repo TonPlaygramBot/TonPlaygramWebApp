@@ -43,7 +43,16 @@ export function replaceLegacyCityLandmarks(root: THREE.Object3D, locations: read
   root.add(retired);
   const footprints=locations.filter(l=>l.id==='museum'||l.id==='eyes').flatMap(l=>l.footprint?[l.footprint]:[]);
   if (footprints.length) {
-    const vector=new THREE.Vector3();
+    // All three vertices must belong to one footprint. Reject on the first
+    // vertex alone only when even the padded world-space bounds miss it.
+    const tolerance = .35;
+    const bounds = footprints.map(ring => {
+      const box = new THREE.Box2();
+      for (const [x, z] of ring) box.expandByPoint(new THREE.Vector2(x, z));
+      return box.expandByScalar(tolerance + 1e-6);
+    });
+    const vector = new THREE.Vector3();
+    const vertices = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
     for (const object of old) {
       if (object.parent===retired) continue;
       object.traverse(child => {
@@ -55,15 +64,32 @@ export function replaceLegacyCityLandmarks(root: THREE.Object3D, locations: read
         if (!eligible) return;
         const geometry=child.geometry, position=geometry.getAttribute('position'), index=geometry.index;
         if (!position || geometry.groups.length>1) return;
-        const count=index?index.count:position.count, keep:number[]=[];
-        let removed=0;
-        for(let i=0;i<count;i+=3){
-          const ids=[0,1,2].map(n=>index?index.getX(i+n):i+n);
-          const vertices=ids.map(id=>vector.fromBufferAttribute(position,id).applyMatrix4(child.matrixWorld).toArray());
-          if(triangleInReplacement(vertices,footprints)) removed++;
-          else keep.push(...ids);
+        const count = index ? index.count : position.count;
+        const keep: number[] = [];
+        let start = 0, removed = 0;
+        for (let i = 0; i + 2 < count; i += 3) {
+          vector.fromBufferAttribute(position, index ? index.getX(i) : i).applyMatrix4(child.matrixWorld);
+          let nearby = false;
+          for (const box of bounds) {
+            if (vector.x >= box.min.x && vector.x <= box.max.x && vector.z >= box.min.y && vector.z <= box.max.y) {
+              nearby = true;
+              break;
+            }
+          }
+          if (!nearby) continue;
+          vector.toArray(vertices[0]);
+          for (let j = 1; j < 3; j++) {
+            vector.fromBufferAttribute(position, index ? index.getX(i + j) : i + j)
+              .applyMatrix4(child.matrixWorld).toArray(vertices[j]);
+          }
+          if (!triangleInReplacement(vertices, footprints, tolerance)) continue;
+          // Copy uninterrupted runs only once we know this mesh needs editing.
+          for (let j = start; j < i; j++) keep.push(index ? index.getX(j) : j);
+          start = i + 3;
+          removed++;
         }
         if (!removed) return;
+        for (let j = start; j < count; j++) keep.push(index ? index.getX(j) : j);
         const next=geometry.clone();
         next.clearGroups();
         next.setIndex(keep);

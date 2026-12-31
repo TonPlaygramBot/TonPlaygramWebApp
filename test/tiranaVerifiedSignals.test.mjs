@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {SIGNALS,VERIFIED_SIGNALS,SOLO_SIGNAL_FIXTURES,phaseForSoloSignal,onCarriageway,signalPhase} from '../webapp/src/games/tiranastreets-november/shared/streetLayout.mjs';
+import {WORLD} from '../webapp/src/games/tiranastreets-november/shared/world.mjs';
+import {SIGNALS,VERIFIED_SIGNALS,SOLO_SIGNAL_FIXTURES,phaseForSoloSignal,onCarriageway,signalPhase,roadsNear,SIDEWALK_WIDTH} from '../webapp/src/games/tiranastreets-november/shared/streetLayout.mjs';
 import {redSignalGap} from '../webapp/src/games/tiranastreets-november/shared/trafficSimulation.mjs';
 import {OSM_SIGNAL_NODES,FIXTURE_SOURCES} from '../webapp/src/games/tiranastreets-november/shared/verifiedStreetFixtureData.mjs';
 
@@ -39,4 +40,19 @@ test('a verified approach brakes on the rendered red phase and releases at green
  assert.ok(Number.isFinite(redSignalGap(car,red)));
  assert.equal(phaseForSoloSignal(s.id,green),'green');
  assert.equal(redSignalGap(car,green),Infinity);
+});
+
+test('street cells preserve padded road membership and source order across signed boundaries', () => {
+  const cell = x => Math.floor(x/32);
+  for (const [x,z] of [[0,0],[-.01,-.01],[-32,64],[-32.01,64],[128,-96],[-192,-256]]) {
+    const expected = WORLD.roads.filter(({a,b,w,walk}) => {
+      const pad = w/2 + SIDEWALK_WIDTH + 1;
+      return !walk &&
+        cell(Math.min(a[0],b[0])-pad) <= cell(x) && cell(x) <= cell(Math.max(a[0],b[0])+pad) &&
+        cell(Math.min(a[1],b[1])-pad) <= cell(z) && cell(z) <= cell(Math.max(a[1],b[1])+pad);
+    });
+    const actual = roadsNear(x,z);
+    assert.equal(actual.length, expected.length);
+    expected.forEach((road,i) => assert.equal(actual[i], road));
+  }
 });

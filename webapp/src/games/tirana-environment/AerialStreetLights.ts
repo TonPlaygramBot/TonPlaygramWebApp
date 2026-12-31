@@ -58,10 +58,12 @@ export class AerialStreetLights {
     this.points.frustumCulled=false; // bounded local selection below; terrain/roofs still depth test
     this.points.visible=false;
   }
-  update(camera:T.PerspectiveCamera,seconds:number,battery:boolean,street:number,pixelRatio:number){
+  update(camera:T.PerspectiveCamera,seconds:number,battery:boolean,street:number,pixelRatio:number,fixtures?:readonly Lamp[]){
     const {x,y,z}=camera.position;
     const above=y-this.heightAt(x,z);
-    const strength=street*T.MathUtils.smoothstep(above,AERIAL_ENTRY,AERIAL_FULL)*.88;
+    const flight=T.MathUtils.smoothstep(above,AERIAL_ENTRY,AERIAL_FULL);
+    const strength=street*flight*.88;
+    if(fixtures)this.roadLightmap?.setStreet(camera.position,fixtures,street*(1-flight),battery);
     this.roadLightmap?.setStrength(strength);
     if(!(strength>.002)){
       this.points.visible=false;
