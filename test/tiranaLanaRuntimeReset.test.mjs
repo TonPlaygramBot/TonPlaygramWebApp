@@ -1,3 +1,4 @@
+import * as careerFrameBenchmark from '../webapp/src/games/tiranastreets-november/street-career/careerFrameBenchmark.mjs';
 import * as neutralPair from '../webapp/src/games/tiranastreets-november/street-career/neutralDetailPairPolicy.mjs';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
@@ -36,6 +37,7 @@ function loadRuntime(){
   const imports={
     './FootPresentation':foot,
     './neutralDetailPairPolicy.mjs':neutralPair,
+    './careerFrameBenchmark.mjs':careerFrameBenchmark,
     '../battle-royale/royaleSupply.mjs':royaleSupply,
     '../battle-royale/royaleReplay.mjs':royaleReplay,
     '../battle-royale/royaleStarter.mjs':royaleStarter,

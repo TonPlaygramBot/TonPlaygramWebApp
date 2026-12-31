@@ -1,3 +1,4 @@
+import {CAREER_FRAME_RATE_KEY,careerTargetFps,readCareerTargetFps} from '../webapp/src/games/tiranastreets-november/street-career/careerFrameBenchmark.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
@@ -18,14 +19,14 @@ const method=(source,name,end)=>source.slice(source.indexOf(name),source.indexOf
 const setterCode=esbuild.transformSync('class Host { '+method(humans,'  setNeutralDetailPreference(','  get neutralDetailStatus()')+' }',{loader:'ts'}).code;
 const Host=new Function(setterCode+';return Host;')();
 const settingsMethod=esbuild.transformSync('class Runtime { '+method(runtime,'  setSettings(patch:','  receivePack(')+' }',{loader:'ts'}).code;
-const Runtime=new Function('loadSettings',settingsMethod+';return Runtime;')(loadSettings);
+const Runtime=new Function('loadSettings','CAREER_FRAME_RATE_KEY','careerTargetFps',settingsMethod+';return Runtime;')(loadSettings,CAREER_FRAME_RATE_KEY,careerTargetFps);
 function host(scope=true){
  const h=new Host();h.neutralDetailReservation=new NeutralDetailReservation();h.neutralSoloScope=scope;return h;
 }
-function storage(value){return {raw:JSON.stringify(value),getItem(k){return k===key?this.raw:null},setItem(k,v){assert.equal(k,key);this.raw=v}}}
+function storage(value){return {raw:JSON.stringify(value),careerTarget:null,getItem(k){return k===key?this.raw:k===CAREER_FRAME_RATE_KEY?this.careerTarget:null},setItem(k,v){if(k===CAREER_FRAME_RATE_KEY)this.careerTarget=v;else {assert.equal(k,key);this.raw=v}}}}
 function runtimeMock(s,h,storyPreview=false,royalePreview=false){
  const r=new Runtime();
- Object.assign(r,{paused:false,storyPreview,royalePreview,storage:s,settings:loadSettings(s),renderer:{humans:h,setQuality(){},stopGpuTiming(){}},simulation:{body:{},settings:{}},audio:{},emit(){}});
+ Object.assign(r,{paused:false,storyPreview,royalePreview,storage:s,settings:loadSettings(s),renderer:{humans:h,setQuality(){},stopGpuTiming(){},suspendCareerBenchmark(){}},simulation:{body:{},settings:{}},audio:{},emit(){}});
  return r;
 }
 test('allowlisted explicit preference survives an already-High fresh visit; unknown and auto remain null',()=>{
@@ -92,4 +93,21 @@ test('pair preference is explicit, only the two budgeted identities can persist 
  r.setSettings({neutralDetailPreference:all[0].identity});assert.equal(loadSettings(s).neutralDetailPair,false);
  r.setSettings({neutralDetailPreference:candidates[1],neutralDetailPair:true});assert.equal(loadSettings(s).neutralDetailPair,true);
  r.setSettings({...DEFAULT_SETTINGS});assert.equal(loadSettings(s).neutralDetailPair,false);
+});
+
+test('actual Career setter caps at 60 without mutating stored story/royale preference',()=>{
+ const s=storage({quality:'high',targetFps:120}),r=runtimeMock(s,host());
+ r.setSettings({targetFps:120});
+ assert.equal(r.settings.targetFps,60);
+ assert.equal(loadSettings(s).targetFps,120);
+ assert.equal(readCareerTargetFps(s,120),60);
+ r.setSettings({targetFps:50});
+ assert.equal(r.settings.targetFps,50);
+ assert.equal(readCareerTargetFps(s,120),50);
+ assert.equal(loadSettings(s).quality,'high');
+ const royale=runtimeMock(s,host(false),false,true);
+ royale.setSettings({targetFps:90});
+ assert.equal(royale.settings.targetFps,90);
+ assert.equal(loadSettings(s).targetFps,90);
+ assert.equal(readCareerTargetFps(s,90),50);
 });

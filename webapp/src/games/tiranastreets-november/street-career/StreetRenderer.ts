@@ -17,6 +17,7 @@ import type {RoyaleInsertionSample} from '../battle-royale/royaleInsertion.mjs';
 import {LANA_SKI_Y} from './lanaJetSki.mjs';
 import { AutoNeutralHostPolicy } from './autoNeutralHostPolicy.mjs';
 import { GameplayFrameStats } from './gameplayFrameStats.mjs';
+import {CareerFrameBenchmark,type CareerFrameReceipt} from './careerFrameBenchmark.mjs';
 import { CareerGpuTimer } from './CareerGpuTimer';
 import {DispatchMarker} from './DispatchMarker';
 import {AliDemiPitchLayer} from './AliDemiPitchLayer';
@@ -277,6 +278,11 @@ export class StreetRenderer extends CityRenderer {
   simulation?: StreetSimulation;
   settings: StreetSettings = { ...DEFAULT_SETTINGS };
   private gameplayFrameStats = new GameplayFrameStats();
+  private readonly careerBenchmark=new CareerFrameBenchmark();
+  careerBenchmarkEnabled=false;
+  private readonly careerStartup:{readyMs?:number;firstActiveDrawMs?:number}={};
+  recordCareerReady(ms:number){if(Number.isFinite(ms)&&ms>=0)this.careerStartup.readyMs=ms;}
+  suspendCareerBenchmark(){this.careerBenchmark.suspend();this.metrics.benchmark=undefined;}
   private autoNeutralStats=new GameplayFrameStats();
   private autoNeutralPolicy=new AutoNeutralHostPolicy();
   private autoNeutralReceipt:{at:number;sample:{fps:number;p95:number;longestMs:number;samples:number}}|null=null;
@@ -289,9 +295,9 @@ export class StreetRenderer extends CityRenderer {
     this.metrics.gpuMs = undefined;
     if (this.scene.userData.soloFrameTiming) delete this.scene.userData.soloFrameTiming.gpuMs;
   }
-  suspendGameplayTiming() { this.stopGpuTiming();this.suspendCareerBudget();this.gameplayFrameStats.suspend();this.autoNeutralStats.suspend();this.autoNeutralReceipt=null;this.autoNeutralPolicy.suspend(); }
+  suspendGameplayTiming() { this.stopGpuTiming();this.suspendCareerBudget();this.gameplayFrameStats.suspend();this.suspendCareerBenchmark();this.autoNeutralStats.suspend();this.autoNeutralReceipt=null;this.autoNeutralPolicy.suspend(); }
   private lootAt = -Infinity;
-  metrics = { p95: 0, gpuMs: undefined as number | undefined, drawCalls: 0, triangles: 0, geometries: 0, textures: 0 };
+  metrics = { p95: 0, startup:this.careerStartup, benchmark:undefined as CareerFrameReceipt | undefined, gpuMs: undefined as number | undefined, drawCalls: 0, triangles: 0, geometries: 0, textures: 0 };
   readonly details: ReturnType<typeof attachEnhancements>;
   constructor(root: HTMLDivElement, {careerDetail=false} = {}) {
     super(root, {careerDetail});
@@ -672,6 +678,7 @@ export class StreetRenderer extends CityRenderer {
     this.gpuTimer?.begin(refreshLoot);
   }
   override render(state: State | null, id: string, dt: number, lobby: boolean) {
+    const firstDrawStartedAt=this.careerBenchmarkEnabled&&this.careerStartup.firstActiveDrawMs===undefined&&state?.mode==='solo'&&dt>0&&!lobby?performance.now():undefined;
     if(this.royaleWeather&&state?.mode&&state.mode!=='royale-local-3d')this.setRoyaleWeather(undefined);
     this.royaleRelayMarker?.update(this.camera,state?.mode==='royale-local-3d'&&!this.royaleReplay&&!lobby);
     if(this.royaleSupplyModel)this.royaleSupplyModel.visible=this.royaleSupplyReady&&!this.royaleReplay&&!lobby;
@@ -869,8 +876,16 @@ export class StreetRenderer extends CityRenderer {
     // Wall time between completed active render calls includes stalls that the
     // clamped simulation step hides. Pause/lobby/hidden do not enter samples.
     const completedAt=performance.now();
+    // CPU/driver return time only, not GPU present latency. Keep this first
+    // active render separate from the completed-frame pacing benchmark.
+    if(firstDrawStartedAt!==undefined&&autoActive&&autoVisible&&autoContext)this.careerStartup.firstActiveDrawMs=completedAt-firstDrawStartedAt;
     const autoSample=this.autoNeutralStats.record(completedAt,autoObserve);
     if(autoSample)this.autoNeutralReceipt={at:completedAt,sample:autoSample};
+    const benchActive=this.careerBenchmarkEnabled&&this.settings.showPerformance&&this.targetFps===60&&state?.mode==='solo'&&autoActive&&!document.hidden&&!this.renderer.getContext().isContextLost();
+    const canvas=this.renderer.domElement;
+    const benchmark=this.careerBenchmark.record(completedAt,benchActive,
+      benchActive?`${this.qualitySetting}:${this.quality}:${canvas.width}x${canvas.height}`:'');
+    this.metrics.benchmark=benchmark;
     const sample = this.gameplayFrameStats.record(completedAt,
       !!state && dt > 0 && !lobby && !document.hidden && !this.renderer.getContext().isContextLost());
     if (sample) {
@@ -878,6 +893,8 @@ export class StreetRenderer extends CityRenderer {
       const info = this.renderer.info;
       this.metrics = {
         p95: sample.p95,
+        startup:this.careerStartup,
+        benchmark,
         gpuMs: this.gpuTimer?.ms,
         drawCalls: info.render.calls,
         triangles: info.render.triangles,

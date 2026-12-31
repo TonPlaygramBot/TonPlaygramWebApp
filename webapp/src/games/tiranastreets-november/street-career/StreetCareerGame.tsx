@@ -46,6 +46,7 @@ import { StreetArsenal } from './StreetArsenal';
 import { PropertyBankPanel } from './PropertyBankPanel';
 import {CarriedWeaponHud,actionStatus} from '../CarriedWeaponHud';
 import {FrameRateControl} from '../FrameRateControl';
+import {CAREER_FRAME_RATES} from './careerFrameBenchmark.mjs';
 import { difficultyOf, WEAPON_BY_ID } from '../shared/weapons.mjs';
 import { wantedStars } from '../shared/cityLife.mjs';
 import { MISSION_REQUIREMENTS } from './campaignCore.mjs';
@@ -618,7 +619,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
           </div>
           <footer>
             {!driving && !flying && <meter min={0} max={100} value={participating?.stamina ?? view.body.stamina} aria-label="Stamina"/>}
-            {view.settings.showPerformance ? <output className="tsc-performance" aria-label="Performance statistics">{view.fps} FPS · p95 {view.metrics.p95} ms{view.metrics.gpuMs != null && ` · GPU ${view.metrics.gpuMs.toFixed(1)} ms`} · {view.metrics.drawCalls} draws · {Math.round(view.metrics.triangles/1000)}k tris</output> : flying ? `${aircraft?.kind === 'jet' ? 'Fighter jet' : 'Helicopter'} · ${Math.round(aircraft?.y || 0)} m · ${Math.round(p.speed * 3.6)} km/h` : driving
+            {view.settings.showPerformance ? <output className="tsc-performance" aria-label="Performance statistics" style={view.metrics.benchmark?{whiteSpace:"normal"}:undefined}>~{view.fps} FPS · p95 {view.metrics.p95} ms{view.metrics.gpuMs != null && ` · GPU ${view.metrics.gpuMs.toFixed(1)} ms`} · {view.metrics.drawCalls} draws · {Math.round(view.metrics.triangles/1000)}k tris{view.metrics.benchmark && <><br/>{view.metrics.benchmark.phase==="progress"?`60s test: ${view.metrics.benchmark.seconds}/60s`:<>{(view.metrics.benchmark.durationMs/1000).toFixed(1)}s avg {view.metrics.benchmark.fps.toFixed(2)} FPS · {view.metrics.benchmark.samples} frames<br/>p50/p95/p99 {view.metrics.benchmark.p50.toFixed(2)}/{view.metrics.benchmark.p95.toFixed(2)}/{view.metrics.benchmark.p99.toFixed(2)} ms · &gt;16.67 ms: {view.metrics.benchmark.overBudget}</>}</>}</output> : flying ? `${aircraft?.kind === 'jet' ? 'Fighter jet' : 'Helicopter'} · ${Math.round(aircraft?.y || 0)} m · ${Math.round(p.speed * 3.6)} km/h` : driving
               ? `Steer: ${view.settings.leftHanded?'right':'left'} stick · Pedals: ${view.settings.leftHanded?'left':'right'}`
               : `Move: ${view.settings.leftHanded?'right':'left'} stick · Look: drag the view`}
             {storyPreview && !carried && !driving && !flying && p.weapon && (
@@ -714,7 +715,7 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                     {journalPage === 'settings' && <section aria-label="Graphics and performance">
                       <a href="/assets/tirana-streets/environment/tirana-clock-portal-credits.html" target="_blank" rel="noopener noreferrer">Tirana photo credits</a>
                       <h3>Graphics & performance</h3>
-                      <FrameRateControl value={view.settings.targetFps} onChange={targetFps => runtime.current?.setSettings({targetFps})}/>
+                      <FrameRateControl rates={storyPreview?undefined:CAREER_FRAME_RATES} value={view.settings.targetFps} onChange={targetFps => runtime.current?.setSettings({targetFps})}/>
                       <GraphicsControl value={view.settings.quality} resolved={runtime.current?.renderer.quality} onChange={quality=>runtime.current?.setSettings({quality})} />
                       {runtime.current&&(()=>{
                          const humans=runtime.current.renderer.humans;
@@ -737,8 +738,10 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                        <small role="status" style={{display:'block'}}>{view.settings.quality!=='high'?'Manual High is required.':runtime.current?.renderer.quality!=='high'?'Effective High is not active.':Number((navigator as Navigator & {deviceMemory?:number}).deviceMemory)>=8&&navigator.hardwareConcurrency>=6&&!(navigator as Navigator & {connection?:{saveData?:boolean}}).connection?.saveData?'Device admission requirements met; appearance also requires a calm, clear site.':'Browser memory/CPU requirements or data saver prevent admission.'}</small>
                        </div>
                        <p>{view.fps} FPS · {view.metrics.p95} ms frame time (95th percentile)</p>
+                      {!storyPreview&&view.metrics.startup?.readyMs!==undefined&&<small>Runtime load to ready: {(view.metrics.startup.readyMs/1000).toFixed(2)} s{view.metrics.startup.firstActiveDrawMs!==undefined&&` · First active draw CPU/driver: ${view.metrics.startup.firstActiveDrawMs.toFixed(1)} ms`}. GPU present time is not measured here.</small>}
                       <label>Blood traces <input type="checkbox" checked={view.settings.bloodEffects} onChange={e=>runtime.current?.setSettings({bloodEffects:e.target.checked})}/></label>
                       <label>Show performance <input type="checkbox" checked={view.settings.showPerformance} onChange={e=>runtime.current?.setSettings({showPerformance:e.target.checked})}/></label>
+                      {!storyPreview&&<small>With 60 FPS selected, keep the game visible and active for one uninterrupted minute. Pause, resize, graphics changes or a lost context restart the measurement. It measures completed frames, not a guaranteed target.</small>}
                     </section>}
                     {journalPage !== 'settings' && journalPage !== 'home' && journalPage !== 'live' && <>
                     {mission && <section className="tsc-briefing" aria-label="Mission briefing">

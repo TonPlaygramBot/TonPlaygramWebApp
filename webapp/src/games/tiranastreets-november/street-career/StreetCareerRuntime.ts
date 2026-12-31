@@ -53,6 +53,7 @@ import {
 } from './StreetSimulation.mjs';
 import { captureCheckpoint, restoreCheckpoint, capturePickupState, restorePickupState, rollbackPickupState } from './checkpointCore.mjs';
 import { loadSettings, type StreetSettings } from './settings';
+import {CAREER_FRAME_RATE_KEY,careerTargetFps,readCareerTargetFps} from './careerFrameBenchmark.mjs';
 import {neutralDetailPairPartner} from './neutralDetailPairPolicy.mjs';
 import {beginCityFrame,FramePacer} from '../renderSettings';
 import {waitForInitialLocalDetail,type InitialLocalDetailOutcome} from './initialLocalDetail';
@@ -294,9 +295,11 @@ export class StreetCareerRuntime {
     this.profile = royalePreview?campaign.fresh():campaign.load(this.storage);
     this.simulation.dispatch?.restore(this.profile.dispatch);
     this.settings = loadSettings(storage);
+    if(!storyPreview&&!royalePreview)this.settings.targetFps=readCareerTargetFps(storage,this.settings.targetFps);
     this.audio.volume = this.settings.volume;
     this.audio.enabled = this.settings.volume > 0;
     this.renderer = new StreetRenderer(root, {careerDetail});
+    this.renderer.careerBenchmarkEnabled=!storyPreview&&!royalePreview;
     this.renderer.initCivicCaptions();
     if (careerDetail && characterId) this.renderer.selectCareerCharacter(characterId);
     if (careerDetail) {
@@ -364,6 +367,7 @@ export class StreetCareerRuntime {
     this.raf = requestAnimationFrame(this.loop);
   }
   async load(progress: (message: string) => void, careerAppearance = false) {
+    const loadStartedAt=performance.now();
     if (this.owner) {
       window.addEventListener('tpgBalanceUpdated',this.refreshWallet);
       window.addEventListener('focus',this.refreshWallet);
@@ -398,6 +402,7 @@ export class StreetCareerRuntime {
         ?'City ready':'Nearby details will continue loading');
     }
     this.ready = true;
+    if(!this.storyPreview&&!this.royalePreview)this.renderer.recordCareerReady(performance.now()-loadStartedAt);
     this.emit();
   }
   private blur = () => {
@@ -638,11 +643,13 @@ export class StreetCareerRuntime {
     if (this.paused) this.pausedRenderBudget.invalidate(performance.now());
     if (this.simulation.body.resting && patch.walkingView && patch.walkingView !== this.settings.walkingView)
       this.simulation.body.resting = false;
+    const career=!this.storyPreview&&!this.royalePreview;
     this.settings = loadSettings({getItem:()=>JSON.stringify({...this.settings,...patch})});
+    if(career)this.settings.targetFps=careerTargetFps(this.settings.targetFps);
     if (!this.storyPreview&&!this.royalePreview&&Object.hasOwn(patch,'neutralDetailPreference'))
       this.renderer.humans.setNeutralDetailPreference(this.settings.neutralDetailPreference);
     if (patch.quality) this.renderer.setQuality(this.settings.quality);
-    if (patch.showPerformance === false) this.renderer.stopGpuTiming();
+    if (patch.showPerformance === false) { this.renderer.stopGpuTiming(); this.renderer.suspendCareerBenchmark(); }
     this.renderer.targetFps = this.settings.targetFps;
     this.renderer.settings = this.settings;
     this.renderer.vehicleView = this.settings.drivingView;
@@ -650,10 +657,11 @@ export class StreetCareerRuntime {
     this.audio.enabled = this.settings.volume > 0;
     this.audio.volume = this.settings.volume;
     try {
-      this.storage?.setItem(
-        'tirana-streets:street-settings:v1',
-        JSON.stringify(this.settings)
-      );
+      // Keep shared legacy settings intact for story/royale hosts. Career owns
+      // its own 50/60 selection; unrelated games' render limits stay unchanged.
+      const shared=career?{...this.settings,targetFps:loadSettings(this.storage).targetFps}:this.settings;
+      this.storage?.setItem('tirana-streets:street-settings:v1',JSON.stringify(shared));
+      if(career&&Object.hasOwn(patch,'targetFps'))this.storage?.setItem(CAREER_FRAME_RATE_KEY,String(this.settings.targetFps));
     } catch {
       this.storageOK = false;
     }
