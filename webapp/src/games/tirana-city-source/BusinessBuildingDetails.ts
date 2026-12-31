@@ -32,7 +32,10 @@ export function businessBuildingDetails(p:ReferenceProfile,edges:FacadeEdge[],he
    continue;
   }
   if(start===0){
-   wall(e,p.style==='monarc'||p.style==='elysee'?0x8b8981:p.color,e.length/2,1.45,e.length,2.9,.12,.09);
+   // Xheko's brick upper façade sits on a pale street-level band. Reuse
+   // its existing trim material and geometry (no additional mesh or tile).
+   const baseColor=p.style==='xheko-podium'?p.trim:p.style==='monarc'||p.style==='elysee'?0x8b8981:p.color;
+   wall(e,baseColor,e.length/2,1.45,e.length,2.9,.12,.09);
    if(p.style==='monarc')for(let y=.35;y<3;y+=.45)wall(e,p.trim,e.length/2,y,e.length,.035,.08,.18);
   }
   for(let y=Math.max(floor,start);y<height-.3;y+=floor)wall(e,p.trim,e.length/2,y,e.length,.2,.16,.13);
