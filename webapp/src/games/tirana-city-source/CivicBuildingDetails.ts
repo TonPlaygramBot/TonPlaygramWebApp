@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {exteriorFrontage, facadeRuns} from './entranceCore.mjs';
 import {kryeministriaFront} from './KryeministriaFront';
+import {financeMinistryFront} from './FinanceMinistryFront';
 import {energyMinistryFront} from './EnergyMinistryFront';
 import type {ReferenceProfile} from './profiles.mjs';
 import type {FacadeEdge} from './sourceCore.mjs';
@@ -29,7 +30,7 @@ const STYLES=new Set(['orthodox-annex','st-paul','namazgja','prime-minister','pr
 /** Authored details from dated, inspected exteriors, never photogrammetry.
  * All components are merged by material by ReferenceFacades. Frontage-only
  * ornament is deliberately separate from the less documented side elevations. */
-export function civicBuildingDetails(p:ReferenceProfile,edges:FacadeEdge[],height:number,polygon:number[][],holes:number[][][],add:Add,box:Box,wall:Wall,careerEnergy=false):boolean {
+export function civicBuildingDetails(p:ReferenceProfile,edges:FacadeEdge[],height:number,polygon:number[][],holes:number[][][],add:Add,box:Box,wall:Wall,careerWay?:string):boolean {
  if(!STYLES.has(p.style))return false;
  const style=p.style,h=p.shellHeight??height;
  const xs=polygon.map(v=>v[0]),zs=polygon.map(v=>v[1]);
@@ -100,9 +101,10 @@ export function civicBuildingDetails(p:ReferenceProfile,edges:FacadeEdge[],heigh
   wall(front,p.trim,front.length/2,10.2,Math.min(19,front.length*.6),.4,1.1,-1);
   for(let i=0;i<4;i++)window(front,front.length/2+(i-1.5)*3.2,8.15,2,2.35);
  }
- const energy=careerEnergy && style==='infrastructure' ? energyMinistryFront(edges,h,p.trim,glass,add) : undefined;
+ const ministry=careerWay==='462244352' && style==='infrastructure' ? energyMinistryFront(edges,h,p.trim,glass,add)
+   : careerWay==='460695437' && style==='finance' ? financeMinistryFront(edges,h,p.trim,glass,add) : undefined;
  for(const e of edges){
-  if(energy?.has(e))continue;
+  if(ministry?.has(e))continue;
   wall(e,p.trim,e.length/2,h-.18,e.length,.36,.45,.09);
   if((style==='prime-minister'||style==='parliament')&&front&&e.nx*front.nx+e.nz*front.nz>.999&&
     Math.abs((e.a[0]-front.a[0])*front.nx+(e.a[1]-front.a[1])*front.nz)<.1)continue;

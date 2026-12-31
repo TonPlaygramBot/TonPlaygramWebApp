@@ -7,7 +7,7 @@ import {internationalHotelExterior} from './InternationalHotelExterior';
 import {INTERNATIONAL_HOTEL_WAY} from './internationalHotelVolumes.mjs';
 import {MONDIAL_SOFFIT_KEY,mondialNightWeight,mondialSoffitMaterial,reviewedMondial} from './MondialSoffitLighting';
 import {financeFinishKind,financeFinishMaterial,financeFinishTile,financeFinishUV} from './FinanceFacadeFinish';
-import {POLICE_BLUE,policeLettering,policeNameBay} from './PoliceLettering';
+import {POLICE_BLUE,policeBayFinish,policeLettering,policeNameBay} from './PoliceLettering';
 import {CORNER_GLASS,qemalCornerDetails} from './QemalStafaCorner';
 import {operaPalace,OPERA_WAY} from './OperaPalace';
 import {centralArchitecture} from './CentralArchitecture';
@@ -161,7 +161,7 @@ export class ReferenceFacades {
       if(nameBay)policeLettering(nameBay,height,add);
       const corner=profile.style==='qemal-stafa-corner';
       if(corner)qemalCornerDetails(b,edges,wall);
-      const detailed=corner||centralArchitecture(profile,edges,height,add)||pyramidKioskDetails(profile,edges,wall)||vila31Details(profile,edges,height,wall)||westernFacadeDetails(profile,edges,height,add,wall)||cityBusinessDetails(profile,edges,height,add,wall)||businessBuildingDetails(profile,edges,height,add,wall)||neighbourhoodBuildingDetails(profile,edges,height,add,wall)||civicBuildingDetails(profile,edges,height,b.p,b.holes??[],add,box,wall,careerDetail&&b.id==='462244352')||landmarkDetails(profile,edges,height,add,box,wall,centre);
+      const detailed=corner||centralArchitecture(profile,edges,height,add)||pyramidKioskDetails(profile,edges,wall)||vila31Details(profile,edges,height,wall)||westernFacadeDetails(profile,edges,height,add,wall)||cityBusinessDetails(profile,edges,height,add,wall)||businessBuildingDetails(profile,edges,height,add,wall)||neighbourhoodBuildingDetails(profile,edges,height,add,wall)||civicBuildingDetails(profile,edges,height,b.p,b.holes??[],add,box,wall,careerDetail?b.id:undefined)||landmarkDetails(profile,edges,height,add,box,wall,centre);
       const shutterRelief=careerDetail && !!civicWeather && profile.style==='city-hall';
       const municipalFacade=hotelMunicipalEntrances(profile,edges,add,wall,height,shutterRelief);
       if(profile.style==='stadium'&&b.holes?.length){
@@ -200,6 +200,7 @@ export class ReferenceFacades {
           }
           continue;
         }
+        if(careerDetail&&e===nameBay&&policeBayFinish(e,height,profile,add))continue;
         // Segment-by-segment cornices preserve rounded and irregular corners.
         wall(e,profile.trim,e.length/2,height-.12,e.length+.02,.24,.32,.06);
         wall(e,profile.trim,e.length/2,height-.48,e.length+.02,.12,.24,.07);
@@ -355,7 +356,7 @@ export class ReferenceFacades {
       }
       if(profile.style==='parliament'){
         const front=parliamentFront(edges);
-        if(front){this.parliament=new ParliamentEntrance(front);group.add(this.parliament.group);}
+        if(front){this.parliament=new ParliamentEntrance(front,careerDetail);group.add(this.parliament.group);}
       }
       this.group.add(group);this.entries.push({group,x:b.p.reduce((s,p)=>s+p[0],0)/b.p.length,z:b.p.reduce((s,p)=>s+p[1],0)/b.p.length});
     }

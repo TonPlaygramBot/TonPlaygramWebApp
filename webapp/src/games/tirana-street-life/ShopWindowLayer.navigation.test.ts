@@ -469,7 +469,22 @@ it('keeps both group heads and both cup rims aligned with the source café artwo
     expect(coffee).toContain(`translate(${x} 199) rotate(0) scale(${scale})`);
 });
 
-it('keeps café activity on separate parallax planes inside the Career blind with no extra samplers',()=>{
+it('anchors the Career table finish to the dining atlas cell and both place settings',()=>{
+  for(const kind of ['restaurant','food_court','fast_food','bakery','cafe','bar','pharmacy']) {
+    const kit=windowPlan({id:'window',buildingId:'42',width:4,kind})!;
+    expect(kit.showcase===1).toBe(['restaurant','food_court','fast_food'].includes(kind));
+  }
+  const cells=shopDisplayParts(0);
+  cells.next(); // definitions
+  cells.next(); // coffee
+  const dining=cells.next().value as string;
+  for(const x of [58,182]) expect(dining).toContain(`translate(${x} 170)`);
+  expect(dining).toContain('translate(-22 -4) rotate(0) scale(0.82)');
+  expect(dining).toContain('translate(120 150)');
+  expect(dining).toContain('translate(96 165)');
+});
+
+it('keeps dining and café details on their own planes inside the Career blind with no extra samplers',()=>{
   const weather={value:new T.Vector2()};
   const time={value:12};
   linkStreetSky(weather,{time,paneRain:{value:0},economy:{value:false}});
@@ -482,6 +497,7 @@ it('keeps café activity on separate parallax planes inside the Career blind wit
   };
   const shared=compile(false).fragmentShader;
   expect(shared).not.toContain('espressoMachine');
+  expect(shared).not.toContain('diningTable');
   const shader=compile(true);
   expect(shader.uniforms.paneTime).toBe(time);
   const src=shader.fragmentShader;
@@ -489,6 +505,10 @@ it('keeps café activity on separate parallax planes inside the Career blind wit
   expect(src).toContain('!paneEconomy && slot==0.');
   expect(src).toContain('espressoMachine(interior,shelfUV');
   expect(src).toContain('coffeeSteam(interior,frontUV');
+  expect(src).toContain('slot==1. && !paneEconomy');
+  const table=src.indexOf('diningTable(interior,frontUV');
+  expect(table).toBeGreaterThan(src.indexOf('if(vDisplay.x>0.)'));
+  expect(table).toBeLessThan(src.indexOf('vec2 shutter='));
   expect(src.indexOf('coffeeSteam(interior,frontUV')).toBeLessThan(src.indexOf('vec2 shutter='));
   expect(src.match(/uniform sampler2D/g)).toHaveLength((shared.match(/uniform sampler2D/g)?.length??0)+1); // existing shutter leaf
 });
