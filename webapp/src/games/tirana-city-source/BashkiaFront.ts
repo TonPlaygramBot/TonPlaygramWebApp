@@ -1,4 +1,4 @@
-import type * as T from 'three';
+import * as T from 'three';
 import {CLASSICAL_WINDOW_PANE} from './CivicBuildingDetails';
 import {Exterior,face,type Face} from './CentralArchitecture';
 import type {FacadeEdge} from './sourceCore.mjs';
@@ -6,8 +6,43 @@ import type {ReferenceProfile} from './profiles.mjs';
 
 // Sebleouf, 2018 (reference only): dark decorative iron with warm medallion rims.
 export const BASHKIA_DECORATIVE_IRON = 0x25211d;
+export const BASHKIA_BRASS = 0xb79043;
 
-const glass=0x28434a, green=0x2d503e, louvre=0x536945, brick=0xa44a36, gold=0xb79043, shade=0x826555;
+const glass=0x28434a, green=0x2d503e, louvre=0x536945, brick=0xa44a36, gold=BASHKIA_BRASS, shade=0x826555;
+
+// West elevation, Sebleouf, 21 September 2018. Bake only the sheltered
+// edges, leaving sun direction and cast shadows to the city lighting.
+// Called on the finished, non-indexed Exterior batch after the UV merge.
+export function bakeBashkiaRelief(g:T.BufferGeometry,color:number,trim:number){
+  if(color!==louvre && color!==trim)return false;
+  const {position,normal}=g.attributes;
+  const tint=new Uint8Array(position.count*3).fill(255);
+  // Exterior.quad emits A B C, C D A. The exposed edge is A-B on a
+  // sloping blade or ledge top, C-D on the underside of the same ledge.
+  for(let i=0;i<position.count;){
+    const up=normal.getY(i);
+    const blade=color===louvre && up>.2 && up<.8;
+    if(blade || (color===trim && Math.abs(up)>.999)){
+      for(let j=0;j<6;j++){
+        const first=j<2||j===5;
+        const exposed=up>0?first:!first;
+        const light=exposed?255:blade?58:up>0?146:80;
+        const k=(i+j)*3;
+        tint[k]=blade?light*.78:light;
+        tint[k+1]=light;
+        tint[k+2]=blade?Math.min(255,light*1.16):light;
+      }
+      i+=6;
+    }else{
+      i+=3;
+    }
+  }
+  // The trim and painted blades have no maps. Replace Exterior's unused
+  // zero UV pairs with a smaller normalized RGB attribute.
+  g.deleteAttribute('uv');
+  g.setAttribute('color',new T.BufferAttribute(tint,3,true));
+  return true;
+}
 
 // The archived 2018 exterior shows shuttered bays, gables at the lower
 // windows, round ornaments at attic level and a separate curved brick bay.
@@ -33,7 +68,10 @@ export function bashkiaFront(p:ReferenceProfile,edges:FacadeEdge[],anchor:Facade
       const a=i*Math.PI/6,b=a+Math.PI/6;
       const at=(t:number,q:number,d:number)=>f(x+Math.cos(t)*q,y+Math.sin(t)*q,d);
       o.quad(rim,at(a,r,depth),at(b,r,depth),at(b,r*.76,depth+.04),at(a,r*.76,depth+.04));
-      o.triangle(centre,f(x,y,depth+.13),at(a,r*.76,depth+.04),at(b,r*.76,depth+.04));
+      // Four diagonal brass spokes on the iron door rosettes. Reassign
+      // existing fan sectors so nothing sits over the panel or z-fights.
+      const spoke=shutterRelief && rim===gold && i%3===1;
+      o.triangle(spoke?gold:centre,f(x,y,depth+.13),at(a,r*.76,depth+.04),at(b,r*.76,depth+.04));
     }
   }
   // Sebleouf's west elevation, 21 Sep 2018. The painted leaves have separate

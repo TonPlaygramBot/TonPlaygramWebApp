@@ -296,7 +296,7 @@ export class StreetLifeLayer {
         }
       }
       if(this.tradeSigns&&store.street&&!store.lowGallery){
-        const detail=centralTrim(store,model.parts);
+        const detail=centralTrim(store,model.parts,options.careerDetail);
         if(detail.length)(model.trim??=[]).push(...detail);
       }
       if (regionalMarkets && store.model &&

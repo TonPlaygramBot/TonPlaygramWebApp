@@ -1,7 +1,7 @@
 import {CAREER_TURI} from '../../../config/playerCharacter.js';
 import {VENUE_GUESTS} from './city/venueGuestCatalog.mjs';
 import {marchCompanions} from './city/marchRoles.mjs';
-import {PEACEFUL_CAST,guestVisit,peacefulCastSeed,type VenueGuest} from './city/venueGuestPolicy.mjs';
+import {CIVIC_NAMES,PEACEFUL_CAST,guestVisit,peacefulCastSeed} from './city/venueGuestPolicy.mjs';
 
 export type CareerCharacter = Readonly<{
   id:string; label:string; url:string; size:number; sha256:string;
@@ -19,20 +19,17 @@ const companions = [
 
 // Pairs share a visit, not a player slot. Resolve their individual catalog
 // models here so the player uses the full rig when a reduced crowd copy exists.
-const guests=PEACEFUL_CAST.flatMap(({id,label})=>{
-  const seed=peacefulCastSeed(id,0);
-  const names=label.split(' · ');
-  return guestVisit(seed).map((member,i)=>{
-    const asset:VenueGuest=VENUE_GUESTS.find(entry=>entry.id===member.id)!;
-    return {id:asset.id,label:names[i],url:asset.url,size:asset.bytes,sha256:asset.sha256,height:asset.height??1.76};
-  });
-});
+const guests=PEACEFUL_CAST.flatMap(({id})=>guestVisit(peacefulCastSeed(id,0)).map(member=>{
+  const asset=VENUE_GUESTS.find(entry=>entry.id===member.id)!;
+  return {id:asset.id,label:CIVIC_NAMES[asset.id],url:asset.url,size:asset.bytes,sha256:asset.sha256,height:asset.height??1.76};
+}));
 
 export const careerCharacters:readonly CareerCharacter[] = [
   {...CAREER_TURI,label:'Turi',height:1.78},
   ...guests,
   ...marchCompanions.map(({id,name,height,citizen},media)=>({
-    ...companions[citizen],id,label:name,height,media,citizen,
+    // The two Turi portraits need distinct, surname-free picker labels.
+    ...companions[citizen],id,label:id==='media-turi'?'Turi 📹':name,height,media,citizen,
     url:`/assets/tirana-streets/population/citizen-${citizen}.glb`
   }))
 ];

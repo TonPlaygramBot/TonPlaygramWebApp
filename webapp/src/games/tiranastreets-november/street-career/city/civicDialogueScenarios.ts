@@ -1,13 +1,9 @@
 import type {Emotion} from '../../../shared/characterFace/facialRig'
+import {CIVIC_NAMES} from './venueGuestPolicy.mjs'
 
 // Fictional scene dialogue for the approved visual cast. First names are
 // character labels, not quotations, real-life beliefs or recordings.
-export const CIVIC_NAMES:Readonly<Record<string,string>>=Object.freeze({
- turi:'Turi','venue-guest-1':'Agron','venue-guest-2':'Ana','venue-guest-3':'Arben','venue-guest-4':'Arvina',
- 'venue-guest-5':'Bora','venue-guest-6':'Edison','venue-guest-7':'Iris','venue-guest-8':'Hekuran',
- 'venue-guest-9':'Baca','venue-guest-10':'Ani','venue-guest-11':'Arbër','venue-guest-12':'Moku',
- 'venue-guest-13':'Llani','venue-guest-14':'Andi','venue-guest-15':'Kristin','venue-guest-16':'Artenisa'
-})
+export {CIVIC_NAMES}
 // Edon is a single generic male synthetic voice, not any character's voice.
 // Explicit casting choices only. Other actors retain subtitles until a
 // compatible licensed profile is available.

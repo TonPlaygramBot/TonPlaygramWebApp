@@ -39,7 +39,7 @@ function outsideView(frustum:T.Frustum,t:Tree){
  return false;
 }
 
-// Pack offscreen near trees last. Shadows still draw every instance. A pan
+// Pack offscreen near and medium trees last. Shadows still draw every instance. A pan
 // or secondary camera can bring a tree back between LOD updates, so only
 // trim the suffix still outside the actual draw camera. Never rewrite buffers
 // during a render, or hide an offscreen tree from the sun.
@@ -47,9 +47,11 @@ class NearTreeDraw {
  readonly deferred:Tree[];
  hidden=0;
  total=0;
+ private visible=-1;
+ reset(){this.hidden=0;this.visible=-1;}
  constructor(wood:T.InstancedMesh,leaves:T.InstancedMesh){
   this.deferred=new Array(wood.instanceMatrix.count);
-  const projection=new T.Matrix4(),frustum=new T.Frustum();
+  const projection=new T.Matrix4(),previous=new T.Matrix4(),frustum=new T.Frustum();
   for(const mesh of [wood,leaves]){
    mesh.onBeforeRender=(_renderer,_scene,camera)=>{
     mesh.count=this.total;
@@ -57,8 +59,15 @@ class NearTreeDraw {
     const world=mesh.matrixWorld.elements;
     if(world[4]||world[6])return; // Only a vertical axis can ignore the terrain lift.
     projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(mesh.matrixWorld);
-    frustum.setFromProjectionMatrix(projection);
-    for(let i=this.hidden-1;i>=0&&outsideView(frustum,this.deferred[i]);i--)mesh.count--;
+    // Trunks and crowns share the same instance order. Recheck the fringe
+    // only once per actual view, even on a paused frame or secondary draw.
+    if(this.visible<0||!previous.equals(projection)){
+     previous.copy(projection);
+     frustum.setFromProjectionMatrix(projection);
+     this.visible=this.total;
+     for(let i=this.hidden-1;i>=0&&outsideView(frustum,this.deferred[i]);i--)this.visible--;
+    }
+    mesh.count=this.visible;
    };
    mesh.onAfterRender=mesh.onBeforeShadow=()=>{mesh.count=this.total;};
   }
@@ -214,12 +223,36 @@ export class MatureTreeLayer {
    const trunk=new T.InstancedMesh(geometry.wood,detail?woodDetail:wood,capacity),leaves=new T.InstancedMesh(geometry.leaves,(detail||lod===1&&this.crown)?leafNear:leafFar,capacity);
    for(const mesh of [trunk,leaves]){mesh.count=0;mesh.frustumCulled=false;mesh.castShadow=detail;mesh.receiveShadow=true;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(mesh);}
    if(lod<2)this.crown?.breeze.bind(leaves);
-   const eyePass=detail&&this.nearFrustum?new NearTreeDraw(trunk,leaves):undefined;
+   const eyePass=lod<2&&this.nearFrustum?new NearTreeDraw(trunk,leaves):undefined;
    this.batches.push({shape,lod,alias,wood:trunk,leaves,eyePass});
   }
  }
+ // StreetRenderer updates streamed details before the follow camera moves.
+ // In Career, wait for its final transform to choose visible models and
+ // partition the eye pass. Keep the player as the streaming/LOD origin.
+ private pending?:{x:number;z:number;seconds:number;battery:boolean;force:boolean;dirty:boolean};
+ useDrawCamera(){
+  if(this.nearFrustum)this.pending={x:0,z:0,seconds:0,battery:false,force:false,dirty:false};
+  return this;
+ }
+ selectTreeView(camera:T.Camera){
+  const p=this.pending;
+  if(!p?.dirty||this.dead)return;
+  p.dirty=false;
+  this.updateTrees(p.seconds,p,p.battery,p.force,camera);
+  p.force=false;
+ }
  update(seconds:number,viewer?:{x:number;z:number},battery=false,force=false,camera?:T.Camera){
   if(this.dead||!viewer)return;
+  const p=this.pending;
+  if(p&&camera){
+   p.x=viewer.x;p.z=viewer.z;p.seconds=seconds;p.battery=battery;p.force||=force;p.dirty=true;
+   return;
+  }
+  if(p)p.dirty=p.force=false;
+  this.updateTrees(seconds,viewer,battery,force,camera);
+ }
+ private updateTrees(seconds:number,viewer:{x:number;z:number},battery:boolean,force:boolean,camera?:T.Camera){
   // The wind clock also advances during the stationary-camera LOD fast path.
   this.crown?.breeze.update(seconds,battery,viewer);
   if(this.distanceLayers?.length){
@@ -232,7 +265,7 @@ export class MatureTreeLayer {
   // A rapid pan must refresh immediately rather than wait for the normal
   // LOD cadence. A conservative fringe below covers smaller movements.
   let largeTurn=false;
-  if(camera&&this.cullFarTrees){
+  if(camera&&(this.cullFarTrees||this.pending)){
    const a=camera.matrixWorld.elements,b=this.cameraMatrix.elements;
    largeTurn=!this.cameraProjection.equals(camera.projectionMatrix)||(a[8]*b[8]+a[9]*b[9]+a[10]*b[10])<.97;
   }
@@ -262,7 +295,7 @@ export class MatureTreeLayer {
     }
    }
   }
-  this.batches.forEach(b=>{b.wood.count=0;b.leaves.count=0;if(b.eyePass)b.eyePass.hidden=0;});
+  this.batches.forEach(b=>{b.wood.count=0;b.leaves.count=0;b.eyePass?.reset();});
   // Spend the existing original-model budget on what is visible on the phone.
   // Trees behind the camera must not force visible broadleaf trees to use the
   // generated canopy; cypress/upright profiles keep their existing proportions.

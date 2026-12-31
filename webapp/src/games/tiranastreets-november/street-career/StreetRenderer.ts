@@ -1,5 +1,5 @@
 import {CivicChorus} from './city/CivicChorus';
-import {CivicDialogueRuntime,civicSpeakers,type CivicDialogueAudioPort} from './city/CivicDialogueRuntime';
+import {CivicDialogueRuntime,civicSpeakers} from './city/CivicDialogueRuntime';
 import {FireEngine} from './city/FireEngine';
 import {attachAvatarHead} from '../../shared/avatarScanner/gameAdapter';
 import {avatarScope} from '../../shared/avatarScanner/storage';
@@ -71,10 +71,9 @@ export class StreetRenderer extends CityRenderer {
   civicChorus?:CivicChorus;
   civicDialogueAllowed=false;
   private localCivicTuri?:T.Group;
-  bindCivicDialogueAudio(audio:CivicDialogueAudioPort){
-    // Keep the playable cast caption-only. Only the ambient crowd gets a sound port here.
+  initCivicCaptions(){
     this.civicDialogue?.dispose();this.civicDialogue=new CivicDialogueRuntime();
-    this.civicChorus?.dispose();this.civicChorus=new CivicChorus(audio);
+    this.civicChorus?.dispose();this.civicChorus=new CivicChorus();
   }
   private engineCrew?:FireEngine;
   private selectedCharacter?:ReturnType<typeof careerCharacter>;
@@ -318,7 +317,10 @@ export class StreetRenderer extends CityRenderer {
     this.details = this.cityDetails;
     if(this.staticView){
       this.staticView.overhead=this.details.boulevardLights;
-      if(careerDetail)this.staticView.banks=this.details.lanaBanks.usePlantView();
+      if(careerDetail){
+        this.staticView.banks=this.details.lanaBanks.usePlantView();
+        this.staticView.trees=[this.details.matureTrees.useDrawCamera(),this.details.cityCompletion.trees.useDrawCamera()];
+      }
     }
     if(careerDetail)this.rooftopLeaks=new RooftopLeaks(
       this.scene,this.agedHousing,this.details.regionalArchitecture,this.details.tabakeve
@@ -818,7 +820,7 @@ export class StreetRenderer extends CityRenderer {
       if(this.civicDialogueAllowed&&autoActive&&autoVisible&&autoContext&&state&&p&&site){
         const speakers=civicSpeakers(guests,this.localCivicTuri);
         this.civicChorus?.update(site==='civic',speakers,p,state.elapsed,!!this.civicDialogue.caption);
-        if(!this.civicChorus?.occupiesAudio)this.civicDialogue.update(site,speakers,p,state.elapsed,!!this.reduceMotion?.matches);
+        if(!this.civicChorus?.occupiesCaption)this.civicDialogue.update(site,speakers,p,state.elapsed,!!this.reduceMotion?.matches);
         else this.civicDialogue.stop();
       }else{
         this.civicChorus?.stop();

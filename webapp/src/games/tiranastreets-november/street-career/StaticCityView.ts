@@ -281,6 +281,7 @@ export class StaticCityView {
   // The streamed rail batches can also cast into the sun frustum.
   // Overhead decorations only use the terrain-adjusted camera frustum.
   rails?:{selectRails(eye:Frustum,shadows:boolean,sun?:Frustum):void;restoreRails():void};
+  trees?:readonly {selectTreeView(camera:Camera):void}[];
   banks?:{selectPlantView(frustum:Frustum,x:number,z:number,revision:number):void};
   overhead?:{selectView(frustum:Frustum):void};
   private readonly pending:{mesh:Mesh;role:Role}[]=[];
@@ -307,6 +308,7 @@ export class StaticCityView {
       this.frustum.setFromProjectionMatrix(this.projection);
       this.revision++;
     }
+    if(this.trees)for(const layer of this.trees)layer.selectTreeView(camera);
     this.overhead?.selectView(this.frustum);
     this.banks?.selectPlantView(this.frustum,m[12],m[14],this.revision);
     const coverage=shadows && this.sun?.castShadow ? this.coverage.update(this.sun,this.datum) : undefined;

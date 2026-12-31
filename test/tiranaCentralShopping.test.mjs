@@ -76,3 +76,36 @@ test('existing bus stops keep their names and source furniture, with light strip
  drawBusMark(ctx,256,48,'#21578a','#ffffee');
  assert(rects.length>6&&rects.every(([x,y,w,h])=>x>=256&&y>=48&&x+w<512&&y+h<96));
 });
+
+test('Abdi Toptani fittings follow the recessed door and keep the centre and handle clear only in Career',()=>{
+ const bays=central.filter(s=>s.street==='Rruga Abdi Toptani');
+ assert.deepEqual(bays.map(s=>s.id).sort(),['commercial-frontage/node/11455452384','node/5096960823','way/405351517']);
+ for(const site of bays){
+  const parts=buildStreetModel(site,'storefront').parts;
+  const normal=centralTrim(site,parts);
+  const career=centralTrim(site,parts,true);
+  assert.deepEqual(normal,centralTrim(site,parts,false));
+  assert.deepEqual(career.slice(0,normal.length),normal);
+  assert.deepEqual(centralTrim(site,parts.filter(p=>!p.doorPull),true),normal);
+  const door=parts.filter(p=>p.shape==='glass').at(-1);
+  const handle=parts.find(p=>p.doorPull);
+  const added=career.slice(normal.length);
+  assert.equal(added.length,10);
+  for(const part of added){
+   const [x,y,z]=part.p,[w,h,d]=part.s;
+   assert(valid(part)&&part.shape==='box');
+   assert(Math.abs(x-door.p[0])+w/2<door.s[0]/2);
+   assert(y+h/2<=door.p[1]+door.s[1]/2);
+   assert(z-d/2>=door.p[2]+door.s[2]/2-1e-6);
+   assert(z+d/2<(site.shallowMount ? .21 : .34));
+   if(y-h/2<2.15){
+    assert(Math.abs(x-door.p[0])-w/2>.45);
+    assert((x-door.p[0])*(handle.p[0]-door.p[0])<0);
+   }
+  }
+ }
+ for(const site of central.filter(s=>!bays.includes(s))){
+  const parts=buildStreetModel(site,'storefront').parts;
+  assert.deepEqual(centralTrim(site,parts,true),centralTrim(site,parts));
+ }
+});

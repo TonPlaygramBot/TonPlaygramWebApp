@@ -26,65 +26,26 @@ export function guestVisit(seed) {
 }
 
 // Explicit visual-only cast selection. Preserve the existing bounded single/pair visit.
-export const PEACEFUL_CAST=Object.freeze([
-  {
-    "id": "venue-guest-1",
-    "label": "Agron Jemini"
-  },
-  {
-    "id": "venue-guest-2",
-    "label": "Ana Kodra · Arvina Lleshi"
-  },
-  {
-    "id": "venue-guest-3",
-    "label": "Arben Kola"
-  },
-  {
-    "id": "venue-guest-5",
-    "label": "Bora Mitrovica"
-  },
-  {
-    "id": "venue-guest-6",
-    "label": "Edison Lika"
-  },
-  {
-    "id": "venue-guest-7",
-    "label": "Iris Kola"
-  },
-  {
-    "id": "venue-guest-8",
-    "label": "Hekuran Golem"
-  },
-  {
-    "id": "venue-guest-9",
-    "label": "Baca"
-  },
-  {
-    "id": "venue-guest-10",
-    "label": "Ani Marku"
-  },
-  {
-    "id": "venue-guest-11",
-    "label": "Arbër Yzeiraj"
-  },
-  {
-    "id": "venue-guest-12",
-    "label": "Moku"
-  },
-  {
-    "id": "venue-guest-13",
-    "label": "Llano Dogjani · Andi Dogjani"
-  },
-  {
-    "id": "venue-guest-15",
-    "label": "Kristin Ndini · Artenisa Sakica"
-  }
-].map(Object.freeze));
+export const CIVIC_NAMES=Object.freeze({
+ turi:'Turi','venue-guest-1':'Agron','venue-guest-2':'Ana','venue-guest-3':'Arben','venue-guest-4':'Arvina',
+ 'venue-guest-5':'Bora','venue-guest-6':'Edison','venue-guest-7':'Iris','venue-guest-8':'Hekuran',
+ 'venue-guest-9':'Baca','venue-guest-10':'Ani','venue-guest-11':'Arbër','venue-guest-12':'Moku',
+ 'venue-guest-13':'Llano','venue-guest-14':'Andi','venue-guest-15':'Kristin','venue-guest-16':'Artenisa'
+})
+// Use stable IDs for both solo and paired appearances. Never recover
+// a player's name by splitting a translated display label.
+export const PEACEFUL_CAST=Object.freeze(VENUE_GUESTS
+ .filter(g=>!GUEST_PAIRS.some(pair=>pair[1].id===g.id))
+ .map(({id})=>{
+  const pair=GUEST_PAIRS.find(members=>members[0].id===id);
+  const label=pair?pair.map(member=>CIVIC_NAMES[member.id]).join(' · '):CIVIC_NAMES[id];
+  return Object.freeze({id,label});
+ }));
 // This owner-approved detailed character is selected only in the West Court
 // leisure visit. Never include it in VENUE_GUESTS or PEACEFUL_CAST: those
 // catalogs also feed the playable, city-square and march rosters.
 export const ANDREA_WEST_COURT=Object.freeze({id:'west-court-andrea',url:'/assets/tirana-streets/population/venue-guests/west-court-andrea-v4.glb',bytes:7267944,sha256:'68b79144f20fadbad1a884142efe05b394a546d7a716a6288bfc19c04ffa1e60',triangles:64320,joints:52,height:1.76});
-export const WEST_COURT_CAST=Object.freeze([...PEACEFUL_CAST,Object.freeze({id:ANDREA_WEST_COURT.id,label:'Andrea (West Court only)'})]);
+export const WEST_COURT_CAST=Object.freeze([...PEACEFUL_CAST,Object.freeze({id:ANDREA_WEST_COURT.id,label:'Andrea'})]);
 export function peacefulCastPreference(value){return typeof value==='string'&&WEST_COURT_CAST.some(p=>p.id===value)?value:null;}
 // A negative sentinel is unreachable from random uint32 or legacy indices.
 export function westCourtCastSeed(preference,randomSeed){return preference===ANDREA_WEST_COURT.id?-1:peacefulCastSeed(preference,randomSeed);}

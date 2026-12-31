@@ -85,17 +85,25 @@ it('muted, hidden, or no same-group actors never start unsolicited voice',async(
  expect(runtime.caption).toBeDefined();expect(runtime.caption?.voiced).toBe(false);expect(audio.prepareCivicDialogue).not.toHaveBeenCalled()
  runtime.stop();expect(runtime.caption).toBeUndefined();runtime.dispose()
 })
-it('procedural officer notices use bounded cadence, megaphone warning only, and one custody line per phase',async()=>{
- const audio=source(),runtime=new OfficerAnnouncements(audio,async()=>officer),p={x:1,z:2}
- runtime.update('warning',p,0);await tick();runtime.update('warning',p,.3);await tick()
- expect(runtime.caption?.text).toBe(officer[0].text)
- expect(audio.playCivicDialogue.mock.calls[0]).toEqual([officer[0].audio,p,1,true])
- runtime.update('warning',p,5);expect(audio.playCivicDialogue).toHaveBeenCalledTimes(1)
- runtime.update('custody',p,6);runtime.update('custody',p,6.3);await tick()
- expect(runtime.caption?.text).toBe(officer[5].text)
- expect(audio.playCivicDialogue.mock.calls[1]).toEqual([officer[5].audio,p,1,false])
- runtime.update('custody',p,60);expect(audio.playCivicDialogue).toHaveBeenCalledTimes(2)
- runtime.update(null,null,61);expect(runtime.caption).toBeUndefined();runtime.dispose()
+it('shows bounded police notices and one custody caption per phase without fetching audio or manifests',()=>{
+ const runtime=new OfficerAnnouncements(),fetch=vi.fn()
+ vi.stubGlobal('fetch',fetch)
+ try{
+  runtime.update('warning',0);expect(runtime.caption).toBeUndefined()
+  for(const [n,index] of [0,1,2,3,4,6,7,0].entries()){
+   const time=.3+n*15
+   runtime.update('warning',time)
+   expect(runtime.caption).toEqual({text:officer[index].text,speaker:'Efektivi',voiced:false})
+   runtime.update('warning',time+5);expect(runtime.caption).toBeUndefined()
+  }
+  runtime.update('custody',120);runtime.update('custody',120.3)
+  expect(runtime.caption).toEqual({text:officer[5].text,speaker:'Efektivi',voiced:false})
+  runtime.update('custody',180);expect(runtime.caption).toBeUndefined()
+  runtime.update(null,181);runtime.update('custody',182);runtime.update('custody',182.3)
+  expect(runtime.caption?.text).toBe(officer[5].text)
+  runtime.stop();expect(runtime.caption).toBeUndefined()
+  expect(fetch).not.toHaveBeenCalled()
+ }finally{runtime.dispose();vi.unstubAllGlobals()}
 })
 
 it('mirrors only exact approved clip id, text and timing, without audio fields',()=>{

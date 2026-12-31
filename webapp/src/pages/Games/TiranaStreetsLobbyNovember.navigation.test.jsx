@@ -95,11 +95,19 @@ describe('Tirana 27 lobby', () => {
     expect(pick.options).toHaveLength(22);
     expect(container.querySelector('.tsl-portrait')).toBeNull();
     expect(new Set([...pick.options].map(option=>option.textContent)).size).toBe(22);
+    const roles=[...pick.options].slice(1);
+    expect(roles.map(o=>o.textContent)).toEqual(['Turi','Agron','Ana','Arvina','Arben','Bora',
+      'Edison','Iris','Hekuran','Baca','Ani','Arbër','Moku','Llano','Andi','Kristin','Artenisa',
+      'Ergi','Norest','Turi 📹','Ali']);
+    for(const option of roles){
+      const portrait=container.querySelector('.tsl-faces button[title="'+option.textContent+'"]');
+      expect(portrait?.getAttribute('aria-label')).toBe(option.textContent);
+    }
     act(()=>{
       pick.value='venue-guest-4';
       pick.dispatchEvent(new Event('change',{bubbles:true}));
     });
-    expect(pick.selectedOptions[0].textContent).toBe('Arvina Lleshi');
+    expect(pick.selectedOptions[0].textContent).toBe('Arvina');
     expect(parseFloat(container.querySelector('.tsl-portrait').style.backgroundPosition)).toBeCloseTo(100*4/6);
     click(button('Choose Battle Royale Mode'));
     expect(link('VS AI').search).toBe('?mode=royale-local-3d');

@@ -20,7 +20,7 @@ export const centralFinishes={
 
 // Only the existing nearby trim pass draws these. Keep everything inside
 // the original display depth and leave the regular and centred doors open.
-export function centralTrim(site,parts){
+export function centralTrim(site,parts,career=false){
   const style=centralStreets.get(site.street);
   if(!style||!site.buildingId||site.visualStyle||site.facadeEntrance||
     site.placementMatch==='estimated-adjacent-footprint'||!(site.width>=2.8&&site.width<=12))return [];
@@ -71,6 +71,30 @@ export function centralTrim(site,parts){
     for(const side of [-1,1]){
       box(base,side*(w/2-.121),.264,.296,.089,.345,.061);
       box(bead,side*(w/2-.121),.45,.304,.093,.027,.044);
+    }
+  }
+  // Abdi Toptani, east of the ministries. Fit the existing recessed glass
+  // door, not the pavement. These fittings are original art, not a survey.
+  if(career&&site.street==='Rruga Abdi Toptani'&&glass.length===2){
+    const door=glass[1],grip=parts.find(p=>p.doorPull);
+    const x=door.p[0],head=door.p[1]+door.s[1]/2,span=door.s[0]-.088;
+    if(grip&&span>.82&&head>2.5&&head<2.83&&Math.abs(grip.p[0]-x)<span/2){
+      const hinge=x+(grip.p[0]<x?1:-1)*span/2;
+      const finish=site.shallowMount?0xb8bdbd:bead;
+      const z=(door.p[2]+door.s[2]/2)/scale;
+      // The lintel bridges the glazing plane and the outer jambs. Its
+      // underside is dark, with a narrow metal drip edge on the front.
+      box(metal,x,head-.033,z+.047,span,.064,.094);
+      box(finish,x,head-.017,z+.098,span,.014,.008);
+      box(frame,x,transom,z+.025,span,.055,.05);
+      box(finish,x,transom+.012,z+.054,span,.012,.008);
+      for(const side of [-1,1])
+        box(metal,x+side*span/6,(head+transom-.037)/2,z+.016,.022,head-transom-.095,.032);
+      for(const h of [.43,1.96]){
+        const centre=hinge+Math.sign(x-hinge)*.05;
+        box(metal,centre,h,z+.01,.1,.098,.02);
+        box(finish,centre,h,z+.024,.088,.078,.008);
+      }
     }
   }
   return result;
