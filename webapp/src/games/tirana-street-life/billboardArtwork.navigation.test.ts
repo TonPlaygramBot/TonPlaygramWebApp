@@ -127,6 +127,7 @@ it('lights the mapped ETC facade board on the first Career frame without waiting
     expect(power.getX(slot!)).toBe(1);
     expect(power.getY(slot!)).toBe(0);
     expect(career['signMaterial'].emissiveIntensity).toBe(0);
+    const tradeLighting=vi.spyOn(career['tradeSigns']!,'setCareerLight');
     const before=new T.Matrix4(),after=new T.Matrix4(),count=labels.count;
     labels.getMatrixAt(slot!,before);
     // No EnvironmentMaterialRegistry update is performed in this test.
@@ -136,6 +137,7 @@ it('lights the mapped ETC facade board on the first Career frame without waiting
     expect(career['signMaterial'].emissiveIntensity).toBe(0);
     career.setCareerSignLight({hour:23,night:1,daylight:0});
     expect(career['signMaterial'].emissiveIntensity).toBeCloseTo(.224);
+    expect(tradeLighting.mock.calls.map(([level])=>level)).toEqual([1,0,.16]);
     labels.getMatrixAt(slot!,after);
     expect(after.equals(before)).toBe(true);
     expect(labels.count).toBe(count);

@@ -3,7 +3,8 @@ import {readFile} from 'node:fs/promises';
 import {afterEach, expect, it, vi} from 'vitest';
 import * as T from 'three';
 import {GLTFLoader, type GLTF} from 'three/examples/jsm/loaders/GLTFLoader.js';
-import {TradeSignLayer} from './TradeSignLayer';
+import {TradeSignLayer,tradeSignLightLevel} from './TradeSignLayer';
+import {urbanLightLevel} from '../tirana-environment/urbanLightingCore.mjs';
 import {DimensionalSigns} from './DimensionalSigns';
 import {doorHours} from './shopHours';
 
@@ -108,4 +109,60 @@ it('dims scheduled Career reliefs independently, then restores daylight without 
     expect(face('branch-a').map).toBe(map);
   }finally{layer.dispose();}
   expect(dispose).toHaveBeenCalledTimes(1);
+});
+
+for(const timing of ['before','after']){
+ it('applies the Career day/night envelope to generic trade diffusers '+timing+' asynchronous loading',async()=>{
+  const file=await readFile(new URL('../../../public/assets/tirana-streets/signs/night-trade-signs.glb',import.meta.url));
+  const asset=await new GLTFLoader().parseAsync(Uint8Array.from(file).buffer,'');
+  const request=vi.spyOn(GLTFLoader.prototype,'loadAsync').mockResolvedValue(asset);
+  const layer=new TradeSignLayer();
+  const evening=urbanLightLevel({hour:20,night:1,daylight:0},'business');
+  const late=urbanLightLevel({hour:23,night:1,daylight:0},'business');
+  const day=urbanLightLevel({hour:12,night:0,daylight:1},'business');
+  try{
+   if(timing==='before')layer.setCareerLight(evening);
+   const sign={kind:'Pharmacy' as const,x:0,y:2,z:0,depth:1};
+   const matrix=new T.Matrix4();
+   expect(layer.add(sign,matrix,20,false)).toBe(false);
+   await vi.waitFor(()=>expect(layer.ready).toBe(true));
+   const meshes=[...layer.group.children] as T.InstancedMesh<T.BufferGeometry,T.MeshStandardMaterial>[];
+   const materials=meshes.map(m=>m.material);
+   const lit=materials.filter(m=>m.userData.environmentLight==='business');
+   const dark=materials.filter(m=>m.userData.environmentLight!=='business');
+   const masks=lit.map(m=>m.emissiveMap);
+   const geometry=meshes.map(m=>m.geometry);
+   const buffers=meshes.map(m=>m.instanceMatrix);
+   const values=()=>lit.map(m=>m.emissiveIntensity).sort((a,b)=>a-b);
+   expect(lit).toHaveLength(2);
+   // A sign which resolved after the host lighting pass must already glow.
+   expect(values()).toEqual(timing==='before'?[.34,.62]:[0,0]);
+   layer.setCareerLight(evening);
+   expect(values()).toEqual([.34,.62]);
+   layer.begin();
+   expect(layer.add(sign,matrix,20,false)).toBe(true);
+   layer.end();
+   const counts=meshes.map(m=>m.count);
+   layer.setCareerLight(late);
+   expect(values()[0]).toBeCloseTo(.0544);
+   expect(values()[1]).toBeCloseTo(.0992);
+   layer.setCareerLight(day);
+   expect(values()).toEqual([0,0]);
+   expect(dark.every(m=>m.emissive.getHex()===0&&!m.emissiveMap)).toBe(true);
+   // No material cloning, mask changes, buffer rebuild or repeated requests.
+   expect(layer.group.children).toEqual(meshes);
+   expect(meshes.map(m=>m.material)).toEqual(materials);
+   expect(meshes.map(m=>m.geometry)).toEqual(geometry);
+   expect(meshes.map(m=>m.instanceMatrix)).toEqual(buffers);
+   expect(meshes.map(m=>m.count)).toEqual(counts);
+   expect(lit.map(m=>m.emissiveMap)).toEqual(masks);
+   expect(request).toHaveBeenCalledTimes(1);
+   layer.setNightRetail();
+   layer.setCareerLight(day);
+   expect(values()).toEqual([.34,.62]); // fixed Racing night still wins
+  }finally{layer.dispose();}
+ });
+}
+it('bounds the supplied Career envelope without changing valid levels',()=>{
+ expect([0,.16,.5,1,-1,2,NaN,Infinity].map(tradeSignLightLevel)).toEqual([0,.16,.5,1,0,1,0,0]);
 });

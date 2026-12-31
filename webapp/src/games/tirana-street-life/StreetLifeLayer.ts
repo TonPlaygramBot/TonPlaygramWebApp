@@ -522,7 +522,9 @@ export class StreetLifeLayer {
  // to the already-owned sign material, after the current weather is sampled.
  setCareerSignLight(environment:{night?:number;daylight?:number;hour?:number}){
   if(!this.closeSigns||this.dead)return;
-  this.signMaterial.emissiveIntensity=urbanLightLevel(environment,'business')*this.signMaterial.userData.nightIntensity;
+  const level=urbanLightLevel(environment,'business');
+  this.signMaterial.emissiveIntensity=level*this.signMaterial.userData.nightIntensity;
+  this.tradeSigns?.setCareerLight(level);
  }
  setNightRetail(){
   if(this.projecting)this.projecting.mesh.material.emissiveIntensity=.92;
