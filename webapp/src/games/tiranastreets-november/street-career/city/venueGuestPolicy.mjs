@@ -80,7 +80,15 @@ export const PEACEFUL_CAST=Object.freeze([
     "label": "Kristin Ndini · Artenisa Sakica"
   }
 ].map(Object.freeze));
-export function peacefulCastPreference(value){return typeof value==='string'&&PEACEFUL_CAST.some(p=>p.id===value)?value:null;}
+// This owner-approved detailed character is selected only in the West Court
+// leisure visit. Never include it in VENUE_GUESTS or PEACEFUL_CAST: those
+// catalogs also feed the playable, city-square and march rosters.
+export const ANDREA_WEST_COURT=Object.freeze({id:'west-court-andrea',url:'/assets/tirana-streets/population/venue-guests/west-court-andrea-v4.glb',bytes:7267944,sha256:'68b79144f20fadbad1a884142efe05b394a546d7a716a6288bfc19c04ffa1e60',triangles:64320,joints:52,height:1.76});
+export const WEST_COURT_CAST=Object.freeze([...PEACEFUL_CAST,Object.freeze({id:ANDREA_WEST_COURT.id,label:'Andrea (West Court only)'})]);
+export function peacefulCastPreference(value){return typeof value==='string'&&WEST_COURT_CAST.some(p=>p.id===value)?value:null;}
+// A negative sentinel is unreachable from random uint32 or legacy indices.
+export function westCourtCastSeed(preference,randomSeed){return preference===ANDREA_WEST_COURT.id?-1:peacefulCastSeed(preference,randomSeed);}
+export function westCourtVisit(seed){return seed===-1?[ANDREA_WEST_COURT]:guestVisit(seed);}
 export function peacefulCastSeed(preference,randomSeed){
  const selected=peacefulCastPreference(preference);
  const index=selected?VENUE_GUESTS.findIndex(g=>g.id===selected):-1;
