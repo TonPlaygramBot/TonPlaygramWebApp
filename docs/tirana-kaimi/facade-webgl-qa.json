@@ -1,0 +1,346 @@
+{
+  "baseline-normal": {
+    "runs": [
+      {
+        "view": "long",
+        "afterDark": false,
+        "calls": 2,
+        "triangles": 89,
+        "geometries": 2,
+        "textures": 5,
+        "glError": 0,
+        "ready": [
+          true,
+          true,
+          false,
+          true
+        ],
+        "image": "baseline-normal-long-day.png"
+      },
+      {
+        "view": "end",
+        "afterDark": false,
+        "calls": 2,
+        "triangles": 89,
+        "geometries": 2,
+        "textures": 5,
+        "glError": 0,
+        "ready": [
+          true,
+          true,
+          false,
+          true
+        ],
+        "image": "baseline-normal-end-day.png"
+      },
+      {
+        "view": "close",
+        "afterDark": false,
+        "calls": 2,
+        "triangles": 89,
+        "geometries": 2,
+        "textures": 5,
+        "glError": 0,
+        "ready": [
+          true,
+          true,
+          false,
+          true
+        ],
+        "image": "baseline-normal-close-day.png"
+      },
+      {
+        "view": "back",
+        "afterDark": false,
+        "calls": 2,
+        "triangles": 89,
+        "geometries": 2,
+        "textures": 5,
+        "glError": 0,
+        "ready": [
+          true,
+          true,
+          false,
+          true
+        ],
+        "image": "baseline-normal-back-day.png"
+      },
+      {
+        "view": "close",
+        "afterDark": true,
+        "calls": 2,
+        "triangles": 89,
+        "geometries": 2,
+        "textures": 5,
+        "glError": 0,
+        "ready": [
+          true,
+          true,
+          false,
+          true
+        ],
+        "image": "baseline-normal-close-night.png"
+      }
+    ],
+    "errors": [],
+    "network": []
+  },
+  "baseline-career": {
+    "runs": [
+      {
+        "view": "long",
+        "afterDark": false,
+        "calls": 2,
+        "triangles": 89,
+        "geometries": 2,
+        "textures": 7,
+        "glError": 0,
+        "ready": [
+          true,
+          true,
+          true,
+          true
+        ],
+        "image": "baseline-career-long-day.png"
+      },
+      {
+        "view": "end",
+        "afterDark": false,
+        "calls": 2,
+        "triangles": 89,
+        "geometries": 2,
+        "textures": 7,
+        "glError": 0,
+        "ready": [
+          true,
+          true,
+          true,
+          true
+        ],
+        "image": "baseline-career-end-day.png"
+      },
+      {
+        "view": "close",
+        "afterDark": false,
+        "calls": 2,
+        "triangles": 89,
+        "geometries": 2,
+        "textures": 7,
+        "glError": 0,
+        "ready": [
+          true,
+          true,
+          true,
+          true
+        ],
+        "image": "baseline-career-close-day.png"
+      },
+      {
+        "view": "back",
+        "afterDark": false,
+        "calls": 2,
+        "triangles": 89,
+        "geometries": 2,
+        "textures": 7,
+        "glError": 0,
+        "ready": [
+          true,
+          true,
+          true,
+          true
+        ],
+        "image": "baseline-career-back-day.png"
+      },
+      {
+        "view": "close",
+        "afterDark": true,
+        "calls": 2,
+        "triangles": 89,
+        "geometries": 2,
+        "textures": 7,
+        "glError": 0,
+        "ready": [
+          true,
+          true,
+          true,
+          true
+        ],
+        "image": "baseline-career-close-night.png"
+      }
+    ],
+    "errors": [],
+    "network": []
+  },
+  "candidate-normal": {
+    "runs": [
+      {
+        "view": "long",
+        "afterDark": false,
+        "calls": 2,
+        "triangles": 95,
+        "geometries": 2,
+        "textures": 5,
+        "glError": 0,
+        "ready": [
+          true,
+          true,
+          false,
+          true
+        ],
+        "image": "candidate-normal-long-day.png"
+      },
+      {
+        "view": "end",
+        "afterDark": false,
+        "calls": 2,
+        "triangles": 95,
+        "geometries": 2,
+        "textures": 5,
+        "glError": 0,
+        "ready": [
+          true,
+          true,
+          false,
+          true
+        ],
+        "image": "candidate-normal-end-day.png"
+      },
+      {
+        "view": "close",
+        "afterDark": false,
+        "calls": 2,
+        "triangles": 95,
+        "geometries": 2,
+        "textures": 5,
+        "glError": 0,
+        "ready": [
+          true,
+          true,
+          false,
+          true
+        ],
+        "image": "candidate-normal-close-day.png"
+      },
+      {
+        "view": "back",
+        "afterDark": false,
+        "calls": 2,
+        "triangles": 95,
+        "geometries": 2,
+        "textures": 5,
+        "glError": 0,
+        "ready": [
+          true,
+          true,
+          false,
+          true
+        ],
+        "image": "candidate-normal-back-day.png"
+      },
+      {
+        "view": "close",
+        "afterDark": true,
+        "calls": 2,
+        "triangles": 95,
+        "geometries": 2,
+        "textures": 5,
+        "glError": 0,
+        "ready": [
+          true,
+          true,
+          false,
+          true
+        ],
+        "image": "candidate-normal-close-night.png"
+      }
+    ],
+    "errors": [],
+    "network": []
+  },
+  "candidate-career": {
+    "runs": [
+      {
+        "view": "long",
+        "afterDark": false,
+        "calls": 2,
+        "triangles": 95,
+        "geometries": 2,
+        "textures": 7,
+        "glError": 0,
+        "ready": [
+          true,
+          true,
+          true,
+          true
+        ],
+        "image": "candidate-career-long-day.png"
+      },
+      {
+        "view": "end",
+        "afterDark": false,
+        "calls": 2,
+        "triangles": 95,
+        "geometries": 2,
+        "textures": 7,
+        "glError": 0,
+        "ready": [
+          true,
+          true,
+          true,
+          true
+        ],
+        "image": "candidate-career-end-day.png"
+      },
+      {
+        "view": "close",
+        "afterDark": false,
+        "calls": 2,
+        "triangles": 95,
+        "geometries": 2,
+        "textures": 7,
+        "glError": 0,
+        "ready": [
+          true,
+          true,
+          true,
+          true
+        ],
+        "image": "candidate-career-close-day.png"
+      },
+      {
+        "view": "back",
+        "afterDark": false,
+        "calls": 2,
+        "triangles": 95,
+        "geometries": 2,
+        "textures": 7,
+        "glError": 0,
+        "ready": [
+          true,
+          true,
+          true,
+          true
+        ],
+        "image": "candidate-career-back-day.png"
+      },
+      {
+        "view": "close",
+        "afterDark": true,
+        "calls": 2,
+        "triangles": 95,
+        "geometries": 2,
+        "textures": 7,
+        "glError": 0,
+        "ready": [
+          true,
+          true,
+          true,
+          true
+        ],
+        "image": "candidate-career-close-night.png"
+      }
+    ],
+    "errors": [],
+    "network": []
+  }
+}

@@ -17,6 +17,7 @@ import {selimGable} from './selimGable';
 import {cityFacadeCharacter} from './districtFacadeCharacter.mjs';
 import {wallWindowProjection,windowVertex} from './wallWindows.mjs';
 import {bareLowRiseEdge} from './narrowFacadeBay';
+import {kaimiBlueFacade,kaimiBlueBand} from './kaimiFacadeBand.mjs';
 // A district batch shares roof vertices inside each ring and four vertices
 // per planar wall only. Corners, courtyard sides, split floors and material
 // transitions remain separate so no normal or pane can bleed across them.
@@ -202,6 +203,7 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
  }
  const isRing=reviewedStreetPanels&&!!facades&&reviewedRingCurtain(b,b.h);
  const hasAliPanels=reviewedStreetPanels&&!!facades&&aliDemiPanels(b);
+ const kaimi=kaimiBlueFacade(b);
  for(const [index,ring] of [b.p,...(b.holes||[])].entries()){
   const area=ring.reduce((n:number,a:number[],i:number)=>{const c=ring[(i+1)%ring.length];return n+a[0]*c[1]-c[0]*a[1];},0);
   const reverse=(area>0)===(index===0);
@@ -237,6 +239,42 @@ export function appendBuildingShell(b:any,positions:number[],colors:number[],fac
    const facade=edgeClass+(span&&index===0 ? articulated : 0);
    if(modular&&batch&&facades&&windows&&uv&&index===0&&split===low){
     appendModularWall(a,c,base,low,high,reverse,modular,facade,uv,edgeColor,positions,colors,facades,windows,batch);
+    continue;
+   }
+   // Only the exact, visible Kaimi walls. Keep party-wall and articulated
+   // shaders on the old path: an inserted cut must never change their relief.
+   const band=index===0&&!partyWalls?.get(a)&&!articulated&&split===low?kaimiBlueBand(kaimi,i):null;
+   if(band){
+    const middle=base+band.height,t=(middle-low)/(high-low);
+    // Interpolate the ORIGINAL packed projection, so pane seeds, size,
+    // spacing, orientation, UV derivatives and both seam vertices agree.
+    const seam=uv?[uv[0].map((v,k)=>Math.round(v+(uv[3][k]-v)*t)),
+      uv[1].map((v,k)=>Math.round(v+(uv[2][k]-v)*t))]:null;
+    const bands=[
+     {bottom:low,top:middle,color:new T.Color(band.lower),panes:uv&&seam?[uv[0],uv[1],seam[1],seam[0]]:null},
+     {bottom:middle,top:high,color:new T.Color(band.upper),panes:uv&&seam?[seam[0],seam[1],uv[2],uv[3]]:null},
+    ];
+    // The same two coplanar strips in both paths. No extra material,
+    // per-floor meshes, depth offsets, shader inputs, or additional draws.
+    for(const {bottom,top,color,panes} of bands){
+     const corners=[[a[0],bottom,a[1]],[c[0],bottom,c[1]],[c[0],top,c[1]],[a[0],top,a[1]]];
+     if(batch){
+      const inv=(reverse?1:-1)/(length||1),nx=dz*inv,nz=-dx*inv;
+      const u=(-nz*a[0]+nx*a[1])/4,v=(-nz*c[0]+nx*c[1])/4,index=positions.length/3;
+      const rgb=[channel(color.r*.95),channel(color.g*.95),channel(color.b*.95)];
+      positions.push(...corners.flat());
+      batch.uv.push(u,bottom/4,v,bottom/4,v,top/4,u,top/4);
+      for(let j=0;j<4;j++){
+       batch.normals.push(short(nx),0,short(nz));colors.push(...rgb);facades?.push(SOURCE_REVIEWED_PAINT);
+       windows?.push(...(panes?.[j]??[0,0,0,0]));
+      }
+      if(reverse)batch.indices.push(index,index+2,index+1,index,index+3,index+2);
+      else batch.indices.push(index,index+1,index+2,index,index+2,index+3);
+     }else{
+      const order=reverse?[[0,2,1],[0,3,2]]:[[0,1,2],[0,2,3]];
+      for(const [j,k,l] of order)triangle(corners[j],corners[k],corners[l],.95,SOURCE_REVIEWED_PAINT,color,panes?[...panes[j],...panes[k],...panes[l]]:undefined);
+     }
+    }
     continue;
    }
    if(batch){

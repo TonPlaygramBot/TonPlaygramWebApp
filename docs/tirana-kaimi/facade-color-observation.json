@@ -1,0 +1,103 @@
+[
+  {
+    "source": "gallery8",
+    "preview_dimensions": [
+      1000,
+      800
+    ],
+    "approximate_lower_band_roi_px": [
+      [
+        357,
+        568
+      ],
+      [
+        561,
+        640
+      ],
+      [
+        561,
+        656
+      ],
+      [
+        357,
+        588
+      ]
+    ],
+    "blue_dominant_count": 3727,
+    "median_srgb_observed": [
+      3.0,
+      91.0,
+      221.0
+    ]
+  },
+  {
+    "source": "gallery4",
+    "preview_dimensions": [
+      1200,
+      960
+    ],
+    "approximate_lower_band_roi_px": [
+      [
+        134,
+        668
+      ],
+      [
+        196,
+        696
+      ],
+      [
+        196,
+        739
+      ],
+      [
+        139,
+        711
+      ]
+    ],
+    "blue_dominant_count": 2322,
+    "median_srgb_observed": [
+      9.0,
+      154.0,
+      244.0
+    ]
+  },
+  {
+    "source": "supplier",
+    "preview_dimensions": [
+      1650,
+      785
+    ],
+    "approximate_lower_band_roi_px": [
+      [
+        1115,
+        625
+      ],
+      [
+        1217,
+        661
+      ],
+      [
+        1405,
+        625
+      ],
+      [
+        1405,
+        655
+      ],
+      [
+        1210,
+        688
+      ],
+      [
+        1116,
+        660
+      ]
+    ],
+    "blue_dominant_count": 6590,
+    "median_srgb_observed": [
+      82.0,
+      157.0,
+      237.0
+    ]
+  }
+]
