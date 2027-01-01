@@ -1,0 +1,41 @@
+{
+  "report": [
+    {
+      "from": "career",
+      "to": "racing",
+      "id": "retail:node/10960664798",
+      "street": "Rruga Mine Peza",
+      "expected": {
+        "x": -396.928,
+        "z": -314.259
+      },
+      "destination": {
+        "x": -396.9280000001056,
+        "z": -314.2589999999714
+      },
+      "storageSavedRestoredRemoved": true,
+      "customNameRetained": true,
+      "queryHits": 1
+    },
+    {
+      "from": "racing",
+      "to": "career",
+      "id": "retail:node/6808361633",
+      "street": "Rruga Mihal Grameno",
+      "expected": {
+        "x": 1271.756,
+        "z": 419.713
+      },
+      "destination": {
+        "x": 1271.7560000000617,
+        "z": 419.7129999999933
+      },
+      "storageSavedRestoredRemoved": true,
+      "customNameRetained": true,
+      "queryHits": 1
+    }
+  ],
+  "errors": [],
+  "http": [],
+  "external": []
+}
