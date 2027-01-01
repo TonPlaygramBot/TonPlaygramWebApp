@@ -189,5 +189,9 @@ test('workflow binds exact immutable snapshots, covers shared city, and retains 
   assert.ok(workflow.includes("needs: [source-contracts, webapp, export-assets, asset-browser, blender]"));
   assert.ok(workflow.includes("matrix:\n        check: [build, types]"));
   assert.ok(workflow.includes("node webapp/scripts/verify-tirana-preserved-sources.mjs"));
+  const rootInstall = workflow.indexOf('Install root test dependencies from the existing lockfile');
+  const discovery = workflow.indexOf('All discovered city, career, FPS and racing Node regression files');
+  assert.ok(rootInstall > 0 && rootInstall < discovery);
+  assert.ok(workflow.slice(rootInstall, discovery).includes('npm ci --ignore-scripts --no-audit --no-fund'));
   assert.doesNotMatch(workflow, /pull_request_target|continue-on-error:/);
 });
