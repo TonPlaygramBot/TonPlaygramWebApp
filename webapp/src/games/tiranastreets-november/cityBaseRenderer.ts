@@ -210,7 +210,7 @@ export class CityRenderer {
     this.centralReliefQuality.careerDetail=careerDetail;
     this.urbanRoads=new UrbanRoadCells(true,true,squarePathContact(WORLD),careerDetail);
     this.root = root;
-    this.referenceFacades = new ReferenceFacades(undefined,undefined,{careerDetail,abdiToptani:careerDetail,bankPortico:careerDetail,civicWeather:this.streetGlassWeather,financeFinish:true,etcCurtainFinish:true,etcDowntownGlassFinish:true,operaPorticoFinish:true,mondialLighting:true,internationalHotel:true,commercialGlassFinish:true});
+    this.referenceFacades = new ReferenceFacades(undefined,undefined,{careerDetail,abdiToptani:careerDetail,bankPortico:careerDetail,civicWeather:this.streetGlassWeather,financeFinish:true,etcCurtainFinish:true,etcDowntownGlassFinish:true,operaPorticoFinish:true,mondialLighting:true,internationalHotel:true,commercialGlassFinish:true,batchOpaquePalette:careerDetail});
     this.renderer = createWebGLRenderer();
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;

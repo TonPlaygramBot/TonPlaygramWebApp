@@ -8,7 +8,7 @@ import * as T from 'three';
 import {ReferenceFacades} from './src/games/tirana-city-source/ReferenceFacades';
 import {RiniaFountain} from './src/games/tirana-city-source/RiniaFountain';
 import {LANDMARK_DATA} from './src/games/tirana-city-source/allLandmarks.mjs';
-const layer=new ReferenceFacades(),fountain=new RiniaFountain();
+const layer=new ReferenceFacades(undefined,undefined,{batchOpaquePalette:true}),fountain=new RiniaFountain();
 let triangles=0,meshes=0;
 layer.group.traverse(o=>{if(o instanceof T.Mesh){meshes++;const p=o.geometry.getAttribute('position');assert.ok(Array.from(p.array).every(Number.isFinite));triangles+=(o.geometry.index?.count??p.count)/3;}});
 assert.ok(triangles<900000,'mobile triangle budget: '+triangles);
