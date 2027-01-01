@@ -1,0 +1,42 @@
+[
+  {
+    "id": "1184315630",
+    "battery": true,
+    "cell": "Building details -2040:600",
+    "buildings": 21,
+    "meshes": 3,
+    "triangles": 7323,
+    "bytes": 513495,
+    "frames": 10
+  },
+  {
+    "id": "1184315630",
+    "battery": false,
+    "cell": "Building details -2040:600",
+    "buildings": 21,
+    "meshes": 3,
+    "triangles": 7323,
+    "bytes": 513495,
+    "frames": 5
+  },
+  {
+    "id": "1184315631",
+    "battery": true,
+    "cell": "Building details -2280:600",
+    "buildings": 29,
+    "meshes": 3,
+    "triangles": 11999,
+    "bytes": 1109037,
+    "frames": 10
+  },
+  {
+    "id": "1184315631",
+    "battery": false,
+    "cell": "Building details -2280:600",
+    "buildings": 29,
+    "meshes": 3,
+    "triangles": 11999,
+    "bytes": 1109037,
+    "frames": 6
+  }
+]

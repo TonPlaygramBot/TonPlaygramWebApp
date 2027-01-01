@@ -1,0 +1,367 @@
+{
+  "expected": 28.8,
+  "probes": 36,
+  "maximumRoofError": 7.629394680463975e-7,
+  "report": [
+    {
+      "careerDetail": false,
+      "battery": false,
+      "frames": 6,
+      "id": "659792494",
+      "height": 28.8,
+      "expectedRoof": 28.8,
+      "actualRoof": 28.799999237060547,
+      "roofError": 7.629394538355427e-7
+    },
+    {
+      "careerDetail": false,
+      "battery": false,
+      "frames": 6,
+      "id": "659792495",
+      "height": 28.8,
+      "expectedRoof": 28.8,
+      "actualRoof": 28.799999237060547,
+      "roofError": 7.629394538355427e-7
+    },
+    {
+      "careerDetail": false,
+      "battery": false,
+      "frames": 6,
+      "id": "659792496",
+      "height": 28.8,
+      "expectedRoof": 28.8,
+      "actualRoof": 28.79999923706056,
+      "roofError": 7.62939439624688e-7
+    },
+    {
+      "careerDetail": false,
+      "battery": false,
+      "frames": 6,
+      "id": "659792497",
+      "height": 28.8,
+      "expectedRoof": 28.8,
+      "actualRoof": 28.799999237060547,
+      "roofError": 7.629394538355427e-7
+    },
+    {
+      "careerDetail": false,
+      "battery": false,
+      "frames": 6,
+      "id": "659792498",
+      "height": 28.8,
+      "expectedRoof": 28.8,
+      "actualRoof": 28.799999237060533,
+      "roofError": 7.629394680463975e-7
+    },
+    {
+      "careerDetail": false,
+      "battery": false,
+      "frames": 6,
+      "id": "659792499",
+      "height": 28.8,
+      "expectedRoof": 28.8,
+      "actualRoof": 28.799999237060547,
+      "roofError": 7.629394538355427e-7
+    },
+    {
+      "careerDetail": false,
+      "battery": false,
+      "frames": 6,
+      "id": "659792500",
+      "height": 28.8,
+      "expectedRoof": 28.8,
+      "actualRoof": 28.799999237060547,
+      "roofError": 7.629394538355427e-7
+    },
+    {
+      "careerDetail": false,
+      "battery": false,
+      "frames": 6,
+      "id": "1184315630",
+      "height": 28.8,
+      "expectedRoof": 28.8,
+      "actualRoof": 28.799999237060547,
+      "roofError": 7.629394538355427e-7
+    },
+    {
+      "careerDetail": false,
+      "battery": false,
+      "frames": 6,
+      "id": "1184315631",
+      "height": 28.8,
+      "expectedRoof": 28.8,
+      "actualRoof": 28.799999237060547,
+      "roofError": 7.629394538355427e-7
+    },
+    {
+      "careerDetail": false,
+      "battery": true,
+      "frames": 7,
+      "id": "659792494",
+      "height": 28.8,
+      "expectedRoof": 28.8,
+      "actualRoof": 28.799999237060547,
+      "roofError": 7.629394538355427e-7
+    },
+    {
+      "careerDetail": false,
+      "battery": true,
+      "frames": 7,
+      "id": "659792495",
+      "height": 28.8,
+      "expectedRoof": 28.8,
+      "actualRoof": 28.799999237060547,
+      "roofError": 7.629394538355427e-7
+    },
+    {
+      "careerDetail": false,
+      "battery": true,
+      "frames": 7,
+      "id": "659792496",
+      "height": 28.8,
+      "expectedRoof": 28.8,
+      "actualRoof": 28.79999923706056,
+      "roofError": 7.62939439624688e-7
+    },
+    {
+      "careerDetail": false,
+      "battery": true,
+      "frames": 7,
+      "id": "659792497",
+      "height": 28.8,
+      "expectedRoof": 28.8,
+      "actualRoof": 28.799999237060547,
+      "roofError": 7.629394538355427e-7
+    },
+    {
+      "careerDetail": false,
+      "battery": true,
+      "frames": 7,
+      "id": "659792498",
+      "height": 28.8,
+      "expectedRoof": 28.8,
+      "actualRoof": 28.799999237060533,
+      "roofError": 7.629394680463975e-7
+    },
+    {
+      "careerDetail": false,
+      "battery": true,
+      "frames": 7,
+      "id": "659792499",
+      "height": 28.8,
+      "expectedRoof": 28.8,
+      "actualRoof": 28.799999237060547,
+      "roofError": 7.629394538355427e-7
+    },
+    {
+      "careerDetail": false,
+      "battery": true,
+      "frames": 7,
+      "id": "659792500",
+      "height": 28.8,
+      "expectedRoof": 28.8,
+      "actualRoof": 28.799999237060547,
+      "roofError": 7.629394538355427e-7
+    },
+    {
+      "careerDetail": false,
+      "battery": true,
+      "frames": 7,
+      "id": "1184315630",
+      "height": 28.8,
+      "expectedRoof": 28.8,
+      "actualRoof": 28.799999237060547,
+      "roofError": 7.629394538355427e-7
+    },
+    {
+      "careerDetail": false,
+      "battery": true,
+      "frames": 7,
+      "id": "1184315631",
+      "height": 28.8,
+      "expectedRoof": 28.8,
+      "actualRoof": 28.799999237060547,
+      "roofError": 7.629394538355427e-7
+    },
+    {
+      "careerDetail": true,
+      "battery": false,
+      "frames": 4,
+      "id": "659792494",
+      "height": 28.8,
+      "expectedRoof": 28.8,
+      "actualRoof": 28.799999237060547,
+      "roofError": 7.629394538355427e-7
+    },
+    {
+      "careerDetail": true,
+      "battery": false,
+      "frames": 4,
+      "id": "659792495",
+      "height": 28.8,
+      "expectedRoof": 28.8,
+      "actualRoof": 28.799999237060547,
+      "roofError": 7.629394538355427e-7
+    },
+    {
+      "careerDetail": true,
+      "battery": false,
+      "frames": 4,
+      "id": "659792496",
+      "height": 28.8,
+      "expectedRoof": 28.8,
+      "actualRoof": 28.79999923706056,
+      "roofError": 7.62939439624688e-7
+    },
+    {
+      "careerDetail": true,
+      "battery": false,
+      "frames": 4,
+      "id": "659792497",
+      "height": 28.8,
+      "expectedRoof": 28.8,
+      "actualRoof": 28.799999237060547,
+      "roofError": 7.629394538355427e-7
+    },
+    {
+      "careerDetail": true,
+      "battery": false,
+      "frames": 4,
+      "id": "659792498",
+      "height": 28.8,
+      "expectedRoof": 28.8,
+      "actualRoof": 28.799999237060533,
+      "roofError": 7.629394680463975e-7
+    },
+    {
+      "careerDetail": true,
+      "battery": false,
+      "frames": 4,
+      "id": "659792499",
+      "height": 28.8,
+      "expectedRoof": 28.8,
+      "actualRoof": 28.799999237060547,
+      "roofError": 7.629394538355427e-7
+    },
+    {
+      "careerDetail": true,
+      "battery": false,
+      "frames": 4,
+      "id": "659792500",
+      "height": 28.8,
+      "expectedRoof": 28.8,
+      "actualRoof": 28.799999237060547,
+      "roofError": 7.629394538355427e-7
+    },
+    {
+      "careerDetail": true,
+      "battery": false,
+      "frames": 4,
+      "id": "1184315630",
+      "height": 28.8,
+      "expectedRoof": 28.8,
+      "actualRoof": 28.799999237060547,
+      "roofError": 7.629394538355427e-7
+    },
+    {
+      "careerDetail": true,
+      "battery": false,
+      "frames": 4,
+      "id": "1184315631",
+      "height": 28.8,
+      "expectedRoof": 28.8,
+      "actualRoof": 28.799999237060547,
+      "roofError": 7.629394538355427e-7
+    },
+    {
+      "careerDetail": true,
+      "battery": true,
+      "frames": 7,
+      "id": "659792494",
+      "height": 28.8,
+      "expectedRoof": 28.8,
+      "actualRoof": 28.799999237060547,
+      "roofError": 7.629394538355427e-7
+    },
+    {
+      "careerDetail": true,
+      "battery": true,
+      "frames": 7,
+      "id": "659792495",
+      "height": 28.8,
+      "expectedRoof": 28.8,
+      "actualRoof": 28.799999237060547,
+      "roofError": 7.629394538355427e-7
+    },
+    {
+      "careerDetail": true,
+      "battery": true,
+      "frames": 7,
+      "id": "659792496",
+      "height": 28.8,
+      "expectedRoof": 28.8,
+      "actualRoof": 28.79999923706056,
+      "roofError": 7.62939439624688e-7
+    },
+    {
+      "careerDetail": true,
+      "battery": true,
+      "frames": 7,
+      "id": "659792497",
+      "height": 28.8,
+      "expectedRoof": 28.8,
+      "actualRoof": 28.799999237060547,
+      "roofError": 7.629394538355427e-7
+    },
+    {
+      "careerDetail": true,
+      "battery": true,
+      "frames": 7,
+      "id": "659792498",
+      "height": 28.8,
+      "expectedRoof": 28.8,
+      "actualRoof": 28.799999237060533,
+      "roofError": 7.629394680463975e-7
+    },
+    {
+      "careerDetail": true,
+      "battery": true,
+      "frames": 7,
+      "id": "659792499",
+      "height": 28.8,
+      "expectedRoof": 28.8,
+      "actualRoof": 28.799999237060547,
+      "roofError": 7.629394538355427e-7
+    },
+    {
+      "careerDetail": true,
+      "battery": true,
+      "frames": 7,
+      "id": "659792500",
+      "height": 28.8,
+      "expectedRoof": 28.8,
+      "actualRoof": 28.799999237060547,
+      "roofError": 7.629394538355427e-7
+    },
+    {
+      "careerDetail": true,
+      "battery": true,
+      "frames": 7,
+      "id": "1184315630",
+      "height": 28.8,
+      "expectedRoof": 28.8,
+      "actualRoof": 28.799999237060547,
+      "roofError": 7.629394538355427e-7
+    },
+    {
+      "careerDetail": true,
+      "battery": true,
+      "frames": 7,
+      "id": "1184315631",
+      "height": 28.8,
+      "expectedRoof": 28.8,
+      "actualRoof": 28.799999237060547,
+      "roofError": 7.629394538355427e-7
+    }
+  ]
+}
