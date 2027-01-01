@@ -10,7 +10,7 @@ import {WORLD as november} from '../tiranastreets-november/shared/world.mjs';
 import {WORLD as racing} from '../kartroyale/racingWorld.mjs';
 
 const rawBuildings=[...NEIGHBOURHOOD.buildings,...EAST.buildings];
-const samples=[['838247433',25.6,8],['1210631491',22.4,7],['1512253127',25.6,8],
+const samples=[['1184315630',28.8,9],['1184315631',28.8,9],['838247433',25.6,8],['1210631491',22.4,7],['1512253127',25.6,8],
   ['173614256',6.4,2],['463111206',6.4,2],['454115131',19.2,6],['289794187',16,5],
   ['1312988322',38.4,12],
   ['1175486093',16,5],

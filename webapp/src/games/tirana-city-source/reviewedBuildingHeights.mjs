@@ -15,6 +15,21 @@ export const REVIEWED_BUILDING_HEIGHTS=Object.freeze({
  ...REVIEWED_WEST_LAKE_LEVELS,
  ...REVIEWED_CORRIDOR_LEVELS,
  ...PHOTO_CHECKED_OCCUPANCY,
+ // Lana Park: the two southernmost footprints matched to the published
+ // Landscape Roidis plan and Access Albania's west-corner aerial view.
+ // Use the guarded exterior-photo path without changing facade colors.
+ // See docs/tirana-delijorgji-height-review.md. Nine levels are an estimate,
+ // not OSM numeric tags or surveyed metres.
+ '1184315630':{previous:3.2,anchor:[-2128.73,649.64],vertices:6,version:1,levels:9,
+  method:'street',label:'Delijorgji, angled riverside block',
+  evidence:'Matched southern angled footprint and stacked residential facade; developer documents ground/first services and seven residential floors',
+  photo:'https://cdnc.heyzine.com/files/uploaded/v2/0dfb9a90032d4da36e452f0c847e9c0b359382b3.pdf#page=28',use:'apartments',
+  cm:[-212873,64964,-212436,64788,-214661,58747,-216460,59479,-215543,61910,-214883,63656]},
+ '1184315631':{previous:3.2,anchor:[-2187.53,598.4],vertices:8,version:1,levels:9,
+  method:'street',label:'Delijorgji, perpendicular glazed corner block',
+  evidence:'Matched stepped western corner and stacked glazing in the aerial facade; developer documents ground/first services and seven residential floors',
+  photo:'https://cdnc.heyzine.com/files/uploaded/v2/0dfb9a90032d4da36e452f0c847e9c0b359382b3.pdf#page=28',use:'apartments',
+  cm:[-218753,59840,-219314,58338,-218959,58205,-219213,57527,-218606,57300,-218687,57084,-215741,55984,-214846,58380]},
  '404972899':{previous:12,anchor:[288.24,-222.82],vertices:65,version:4,levels:17,
   method:'name',label:'17 katëshi',evidence:'Mapped apartment name “17 katëshi”, no numeric height or levels tag'},
  '405763973':{previous:3,anchor:[-471.67,134.13],vertices:8,version:6,levels:3,

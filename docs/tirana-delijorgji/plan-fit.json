@@ -1,0 +1,163 @@
+{
+  "method": "Fit independent 7 nine-level OSM-derived footprints to plan centers; estimate only, not ground survey",
+  "sx": 2.8106115737386324,
+  "sy": 2.755537661758165,
+  "tx": 195.02236122627139,
+  "ty": 538.5124562816761,
+  "control_center_rms_px": 3.1731227260192463,
+  "rows": [
+    {
+      "id": "659792494",
+      "projected_bbox": [
+        51.41,
+        238.61,
+        267.18,
+        283.27
+      ],
+      "plan_visual_bbox": [
+        52,
+        246,
+        260,
+        281
+      ],
+      "bbox_mean_absolute_error_px": 4.359870974341476,
+      "control": true
+    },
+    {
+      "id": "659792495",
+      "projected_bbox": [
+        149.27,
+        343.07,
+        358.3,
+        385.77
+      ],
+      "plan_visual_bbox": [
+        154,
+        338,
+        360,
+        389
+      ],
+      "bbox_mean_absolute_error_px": 3.685136218968239,
+      "control": true
+    },
+    {
+      "id": "659792496",
+      "projected_bbox": [
+        54.65,
+        341.47,
+        135.23,
+        383.08
+      ],
+      "plan_visual_bbox": [
+        53,
+        338,
+        136,
+        383
+      ],
+      "bbox_mean_absolute_error_px": 1.4931887864386013,
+      "control": true
+    },
+    {
+      "id": "659792497",
+      "projected_bbox": [
+        48.3,
+        455.32,
+        233.8,
+        499.46
+      ],
+      "plan_visual_bbox": [
+        53,
+        454,
+        229,
+        504
+      ],
+      "bbox_mean_absolute_error_px": 3.841101205275912,
+      "control": true
+    },
+    {
+      "id": "659792498",
+      "projected_bbox": [
+        307.36,
+        461.34,
+        468.59,
+        504.52
+      ],
+      "plan_visual_bbox": [
+        305,
+        454,
+        465,
+        504
+      ],
+      "bbox_mean_absolute_error_px": 3.4500112899034576,
+      "control": true
+    },
+    {
+      "id": "659792499",
+      "projected_bbox": [
+        247.1,
+        564.52,
+        430.73,
+        612.13
+      ],
+      "plan_visual_bbox": [
+        246,
+        561,
+        436,
+        616
+      ],
+      "bbox_mean_absolute_error_px": 3.4381585626144258,
+      "control": true
+    },
+    {
+      "id": "659792500",
+      "projected_bbox": [
+        45.99,
+        563.09,
+        234.1,
+        609.35
+      ],
+      "plan_visual_bbox": [
+        53,
+        561,
+        230,
+        616
+      ],
+      "bbox_mean_absolute_error_px": 4.960140807207601,
+      "control": true
+    },
+    {
+      "id": "1184315630",
+      "projected_bbox": [
+        130.49,
+        663.37,
+        311.35,
+        718.42
+      ],
+      "plan_visual_bbox": [
+        143,
+        672,
+        320,
+        730
+      ],
+      "bbox_mean_absolute_error_px": 10.343972692895008,
+      "control": false
+    },
+    {
+      "id": "1184315631",
+      "projected_bbox": [
+        45.73,
+        663.23,
+        118.99,
+        779.23
+      ],
+      "plan_visual_bbox": [
+        53,
+        672,
+        127,
+        786
+      ],
+      "bbox_mean_absolute_error_px": 7.704505696630523,
+      "control": false
+    }
+  ]
+}
