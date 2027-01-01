@@ -4,6 +4,8 @@ name: Tirana regional details
   pull_request:
     paths:
       - 'webapp/src/games/tirana-region/**'
+      - 'webapp/src/games/tirana-*/**'
+      - 'webapp/src/games/tiranastreets-november/**'
       - 'webapp/src/games/tirana-expansion/**'
       - 'webapp/src/games/tiranastreets/**'
       - 'webapp/src/games/blackwater/**'
@@ -42,6 +44,36 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      # Separate authenticated sparse checkouts prevent an unauthenticated
+      # lazy fetch from a private repo after persist-credentials:false.
+      - name: Checkout the immutable September preservation checkpoint
+        uses: actions/checkout@v4
+        with:
+          ref: '1c8520c618f4c2922ffc669e869315d2aa143b01'
+          path: .ci-region-contract/original
+          persist-credentials: false
+          fetch-depth: 1
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /webapp/src/games/tirana-expansion/BaseWorldEnhancements.ts
+            /webapp/src/games/tiranastreets/map/CityMapCore.tsx
+      - name: Checkout the event's base, or the fixed reviewed manual baseline
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '3caf5ed2fa2fe332f9ce4b922b07aaee1f351187' }}
+          path: .ci-region-contract/base
+          persist-credentials: false
+          fetch-depth: 1
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /webapp/src/games/tirana-expansion/BaseWorldEnhancements.ts
+            /webapp/src/games/tiranastreets/map/CityMapCore.tsx
+      - name: Preserve original refactor and reviewed current map source
+        env:
+          TIRANA_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          mkdir -p artifacts/tirana-checks
+          node webapp/scripts/verify-tirana-preserved-sources.mjs 2>&1 | tee artifacts/tirana-checks/preservation.log
       - run: npm ci --prefix webapp
       - name: All discovered city, career, FPS and racing Node regression files
         run: |
@@ -56,10 +88,6 @@ jobs:
           if(result.error)throw result.error;
           process.exit(result.status??1);
           JS
-      - name: Preserve the original map and Dajti implementations
-        run: |
-          test "$(git hash-object webapp/src/games/tirana-expansion/BaseWorldEnhancements.ts)" = 209b115fcd9e7d7c9016dc28b650d547389563a1
-          test "$(git hash-object webapp/src/games/tiranastreets/map/CityMapCore.tsx)" = 8aba7d1b3a21f20d268fe3b7fc7e3844a69800b5
       - uses: actions/upload-artifact@v4
         if: always()
         with:
