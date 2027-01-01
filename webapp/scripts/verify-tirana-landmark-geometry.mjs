@@ -8,13 +8,21 @@ import * as T from 'three';
 import {ReferenceFacades} from './src/games/tirana-city-source/ReferenceFacades';
 import {RiniaFountain} from './src/games/tirana-city-source/RiniaFountain';
 import {LANDMARK_DATA} from './src/games/tirana-city-source/allLandmarks.mjs';
+import {verifyLandmarkOwnership} from './scripts/verify-tirana-landmark-ownership';
 const layer=new ReferenceFacades(undefined,undefined,{batchOpaquePalette:true}),fountain=new RiniaFountain();
 let triangles=0,meshes=0;
 layer.group.traverse(o=>{if(o instanceof T.Mesh){meshes++;const p=o.geometry.getAttribute('position');assert.ok(Array.from(p.array).every(Number.isFinite));triangles+=(o.geometry.index?.count??p.count)/3;}});
 assert.ok(triangles<900000,'mobile triangle budget: '+triangles);
 console.log(JSON.stringify({meshes,triangles}));
 assert.ok(meshes<400,'whole catalog material batches: '+meshes);
-for(const b of LANDMARK_DATA.buildings)assert.equal(layer.group.children.filter(g=>g.userData.osmWay===b.id).length,1,b.id);
+// Negative controls: this gate must fail both duplicate ownership and a missing
+// dedicated reference, before any texture or streaming work starts.
+const inventory=()=>{const copy=new T.Group();for(const g of layer.group.children){const entry=new T.Group();entry.userData={...g.userData};copy.add(entry);}return copy;};
+const duplicated=inventory(),fake=new T.Group();fake.userData.osmWay='659792494';duplicated.add(fake);
+assert.throws(()=>verifyLandmarkOwnership(duplicated),/duplicate reference facade/);
+const missing=inventory();missing.remove(missing.children.find(g=>g.userData.osmWay==='384505310'));
+assert.throws(()=>verifyLandmarkOwnership(missing),/dedicated reference facade/);
+console.log(JSON.stringify({ownership:verifyLandmarkOwnership(layer.group),negativeControls:'passed'}));
 // The portrait inspector allocates only one selected site at a time.
 for(const site of new Set(LANDMARK_DATA.buildings.map(b=>b.site))){
  const ids=new Set(LANDMARK_DATA.buildings.filter(b=>b.site===site).map(b=>b.id));

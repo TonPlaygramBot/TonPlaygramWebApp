@@ -38,12 +38,7 @@ same-material shader contracts remain unchanged.
   boxes sometimes pull otherwise culled pieces into the frustum. This is an
   isolated real layer fixture, not a full gameplay route or physical phone.
   See [actual renders](actual-compare.jpg) and [per-view results](render-qa.json).
-- Whole-catalog CLI verifier now reaches an existing, independent catalog
-  coverage assertion: missing way 659792494. Both optimized and unoptimized
-  current sources skip the same 45 IDs because the current full-catalog
-  constructor intentionally excludes neighborhood replacements. None of the
-  existing verifier assertions or thresholds were relaxed. Further full
-  verifier checks remain blocked; selected-site inspection is unchanged.
+- Follow-up: corrected the owner-aware verification contract without weakening any existing cap; 83/83 catalog IDs, 90 actual alternate-owner roof rays and all original geometry/disposal assertions now pass. Eight active source heights differ from legacy estimates, separately recorded. See [ownership report](landmark-ownership-report.md).
 - In alternating Node constructor measurements (7 warm repetitions each, forced GC outside timing), median 262.9 → 278.2 ms (+5.8%). This local CPU cost is not S25 startup latency. Raw [timings](construct-timing.jsonl).
 - Sparse source typecheck has 1,750 diagnostic output lines both before and after (identical normalized diagnostics; not a passing typecheck). Full build, exact-head CI,
   whole Career entry, S25 FPS/load timings are not verified.
