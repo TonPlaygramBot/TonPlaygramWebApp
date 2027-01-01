@@ -1,0 +1,247 @@
+{
+  "expected": 22.4,
+  "probes": 24,
+  "maximumRoofError": 3.8146972514141453e-7,
+  "report": [
+    {
+      "careerDetail": false,
+      "battery": false,
+      "frames": 6,
+      "id": "1317373407",
+      "height": 22.4,
+      "expectedRoof": 22.4,
+      "actualRoof": 22.399999618530273,
+      "roofError": 3.8146972514141453e-7
+    },
+    {
+      "careerDetail": false,
+      "battery": false,
+      "frames": 6,
+      "id": "1317373408",
+      "height": 22.4,
+      "expectedRoof": 22.4,
+      "actualRoof": 22.399999618530273,
+      "roofError": 3.8146972514141453e-7
+    },
+    {
+      "careerDetail": false,
+      "battery": false,
+      "frames": 6,
+      "id": "1317373409",
+      "height": 22.4,
+      "expectedRoof": 22.4,
+      "actualRoof": 22.399999618530273,
+      "roofError": 3.8146972514141453e-7
+    },
+    {
+      "careerDetail": false,
+      "battery": false,
+      "frames": 6,
+      "id": "1317373410",
+      "height": 22.4,
+      "expectedRoof": 22.4,
+      "actualRoof": 22.399999618530273,
+      "roofError": 3.8146972514141453e-7
+    },
+    {
+      "careerDetail": false,
+      "battery": false,
+      "frames": 6,
+      "id": "1317373411",
+      "height": 22.4,
+      "expectedRoof": 22.4,
+      "actualRoof": 22.399999618530273,
+      "roofError": 3.8146972514141453e-7
+    },
+    {
+      "careerDetail": false,
+      "battery": false,
+      "frames": 6,
+      "id": "1317373413",
+      "height": 22.4,
+      "expectedRoof": 22.4,
+      "actualRoof": 22.399999618530273,
+      "roofError": 3.8146972514141453e-7
+    },
+    {
+      "careerDetail": false,
+      "battery": true,
+      "frames": 7,
+      "id": "1317373407",
+      "height": 22.4,
+      "expectedRoof": 22.4,
+      "actualRoof": 22.399999618530273,
+      "roofError": 3.8146972514141453e-7
+    },
+    {
+      "careerDetail": false,
+      "battery": true,
+      "frames": 7,
+      "id": "1317373408",
+      "height": 22.4,
+      "expectedRoof": 22.4,
+      "actualRoof": 22.399999618530273,
+      "roofError": 3.8146972514141453e-7
+    },
+    {
+      "careerDetail": false,
+      "battery": true,
+      "frames": 7,
+      "id": "1317373409",
+      "height": 22.4,
+      "expectedRoof": 22.4,
+      "actualRoof": 22.399999618530273,
+      "roofError": 3.8146972514141453e-7
+    },
+    {
+      "careerDetail": false,
+      "battery": true,
+      "frames": 7,
+      "id": "1317373410",
+      "height": 22.4,
+      "expectedRoof": 22.4,
+      "actualRoof": 22.399999618530273,
+      "roofError": 3.8146972514141453e-7
+    },
+    {
+      "careerDetail": false,
+      "battery": true,
+      "frames": 7,
+      "id": "1317373411",
+      "height": 22.4,
+      "expectedRoof": 22.4,
+      "actualRoof": 22.399999618530273,
+      "roofError": 3.8146972514141453e-7
+    },
+    {
+      "careerDetail": false,
+      "battery": true,
+      "frames": 7,
+      "id": "1317373413",
+      "height": 22.4,
+      "expectedRoof": 22.4,
+      "actualRoof": 22.399999618530273,
+      "roofError": 3.8146972514141453e-7
+    },
+    {
+      "careerDetail": true,
+      "battery": false,
+      "frames": 3,
+      "id": "1317373407",
+      "height": 22.4,
+      "expectedRoof": 22.4,
+      "actualRoof": 22.399999618530273,
+      "roofError": 3.8146972514141453e-7
+    },
+    {
+      "careerDetail": true,
+      "battery": false,
+      "frames": 3,
+      "id": "1317373408",
+      "height": 22.4,
+      "expectedRoof": 22.4,
+      "actualRoof": 22.399999618530273,
+      "roofError": 3.8146972514141453e-7
+    },
+    {
+      "careerDetail": true,
+      "battery": false,
+      "frames": 3,
+      "id": "1317373409",
+      "height": 22.4,
+      "expectedRoof": 22.4,
+      "actualRoof": 22.399999618530273,
+      "roofError": 3.8146972514141453e-7
+    },
+    {
+      "careerDetail": true,
+      "battery": false,
+      "frames": 3,
+      "id": "1317373410",
+      "height": 22.4,
+      "expectedRoof": 22.4,
+      "actualRoof": 22.399999618530273,
+      "roofError": 3.8146972514141453e-7
+    },
+    {
+      "careerDetail": true,
+      "battery": false,
+      "frames": 3,
+      "id": "1317373411",
+      "height": 22.4,
+      "expectedRoof": 22.4,
+      "actualRoof": 22.399999618530273,
+      "roofError": 3.8146972514141453e-7
+    },
+    {
+      "careerDetail": true,
+      "battery": false,
+      "frames": 3,
+      "id": "1317373413",
+      "height": 22.4,
+      "expectedRoof": 22.4,
+      "actualRoof": 22.399999618530273,
+      "roofError": 3.8146972514141453e-7
+    },
+    {
+      "careerDetail": true,
+      "battery": true,
+      "frames": 5,
+      "id": "1317373407",
+      "height": 22.4,
+      "expectedRoof": 22.4,
+      "actualRoof": 22.399999618530273,
+      "roofError": 3.8146972514141453e-7
+    },
+    {
+      "careerDetail": true,
+      "battery": true,
+      "frames": 5,
+      "id": "1317373408",
+      "height": 22.4,
+      "expectedRoof": 22.4,
+      "actualRoof": 22.399999618530273,
+      "roofError": 3.8146972514141453e-7
+    },
+    {
+      "careerDetail": true,
+      "battery": true,
+      "frames": 5,
+      "id": "1317373409",
+      "height": 22.4,
+      "expectedRoof": 22.4,
+      "actualRoof": 22.399999618530273,
+      "roofError": 3.8146972514141453e-7
+    },
+    {
+      "careerDetail": true,
+      "battery": true,
+      "frames": 5,
+      "id": "1317373410",
+      "height": 22.4,
+      "expectedRoof": 22.4,
+      "actualRoof": 22.399999618530273,
+      "roofError": 3.8146972514141453e-7
+    },
+    {
+      "careerDetail": true,
+      "battery": true,
+      "frames": 5,
+      "id": "1317373411",
+      "height": 22.4,
+      "expectedRoof": 22.4,
+      "actualRoof": 22.399999618530273,
+      "roofError": 3.8146972514141453e-7
+    },
+    {
+      "careerDetail": true,
+      "battery": true,
+      "frames": 5,
+      "id": "1317373413",
+      "height": 22.4,
+      "expectedRoof": 22.4,
+      "actualRoof": 22.399999618530273,
+      "roofError": 3.8146972514141453e-7
+    }
+  ]
+}
