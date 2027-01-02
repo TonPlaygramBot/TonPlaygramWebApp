@@ -1,4 +1,5 @@
 import {margins} from './marginEvidence.mjs';
+import {reviewedUnownedCycleAsphalt} from './reviewedCycleSurface.mjs';
 // Preserve the mapped surface, direction and sidewalk exclusions. Original
 // central-map strips carry names and widths, without later archive tags.
 const streets=new Set(['residential','living_street','primary','secondary','tertiary','unclassified']);
@@ -76,6 +77,9 @@ export function grassMedian(road,right){
 
 export function pavementFinish(road,base,right){
  const tags=road.tags;
+ // Native, explicitly asphalt paths without an existing cycle visual owner.
+ // All authored surface IDs and other cycle roads retain their authority.
+ if(base===0&&right==null&&reviewedUnownedCycleAsphalt(road))return 26;
  if(!tags||road.bridge||road.tunnel||road.cycle||Number(road.layer??tags.layer??0)!==0||
     tags.covered==='yes')return base;
  if(right!=null&&road.way&&!road.walk&&!road.reviewedSurface&&base<18){
