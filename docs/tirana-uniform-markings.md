@@ -31,3 +31,37 @@ as a texture and no permission to reuse these photographs is claimed.
 
 These are corrections to the existing service-uniform rendition, not a claim
 that the models reproduce every current insignia or every unit's uniform.
+
+## Career street and march detail
+
+Career opts in at the city renderer and at the Career march. The patrol and
+traffic vests use a light jacket pattern. FNSH and Shqiponja use a stitched
+panel pattern fitted to the raised equipment pockets. The
+[traffic photograph from January 2021](https://albaniandailynews.com/foto/2021/01/20210115141104_art.jpg)
+and the unit photos above informed relative colour and trim placement.
+The generated second UV channel and colour map belong to the loaded
+template. The 128 × 256 RGBA map costs about 171 KiB with mipmaps.
+
+Simulation IDs determine stature and build, including when a pooled officer
+returns at a different distance. Riders retain their original seat fit.
+An uncovered officer can also get a locally shaped jaw, cheek and nose,
+with vertex shading for stubble. The eye correction samples the pupil
+centres on the existing atlas. Covered march faces retain their masks.
+Shape buffers are limited to three non-default variants per matching
+source position buffer. At 33,902 vertices each costs about 397 KiB for
+positions, shared by both index levels. RGB costs about 99 KiB per
+generated finish and geometry. Templates release their derived geometry
+and materials on disposal.
+
+To check the shipped assets, run the following from the repository root.
+
+```sh
+npm --prefix webapp run test:navigation -- forceVestDetail careerOfficerIdentity forceVehicleFinish waterFleet supportFleet vanDoor CareerMarchView forceDuty officerRescue crowdWardrobe --isolate --maxWorkers=1 --minWorkers=1
+```
+
+For a visual check in Career, revisit the same patrol on foot and after
+a vehicle handoff. Check the cap shadow, irises, lips and the lower
+reflective band from both sides. Approach the cordon and back away to
+check the change to distant actors. Inspect the rear 112 decals, the
+moving van door and the truck monitor separately. Compare the standalone
+march with Career to confirm the new detail is confined to Career.

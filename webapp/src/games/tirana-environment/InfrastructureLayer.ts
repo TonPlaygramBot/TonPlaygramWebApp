@@ -1,3 +1,4 @@
+import {CITY_GRID,cityHeightField} from '../tirana-east/cityTerrain.mjs';
 import {RingRoadLayer} from './RingRoadLayer';
 import {appendStreetStrip,compactStreetIndices} from '../tirana-neighbourhood/streetSampling';
 import {cutJunctionStrip,roadRing} from './roadSurfaceCore.mjs';
@@ -190,6 +191,91 @@ type Cell = {x:number;z:number;roads:Road[];object?:T.Group;used:number};
  * flat datum: no unverified flyover elevation is applied to a driveable lane. */
 type RailPiece=(typeof RAILINGS)[number]&{y?:number};
 type RailRow=RailPiece|T.Matrix4;
+
+// CityRelief raises every vertex, including in the shadow pass. Bound each
+// rail by the DEM samples touched by its footprint. Triangular interpolation
+// stays within those extrema, even across cells or on sloping roads.
+function relievedRailBox(profile:T.Box3,matrix:T.Matrix4){
+  const box=profile.clone().applyMatrix4(matrix).expandByScalar(.05);
+  const {x,z,nx,nz,step}=CITY_GRID,field=cityHeightField();
+  const x0=T.MathUtils.clamp(Math.floor((box.min.x-x)/step),0,nx-1);
+  const x1=T.MathUtils.clamp(Math.ceil((box.max.x-x)/step),0,nx-1);
+  const z0=T.MathUtils.clamp(Math.floor((box.min.z-z)/step),0,nz-1);
+  const z1=T.MathUtils.clamp(Math.ceil((box.max.z-z)/step),0,nz-1);
+  let low=Infinity,high=-Infinity;
+  for(let j=z0;j<=z1;j++)for(let i=x0;i<=x1;i++){
+    const h=field[j*nx+i];
+    low=Math.min(low,h);high=Math.max(high,h);
+  }
+  box.min.y+=low;box.max.y+=high;
+  return box;
+}
+
+// One existing draw per stream. Share the union of camera and sun selections
+// across passes, without changing the source rows used by the distance stream.
+class RailView {
+  private bounds=new WeakMap<RailRow,T.Box3>();
+  private profile?:T.BufferGeometry;
+  private readonly packed:Float32Array;
+  private readonly order:RailRow[]=[];
+  private readonly matrix=new T.Matrix4();
+  private readonly identity=new T.Matrix4();
+  private readonly source:T.InstancedBufferAttribute['array'];
+  private full=0;
+  constructor(private readonly mesh:T.InstancedMesh){
+    this.source=mesh.instanceMatrix.array;
+    this.packed=new Float32Array(this.source.length);
+  }
+  select(rows:readonly RailRow[],eye:T.Frustum,shadows:boolean,sun?:T.Frustum){
+    const {mesh,source,packed,order}=this;
+    if(!mesh.visible||!mesh.count)return;
+    if(this.profile!==mesh.geometry){
+      this.profile=mesh.geometry;
+      if(!this.profile.boundingBox)this.profile.computeBoundingBox();
+      this.bounds=new WeakMap();
+    }
+    mesh.updateWorldMatrix(true,false);
+    const caster=shadows&&mesh.castShadow;
+    const cull=(!caster||sun)&&mesh.matrixWorld.equals(this.identity);
+    let count=0,dirty=false;
+    for(let i=0;i<rows.length;i++){
+      const row=rows[i];
+      if(cull){
+        let box=this.bounds.get(row);
+        if(!box){
+          mesh.getMatrixAt(i,this.matrix);
+          box=relievedRailBox(this.profile.boundingBox!,this.matrix);
+          this.bounds.set(row,box);
+        }
+        if(!eye.intersectsBox(box)&&!(caster&&sun?.intersectsBox(box)))continue;
+      }
+      if(order[count]!==row){
+        order[count]=row;
+        for(let k=0;k<16;k++)packed[count*16+k]=source[i*16+k];
+        dirty=true;
+      }
+      count++;
+    }
+    order.length=count;
+    this.full=mesh.count;
+    mesh.count=count;
+    mesh.visible=count>0;
+    mesh.instanceMatrix.array=packed;
+    if(dirty){
+      const attr=mesh.instanceMatrix;
+      attr.clearUpdateRanges();
+      attr.addUpdateRange(0,count*attr.itemSize);
+      attr.needsUpdate=true;
+    }
+  }
+  restore(){
+    if(!this.full)return;
+    this.mesh.instanceMatrix.array=this.source;
+    this.mesh.count=this.full;
+    this.mesh.visible=true;
+    this.full=0;
+  }
+}
 export class InfrastructureLayer {
   private damaged?:import('./FixtureFall').Falls;
   private revision=0;
@@ -244,6 +330,7 @@ export class InfrastructureLayer {
   private lastX=Infinity;private lastZ=Infinity;private lastBattery?:boolean;
   private pendingBridges=false;
   private railBins=new Map<string,RailPiece[]>();
+  private railViews=new Map<T.InstancedMesh,RailView>();
   private railRows=new Map<T.InstancedMesh,readonly RailRow[]>();
   private reviewedBridgePaving:ReturnType<typeof reviewedBridgePavingFor>;
   constructor(private loadAssets=true, private blocked?: (x:number,z:number,pad:number)=>boolean, reviewBridgePaving=false){
@@ -494,6 +581,15 @@ export class InfrastructureLayer {
     }
     return root;
   }
+  selectRails(eye:T.Frustum,shadows:boolean,sun?:T.Frustum){
+    for(const [mesh,rows] of this.railRows){
+      if(!rows.length)continue;
+      let view=this.railViews.get(mesh);
+      if(!view)this.railViews.set(mesh,view=new RailView(mesh));
+      view.select(rows,eye,shadows,sun);
+    }
+  }
+  restoreRails(){for(const view of this.railViews.values())view.restore();}
   // Source pieces and bay transforms are immutable. Reuse unchanged slots and
   // upload just the live rows, including any still waiting for a render pass.
   private streamRails(mesh:T.InstancedMesh,rows:readonly RailRow[]){
@@ -597,6 +693,7 @@ export class InfrastructureLayer {
   }
   dispose(){if(this.dead)return;this.dead=true;
     this.ring.dispose();
+    this.railViews.clear();
     this.railRows.clear();
     for(const mesh of this.pedestrianMeshes){mesh.geometry.dispose();mesh.dispose();}
     this.pedestrianSteel.dispose();this.pedestrianBays=[];this.pedestrianMeshes=[];

@@ -39,6 +39,10 @@ export class InstitutionLayer {
   private disposed=false;
   private time={value:0};
   private last=-Infinity;
+  private lastX=NaN;
+  private lastZ=NaN;
+  private lastBattery?:boolean;
+  private pendingRelief=false;
   private entries:{group:T.Group;x:number;z:number;sign?:T.Mesh;site:CitySite;relief?:T.Group}[]=[];
   private textures=new Set<T.Texture>();
   private materials=new Set<T.Material>();
@@ -58,6 +62,11 @@ export class InstitutionLayer {
     this.materials.add(signMaterial);this.materials.add(poleMaterial);
     const poleGeometry=new T.CylinderGeometry(.025,.035,3.4,6);
     const clothGeometry=new T.PlaneGeometry(1,1,16,8).translate(.5,-.5,0);
+    // Include the full shader displacement (7 cm sag and ±8.5 cm wave in
+    // unit cloth space). Three scales this shared sphere for each aspect ratio.
+    clothGeometry.boundingSphere = new T.Sphere(
+      new T.Vector3(.5, -.535, 0), Math.hypot(.5, .535, .085) + 1e-5
+    );
     this.geometries.add(poleGeometry);this.geometries.add(clothGeometry);
     const flagMaterials=new Map<string,T.MeshStandardMaterial>();
     const flagReady=new Map<string,Promise<void>>();
@@ -112,7 +121,6 @@ export class InstitutionLayer {
         const cloth=new T.Mesh(clothGeometry,flagMaterials.get(country)!);
         const width=2.15,height=width/FLAG_RATIOS[country];
         cloth.position.set(pole.position.x,5.94,1.59);cloth.scale.set(width,height,1);cloth.rotation.y=-.18;
-        cloth.frustumCulled=false;
         cloth.name=`${country} flag`;cloth.visible=false;
         group.add(cloth);
         // Never show an untextured white rectangle as a country's flag.
@@ -145,14 +153,24 @@ export class InstitutionLayer {
     if(this.dead)return;
     this.time.value=seconds;
     if(!viewer||seconds>=this.last&&seconds-this.last<.25)return;this.last=seconds;
-    const radius=battery?180:420;
-    const nearby=this.entries.map(entry=>({entry,distance:(entry.x-viewer.x)**2+(entry.z-viewer.z)**2}));
-    const detailed=new Set(nearby.filter(({entry,distance})=>entry.sign&&entry.site.name&&
-      ['school','university','government','police','townhall','college','kindergarten'].includes(entry.site.category)&&distance<(battery?55:100)**2)
-      .sort((a,b)=>a.distance-b.distance).slice(0,battery?4:10).map(v=>v.entry));
-    let built=0;
-    for(const {entry,distance} of nearby){
+    // Animated cloth still receives time every frame. Reuse visibility only
+    // once all close signs have finished their one-per-update preparation.
+    if(!this.pendingRelief && viewer.x===this.lastX && viewer.z===this.lastZ && battery===this.lastBattery)return;
+    this.lastX=viewer.x; this.lastZ=viewer.z; this.lastBattery=battery;
+    const radius=battery?180:420, detailRadius=battery?55:100, limit=battery?4:10;
+    const candidates:{entry:InstitutionLayer['entries'][number];distance:number}[]=[];
+    for(const entry of this.entries){
+      const distance=(entry.x-viewer.x)**2+(entry.z-viewer.z)**2;
       entry.group.visible=distance<radius*radius;
+      if(distance<detailRadius*detailRadius && entry.sign && entry.site.name &&
+        ['school','university','government','police','townhall','college','kindergarten'].includes(entry.site.category))
+        candidates.push({entry,distance});
+    }
+    candidates.sort((a,b)=>a.distance-b.distance);
+    const detailed=new Set(candidates.slice(0,limit).map(v=>v.entry));
+    let built=0;
+    this.pendingRelief=false;
+    for(const entry of this.entries){
       if(detailed.has(entry)){
         if(!entry.relief&&built<1){
           const parameters=(entry.sign!.geometry as T.PlaneGeometry).parameters;
@@ -161,6 +179,7 @@ export class InstitutionLayer {
           entry.group.add(entry.relief);built++;
         }
         if(entry.relief)entry.sign!.visible=false;
+        else this.pendingRelief=true;
       }else if(entry.relief){
         entry.relief.removeFromParent();disposeWeaponResources([entry.relief]);entry.relief=undefined;entry.sign!.visible=true;
       }

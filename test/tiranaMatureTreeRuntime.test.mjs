@@ -7,14 +7,14 @@ import {pathToFileURL} from 'node:url';
 import {build} from '../webapp/node_modules/esbuild/lib/main.js';
 const dir=await mkdtemp(join(tmpdir(),'tirana-mature-runtime-'));
 let api;
-try{const file=join(dir,'api.mjs');await build({stdin:{contents:`export * as T from 'three';export {MatureTreeLayer} from './src/games/tirana-street-life/MatureTreeLayer';`,resolveDir:new URL('../webapp/',import.meta.url).pathname,loader:'ts'},bundle:true,format:'esm',platform:'node',outfile:file});api=await import(pathToFileURL(file));}finally{await rm(dir,{recursive:true,force:true});}
+try{const file=join(dir,'api.mjs');await build({stdin:{contents:`export * as T from 'three';export {MatureTreeLayer} from './src/games/tirana-street-life/MatureTreeLayer';export {StaticCityView} from './src/games/tiranastreets-november/street-career/StaticCityView';`,resolveDir:new URL('../webapp/',import.meta.url).pathname,loader:'ts'},bundle:true,format:'esm',platform:'node',outfile:file});api=await import(pathToFileURL(file));}finally{await rm(dir,{recursive:true,force:true});}
 const {T,MatureTreeLayer}=api;
 const tick=()=>new Promise(r=>setTimeout(r,0));
 const source=()=>{const g=new T.Group();g.add(new T.Mesh(new T.BoxGeometry(3,5,3),new T.MeshStandardMaterial()));return g;};
-function fixture(trees){
+function fixture(trees,options){
  const old=globalThis.document;
  globalThis.document={createElement:()=>({width:0,height:0,getContext:()=>({beginPath(){},ellipse(){},fill(){}})})};
- try{return new MatureTreeLayer(trees);}finally{globalThis.document=old;}
+ try{return new MatureTreeLayer(trees,options);}finally{globalThis.document=old;}
 }
 const tree=(id,x,shape='garden')=>({id,x,z:0,shape,height:8,crown:4,seed:1,zone:'mapped'});
 const generated=l=>l.batches.reduce((n,b)=>n+b.wood.count,0);
@@ -54,9 +54,16 @@ test('all fallback crowns meet their trunks even before distance textures resolv
  try{
   layer.update(0,{x:0,z:0});
   const far=layer.batches.filter(b=>b.lod===2);
-  assert.equal(far.length,4);
-  for(const {shape,wood,leaves} of far){
-   assert.equal(wood.count,1);
+  // The upright and garden silhouettes share one distant geometry.
+  assert.equal(far.length,3);
+  assert.equal(far.find(b=>b.shape==='upright').alias,'garden');
+  assert.equal(far.reduce((n,b)=>n+b.wood.count,0),shapes.length);
+  for(const [i,shape] of shapes.entries()){
+   const {wood,leaves}=far.find(b=>b.shape===shape||b.alias===shape);
+   assert.equal(leaves.count,wood.count);
+   const slot=Array.from({length:wood.count},(_,j)=>wood.instanceMatrix.array[16*j+12]).indexOf(370+i);
+   assert.notEqual(slot,-1,shape);
+   assert.equal(leaves.instanceMatrix.array[16*slot+12],370+i);
    const trunk=wood.geometry,canopy=leaves.geometry;
    const triangles=g=>(g.index?.count??g.attributes.position.count)/3;
    assert.ok(triangles(trunk)+triangles(canopy)<=30);
@@ -94,4 +101,145 @@ test('near and medium trunks use one tapered base, bounded wood, and a disposabl
   }
  }finally{layer.dispose();layer.dispose();}
  assert.equal(released,1);
+});
+
+test('Career trims only the eye draw of near trees, retaining every caster and camera-edge crown',()=>{
+ const trees=Array.from({length:64},(_,i)=>({
+  ...tree('t'+i,i===1?7:0,'upright'),z:i<12?-20-i:4+i*.7,seed:i+1
+ }));
+ const camera=new T.PerspectiveCamera(60,390/844,.1,120);
+ camera.position.set(0,1.7,0);
+ const layer=fixture(trees,{careerDetail:true,cullFarTrees:true});
+ const original=fixture(trees,{cullFarTrees:true});
+ const viewer={x:0,z:0};
+ const instances=({wood,leaves})=>Array.from({length:wood.count},(_,i)=>{
+  const matrix=[...wood.instanceMatrix.array.slice(16*i,16*i+16)];
+  assert.deepEqual(matrix,[...leaves.instanceMatrix.array.slice(16*i,16*i+16)]);
+  return {matrix,color:[...leaves.instanceColor.array.slice(i*3,i*3+3)]};
+ }).sort((a,b)=>a.matrix[14]-b.matrix[14]);
+ try{
+  for(const l of [original,layer])l.update(0,viewer,false,true,camera);
+  const batch=layer.batches[0];
+  assert.deepEqual(instances(batch),instances(original.batches[0]));
+  for(const mesh of [batch.wood,batch.leaves]){
+   const version=mesh.instanceMatrix.version;
+   assert.equal(mesh.castShadow,true);
+   mesh.onBeforeShadow();
+   assert.equal(mesh.count,64);
+   mesh.onBeforeRender(null,null,camera);
+   assert.equal(mesh.count,12,'keep a crown even when the trunk lies outside the portrait frame');
+   for(let i=0;i<mesh.count;i++)assert.ok(mesh.instanceMatrix.array[i*16+14]<0);
+   mesh.onAfterRender();
+   assert.equal(mesh.count,64);
+   const reverse=camera.clone();
+   reverse.rotation.y=Math.PI;
+   reverse.updateMatrixWorld();
+   mesh.onBeforeRender(null,null,reverse);
+   assert.equal(mesh.count,64,'stale partition does not clip a second camera');
+   mesh.onAfterRender();
+   mesh.onBeforeRender(null,null,camera);
+   mesh.onBeforeShadow();
+   assert.equal(mesh.count,64,'shadow pass is safe even after an interrupted draw');
+   assert.equal(mesh.instanceMatrix.version,version);
+   assert.equal(mesh.instanceMatrix.updateRanges[0].count,64*16);
+  }
+  original.batches[0].wood.onBeforeRender(null,null,camera);
+  assert.equal(original.batches[0].wood.count,64,'other modes retain original draws');
+  layer.update(1,viewer,true,true,camera);
+  assert.equal(batch.wood.count,0);
+  batch.wood.onBeforeRender(null,null,camera);
+  assert.equal(batch.wood.count,0);
+  assert.equal(generated(layer),64);
+ }finally{layer.dispose();original.dispose();}
+});
+
+test('near tree clipping follows translated sectors, elevation and the current camera projection',()=>{
+ const layer=fixture([{...tree('near',25,'column'),z:-20}],{careerDetail:true});
+ const camera=new T.PerspectiveCamera(60,360/800,.1,200);
+ const mesh=layer.batches[0].leaves;
+ try{
+  layer.group.position.x=-10;
+  camera.position.y=80;
+  layer.update(0,{x:0,z:0},false,true,camera);
+  layer.group.updateMatrixWorld();
+  mesh.onBeforeRender(null,null,camera);
+  assert.equal(mesh.count,0);
+  mesh.onAfterRender();
+  assert.equal(mesh.count,1);
+  camera.aspect=1.8;
+  camera.updateProjectionMatrix();
+  mesh.onBeforeRender(null,null,camera);
+  assert.equal(mesh.count,1,'do not assume the vertical position before the terrain shader');
+  mesh.onAfterRender();
+  camera.aspect=.45;
+  camera.updateProjectionMatrix();
+  layer.group.position.x=-25;
+  layer.group.updateMatrixWorld();
+  mesh.onBeforeRender(null,null,camera);
+  assert.equal(mesh.count,1,'a moved sector must be rechecked without a layer update');
+  mesh.onAfterRender();
+ }finally{layer.dispose();}
+});
+
+test('Career packs near and medium canopies against the final lens on the first frame and on rapid turns',()=>{
+ const trees=[-25,15,33,-90,95].map((z,i)=>({...tree('view'+i,0,'column'),z,seed:i+1}));
+ const layer=fixture(trees,{careerDetail:true});
+ const view=new api.StaticCityView();
+ view.trees=[layer.useDrawCamera()];
+ const camera=new T.PerspectiveCamera(65,390/844,.1,250);
+ const viewer={x:0,z:0};
+ const near=layer.batches.find(b=>b.lod===0),medium=layer.batches.find(b=>b.lod===1);
+ const check=(batch,expected,total)=>{
+  for(const mesh of [batch.wood,batch.leaves]){
+   mesh.onBeforeRender(null,null,camera);
+   assert.equal(mesh.count,expected.length);
+   assert.deepEqual(expected,Array.from({length:mesh.count},(_,i)=>mesh.instanceMatrix.array[16*i+14]));
+   mesh.onAfterRender();
+   assert.equal(mesh.count,total);
+   mesh.onBeforeShadow();
+   assert.equal(mesh.count,total);
+  }
+ };
+ try{
+  // At the layer tick the camera is still facing backwards. The final
+  // render looks down -Z, and must not draw all the stale +Z candidates.
+  camera.rotation.y=Math.PI;
+  layer.update(0,viewer,false,false,camera);
+  viewer.x=1000; // No reference to a subsequently mutated simulation point.
+  camera.rotation.y=0;
+  view.select(camera);
+  check(near,[-25],3);check(medium,[-90],2);
+  const version=near.leaves.instanceMatrix.version;
+  view.restore();
+  view.select(camera);
+  assert.equal(near.leaves.instanceMatrix.version,version);
+  viewer.x=0;
+  layer.update(.01,viewer,false,false,camera);
+  camera.rotation.y=Math.PI;
+  view.select(camera);
+  check(near,[15,33],3);check(medium,[95],2);
+  // Same lens, changed pool. A cached clip count must not leak across LODs.
+  layer.update(.02,viewer,true,true,camera);
+  view.select(camera,false);
+  check(near,[],0);check(medium,[15,33,95],5);
+  layer.update(.03,viewer,false,true,camera);
+  layer.retire();
+  view.select(camera);
+  check(near,[],0);
+ }finally{layer.dispose();}
+});
+
+test('an unregistered view keeps ordinary and no-camera tree updates synchronous',()=>{
+ const camera=new T.PerspectiveCamera(65,360/800,.1,150);
+ const trees=[tree('one',10,'column')];
+ const classic=fixture(trees).useDrawCamera(),career=fixture(trees,{careerDetail:true}).useDrawCamera();
+ try{
+  classic.update(0,{x:0,z:0},false,false,camera);
+  assert.equal(generated(classic),1);
+  career.update(0,{x:4000,z:0},false,true,camera);
+  career.update(1,{x:0,z:0});
+  assert.equal(generated(career),1);
+  career.selectTreeView(camera);
+  assert.equal(generated(career),1);
+ }finally{classic.dispose();career.dispose();}
 });

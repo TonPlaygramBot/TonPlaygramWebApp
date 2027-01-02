@@ -122,7 +122,7 @@ function rampGeometry(geo:T.BufferGeometry,ramps:Crossing[],repeat:number){
   return heights;
 }
 
-type PavingAxis={x:number;z:number};
+type PavingAxis={x:number;z:number;along?:(x:number,z:number)=>number};
 type Edge={a:LipPoint;b:LipPoint;bevel:number;axis?:PavingAxis;keepShortRemainder?:boolean};
 type Attribute=T.BufferAttribute|T.InterleavedBufferAttribute;
 // Coordinate keys cover the mapped area at sub-millimetre precision.
@@ -275,7 +275,7 @@ export class CurbBatch {
       const put=(p:LipPoint,h:number,offset:number)=>{
         style[2*i]=CURB_STYLE;style[2*i+1]=Math.round(p[3]*1000);
         pos[3*i]=p[0]+nx*offset;pos[3*i+1]=p[1]-h;pos[3*i+2]=p[2]+nz*offset;
-        uv[2*i]=(p[0]*tx+p[2]*tz)/this.repeat;uv[2*i+1]=h/this.repeat;
+        uv[2*i]=(axis?.along?axis.along(p[0],p[2]):p[0]*tx+p[2]*tz)/this.repeat;uv[2*i+1]=h/this.repeat;
         i++;
       };
       const strip=(top:number,start:number,bottom:number,end:number)=>{

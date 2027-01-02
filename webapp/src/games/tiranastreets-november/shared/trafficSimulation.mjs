@@ -1,3 +1,4 @@
+import {buildTrafficRoadGraph, roadPointKey} from './trafficRoadGraph.mjs';
 import {cellKey, queryKey} from './spatialKeys.mjs';
 import {byRoadStart} from './roadOrder.mjs';
 import {cityFleet} from '../../tirana-city-source/trafficFleet.mjs';
@@ -127,25 +128,7 @@ export function vehicleSeparation(a,b){
 }
 let graph;
 function roadGraph(){
-  if(graph)return graph;
-  const nodes=WORLD.graph.nodes,at=new Map(nodes.map((p,i)=>[`${p[0].toFixed(2)},${p[1].toFixed(2)}`,i]));
-  const widths=new Map(),corridors=new Set();
-  for(const r of WORLD.roads){if(r.walk)continue;const a=at.get(`${r.a[0].toFixed(2)},${r.a[1].toFixed(2)}`),b=at.get(`${r.b[0].toFixed(2)},${r.b[1].toFixed(2)}`);if(a!=null&&b!=null){
-    const key=a<b?`${a}:${b}`:`${b}:${a}`;
-    widths.set(key,r.w);
-    if(r.w>=6.2&&r.w<6.5&&!r.bridge&&!r.tunnel&&/^(primary|secondary|tertiary)$/.test(r.highway))corridors.add(key);
-  }}
-  const links=nodes.map(()=>[]),edges=[],degree=new Uint8Array(nodes.length);
-  WORLD.graph.edges.forEach(([a,b],i)=>{
-    const w=widths.get(a<b?`${a}:${b}`:`${b}:${a}`)||5.5,len=Math.hypot(nodes[b][0]-nodes[a][0],nodes[b][1]-nodes[a][1]),direction=WORLD.graph.directions?.[i]||0;
-    if(len<.01)return;
-    // Include incoming one-way streets, which do not appear in the exits.
-    degree[a]++;degree[b]++;
-    const add=(from,to)=>{const busLane=w>=6.5||(w>=6.2&&corridors.has(a<b?`${a}:${b}`:`${b}:${a}`));
-      const e={from,to,w,len,busLane,lane:direction?0:Math.min(1.65,Math.max(.5,w*.24))};links[from].push(e);if(len>18&&w>=5.5)edges.push(e);};
-    if(direction!==-1)add(a,b);if(direction!==1)add(b,a);
-  });
-  return graph={nodes,links,edges,at,degree};
+  return graph ??= buildTrafficRoadGraph(WORLD);
 }
 export function lanePoint(e,t=1){const {nodes}=roadGraph(),a=nodes[e.from],b=nodes[e.to],dx=(b[0]-a[0])/e.len,dz=(b[1]-a[1])/e.len;return {x:a[0]+(b[0]-a[0])*t-dz*e.lane,z:a[1]+(b[1]-a[1])*t+dx*e.lane};}
 /** Emergency routes use the same right-hand lanes and one-way rules as traffic. */
@@ -156,7 +139,7 @@ export function trafficLaneRoute(ids){
 }
 export function trafficLanePoints(points){
  const g=roadGraph();
- const ids=points.map(p=>g.at.get(`${p.x.toFixed(2)},${p.z.toFixed(2)}`));
+ const ids=points.map(p=>g.at.get(roadPointKey(p.x,p.z)));
  return ids.every(id=>id!==undefined)?trafficLaneRoute(ids):[];
 }
 const nextRandom=c=>c.seed=(Math.imul(c.seed,1664525)+1013904223)>>>0;
@@ -207,7 +190,7 @@ export function serviceLane(car,x,z,occupied,vehicleClear){
 function starterApproach(state,g){
   const player=state.players?.local;
   if(!player||state.missionId!=='free-roam')return;
-  const key=([x,z])=>g.at.get(`${x.toFixed(2)},${z.toFixed(2)}`);
+  const key=([x,z])=>g.at.get(roadPointKey(x,z));
   for(const road of roadsNear(player.x,player.z)){
     if(road.name!=='Rruga Myslym Shyri'||road.walk||road.bridge||road.tunnel||road.w<7)continue;
     const [west,east]=road.a[0]<road.b[0]?[road.a,road.b]:[road.b,road.a];

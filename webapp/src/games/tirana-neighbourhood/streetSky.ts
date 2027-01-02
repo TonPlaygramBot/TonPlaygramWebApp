@@ -10,13 +10,15 @@ export function linkStreetSky(weather:object, sky:Sky) {
 }
 export function streetSkyKey(weather?:object) {
   const sky=weather && skies.get(weather);
-  return sky ? ':street-sky-v1:roller-shutter-v1'+(sky.paneRain?':rain-trails-v1':'') : '';
+  return sky ? ':street-sky-v1:roller-shutter-v1'+(sky.paneRain?':rain-trails-v1:room-depth-v1':'') : '';
 }
 export function bindStreetSky(shader:Pick<WebGLProgramParametersWithUniforms,'fragmentShader'|'uniforms'>, weather:object) {
   const sky=skies.get(weather);
   if(!sky)return;
   if(sky.paneRain){
-    shader.fragmentShader='#define TIRANA_PANE_RAIN\n'+shader.fragmentShader;
+    // Only Career links a sky with the wet-glass capability. Interior depth
+    // follows that same opt-in even during dry weather.
+    shader.fragmentShader='#define TIRANA_ROOM_DEPTH\n#define TIRANA_PANE_RAIN\n'+shader.fragmentShader;
     shader.uniforms.paneRain=sky.paneRain;
   }
   shader.fragmentShader='#define TIRANA_REFLECT_SKY\n'+shader.fragmentShader;

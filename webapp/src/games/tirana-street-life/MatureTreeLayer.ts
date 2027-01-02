@@ -14,12 +14,65 @@ import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {CANOPY_TREES} from './canopyRegistry.mjs';
 import {ribbonExclusion} from '../tirana-street-detail/roadDetailCore.mjs';
 import type {StreetDetailOptions} from '../tirana-street-detail/StreetDetailLayer';
-export type TreeLayerOptions=StreetDetailOptions & {cullFarTrees?:boolean; bridgeCloseTreeDetail?:boolean; compactTreeTransfer?:boolean; sourceDistantBroadleaf?:boolean; leafLight?:boolean; recordSidewalkRoots?:boolean};
-type Tree={y?:number;baseOffset?:number;id:string;x:number;z:number;shape:string;height:number;crown:number;seed:number;zone:string};
+export type TreeLayerOptions=StreetDetailOptions & {careerDetail?:boolean; cullFarTrees?:boolean; bridgeCloseTreeDetail?:boolean; compactTreeTransfer?:boolean; sourceDistantBroadleaf?:boolean; leafLight?:boolean; recordSidewalkRoots?:boolean};
+type Tree={tint?:T.Color;y?:number;baseOffset?:number;id:string;x:number;z:number;shape:string;height:number;crown:number;seed:number;zone:string};
 const hash=(n:number)=>{const x=Math.sin(n*127.1+311.7)*43758.5453;return x-Math.floor(x);};
-type Batch={shape:string;lod:number;alias?:string;wood:T.InstancedMesh;leaves:T.InstancedMesh};
+type Batch={shape:string;lod:number;alias?:string;eyePass?:NearTreeDraw;wood:T.InstancedMesh;leaves:T.InstancedMesh};
 const shapes=['upright','umbrella','column','garden'];
 const maxTrees=6000,treeRadius=2200,treeMargin=80;
+
+// The terrain shader lifts each vertex in Y. Intersect a vertical column
+// instead of assuming a flat street. Each plane limits the possible Y range.
+// A full crown width is a conservative radius for every generated profile,
+// including folded cards. Leave room for wind and float instance transforms.
+function outsideView(frustum:T.Frustum,t:Tree){
+ let bottom=-Infinity,top=Infinity;
+ const radius=t.crown+.2;
+ for(let i=0;i<6;i++){
+  const {normal,constant}=frustum.planes[i];
+  const d=normal.x*t.x+normal.z*t.z+constant+radius;
+  if(normal.y>0)bottom=Math.max(bottom,-d/normal.y);
+  else if(normal.y<0)top=Math.min(top,-d/normal.y);
+  else if(d<0)return true;
+  if(bottom>top)return true;
+ }
+ return false;
+}
+
+// Pack offscreen near and medium trees last. Shadows still draw every instance. A pan
+// or secondary camera can bring a tree back between LOD updates, so only
+// trim the suffix still outside the actual draw camera. Never rewrite buffers
+// during a render, or hide an offscreen tree from the sun.
+class NearTreeDraw {
+ readonly deferred:Tree[];
+ hidden=0;
+ total=0;
+ private visible=-1;
+ reset(){this.hidden=0;this.visible=-1;}
+ constructor(wood:T.InstancedMesh,leaves:T.InstancedMesh){
+  this.deferred=new Array(wood.instanceMatrix.count);
+  const projection=new T.Matrix4(),previous=new T.Matrix4(),frustum=new T.Frustum();
+  for(const mesh of [wood,leaves]){
+   mesh.onBeforeRender=(_renderer,_scene,camera)=>{
+    mesh.count=this.total;
+    if(!this.hidden)return;
+    const world=mesh.matrixWorld.elements;
+    if(world[4]||world[6])return; // Only a vertical axis can ignore the terrain lift.
+    projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(mesh.matrixWorld);
+    // Trunks and crowns share the same instance order. Recheck the fringe
+    // only once per actual view, even on a paused frame or secondary draw.
+    if(this.visible<0||!previous.equals(projection)){
+     previous.copy(projection);
+     frustum.setFromProjectionMatrix(projection);
+     this.visible=this.total;
+     for(let i=this.hidden-1;i>=0&&outsideView(frustum,this.deferred[i]);i--)this.visible--;
+    }
+    mesh.count=this.visible;
+   };
+   mesh.onAfterRender=mesh.onBeforeShadow=()=>{mesh.count=this.total;};
+  }
+ }
+}
 
 // The 2.2 km canopy query covered ~4,900 of the street furniture index's
 // 64 m cells. Keep one private row per static trunk instead. A camera pan or
@@ -107,8 +160,10 @@ export class MatureTreeLayer {
  private viewer={x:Infinity,z:Infinity};private battery?:boolean;
  private cameraMatrix=new T.Matrix4();private cameraProjection=new T.Matrix4();
  private frustum=new T.Frustum();private projection=new T.Matrix4();private treeBounds=new T.Sphere();
+ private nearFrustum?:T.Frustum;
  private cullFarTrees:boolean;private bridgeCloseTreeDetail:boolean;
  constructor(trees:Tree[]=CANOPY_TREES,options:TreeLayerOptions={}){
+  if(options.careerDetail)this.nearFrustum=new T.Frustum();
   const blocked=options.track?ribbonExclusion(options.track):null;
   const eligible=trees.map(withKavajeCanopy).filter(t=>keepSquareTree(t)&&pointInUrbanBounds(t,Math.max(1,t.crown/2))&&(!blocked||!blocked(t.x,t.z,Math.max(.8,t.crown*.75))));
   if(options.recordSidewalkRoots)this.sidewalkRoots=eligible;
@@ -168,11 +223,36 @@ export class MatureTreeLayer {
    const trunk=new T.InstancedMesh(geometry.wood,detail?woodDetail:wood,capacity),leaves=new T.InstancedMesh(geometry.leaves,(detail||lod===1&&this.crown)?leafNear:leafFar,capacity);
    for(const mesh of [trunk,leaves]){mesh.count=0;mesh.frustumCulled=false;mesh.castShadow=detail;mesh.receiveShadow=true;mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);this.group.add(mesh);}
    if(lod<2)this.crown?.breeze.bind(leaves);
-   this.batches.push({shape,lod,alias,wood:trunk,leaves});
+   const eyePass=lod<2&&this.nearFrustum?new NearTreeDraw(trunk,leaves):undefined;
+   this.batches.push({shape,lod,alias,wood:trunk,leaves,eyePass});
   }
+ }
+ // StreetRenderer updates streamed details before the follow camera moves.
+ // In Career, wait for its final transform to choose visible models and
+ // partition the eye pass. Keep the player as the streaming/LOD origin.
+ private pending?:{x:number;z:number;seconds:number;battery:boolean;force:boolean;dirty:boolean};
+ useDrawCamera(){
+  if(this.nearFrustum)this.pending={x:0,z:0,seconds:0,battery:false,force:false,dirty:false};
+  return this;
+ }
+ selectTreeView(camera:T.Camera){
+  const p=this.pending;
+  if(!p?.dirty||this.dead)return;
+  p.dirty=false;
+  this.updateTrees(p.seconds,p,p.battery,p.force,camera);
+  p.force=false;
  }
  update(seconds:number,viewer?:{x:number;z:number},battery=false,force=false,camera?:T.Camera){
   if(this.dead||!viewer)return;
+  const p=this.pending;
+  if(p&&camera){
+   p.x=viewer.x;p.z=viewer.z;p.seconds=seconds;p.battery=battery;p.force||=force;p.dirty=true;
+   return;
+  }
+  if(p)p.dirty=p.force=false;
+  this.updateTrees(seconds,viewer,battery,force,camera);
+ }
+ private updateTrees(seconds:number,viewer:{x:number;z:number},battery:boolean,force:boolean,camera?:T.Camera){
   // The wind clock also advances during the stationary-camera LOD fast path.
   this.crown?.breeze.update(seconds,battery,viewer);
   if(this.distanceLayers?.length){
@@ -185,7 +265,7 @@ export class MatureTreeLayer {
   // A rapid pan must refresh immediately rather than wait for the normal
   // LOD cadence. A conservative fringe below covers smaller movements.
   let largeTurn=false;
-  if(camera&&this.cullFarTrees){
+  if(camera&&(this.cullFarTrees||this.pending)){
    const a=camera.matrixWorld.elements,b=this.cameraMatrix.elements;
    largeTurn=!this.cameraProjection.equals(camera.projectionMatrix)||(a[8]*b[8]+a[9]*b[9]+a[10]*b[10])<.97;
   }
@@ -195,6 +275,7 @@ export class MatureTreeLayer {
    this.cameraMatrix.copy(camera.matrixWorld);this.cameraProjection.copy(camera.projectionMatrix);
    this.projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);this.frustum.setFromProjectionMatrix(this.projection);
    this.group.updateWorldMatrix(true,false);
+   this.nearFrustum?.setFromProjectionMatrix(this.projection.multiply(this.group.matrixWorld));
    if(this.distanceLayers)this.group.worldToLocal(this.eye.setFromMatrixPosition(camera.matrixWorld));
   }
   this.distanceReady=distanceReady;this.distanceLayers?.forEach(layer=>{layer.request();layer.begin();});
@@ -214,7 +295,7 @@ export class MatureTreeLayer {
     }
    }
   }
-  this.batches.forEach(b=>{b.wood.count=0;b.leaves.count=0;});
+  this.batches.forEach(b=>{b.wood.count=0;b.leaves.count=0;b.eyePass?.reset();});
   // Spend the existing original-model budget on what is visible on the phone.
   // Trees behind the camera must not force visible broadleaf trees to use the
   // generated canopy; cypress/upright profiles keep their existing proportions.
@@ -272,15 +353,10 @@ export class MatureTreeLayer {
    const lod=!battery&&distance<65&&detailed<64?0:distance<(battery?120:240)&&medium<384?1:2;
    if(lod===0)detailed++;if(lod===1)medium++;
    const b=(this.batchesByShape.get(t.shape)??this.batchesByShape.get('upright')!)[lod];
-   if(b.wood.count>=b.wood.instanceMatrix.count)continue;
-   this.dummy.position.set(t.x,t.y??.12,t.z);this.dummy.scale.set(t.crown,t.height,t.crown);this.dummy.rotation.set(0,t.seed*2.399,0);this.dummy.updateMatrix();
-   b.wood.setMatrixAt(b.wood.count++,this.dummy.matrix);b.leaves.setMatrixAt(b.leaves.count,this.dummy.matrix);
-   // The painted sprays already carry their own shade. Avoid applying the
-   // darker, plain-geometry tint a second time at the 3D/card transition.
-   const lightness=this.crown&&lod<2?.84:.62;
-   this.color.setHSL(.235+(t.seed%5)*.008,.2+(t.seed%4)*.02,lightness+(t.seed%6)*.025);
-   if(t.tint)this.color.multiply(t.tint);
-   b.leaves.setColorAt(b.leaves.count++,this.color);
+   const pass=b.eyePass;
+   if(b.wood.count+(pass?.hidden??0)>=b.wood.instanceMatrix.count)continue;
+   if(camera&&pass&&outsideView(this.nearFrustum!,t))pass.deferred[pass.hidden++]=t;
+   else this.writeTree(b,t);
   }
   this.distanceIds=nextDistanceIds;
   this.distanceLayers?.forEach(layer=>layer.end());
@@ -295,9 +371,24 @@ export class MatureTreeLayer {
    this.group.userData.bridgedCloseTrunks=bridged;
   this.group.userData.importedRadius=broadleafRange;
   this.group.userData.visibleTrunks=trees.length-culled;this.group.userData.frustumCulledTrunks=culled;this.group.userData.radius=treeRadius;
-  for(const {wood,leaves} of this.batches){
+  for(const batch of this.batches){
+   const {wood,leaves,eyePass}=batch;
+   if(eyePass){
+    for(let i=0;i<eyePass.hidden;i++)this.writeTree(batch,eyePass.deferred[i]);
+    eyePass.total=wood.count;
+   }
    updateActiveTreeInstances(wood);updateActiveTreeInstances(leaves);
   }
+ }
+ private writeTree(b:Batch,t:Tree){
+   this.dummy.position.set(t.x,t.y??.12,t.z);this.dummy.scale.set(t.crown,t.height,t.crown);this.dummy.rotation.set(0,t.seed*2.399,0);this.dummy.updateMatrix();
+   b.wood.setMatrixAt(b.wood.count++,this.dummy.matrix);b.leaves.setMatrixAt(b.leaves.count,this.dummy.matrix);
+   // The painted sprays already carry their own shade. Avoid applying the
+   // darker, plain-geometry tint a second time at the 3D/card transition.
+   const lightness=this.crown&&b.lod<2?.84:.62;
+   this.color.setHSL(.235+(t.seed%5)*.008,.2+(t.seed%4)*.02,lightness+(t.seed%6)*.025);
+   if(t.tint)this.color.multiply(t.tint);
+   b.leaves.setColorAt(b.leaves.count++,this.color);
  }
  retire(){this.dead=true;}
  dispose(){if(this.disposed)return;this.disposed=true;this.dead=true;this.distanceLayers?.forEach(layer=>layer.dispose());this.imported.dispose();this.mediumImported.dispose();this.plane?.dispose();this.mediumIds.clear();this.group.removeFromParent();this.batches.forEach(b=>{b.wood.dispose();b.leaves.dispose();b.wood.geometry.dispose();b.leaves.geometry.dispose();});this.barkNormal?.dispose();this.bark.dispose();this.materials.forEach(m=>m.dispose());if(this.crown)this.crown.dispose();else this.texture.dispose();this.group.clear();}

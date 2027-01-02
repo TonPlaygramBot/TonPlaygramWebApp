@@ -1,3 +1,4 @@
+import { alignOfficerEyes, careerOfficerIdentity } from '../careerOfficerIdentity';
 import { nameTabs } from '../forceNameTabs';
 import { createOfficerBaton } from './officerBaton.mjs';
 import { createOfficerSprays } from './officerSpray';
@@ -81,21 +82,6 @@ function fitUniform(model: THREE.Group, closedHelmet: boolean, lod?: ForceLOD) {
   geometry.setIndex(visible);
 }
 
-// Both officers use the same two-island eye texture. Its source UVs land
-// on the pale margin of the atlas. Centre the irises in the existing lids.
-function alignEyes(model: THREE.Group) {
-  const eyes = model.getObjectByName('Eyeballs');
-  if (!(eyes instanceof THREE.SkinnedMesh)) return;
-  const {position,uv} = eyes.geometry.attributes;
-  if (!uv) return;
-  for (let i=0;i<position.count;i++) {
-    const x = position.getX(i);
-    const u = (x > 0 ? .705 : .29) + (x - Math.sign(x)*.032)/.048;
-    const v = (x > 0 ? .298 : .71) - (position.getY(i)-1.7365)/.048;
-    uv.setXY(i,u,v);
-  }
-}
-
 // Suppress the cap and its small embroidered letters in this scene's
 // selected index buffers. The same meshes also contain clothing and name
 // strips, so hiding entire mesh nodes would remove most of the uniform.
@@ -142,7 +128,7 @@ function prepareOfficerRig(group: THREE.Group) {
 
 /** The same uniform, vehicle, rig and compact mesh used by Street Career.
  * Instances share their source geometry and maps for the whole campaign. */
-export async function loadPolice(signal = new AbortController().signal) {
+export async function loadPolice(signal = new AbortController().signal, careerDetail=false) {
   const uniform = FORCE_ASSET_BY_ID.get('fnsh_officer')!;
   const car = FORCE_ASSET_BY_ID.get('patrol_hatch')!;
   const support = FORCE_ASSET_BY_ID.get('shqiponja_officer')!;
@@ -181,8 +167,8 @@ export async function loadPolice(signal = new AbortController().signal) {
     const person = await loader.parseAsync(bytes, '');
     sources.push(person.scene);
     signal.throwIfAborted();
-    prepareForceUniform(person.scene, id);
-    alignEyes(person.scene);
+    prepareForceUniform(person.scene, id, careerDetail);
+    alignOfficerEyes(person.scene);
     const lod = await loadForceLOD(person, id, bytes, signal).catch(() => undefined);
     if (lod) lods.push(lod);
     signal.throwIfAborted();
@@ -323,6 +309,10 @@ export async function loadPolice(signal = new AbortController().signal) {
         pose.update(0,0,0);
         return {
           group, shield, rescue:extra.rescue, walkDuration: walk.duration,
+          // The dynamic cast assigns by simulation ID after baking its neutral
+          // atlas. The slot seed is for animation phase, not appearance.
+          // All march helmets include a knit face cover or opaque visor.
+          identity: careerDetail ? careerOfficerIdentity(group,false) : undefined,
           helmet(broken:boolean) {
             if (screen && intact) screen.material=broken ? (fracture ??= fracturedVisor(intact)) : intact;
           },

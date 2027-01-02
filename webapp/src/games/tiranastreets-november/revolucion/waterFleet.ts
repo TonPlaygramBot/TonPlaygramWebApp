@@ -156,7 +156,7 @@ function fleetAtlas() {
   return map;
 }
 
-export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
+export function createWaterFleet(shadeTemplate?: THREE.Mesh,careerDetail=false) {
   const map = fleetAtlas();
   const finish = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .63, metalness: .19 });
   const wheelFinish = createFleetWheelFinish();
@@ -280,7 +280,7 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
     const root = new THREE.Group();
     root.name = tanker ? 'Tirana • water tanker' : 'Tirana • water service';
     const body: THREE.BufferGeometry[] = [], labels: THREE.BufferGeometry[] = [];
-    const paint = tanker ? 0xd5d7d4 : 0x25313e, trim = tanker ? 0x888f93 : 0x414d59;
+    const paint = tanker ? 0xd5d7d4 : 0x25313e, trim = tanker ? 0x888f93 : careerDetail ? 0x617081 : 0x414d59;
     const frame = 0x151c24, armour = tanker ? 0x434d57 : 0x1b2732, highlight = 0x687682;
     const nose = tanker ? -3.28 : -3.09, end = tanker ? 3.28 : 3.09;
     const sill = tanker ? 1.9 : 1.825, roof = tanker ? 3.09 : 2.965;
@@ -521,6 +521,11 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
       for (const y of [1.196,1.245]) box(charcoal,[s * .831,y,nose - .074],[.345,.021,.031]);
       for (let i = 0; i < 5; i++) box(frame,[s*(.088+.127*i),1.494,nose-.11],[.107,.042,.022]);
       box(armour,[s*.415,1.105,nose-.175],[.043,.604,.023]);
+      if(careerDetail){
+        // Physical guard above and below the individual lamp pairs.
+        for(const y of [.864,1.08])box(highlight,[s*.831,y,nose-.192],[.43,.022,.037]);
+        for(const dx of [-.153,0,.153])box(frame,[s*.831+dx,.972,nose-.194],[.021,.208,.034]);
+      }
       box(charcoal,[s * .466,sill - .024,nose - .05],[.924,.069,.12]);
     }
 
@@ -568,6 +573,23 @@ export function createWaterFleet(shadeTemplate?: THREE.Mesh) {
         box(frame,[s*(panelX+.021),1.652,z],[.018,.068,.174]);
         for (let j=0; j<7; j++) {
           box(armour,[s*(panelX+.022),2.209+j*.051,z],[.021,.022,span-.103],0,[0,0,-s*.31]);
+        }
+        if(careerDetail){
+          // Hinge straps, locking tabs and recessed panel surrounds go
+          // into the same baked colour buffer as the louvres. They sit
+          // below the paint/contact decals and clear the moving monitor.
+          const x=s*(panelX+.026);
+          for(const [centre,w] of [[hatch,bayWidth/2-.052],[z,span-.041]]){
+            for(const y of [1.58,2.484]){
+              box(highlight,[x,y,centre+direction*(w/2-.059)],[.026,.081,.091]);
+            }
+            box(steel,[s*(panelX+.036),1.655,centre],[.016,.026,.113]);
+            box(armour,[x,1.467,centre],[.016,.031,w-.034]);
+          }
+          for(let k=0;k<3;k++){
+            box(k===1?amber:steel,[s*(panelX+.021),1.016,bodyZ+direction*length*(.076+k*.139)],
+              [.012,.027,length*.108]);
+          }
         }
         const dz = bodyZ+direction*length*.24;
         box(armour,[s*panelX,1.215,dz],[.021,.236,length*.46]);

@@ -1,4 +1,5 @@
 import {InactiveActorPool} from './street-career/InactiveActorPool';
+import {CivilianTrafficView} from './street-career/CivilianTrafficView';
 import {RoadContacts} from './street-career/RoadContacts';
 import {prepareCareerGlazing} from './CareerGlazing';
 import {CareerRoadModels} from './street-career/CareerRoadModels';
@@ -39,7 +40,7 @@ import {BikeVisuals} from './BikeVisuals';
 import {createGramenoMemorial} from './GramenoMemorial';
 import {prepareModelWheels,prepareLegacyWheels,collectRollingWheels,rollWheels,type RollingWheel} from './rollingWheels';
 import {prepareVehicleMaterials} from './vehicleMaterials';
-import {loadCareerAppearanceWithin} from './street-career/careerAppearanceGate.mjs';
+import {CAREER_TURI,loadCareerAppearanceWithin} from './street-career/careerAppearanceGate.mjs';
 import {avatarBody} from '../shared/avatarScanner/bodies';
 import {ORIGINAL_TURI_URL,selectedPlayerUrl} from './playerCatalog.mjs';
 import {prepareTuriWardrobe,normalizeTuriOutfit,selectedTuriOutfit} from './turiWardrobe.mjs';
@@ -157,6 +158,7 @@ export class CityRenderer {
   protected readonly streetGlassWeather={value:new THREE.Vector2(),wetness:{value:0}};
   private surfaceMaterials=new EnvironmentMaterials(true, true);
   private readonly roadContacts?:RoadContacts;
+  private readonly trafficView?:CivilianTrafficView;
   private readonly vehicleTarget=new THREE.Vector3();
   protected readonly staticView?:StaticCityView;
   private readonly centralReliefQuality={value:0,careerDetail:false};
@@ -185,7 +187,7 @@ export class CityRenderer {
   private facades: CityFacades | null = null;
   private skanderbegBuilding=new SkanderbegBuildingLayer();
   private living: LivingVisuals;
-  private forces = new AlbanianForcesVisuals();
+  private readonly forces:AlbanianForcesVisuals;
   private outdoorEnvironment:OutdoorEnvironment;
   private racingFleet = new ImportedAssetVisuals();
   private readonly civilianRegistrations=new CivilianPlateRegistry();
@@ -208,7 +210,7 @@ export class CityRenderer {
     this.centralReliefQuality.careerDetail=careerDetail;
     this.urbanRoads=new UrbanRoadCells(true,true,squarePathContact(WORLD),careerDetail);
     this.root = root;
-    this.referenceFacades = new ReferenceFacades(undefined,undefined,{careerDetail,bankPortico:careerDetail,civicWeather:this.streetGlassWeather,financeFinish:true,etcCurtainFinish:true,etcDowntownGlassFinish:true,operaPorticoFinish:true,mondialLighting:true,internationalHotel:true,commercialGlassFinish:true});
+    this.referenceFacades = new ReferenceFacades(undefined,undefined,{careerDetail,abdiToptani:careerDetail,bankPortico:careerDetail,civicWeather:this.streetGlassWeather,financeFinish:true,etcCurtainFinish:true,etcDowntownGlassFinish:true,operaPorticoFinish:true,mondialLighting:true,internationalHotel:true,commercialGlassFinish:true,batchOpaquePalette:careerDetail});
     this.renderer = createWebGLRenderer();
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -240,16 +242,19 @@ export class CityRenderer {
     this.landscape.lighting.paving=this.urbanRoads;
     this.scene.add(this.landscape.group);
     if(careerDetail){
+      this.trafficView=new CivilianTrafficView();
       this.roadContacts=new RoadContacts();
       this.scene.add(this.roadContacts.mesh);
       this.staticView=new StaticCityView(this.sunlight);
       this.urbanRoads.streetView=this.staticView;
+      this.staticView.rails=this.landscape.infrastructure;
       for(const mesh of this.landscape.channelBatches)this.staticView.add(mesh);
     }
     this.atmosphere=new CinematicAtmosphere(this.scene,this.renderer,undefined,true,careerDetail);
     if(careerDetail)this.atmosphere.puddles.drainage=(seconds,rain)=>this.urbanRoads.updateDrainage(seconds,rain);
     if(this.renderer.capabilities.maxTextures>=16)linkStreetSky(this.streetGlassWeather,this.atmosphere.skyUniforms);
     this.outdoorEnvironment=new OutdoorEnvironment(this.scene,this.renderer,this.atmosphere.skyUniforms);
+    this.forces=new AlbanianForcesVisuals(careerDetail);
     this.forces.configure(this.renderer);
     this.racingFleet.configure(this.renderer);
     this.living = new LivingVisuals();
@@ -859,6 +864,10 @@ export class CityRenderer {
     let unattachedCity: THREE.Group | undefined;
     const careerRoads = this.careerDetail ? new CareerRoadModels() : undefined;
     const vehicleSources = new Map<string, ReturnType<GLTFLoader['loadAsync']>>();
+    const stageFace = () => import('../shared/characterFace/optionalTuriRig')
+      .then(({stageTuriFacialRig}) => stageTuriFacialRig(playerAbort.signal))
+      .catch(() => null);
+    let face: ReturnType<typeof stageFace> | undefined;
     try {
       const cast=this.careerDetail && careerAppearance ? this.careerCast : undefined;
       const body=cast?.asset ?? avatarBody(personalBody);
@@ -892,12 +901,18 @@ export class CityRenderer {
                   if (careerAppearance) {
                     const loadBody=async (asset: typeof body)=>{
                       try {
-                        const result=await loadCareerAppearanceWithin({
+                        const model=loadCareerAppearanceWithin({
                           signal:playerAbort.signal,
                           read:(path: string,signal: AbortSignal)=>loadPlayerModelBytes(path,{signal}),
                           parse:(bytes: ArrayBuffer,path:string)=>humanLoader.parseAsync(bytes,new URL('.',new URL(path,window.location.href)).href),
                           disposeLate:(late: Awaited<ReturnType<HumanModelLoader['parseAsync']>>)=>this.disposeObject(late.scene)
-                        },asset) as Awaited<ReturnType<HumanModelLoader['parseAsync']>>;
+                        },asset);
+                        // Overlap the optional sidecar with this exact body,
+                        // including fallback to Turi after an alternate fails.
+                        if(this.careerDetail&&!personalBody&&asset.id===CAREER_TURI.id&&asset.url===CAREER_TURI.url&&asset.sha256===CAREER_TURI.sha256){
+                          face=stageFace();
+                        }
+                        const result=await model as Awaited<ReturnType<HumanModelLoader['parseAsync']>>;
                         this.loadedAvatarBody=asset.id;
                         return result;
                       } catch(error) {
@@ -966,9 +981,9 @@ export class CityRenderer {
           if(name==='local-player')hideAuthoredPlayerWeapon(wrapper);
           // Optional canonical facial sidecar only for local Career Turi.
           // Keep any saved personal or alternate identity untouched.
-          if(name==='local-player'&&careerAppearance&&this.careerDetail&&this.loadedAvatarBody==='turi'&&!personalBody){
-            const {tryInstallTuriFacialRig}=await import('../shared/characterFace/optionalTuriRig');
-            await tryInstallTuriFacialRig(wrapper,playerAbort.signal);
+          if(name==='local-player'&&face&&this.loadedAvatarBody===CAREER_TURI.id){
+            const staged=await face;
+            await staged?.install(wrapper);
             if(this.disposed){this.disposeObject(wrapper);return;}
           }
           if (name !== 'local-player') {
@@ -1084,6 +1099,8 @@ export class CityRenderer {
       // If core startup failed, release staged photo resources without ever
       // making the optional batch delay an error screen or model disposal.
       releaseFacadeStage(false);
+      // Also release optional work if city/body loading failed before install.
+      void face?.then(staged=>staged?.cancel());
       void Promise.allSettled(pending).then(() => {
         // A failed character load must not terminate an in-flight city decode
         // or leak the city scene when Promise.all rejects before attachment.
@@ -1158,7 +1175,7 @@ export class CityRenderer {
   }
   setFirstPerson(enabled: boolean) { this.firstPerson = enabled; this.pitch = enabled ? 0 : 0.32; }
   protected enableAerialRoadLighting() {
-    this.landscape.lighting.enableAerialLampView(this.urbanRoads.aerialLightingSurface);
+    this.landscape.lighting.enableAerialLampView(this.urbanRoads.aerialLightingSurface,this.careerDetail);
   }
   protected enableSidewalkTreeSoil(roots:readonly TreeSoilSeed[],
     cache:TreePaverFitCache=REVIEWED_TREE_PAVER_FITS,recoverOwner?:(cell:string)=>boolean|'wide'){
@@ -1285,6 +1302,8 @@ export class CityRenderer {
     this.sampleGraphics(stamp, state, dt, lobby);
     let target = new THREE.Vector3(SPAWN.x, 1, SPAWN.z);
     const p = state?.players[playerId];
+    const trafficView=this.ready && !lobby && state?.mode==='solo' &&
+      !this.renderer.clippingPlanes?.length && !this.renderer.localClippingEnabled ? this.trafficView : undefined;
     const drivenCar=p?.carId?state?.cars.find(c=>c.id===p.carId):undefined;
     if(this.firstPerson&&drivenCar){
       if(this.lastDriven?.id===drivenCar.id)this.yaw+=Math.atan2(Math.sin(drivenCar.heading-this.lastDriven.heading),Math.cos(drivenCar.heading-this.lastDriven.heading));
@@ -1349,6 +1368,7 @@ export class CityRenderer {
         a.civilianAppearance?.showPlates(distance<=45||p?.carId===car.id);
         if (p?.carId === car.id) this.presentDrivenCar(a, state, playerId);
         this.presentVehicle(a, car, i<roadCars.length, i<state.cars.length);
+        if(trafficView && i<roadCars.length && car.id!==p?.carId)trafficView.consider(a,car,distance);
       }
       for (const pl of Object.values(state.players)) {
         const a = this.actor(pl.id===playerId?this.playerModel:"character", `player-${pl.id}`);
@@ -1618,8 +1638,10 @@ export class CityRenderer {
         }
         this.roadContacts.flush(shadows);
       }
-      this.relief.draw(this.renderer,this.scene,this.camera,this.landscape.lighting.localLights);
+      const hidden=trafficView?.select(this.camera,this.scene,this.referenceFacades.group);
+      this.relief.draw(this.renderer,this.scene,this.camera,this.landscape.lighting.localLights,hidden);
     }finally{
+      trafficView?.clear();
       this.staticView?.restore();
       if(exterior)exterior.visible=visible!;
     }

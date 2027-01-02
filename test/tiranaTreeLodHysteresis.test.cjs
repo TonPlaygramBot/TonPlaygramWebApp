@@ -20,6 +20,8 @@ const imported=load('ImportedTreeLayer.ts',{
 
 async function makeCanopy(trees){
  const {MatureTreeLayer}=load('MatureTreeLayer.ts',{
+  './treeBarkScan.mjs':await import('../webapp/src/games/tirana-street-life/treeBarkScan.mjs'),
+  './DistantTreeGeometry':load('DistantTreeGeometry.ts'),
   './DistantBroadleafLayer':distant,
   './treeLodPolicy.mjs':await import('../webapp/src/games/tirana-street-life/treeLodPolicy.mjs'),
   './ImportedTreeLayer':imported,

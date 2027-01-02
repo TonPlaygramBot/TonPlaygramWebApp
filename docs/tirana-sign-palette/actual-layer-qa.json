@@ -1,0 +1,951 @@
+{
+  "scope": "Actual StreetLifeLayer, MatureTreeLayer and CinematicAtmosphere with source-tracked fixture assets, not complete Career host or device FPS. Exact base vs PR code, same source maps and camera on Rruga e Kavajes.",
+  "before": {
+    "rec": [
+      {
+        "view": "statue",
+        "battery": false,
+        "street": {
+          "meshes": 12,
+          "instanced": 11,
+          "total": 33,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 14
+        },
+        "tree": {
+          "meshes": 16,
+          "instanced": 16,
+          "total": 9142,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 18
+        },
+        "signs": 0
+      },
+      {
+        "view": "statue",
+        "battery": true,
+        "street": {
+          "meshes": 12,
+          "instanced": 11,
+          "total": 0,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 14
+        },
+        "tree": {
+          "meshes": 16,
+          "instanced": 16,
+          "total": 9142,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 18
+        },
+        "signs": 0
+      },
+      {
+        "view": "boulevard",
+        "battery": false,
+        "street": {
+          "meshes": 12,
+          "instanced": 11,
+          "total": 702,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 14
+        },
+        "tree": {
+          "meshes": 16,
+          "instanced": 16,
+          "total": 10554,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 18
+        },
+        "signs": 0
+      },
+      {
+        "view": "boulevard",
+        "battery": true,
+        "street": {
+          "meshes": 12,
+          "instanced": 11,
+          "total": 252,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 14
+        },
+        "tree": {
+          "meshes": 16,
+          "instanced": 16,
+          "total": 10554,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 18
+        },
+        "signs": 0
+      },
+      {
+        "view": "bashkia",
+        "battery": false,
+        "street": {
+          "meshes": 12,
+          "instanced": 11,
+          "total": 200,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 14
+        },
+        "tree": {
+          "meshes": 16,
+          "instanced": 16,
+          "total": 9260,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 18
+        },
+        "signs": 0
+      },
+      {
+        "view": "bashkia",
+        "battery": true,
+        "street": {
+          "meshes": 12,
+          "instanced": 11,
+          "total": 0,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 14
+        },
+        "tree": {
+          "meshes": 16,
+          "instanced": 16,
+          "total": 9260,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 18
+        },
+        "signs": 0
+      },
+      {
+        "view": "opera",
+        "battery": false,
+        "street": {
+          "meshes": 12,
+          "instanced": 11,
+          "total": 1193,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 14
+        },
+        "tree": {
+          "meshes": 16,
+          "instanced": 16,
+          "total": 8998,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 18
+        },
+        "signs": 0
+      },
+      {
+        "view": "opera",
+        "battery": true,
+        "street": {
+          "meshes": 12,
+          "instanced": 11,
+          "total": 158,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 14
+        },
+        "tree": {
+          "meshes": 16,
+          "instanced": 16,
+          "total": 8998,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 18
+        },
+        "signs": 0
+      },
+      {
+        "view": "node/4437922190",
+        "battery": false,
+        "street": {
+          "meshes": 13,
+          "instanced": 12,
+          "total": 1291,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 14
+        },
+        "tree": {
+          "meshes": 16,
+          "instanced": 16,
+          "total": 9492,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 18
+        },
+        "signs": 3
+      },
+      {
+        "view": "node/4437922190",
+        "battery": true,
+        "street": {
+          "meshes": 13,
+          "instanced": 12,
+          "total": 569,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 14
+        },
+        "tree": {
+          "meshes": 16,
+          "instanced": 16,
+          "total": 9492,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 18
+        },
+        "signs": 2
+      },
+      {
+        "view": "node/3878110461",
+        "battery": false,
+        "street": {
+          "meshes": 18,
+          "instanced": 17,
+          "total": 1234,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 14
+        },
+        "tree": {
+          "meshes": 16,
+          "instanced": 16,
+          "total": 10636,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 18
+        },
+        "signs": 6
+      },
+      {
+        "view": "node/3878110461",
+        "battery": true,
+        "street": {
+          "meshes": 20,
+          "instanced": 19,
+          "total": 589,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 14
+        },
+        "tree": {
+          "meshes": 16,
+          "instanced": 16,
+          "total": 10636,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 18
+        },
+        "signs": 5
+      },
+      {
+        "view": "node/6882349785",
+        "battery": false,
+        "street": {
+          "meshes": 22,
+          "instanced": 21,
+          "total": 1774,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 14
+        },
+        "tree": {
+          "meshes": 16,
+          "instanced": 16,
+          "total": 10120,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 18
+        },
+        "signs": 5
+      },
+      {
+        "view": "node/6882349785",
+        "battery": true,
+        "street": {
+          "meshes": 22,
+          "instanced": 21,
+          "total": 693,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 14
+        },
+        "tree": {
+          "meshes": 16,
+          "instanced": 16,
+          "total": 10120,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 18
+        },
+        "signs": 2
+      },
+      {
+        "view": "fuel",
+        "battery": false,
+        "street": {
+          "meshes": 22,
+          "instanced": 21,
+          "total": 1239,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 14
+        },
+        "tree": {
+          "meshes": 16,
+          "instanced": 16,
+          "total": 9260,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 18
+        },
+        "signs": 2
+      },
+      {
+        "view": "fuel",
+        "battery": true,
+        "street": {
+          "meshes": 22,
+          "instanced": 21,
+          "total": 323,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 14
+        },
+        "tree": {
+          "meshes": 16,
+          "instanced": 16,
+          "total": 9260,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 18
+        },
+        "signs": 0
+      },
+      {
+        "view": "bus",
+        "battery": false,
+        "street": {
+          "meshes": 24,
+          "instanced": 22,
+          "total": 783,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 15
+        },
+        "tree": {
+          "meshes": 16,
+          "instanced": 16,
+          "total": 10520,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 18
+        },
+        "signs": 0
+      },
+      {
+        "view": "bus",
+        "battery": true,
+        "street": {
+          "meshes": 24,
+          "instanced": 22,
+          "total": 417,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 15
+        },
+        "tree": {
+          "meshes": 16,
+          "instanced": 16,
+          "total": 10520,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 18
+        },
+        "signs": 0
+      }
+    ],
+    "day": {
+      "view": "node/4437922190",
+      "position": [
+        -638.519287109375,
+        2.4100000858306885,
+        -52.495567321777344
+      ],
+      "hour": 11.992886730987166,
+      "palette": "ffe2b4",
+      "intensity": 0,
+      "count": 3,
+      "draws": 28,
+      "triangles": 563761,
+      "error": 0,
+      "webgl2": true,
+      "street": {
+        "meshes": 51,
+        "instanced": 32,
+        "total": 1331,
+        "invalid": 0,
+        "overflow": 0,
+        "children": 16
+      },
+      "tree": {
+        "meshes": 22,
+        "instanced": 22,
+        "total": 9500,
+        "invalid": 0,
+        "overflow": 0,
+        "children": 18
+      }
+    },
+    "night": {
+      "view": "node/4437922190",
+      "position": [
+        -638.519287109375,
+        2.4100000858306885,
+        -52.495567321777344
+      ],
+      "hour": 21.992886730987166,
+      "palette": "ffe2b4",
+      "intensity": 0.92,
+      "count": 3,
+      "draws": 28,
+      "triangles": 563761,
+      "error": 0,
+      "webgl2": true,
+      "street": {
+        "meshes": 51,
+        "instanced": 32,
+        "total": 1331,
+        "invalid": 0,
+        "overflow": 0,
+        "children": 16
+      },
+      "tree": {
+        "meshes": 22,
+        "instanced": 22,
+        "total": 9500,
+        "invalid": 0,
+        "overflow": 0,
+        "children": 18
+      }
+    },
+    "disposal": {
+      "street": 0,
+      "trees": 0
+    },
+    "errors": [],
+    "invalidHttp": [],
+    "warnings": []
+  },
+  "after": {
+    "rec": [
+      {
+        "view": "statue",
+        "battery": false,
+        "street": {
+          "meshes": 12,
+          "instanced": 11,
+          "total": 33,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 14
+        },
+        "tree": {
+          "meshes": 16,
+          "instanced": 16,
+          "total": 9142,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 18
+        },
+        "signs": 0
+      },
+      {
+        "view": "statue",
+        "battery": true,
+        "street": {
+          "meshes": 12,
+          "instanced": 11,
+          "total": 0,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 14
+        },
+        "tree": {
+          "meshes": 16,
+          "instanced": 16,
+          "total": 9142,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 18
+        },
+        "signs": 0
+      },
+      {
+        "view": "boulevard",
+        "battery": false,
+        "street": {
+          "meshes": 12,
+          "instanced": 11,
+          "total": 702,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 14
+        },
+        "tree": {
+          "meshes": 16,
+          "instanced": 16,
+          "total": 10554,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 18
+        },
+        "signs": 0
+      },
+      {
+        "view": "boulevard",
+        "battery": true,
+        "street": {
+          "meshes": 12,
+          "instanced": 11,
+          "total": 252,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 14
+        },
+        "tree": {
+          "meshes": 16,
+          "instanced": 16,
+          "total": 10554,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 18
+        },
+        "signs": 0
+      },
+      {
+        "view": "bashkia",
+        "battery": false,
+        "street": {
+          "meshes": 12,
+          "instanced": 11,
+          "total": 200,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 14
+        },
+        "tree": {
+          "meshes": 16,
+          "instanced": 16,
+          "total": 9260,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 18
+        },
+        "signs": 0
+      },
+      {
+        "view": "bashkia",
+        "battery": true,
+        "street": {
+          "meshes": 12,
+          "instanced": 11,
+          "total": 0,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 14
+        },
+        "tree": {
+          "meshes": 16,
+          "instanced": 16,
+          "total": 9260,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 18
+        },
+        "signs": 0
+      },
+      {
+        "view": "opera",
+        "battery": false,
+        "street": {
+          "meshes": 12,
+          "instanced": 11,
+          "total": 1193,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 14
+        },
+        "tree": {
+          "meshes": 16,
+          "instanced": 16,
+          "total": 8998,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 18
+        },
+        "signs": 0
+      },
+      {
+        "view": "opera",
+        "battery": true,
+        "street": {
+          "meshes": 12,
+          "instanced": 11,
+          "total": 158,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 14
+        },
+        "tree": {
+          "meshes": 16,
+          "instanced": 16,
+          "total": 8998,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 18
+        },
+        "signs": 0
+      },
+      {
+        "view": "node/4437922190",
+        "battery": false,
+        "street": {
+          "meshes": 13,
+          "instanced": 12,
+          "total": 1291,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 14
+        },
+        "tree": {
+          "meshes": 16,
+          "instanced": 16,
+          "total": 9492,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 18
+        },
+        "signs": 3
+      },
+      {
+        "view": "node/4437922190",
+        "battery": true,
+        "street": {
+          "meshes": 13,
+          "instanced": 12,
+          "total": 569,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 14
+        },
+        "tree": {
+          "meshes": 16,
+          "instanced": 16,
+          "total": 9492,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 18
+        },
+        "signs": 2
+      },
+      {
+        "view": "node/3878110461",
+        "battery": false,
+        "street": {
+          "meshes": 18,
+          "instanced": 17,
+          "total": 1234,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 14
+        },
+        "tree": {
+          "meshes": 16,
+          "instanced": 16,
+          "total": 10636,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 18
+        },
+        "signs": 6
+      },
+      {
+        "view": "node/3878110461",
+        "battery": true,
+        "street": {
+          "meshes": 20,
+          "instanced": 19,
+          "total": 589,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 14
+        },
+        "tree": {
+          "meshes": 16,
+          "instanced": 16,
+          "total": 10636,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 18
+        },
+        "signs": 5
+      },
+      {
+        "view": "node/6882349785",
+        "battery": false,
+        "street": {
+          "meshes": 22,
+          "instanced": 21,
+          "total": 1774,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 14
+        },
+        "tree": {
+          "meshes": 16,
+          "instanced": 16,
+          "total": 10120,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 18
+        },
+        "signs": 5
+      },
+      {
+        "view": "node/6882349785",
+        "battery": true,
+        "street": {
+          "meshes": 22,
+          "instanced": 21,
+          "total": 693,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 14
+        },
+        "tree": {
+          "meshes": 16,
+          "instanced": 16,
+          "total": 10120,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 18
+        },
+        "signs": 2
+      },
+      {
+        "view": "fuel",
+        "battery": false,
+        "street": {
+          "meshes": 22,
+          "instanced": 21,
+          "total": 1239,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 14
+        },
+        "tree": {
+          "meshes": 16,
+          "instanced": 16,
+          "total": 9260,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 18
+        },
+        "signs": 2
+      },
+      {
+        "view": "fuel",
+        "battery": true,
+        "street": {
+          "meshes": 22,
+          "instanced": 21,
+          "total": 323,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 14
+        },
+        "tree": {
+          "meshes": 16,
+          "instanced": 16,
+          "total": 9260,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 18
+        },
+        "signs": 0
+      },
+      {
+        "view": "bus",
+        "battery": false,
+        "street": {
+          "meshes": 24,
+          "instanced": 22,
+          "total": 783,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 15
+        },
+        "tree": {
+          "meshes": 16,
+          "instanced": 16,
+          "total": 10520,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 18
+        },
+        "signs": 0
+      },
+      {
+        "view": "bus",
+        "battery": true,
+        "street": {
+          "meshes": 24,
+          "instanced": 22,
+          "total": 417,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 15
+        },
+        "tree": {
+          "meshes": 16,
+          "instanced": 16,
+          "total": 10520,
+          "invalid": 0,
+          "overflow": 0,
+          "children": 18
+        },
+        "signs": 0
+      }
+    ],
+    "day": {
+      "view": "node/4437922190",
+      "position": [
+        -638.519287109375,
+        2.4100000858306885,
+        -52.495567321777344
+      ],
+      "hour": 11.992886730987166,
+      "palette": "ffffff",
+      "intensity": 0,
+      "count": 3,
+      "draws": 28,
+      "triangles": 563761,
+      "error": 0,
+      "webgl2": true,
+      "street": {
+        "meshes": 51,
+        "instanced": 32,
+        "total": 1331,
+        "invalid": 0,
+        "overflow": 0,
+        "children": 16
+      },
+      "tree": {
+        "meshes": 22,
+        "instanced": 22,
+        "total": 9500,
+        "invalid": 0,
+        "overflow": 0,
+        "children": 18
+      }
+    },
+    "night": {
+      "view": "node/4437922190",
+      "position": [
+        -638.519287109375,
+        2.4100000858306885,
+        -52.495567321777344
+      ],
+      "hour": 21.992886730987166,
+      "palette": "ffffff",
+      "intensity": 0.92,
+      "count": 3,
+      "draws": 28,
+      "triangles": 563761,
+      "error": 0,
+      "webgl2": true,
+      "street": {
+        "meshes": 51,
+        "instanced": 32,
+        "total": 1331,
+        "invalid": 0,
+        "overflow": 0,
+        "children": 16
+      },
+      "tree": {
+        "meshes": 22,
+        "instanced": 22,
+        "total": 9500,
+        "invalid": 0,
+        "overflow": 0,
+        "children": 18
+      }
+    },
+    "disposal": {
+      "street": 0,
+      "trees": 0
+    },
+    "errors": [],
+    "invalidHttp": [],
+    "warnings": []
+  },
+  "image_diff": {
+    "day": {
+      "pixels": 345600,
+      "changed": 0,
+      "bounds_xyxy": null,
+      "max_rgb": 0,
+      "mean_abs": 0.0,
+      "center_before": [
+        45,
+        15,
+        9
+      ],
+      "center_after": [
+        45,
+        15,
+        9
+      ]
+    },
+    "night": {
+      "pixels": 345600,
+      "changed": 4041,
+      "bounds_xyxy": [
+        324,
+        204,
+        395,
+        275
+      ],
+      "max_rgb": 44,
+      "mean_abs": 0.1147511574074074,
+      "center_before": [
+        82,
+        24,
+        11
+      ],
+      "center_after": [
+        83,
+        32,
+        22
+      ]
+    }
+  },
+  "all_18_view_instance_counts_identical": true
+}

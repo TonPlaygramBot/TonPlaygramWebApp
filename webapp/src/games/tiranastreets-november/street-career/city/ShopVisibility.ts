@@ -128,6 +128,11 @@ export class ShopVisibility {
     }
   }
 
+  // Only queried for animation changes against the last rendered camera.
+  intersects(bounds: Box3) {
+    return this.frustum.intersectsBox(bounds);
+  }
+
   clear() {
     this.batches.length = 0;
   }

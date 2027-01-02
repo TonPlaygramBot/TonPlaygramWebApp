@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { prepareCareerVest } from './forceVestDetail';
 
 const UNITS = new Set(['shqiponja_officer', 'fnsh_officer', 'renea_officer']);
 
@@ -6,8 +7,9 @@ const UNITS = new Set(['shqiponja_officer', 'fnsh_officer', 'renea_officer']);
  * Run before building force LODs so the new colour attribute is shared by both
  * resolutions. Positions, indices, UVs, fabric maps and skinning stay intact.
  * See docs/tirana-uniform-markings.md for the photographed uniform variants. */
-export function prepareForceUniform(root: T.Object3D, id: string) {
-  if (id === 'patrol_officer') {
+export function prepareForceUniform(root: T.Object3D, id: string, careerDetail = false) {
+  if (careerDetail) prepareCareerVest(root, id);
+  if (id === 'patrol_officer' || (careerDetail && id === 'traffic_officer')) {
     // The outer ends on this GLB were left on the rectangular construction
     // plane. Fold both bands back around the vest, preserving skin and UVs.
     root.traverse(mesh => {
@@ -16,12 +18,20 @@ export function prepareForceUniform(root: T.Object3D, id: string) {
       let changed=false;
       for(let i=0;i<p.count;i++){
         const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
+        // Keep the lower band outside the blue and yellow vests at the turn of the hip.
+        if(careerDetail && Math.abs(Math.abs(x)-.14)<.0001 && y>1.16 && y<1.2){
+          const fitted=z>0 ? (y<1.18 ? .177 : .17) : (y<1.18 ? -.095 : -.084);
+          if(Math.abs(z-fitted)>.0001){p.setZ(i,fitted);changed=true;}
+        }
         if(y<1.16||y>1.38||Math.abs(Math.abs(x)-.185)>.0001||Math.abs(Math.abs(z)-.205)>.0001)continue;
         // The nearest stitched point along the same hem has the actual
         // front/back curvature. Tuck the very last edge just under the cloth.
         for(let j=0;j<p.count;j++){
           if(Math.abs(p.getX(j)-Math.sign(x)*.14)>.0001||Math.abs(p.getY(j)-y)>.0001||p.getZ(j)*z<=0)continue;
-          p.setXYZ(i,Math.sign(x)*.16,y,p.getZ(j)-.035*Math.sign(z));
+          const hem = careerDetail && y < 1.2
+            ? (z > 0 ? .151 : (y < 1.18 ? -.075 : -.062))
+            : p.getZ(j)-.035*Math.sign(z);
+          p.setXYZ(i,Math.sign(x)*.16,y,hem);
           changed=true;break;
         }
       }

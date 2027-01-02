@@ -22,7 +22,7 @@ it('keeps both companions together on clear ground, fits the phone to a private 
   expect(subject.group.visible).toBe(false);
   subject.update(anchor,1,false,source,()=>3);
   expect(subject.group.visible).toBe(true);
-  expect(subject.group.children.map(a=>a.name)).toEqual(['Ergi Qoku','Norest Reka']);
+  expect(subject.group.children.map(a=>a.name)).toEqual(['Ergi','Norest']);
   const [ergi,norest]=subject.group.children;
   const top=(root:T.Object3D)=>{
     let result:T.BufferGeometry|undefined;
@@ -105,17 +105,17 @@ it('a reserved Norest never appears in the leisure group while the other compani
   const claimed=new Set(['media-norest']);
   try{
     subject.update(anchor,1,false,source,()=>3,claimed);
-    expect(active()).toEqual(['Ergi Qoku']);
+    expect(active()).toEqual(['Ergi']);
     subject.update(anchor,47,false,source,()=>3,claimed);
-    expect(active()).toEqual(['Ergi Qoku','Turi Media']);
+    expect(active()).toEqual(['Ergi','Turi Media']);
     subject.update(anchor,48,false,source,()=>3);
-    expect(active()).toEqual(['Ergi Qoku','Norest Reka','Turi Media']);
-    const norest=subject.group.children.find(a=>a.name==='Norest Reka');
+    expect(active()).toEqual(['Ergi','Norest','Turi Media']);
+    const norest=subject.group.children.find(a=>a.name==='Norest');
     expect(norest).toBeDefined();
     subject.update(anchor,49,false,source,()=>3,claimed);
-    expect(active()).toEqual(['Ergi Qoku','Turi Media']);
+    expect(active()).toEqual(['Ergi','Turi Media']);
     subject.update(anchor,50,false,source,()=>3);
-    expect(subject.group.children.filter(a=>a.name==='Norest Reka')).toEqual([norest]);
+    expect(subject.group.children.filter(a=>a.name==='Norest')).toEqual([norest]);
     subject.update(anchor,51,false,source,()=>3,new Set(['media-ergi','media-norest','media-turi']));
     expect(active()).toEqual([]);
   }finally{subject.dispose();}

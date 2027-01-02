@@ -1,5 +1,5 @@
 import {CivicChorus} from './city/CivicChorus';
-import {CivicDialogueRuntime,civicSpeakers,type CivicDialogueAudioPort} from './city/CivicDialogueRuntime';
+import {CivicDialogueRuntime,civicSpeakers} from './city/CivicDialogueRuntime';
 import {FireEngine} from './city/FireEngine';
 import {attachAvatarHead} from '../../shared/avatarScanner/gameAdapter';
 import {avatarScope} from '../../shared/avatarScanner/storage';
@@ -8,7 +8,7 @@ import {VenueMediaGroup} from './city/VenueMediaGroup';
 import {NeutralVenueVisit} from './city/NeutralVenueGuest';
 import {SquareCivicCast} from './city/SquareCivicCast';
 import {squareCivicCastPlan,squareCastAnchors,squareCastAllowed,squareCastBudget,type CivicCastGroup} from './city/squareCivicCastPolicy.mjs';
-import {guestAllowed,guestAnchors,peacefulCastSeed,nextPeacefulCast} from './city/venueGuestPolicy.mjs';
+import {guestAllowed,guestAnchors,westCourtCastSeed,nextPeacefulCast} from './city/venueGuestPolicy.mjs';
 import {PyramidCrown} from './PyramidCrown';
 import {PeerStream} from './city/PeerStream';
 import {royaleWeatherForRound,withRoyaleWeather,type RoyaleWeatherCondition} from '../battle-royale/royaleWeather.mjs';
@@ -71,10 +71,9 @@ export class StreetRenderer extends CityRenderer {
   civicChorus?:CivicChorus;
   civicDialogueAllowed=false;
   private localCivicTuri?:T.Group;
-  bindCivicDialogueAudio(audio:CivicDialogueAudioPort){
-    // Keep the playable cast caption-only. Only the ambient crowd gets a sound port here.
+  initCivicCaptions(){
     this.civicDialogue?.dispose();this.civicDialogue=new CivicDialogueRuntime();
-    this.civicChorus?.dispose();this.civicChorus=new CivicChorus(audio);
+    this.civicChorus?.dispose();this.civicChorus=new CivicChorus();
   }
   private engineCrew?:FireEngine;
   private selectedCharacter?:ReturnType<typeof careerCharacter>;
@@ -309,14 +308,20 @@ export class StreetRenderer extends CityRenderer {
     this.missileMeshes = new MissileVisuals(this.scene);
     this.pockets = new PocketVisuals(this.scene);
     this.equipmentVisuals = new EquipmentVisuals(this.scene,this.renderer);
-    this.buildingAccess = new BuildingAccessVisuals(this.scene);
+    this.buildingAccess = new BuildingAccessVisuals(this.scene,undefined,undefined,careerDetail);
     if(careerDetail)this.foyerFittings = new PublicFoyerFittings(this.scene,this.buildingAccess.sites);
     this.airMobility.authoritativeMissiles = true;
     this.camera.near = 0.035;
     this.setFirstPerson(true);
     this.scene.add(this.humans.group);
     this.details = this.cityDetails;
-    if(this.staticView)this.staticView.overhead=this.details.boulevardLights;
+    if(this.staticView){
+      this.staticView.overhead=this.details.boulevardLights;
+      if(careerDetail){
+        this.staticView.banks=this.details.lanaBanks.usePlantView();
+        this.staticView.trees=[this.details.matureTrees.useDrawCamera(),this.details.cityCompletion.trees.useDrawCamera()];
+      }
+    }
     if(careerDetail)this.rooftopLeaks=new RooftopLeaks(
       this.scene,this.agedHousing,this.details.regionalArchitecture,this.details.tabakeve
     );
@@ -610,6 +615,9 @@ export class StreetRenderer extends CityRenderer {
   }
   protected override beforeDraw(_state: State | null, _id: string, dt: number) {
     const sim=this.simulation;
+    // Do not wait for the incremental material registry's next scan to light
+    // the already-streamed facade billboard on the first active frame.
+    if(this.careerDetail)this.details.streetLife.setCareerSignLight(this.atmosphere.current);
     if(this.careerDetail && sim?.state.mode==='solo'){
       this.entrance??=new CareerEntrance(this.referenceFacades.group);
       this.entrance.update(this.camera.position,this.quality==='battery',this.atmosphere.current.night);
@@ -783,7 +791,7 @@ export class StreetRenderer extends CityRenderer {
         const randomSeed=crypto.getRandomValues(new Uint32Array(1))[0];
         const next=nextPeacefulCast(this.peacefulCastCursor??randomSeed);
         if(!this.venueGuestPreference)this.peacefulCastCursor=next.next;
-        const seed=this.venueGuestPreference?peacefulCastSeed(this.venueGuestPreference,randomSeed):next.seed;
+        const seed=this.venueGuestPreference?westCourtCastSeed(this.venueGuestPreference,randomSeed):next.seed;
         this.venueGuest=new NeutralVenueVisit(seed);
         this.scene.add(this.venueGuest.group);
       }
@@ -815,7 +823,7 @@ export class StreetRenderer extends CityRenderer {
       if(this.civicDialogueAllowed&&autoActive&&autoVisible&&autoContext&&state&&p&&site){
         const speakers=civicSpeakers(guests,this.localCivicTuri);
         this.civicChorus?.update(site==='civic',speakers,p,state.elapsed,!!this.civicDialogue.caption);
-        if(!this.civicChorus?.occupiesAudio)this.civicDialogue.update(site,speakers,p,state.elapsed,!!this.reduceMotion?.matches);
+        if(!this.civicChorus?.occupiesCaption)this.civicDialogue.update(site,speakers,p,state.elapsed,!!this.reduceMotion?.matches);
         else this.civicDialogue.stop();
       }else{
         this.civicChorus?.stop();

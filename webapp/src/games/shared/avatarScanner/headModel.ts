@@ -1,10 +1,10 @@
 import {Group,Mesh,Texture,Material} from 'three'
+import {budgetedHeadBytes,canKeepObservedPortrait} from './portraitTextureBudget'
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js'
 const SIZE=8*1024*1024
 export async function exportHead(head:Group):Promise<Blob>{
  const {GLTFExporter}=await import('three/examples/jsm/exporters/GLTFExporter.js')
- const bytes=await new GLTFExporter().parseAsync(head,{binary:true,onlyVisible:true,maxTextureSize:1024})
- if(!(bytes instanceof ArrayBuffer)||bytes.byteLength>SIZE)throw Error('Avatar exceeds the local mobile budget.')
+ const bytes=await budgetedHeadBytes(canKeepObservedPortrait(head),maxTextureSize=>new GLTFExporter().parseAsync(head,{binary:true,onlyVisible:true,maxTextureSize}),validateHeadGLB)
  return new Blob([bytes],{type:'model/gltf-binary'})
 }
 export function validateHeadGLB(bytes:ArrayBuffer){

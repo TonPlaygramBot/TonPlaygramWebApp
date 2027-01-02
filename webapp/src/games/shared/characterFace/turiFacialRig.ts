@@ -94,21 +94,29 @@ export function installTuriFaceFromBuffer(root:Object3D,bytes:ArrayBuffer):TuriF
  head.geometry=g;head.updateMorphTargets()
  return report(bytes.byteLength)
 }
-export async function installTuriFacialRig(root:Object3D,signal?:AbortSignal):Promise<TuriFaceRigReport|null>{
- if(!findCanonicalTuriHead(root))return null
+/** Fetch and verify in parallel with the known Turi body. Keep the bytes
+ * private until the actual head passes fingerprint and geometry checks. */
+export async function prepareTuriFace(signal?:AbortSignal){
  if(signal?.aborted)throw new DOMException('Turi face load cancelled.','AbortError')
- if(!cached){
+ let bytes=cached
+ if(!bytes){
   const r=await fetch(TURI_FACE_SIDECAR,{credentials:'same-origin',cache:'force-cache',signal})
   if(!r.ok)throw Error('Local Turi facial rig is unavailable.')
   const length=Number(r.headers.get('content-length'));if(Number.isFinite(length)&&length>MAX_BYTES)throw Error('Turi facial rig exceeds the sidecar budget.')
   const data=await r.arrayBuffer();if(data.byteLength!==SIDECAR_BYTES)throw Error('Local Turi facial-rig sidecar size is not canonical.')
   if(globalThis.crypto?.subtle){const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),v=>v.toString(16).padStart(2,'0')).join('');if(digest!==SIDECAR_SHA)throw Error('Local Turi facial-rig sidecar checksum mismatch.')}
+  bytes=data
+ }
+ const verified=bytes
+ return (root:Object3D)=>{
   if(signal?.aborted)throw new DOMException('Turi face load cancelled.','AbortError')
   // Parse+install first; only a validated sidecar enters the shared cache.
-  const result=installTuriFaceFromBuffer(root,data)
-  if(result)cached=data
+  const result=installTuriFaceFromBuffer(root,verified)
+  if(result)cached=verified
   return result
  }
- if(signal?.aborted)throw new DOMException('Turi face load cancelled.','AbortError')
- return installTuriFaceFromBuffer(root,cached)
+}
+export async function installTuriFacialRig(root:Object3D,signal?:AbortSignal):Promise<TuriFaceRigReport|null>{
+ if(!findCanonicalTuriHead(root))return null
+ return (await prepareTuriFace(signal))(root)
 }

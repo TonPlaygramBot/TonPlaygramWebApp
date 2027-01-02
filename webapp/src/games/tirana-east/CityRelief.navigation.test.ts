@@ -78,3 +78,25 @@ it('composes instanced, depth and sprite programs without altering shared materi
   relief.dispose();relief.dispose();
   expect(released).toBe(1);
 });
+
+it('omits hidden cars for the main camera only and restores submissions on the next view',()=>{
+  const scene=new T.Scene(),otherScene=new T.Scene();
+  const eye=new T.PerspectiveCamera(),sun=new T.OrthographicCamera();
+  const car=new T.Mesh(),exposed=new T.Mesh(),relief=new CityRelief();
+  const drawn:T.Object3D[]=[];
+  const direct:T.WebGLRenderer['renderBufferDirect']=(_eye,_world,_geometry,_material,object)=>{drawn.push(object);};
+  const renderer={renderBufferDirect:direct,render(){
+    renderer.renderBufferDirect(eye,scene,car.geometry,car.material,car,null as never);
+    renderer.renderBufferDirect(eye,scene,exposed.geometry,exposed.material,exposed,null as never);
+    renderer.renderBufferDirect(sun,scene,car.geometry,new T.MeshDepthMaterial(),car,null as never);
+    renderer.renderBufferDirect(eye,otherScene,car.geometry,car.material,car,null as never);
+  }} as unknown as T.WebGLRenderer;
+  relief.draw(renderer,scene,eye,undefined,new Set([car]));
+  expect(drawn).toEqual([exposed,car,car]);
+  expect(renderer.renderBufferDirect).toBe(direct);
+  expect(car.visible).toBe(true);
+  drawn.length=0;
+  relief.draw(renderer,scene,eye);
+  expect(drawn).toEqual([car,exposed,car,car]);
+  relief.dispose();
+});

@@ -79,8 +79,8 @@ export class CareerMarchView {
   private readonly shade = shadowTemplate();
   private readonly shadows = new T.InstancedMesh(this.shade.geometry, this.shade.material, careerCastCapacity + reporters.length);
   private readonly matrix = new T.Matrix4();
-  private readonly fleet = createWaterFleet(this.shade);
-  private readonly support = createSupportFleet(this.shade);
+  private readonly fleet = createWaterFleet(this.shade,true);
+  private readonly support = createSupportFleet(this.shade,true);
   private distantFleet?:ReturnType<typeof createDistrictFleet>;
   private readonly pressSign = pressBadge();
   private readonly media = pressVan(this.pressSign, this.shade);
@@ -131,7 +131,7 @@ export class CareerMarchView {
 
   private async loadActors() {
     const {signal} = this.abort;
-    const [people, forces] = await Promise.allSettled([loadCrowd(signal), loadPolice(signal)]);
+    const [people, forces] = await Promise.allSettled([loadCrowd(signal), loadPolice(signal,true)]);
     if (signal.aborted || people.status === 'rejected' || forces.status === 'rejected') {
       if (people.status === 'fulfilled') people.value.dispose();
       if (forces.status === 'fulfilled') forces.value.dispose();

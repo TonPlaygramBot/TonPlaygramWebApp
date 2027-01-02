@@ -39,3 +39,26 @@ test('corrupt bytes are rejected and noncanonical source URLs cannot use the loc
  assert.equal(await readPinnedModule(moduleSource+'?target=other',lock[moduleSource],shouldNotRead),undefined);
  assert.equal(await readPinnedModule(moduleSource,undefined,shouldNotRead),undefined);
 });
+
+// The 31 December Render failure affected this wrapper's bytes, not its
+// already-pinned dependency graph. Do not accept new variants implicitly.
+test('OrbitControls recovery uses the reviewed frozen wrapper and transitive dependency URLs',async()=>{
+ const source='https://esm.sh/three@0.159.0/examples/jsm/controls/OrbitControls.js';
+ const asset=await readPinnedModule(source,lock[source]);
+ assert.equal(asset.sourceSha256,lock[source]);
+ assert.equal(asset.resolvedUrl,source);
+ const {findDependencies,rewriteDependencies}=await import('./downloader.mjs');
+ const dependencies=findDependencies(asset.bytes,source,asset.contentType,asset.resolvedUrl);
+ const targets=[
+  'https://esm.sh/three@0.159.0/es2022/three.mjs',
+  'https://esm.sh/three@0.159.0/es2022/examples/jsm/controls/OrbitControls.mjs'
+ ];
+ assert.deepEqual(dependencies.map(d=>d.url).sort(),[...targets].sort());
+ for(const target of targets)assert.match(lock[target],/^[a-f0-9]{64}$/);
+ const urlMap=Object.fromEntries(targets.map((target,i)=>[target,'/assets/external/test-'+i+'.mjs']));
+ const rewritten=rewriteDependencies(asset.bytes,source,asset.contentType,urlMap,dependencies).toString();
+ assert.match(rewritten,/import "\/assets\/external\/test-0\.mjs"/);
+ assert.match(rewritten,/export \* from "\/assets\/external\/test-1\.mjs"/);
+ await assert.rejects(()=>readPinnedModule(source,lock[source],async()=>Buffer.from('corrupt')),/differs from frozen source pin/);
+ assert.equal(await readPinnedModule(source+'?target=es2022',lock[source],()=>assert.fail('unexpected read')),undefined);
+});

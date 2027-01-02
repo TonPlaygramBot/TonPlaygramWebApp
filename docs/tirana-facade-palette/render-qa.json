@@ -1,0 +1,533 @@
+{
+  "report": [
+    {
+      "name": "Bashkia Tiran\u00eb",
+      "id": "175108137",
+      "night": false,
+      "results": [
+        {
+          "calls": 81,
+          "triangles": 96406,
+          "error": 0
+        },
+        {
+          "calls": 57,
+          "triangles": 96406,
+          "error": 0
+        }
+      ],
+      "pixelComparison": {
+        "total": 480000,
+        "changed": 0,
+        "above2": 0,
+        "max_channel_delta": 0,
+        "mean_absolute": 0.0
+      }
+    },
+    {
+      "name": "Bashkia Tiran\u00eb",
+      "id": "175108137",
+      "night": true,
+      "results": [
+        {
+          "calls": 81,
+          "triangles": 96406,
+          "error": 0
+        },
+        {
+          "calls": 57,
+          "triangles": 96406,
+          "error": 0
+        }
+      ],
+      "pixelComparison": {
+        "total": 480000,
+        "changed": 0,
+        "above2": 0,
+        "max_channel_delta": 0,
+        "mean_absolute": 0.0
+      }
+    },
+    {
+      "name": "Galeria Komb\u00ebtare e Arteve",
+      "id": "228337575",
+      "night": false,
+      "results": [
+        {
+          "calls": 52,
+          "triangles": 59983,
+          "error": 0
+        },
+        {
+          "calls": 37,
+          "triangles": 59983,
+          "error": 0
+        }
+      ],
+      "pixelComparison": {
+        "total": 480000,
+        "changed": 0,
+        "above2": 0,
+        "max_channel_delta": 0,
+        "mean_absolute": 0.0
+      }
+    },
+    {
+      "name": "Galeria Komb\u00ebtare e Arteve",
+      "id": "228337575",
+      "night": true,
+      "results": [
+        {
+          "calls": 52,
+          "triangles": 59983,
+          "error": 0
+        },
+        {
+          "calls": 37,
+          "triangles": 59983,
+          "error": 0
+        }
+      ],
+      "pixelComparison": {
+        "total": 480000,
+        "changed": 0,
+        "above2": 0,
+        "max_channel_delta": 0,
+        "mean_absolute": 0.0
+      }
+    },
+    {
+      "name": "Rogner Hotel Tirana",
+      "id": "249185545",
+      "night": false,
+      "results": [
+        {
+          "calls": 47,
+          "triangles": 66170,
+          "error": 0
+        },
+        {
+          "calls": 40,
+          "triangles": 68300,
+          "error": 0
+        }
+      ],
+      "pixelComparison": {
+        "total": 480000,
+        "changed": 0,
+        "above2": 0,
+        "max_channel_delta": 0,
+        "mean_absolute": 0.0
+      }
+    },
+    {
+      "name": "Rogner Hotel Tirana",
+      "id": "249185545",
+      "night": true,
+      "results": [
+        {
+          "calls": 47,
+          "triangles": 66170,
+          "error": 0
+        },
+        {
+          "calls": 40,
+          "triangles": 68300,
+          "error": 0
+        }
+      ],
+      "pixelComparison": {
+        "total": 480000,
+        "changed": 2,
+        "above2": 0,
+        "max_channel_delta": 1,
+        "mean_absolute": 1.388888888888889e-06
+      }
+    },
+    {
+      "name": "Hotel Elysee",
+      "id": "295491009",
+      "night": false,
+      "results": [
+        {
+          "calls": 21,
+          "triangles": 48226,
+          "error": 0
+        },
+        {
+          "calls": 18,
+          "triangles": 48226,
+          "error": 0
+        }
+      ],
+      "pixelComparison": {
+        "total": 480000,
+        "changed": 0,
+        "above2": 0,
+        "max_channel_delta": 0,
+        "mean_absolute": 0.0
+      }
+    },
+    {
+      "name": "Hotel Elysee",
+      "id": "295491009",
+      "night": true,
+      "results": [
+        {
+          "calls": 21,
+          "triangles": 48226,
+          "error": 0
+        },
+        {
+          "calls": 18,
+          "triangles": 48226,
+          "error": 0
+        }
+      ],
+      "pixelComparison": {
+        "total": 480000,
+        "changed": 0,
+        "above2": 0,
+        "max_channel_delta": 0,
+        "mean_absolute": 0.0
+      }
+    },
+    {
+      "name": "Twin Towers",
+      "id": "295492165",
+      "night": false,
+      "results": [
+        {
+          "calls": 59,
+          "triangles": 49462,
+          "error": 0
+        },
+        {
+          "calls": 45,
+          "triangles": 49462,
+          "error": 0
+        }
+      ],
+      "pixelComparison": {
+        "total": 480000,
+        "changed": 9,
+        "above2": 0,
+        "max_channel_delta": 1,
+        "mean_absolute": 6.25e-06
+      }
+    },
+    {
+      "name": "Twin Towers",
+      "id": "295492165",
+      "night": true,
+      "results": [
+        {
+          "calls": 59,
+          "triangles": 49462,
+          "error": 0
+        },
+        {
+          "calls": 45,
+          "triangles": 49462,
+          "error": 0
+        }
+      ],
+      "pixelComparison": {
+        "total": 480000,
+        "changed": 5,
+        "above2": 0,
+        "max_channel_delta": 1,
+        "mean_absolute": 3.4722222222222224e-06
+      }
+    },
+    {
+      "name": "N\u00ebnt\u00eb kat\u00ebshi nr. 4",
+      "id": "470177345",
+      "night": false,
+      "results": [
+        {
+          "calls": 31,
+          "triangles": 18478,
+          "error": 0
+        },
+        {
+          "calls": 18,
+          "triangles": 18478,
+          "error": 0
+        }
+      ],
+      "pixelComparison": {
+        "total": 480000,
+        "changed": 0,
+        "above2": 0,
+        "max_channel_delta": 0,
+        "mean_absolute": 0.0
+      }
+    },
+    {
+      "name": "N\u00ebnt\u00eb kat\u00ebshi nr. 4",
+      "id": "470177345",
+      "night": true,
+      "results": [
+        {
+          "calls": 31,
+          "triangles": 18478,
+          "error": 0
+        },
+        {
+          "calls": 18,
+          "triangles": 18478,
+          "error": 0
+        }
+      ],
+      "pixelComparison": {
+        "total": 480000,
+        "changed": 0,
+        "above2": 0,
+        "max_channel_delta": 0,
+        "mean_absolute": 0.0
+      }
+    },
+    {
+      "name": "Pazari i Ri \u00b7 Tregu i fruta-perimeve",
+      "id": "623438669",
+      "night": false,
+      "results": [
+        {
+          "calls": 20,
+          "triangles": 12634,
+          "error": 0
+        },
+        {
+          "calls": 9,
+          "triangles": 12634,
+          "error": 0
+        }
+      ],
+      "pixelComparison": {
+        "total": 480000,
+        "changed": 0,
+        "above2": 0,
+        "max_channel_delta": 0,
+        "mean_absolute": 0.0
+      }
+    },
+    {
+      "name": "Pazari i Ri \u00b7 Tregu i fruta-perimeve",
+      "id": "623438669",
+      "night": true,
+      "results": [
+        {
+          "calls": 20,
+          "triangles": 12634,
+          "error": 0
+        },
+        {
+          "calls": 9,
+          "triangles": 12634,
+          "error": 0
+        }
+      ],
+      "pixelComparison": {
+        "total": 480000,
+        "changed": 0,
+        "above2": 0,
+        "max_channel_delta": 0,
+        "mean_absolute": 0.0
+      }
+    },
+    {
+      "name": "Drejtoria e Policis\u00eb Tiran\u00eb",
+      "id": "361451879",
+      "night": false,
+      "results": [
+        {
+          "calls": 13,
+          "triangles": 22222,
+          "error": 0
+        },
+        {
+          "calls": 11,
+          "triangles": 22222,
+          "error": 0
+        }
+      ],
+      "pixelComparison": {
+        "total": 480000,
+        "changed": 1,
+        "above2": 0,
+        "max_channel_delta": 1,
+        "mean_absolute": 6.944444444444445e-07
+      }
+    },
+    {
+      "name": "Drejtoria e Policis\u00eb Tiran\u00eb",
+      "id": "361451879",
+      "night": true,
+      "results": [
+        {
+          "calls": 13,
+          "triangles": 22222,
+          "error": 0
+        },
+        {
+          "calls": 11,
+          "triangles": 22222,
+          "error": 0
+        }
+      ],
+      "pixelComparison": {
+        "total": 480000,
+        "changed": 2,
+        "above2": 0,
+        "max_channel_delta": 1,
+        "mean_absolute": 1.388888888888889e-06
+      }
+    },
+    {
+      "name": "MonarC Boutique Hotel",
+      "id": "382410981",
+      "night": false,
+      "results": [
+        {
+          "calls": 9,
+          "triangles": 9378,
+          "error": 0
+        },
+        {
+          "calls": 6,
+          "triangles": 9378,
+          "error": 0
+        }
+      ],
+      "pixelComparison": {
+        "total": 480000,
+        "changed": 0,
+        "above2": 0,
+        "max_channel_delta": 0,
+        "mean_absolute": 0.0
+      }
+    },
+    {
+      "name": "MonarC Boutique Hotel",
+      "id": "382410981",
+      "night": true,
+      "results": [
+        {
+          "calls": 9,
+          "triangles": 9378,
+          "error": 0
+        },
+        {
+          "calls": 6,
+          "triangles": 9378,
+          "error": 0
+        }
+      ],
+      "pixelComparison": {
+        "total": 480000,
+        "changed": 0,
+        "above2": 0,
+        "max_channel_delta": 0,
+        "mean_absolute": 0.0
+      }
+    },
+    {
+      "name": "256162004",
+      "id": "256162004",
+      "night": false,
+      "results": [
+        {
+          "calls": 85,
+          "triangles": 138056,
+          "error": 0
+        },
+        {
+          "calls": 68,
+          "triangles": 140036,
+          "error": 0
+        }
+      ],
+      "pixelComparison": {
+        "total": 480000,
+        "changed": 0,
+        "above2": 0,
+        "max_channel_delta": 0,
+        "mean_absolute": 0.0
+      }
+    },
+    {
+      "name": "256162004",
+      "id": "256162004",
+      "night": true,
+      "results": [
+        {
+          "calls": 85,
+          "triangles": 138056,
+          "error": 0
+        },
+        {
+          "calls": 68,
+          "triangles": 140036,
+          "error": 0
+        }
+      ],
+      "pixelComparison": {
+        "total": 480000,
+        "changed": 0,
+        "above2": 0,
+        "max_channel_delta": 0,
+        "mean_absolute": 0.0
+      }
+    },
+    {
+      "name": "534848431",
+      "id": "534848431",
+      "night": false,
+      "results": [
+        {
+          "calls": 19,
+          "triangles": 11452,
+          "error": 0
+        },
+        {
+          "calls": 18,
+          "triangles": 11452,
+          "error": 0
+        }
+      ],
+      "pixelComparison": {
+        "total": 480000,
+        "changed": 0,
+        "above2": 0,
+        "max_channel_delta": 0,
+        "mean_absolute": 0.0
+      }
+    },
+    {
+      "name": "534848431",
+      "id": "534848431",
+      "night": true,
+      "results": [
+        {
+          "calls": 19,
+          "triangles": 11452,
+          "error": 0
+        },
+        {
+          "calls": 18,
+          "triangles": 11452,
+          "error": 0
+        }
+      ],
+      "pixelComparison": {
+        "total": 480000,
+        "changed": 0,
+        "above2": 0,
+        "max_channel_delta": 0,
+        "mean_absolute": 0.0
+      }
+    }
+  ],
+  "errors": []
+}

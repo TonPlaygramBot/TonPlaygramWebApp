@@ -39,6 +39,8 @@ it.each([
     expect(m.roughness).toBe(before[i].roughness);
     expect(mesh.receiveShadow).toBe(true);
     expect(second.getObjectByName(mesh.name)?.castShadow).toBe(mesh.castShadow);
+    expect(mesh.visible).toBe(m.name !== openSides);
+    expect(second.getObjectByName(mesh.name)?.visible).toBe(mesh.visible);
     if (!mesh.castShadow) changed.push(m.name);
     if (panes.some(name => m.name === name)) {
       expect(m.metalness).toBe(0);
@@ -74,4 +76,18 @@ it('keeps shadows on mismatched models, textured glass, cutouts and mixed meshes
   prepareCareerGlazing(other, 'audi');
   expect([...root.children, other].every(node => node.castShadow)).toBe(true);
   for (const m of [glass, mapped, cutout]) expect(m.metalness).toBe(1);
+});
+
+it('does not hide a child, a tinted opening or a textured replacement',()=>{
+  const group=new Group();
+  const mask=new MeshStandardMaterial({name:openSides,opacity:0,alphaTest:.5});
+  const parent=new Mesh(undefined,mask);
+  parent.add(new Mesh());
+  const blank=new Mesh(undefined,mask),tinted=new Mesh(undefined,mask.clone()),mapped=new Mesh(undefined,mask.clone());
+  tinted.material.opacity=.8;
+  mapped.material.alphaMap=new Texture();
+  group.add(parent,blank,tinted,mapped);
+  prepareCareerGlazing(group,'benz');
+  expect(group.children.map(o=>o.visible)).toEqual([true,false,true,true]);
+  expect(mask.visible).toBe(true);
 });

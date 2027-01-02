@@ -6,27 +6,35 @@ import {WORLD} from '../webapp/src/games/tiranastreets/shared/world.mjs';
 import {landmarkBuildings} from '../webapp/src/games/tirana-city-source/landmarkCatalog.mjs';
 import {REFERENCE_BUILDINGS} from '../webapp/src/games/tirana-city-source/profiles.mjs';
 import {facadeEdges} from '../webapp/src/games/tirana-city-source/sourceCore.mjs';
-const landmarkSource=readFileSync(new URL('../webapp/src/games/tirana-city-source/LandmarkDetails.ts',import.meta.url),'utf8');
+import {landmarkDetails} from '../webapp/src/games/tirana-city-source/LandmarkDetails.ts';
+import {FacadeBatch} from '../webapp/src/games/tirana-city-source/FacadeBatch.ts';
 const referenceSource=readFileSync(new URL('../webapp/src/games/tirana-city-source/ReferenceFacades.ts',import.meta.url),'utf8');
 
 // Actual retained geometry and Three.js r164, no WebGL or DOM. The test
 // covers only exterior geometry: no access/door/route/collision assumptions.
-function verifyPlazaUpperFacets({T,WORLD,landmarkBuildings,REFERENCE_BUILDINGS,facadeEdges,landmarkSource,referenceSource}){
+function verifyPlazaUpperFacets({T,WORLD,landmarkBuildings,REFERENCE_BUILDINGS,facadeEdges,referenceSource}){
  const id='469424840',source=WORLD.buildings.filter(b=>b.id===id),retained=landmarkBuildings(WORLD).filter(b=>b.id===id);
  assert.equal(source.length,1);assert.equal(retained.length,1);
  const b=retained[0],profile=REFERENCE_BUILDINGS[id],height=b.visualHeightSource?b.h:profile.height??b.h;
  assert.strictEqual(b.p,source[0].p);assert.equal(height,85);assert.equal(profile.style,'plaza');
  const edges=facadeEdges(b.p);assert.equal(edges.length,5);assert.equal(T.REVISION,'164');
- const compile=s=>new Function('T',s.slice(s.indexOf('export function landmarkDetails')).replace('export ','').replace(/function landmarkDetails\([^\n]+\{/,'function landmarkDetails(profile,edges,height,add,box,wall,centre){').replace('reduce<FacadeEdge|undefined>','reduce').replace(' as [number,number,number]','')+'\nreturn landmarkDetails;')(T);
- const fn=compile(landmarkSource),start=referenceSource.indexOf('      const wall=(e:FacadeEdge'),stop=referenceSource.indexOf('      const centre=',start);
+ // Import the full landmark module, including its entrance helpers.
+ const start=referenceSource.indexOf('      const wall=(e:FacadeEdge'),stop=referenceSource.indexOf('      const centre=',start);
  assert.ok(start>=0&&stop>start);
- const wallFactory=new Function('T','profile','box','add',referenceSource.slice(start,stop).replace('(e:FacadeEdge,color:number,u:number,y:number,w:number,h:number,d:number,offset=.04)','(e,color,u,y,w,h,d,offset=.04)')+'return wall;');
+ const wallFactory=new Function('T','profile','box','batch',referenceSource.slice(start,stop).replace('(e:FacadeEdge,color:number,u:number,y:number,w:number,h:number,d:number,offset=.04)','(e,color,u,y,w,h,d,offset=.04)')+'return wall;');
  function run(p,shell=false){
   let gs=[],calls=[],direct=[],inWall=false;const add=(color,g)=>{let type=g.type;if(g.index){const original=g;g=g.toNonIndexed();original.dispose()}const record={color,g,type};gs.push(record);if(!inWall)direct.push(record)};
-  const box=(color,x,y,z,w,h,d,yaw=0)=>{if(w>0&&h>0&&d>0)add(color,new T.BoxGeometry(w,h,d).rotateY(yaw).translate(x,y,z))};
-  const wt=wallFactory(T,p,box,add),wall=(...a)=>{calls.push(a);inWall=true;wt(...a);inWall=false};
+  // Finish one primitive at a time here to retain the per-bay checks.
+  // FacadeBatch.navigation.test.ts exercises mixed, multi-panel groups.
+  const batch=color=>({panel(...args){
+   const part=new FacadeBatch();
+   part.panel(...args);
+   add(color,part.finish());
+  }});
+  const box=(c,x,y,z,w,h,d,yaw=0)=>{if(w>0&&h>0&&d>0)batch(c).panel(x,y,z,w,h,d,yaw)};
+  const wt=wallFactory(T,p,box,batch),wall=(...a)=>{calls.push(a);inWall=true;wt(...a);inWall=false};
   if(shell){const shape=new T.Shape(b.p.map(p=>new T.Vector2(p[0],-p[1])));for(const hole of b.holes??[])shape.holes.push(new T.Path(hole.map(p=>new T.Vector2(p[0],-p[1]))));add(p.color,new T.ExtrudeGeometry(shape,{depth:height,bevelEnabled:false,steps:1}).rotateX(-Math.PI/2))}
-  fn(p,edges,height,add,box,wall,{x:b.p.reduce((s,p)=>s+p[0],0)/b.p.length,z:b.p.reduce((s,p)=>s+p[1],0)/b.p.length});return {gs,calls,direct};
+  landmarkDetails(p,edges,height,add,box,wall,{x:b.p.reduce((s,p)=>s+p[0],0)/b.p.length,z:b.p.reduce((s,p)=>s+p[1],0)/b.p.length});return {gs,calls,direct};
  }
  const current=run(profile,true),white=profile.trim,glass=0x365867;
  const target=x=>x[0].length>=4&&x[3]>4&&x[3]<84.79,key=xs=>xs.map(x=>[edges.indexOf(x[0]),...x.slice(1)]);
@@ -72,13 +80,13 @@ function verifyPlazaUpperFacets({T,WORLD,landmarkBuildings,REFERENCE_BUILDINGS,f
   assert.ok(!intersects(regions[i].poly,regions[j].poly),'no same-row upper panel overlap');
  const summary=r=>({batches:new Set(r.gs.map(v=>v.color)).size,triangles:r.gs.reduce((s,v)=>s+v.g.attributes.position.count/3,0),geometries:r.gs.length});
  assert.deepEqual(summary(current),{batches:3,triangles:13240,geometries:2448});
- // Fixed current-source control counts on the same footprint. The detached
- // baseline/candidate proof separately compares every non-target vertex.
- for(const [style,expected] of Object.entries({toptani:{batches:3,triangles:6756,geometries:1703},teg:{batches:4,triangles:1134,geometries:455},grand:{batches:5,triangles:17908,geometries:5699}})){
+ // Counts reproduced with the unbatched f2ef89e5 wall callback. TEG
+ // doors only occur at their mapped nodes, absent on this control footprint.
+ for(const [style,expected] of Object.entries({toptani:{batches:3,triangles:6756,geometries:1703},teg:{batches:4,triangles:494,geometries:135},grand:{batches:5,triangles:17908,geometries:5699}})){
   const r=run({style,site:style,color:profile.color,trim:profile.trim});assert.deepEqual(summary(r),expected);r.gs.forEach(x=>x.g.dispose());
  }
  for(const {g} of current.gs){for(const attr of ['position','normal','uv'])assert.ok(g.attributes[attr].array.every(Number.isFinite),attr);g.dispose();}
 }
 test('Plaza upper faceted skin retains shell, ground, batches and fitted cells',()=>{
- verifyPlazaUpperFacets({T,WORLD,landmarkBuildings,REFERENCE_BUILDINGS,facadeEdges,landmarkSource,referenceSource});
+ verifyPlazaUpperFacets({T,WORLD,landmarkBuildings,REFERENCE_BUILDINGS,facadeEdges,referenceSource});
 });

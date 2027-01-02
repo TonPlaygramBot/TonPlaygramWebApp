@@ -134,7 +134,7 @@ export class StreetCareerRuntime {
   readonly renderer: StreetRenderer;
   readonly input: StreetInput;
   readonly audio = new CityAudio();
-  private readonly officerAnnouncements=new OfficerAnnouncements(this.audio.sound);
+  private readonly officerAnnouncements=new OfficerAnnouncements();
   readonly radio: VehicleRadio;
   private readonly s65Trip?: S65Trip;
   state: State;
@@ -297,7 +297,7 @@ export class StreetCareerRuntime {
     this.audio.volume = this.settings.volume;
     this.audio.enabled = this.settings.volume > 0;
     this.renderer = new StreetRenderer(root, {careerDetail});
-    this.renderer.bindCivicDialogueAudio(this.audio.sound);
+    this.renderer.initCivicCaptions();
     if (careerDetail && characterId) this.renderer.selectCareerCharacter(characterId);
     if (careerDetail) {
       const trip = this.s65Trip = new S65Trip();
@@ -1266,21 +1266,13 @@ export class StreetCareerRuntime {
         this.emit();
       }
     }
-    // Verbal, fictional status cues only: never generate a weapon order or
-    // influence the simulation, arrests, crowd movement or police AI.
-    const arrest=p.arrest,activeOfficerAudio=this.ready&&!this.paused&&!this.disposed&&!this.graphicsError&&!document.hidden&&
+    // Text-only notices follow simulation phases, without scanning every
+    // NPC for an audio source during a pursuit or a march.
+    const arrest=p.arrest,showOfficerNotice=this.ready&&!this.paused&&!this.disposed&&!this.graphicsError&&!document.hidden&&
       this.state.mode==='solo'&&!this.storyPreview&&!this.royalePreview&&this.state.phase==='active'&&p.health>0;
-    const officerPhase=activeOfficerAudio&&(arrest?.phase==='escort'||arrest?.phase==='transport')?'custody':
-      activeOfficerAudio&&(arrest?.phase==='pursuit'||this.marches?.joined)?'warning':null;
-    let officerAt:{x:number;y?:number;z:number}|null=null;
-    if(officerPhase){
-      const known=arrest?.officerId&&this.state.npcs.find(n=>n.id===arrest.officerId&&n.kind==='police');
-      const nearby=known||this.state.npcs.find(n=>n.kind==='police'&&n.health>0&&Math.hypot(n.x-p.x,n.z-p.z)<24);
-      // If a separate scripted scene owns the officer, use the local
-      // announcement bus rather than inventing a new officer actor.
-      officerAt=nearby?{x:nearby.x,z:nearby.z}:{x:p.x,z:p.z};
-    }
-    this.officerAnnouncements.update(officerPhase,officerAt,this.state.elapsed);
+    const officerPhase=showOfficerNotice&&(arrest?.phase==='escort'||arrest?.phase==='transport')?'custody':
+      showOfficerNotice&&(arrest?.phase==='pursuit'||this.marches?.joined)?'warning':null;
+    this.officerAnnouncements.update(officerPhase,this.state.elapsed);
     this.renderer.civicDialogueAllowed=this.canPresentCivicDialogue();
     if(!this.renderer.civicDialogueAllowed){if(this.renderer.civicDialogue?.caption)this.renderer.civicDialogue.stop();this.renderer.civicChorus?.stop();}
     this.renderDelta = Math.min(.15, this.renderDelta + dt);

@@ -139,7 +139,7 @@ export function alignPavement(frame,projection,position,uv,styles,repeat) {
  const ox=frame.origin?.[0]??0,oz=frame.origin?.[1]??0;
  for(let i=0;i<position.count;i++){
   const x=position.getX(i)-ox,z=position.getZ(i)-oz;
-  uv.setXY(i,(x*frame.x+z*frame.z)/repeat,(-x*frame.z+z*frame.x)/repeat);
+  uv.setXY(i,(frame.along?frame.along(x,z):x*frame.x+z*frame.z)/repeat,(-x*frame.z+z*frame.x)/repeat);
   styles[2*i]+=32*frame.profile;
  }
 }

@@ -10,6 +10,7 @@ type Item = { matrix: T.Matrix4; color: number };
 export class BusinessRoom {
   readonly group = new T.Group();
   private readonly visibility = new ShopVisibility();
+  private readonly actorBounds = new T.Box3();
   private batches = new Map<Shape, Item[]>();
   private blocks: { x: number; z: number; w: number; d: number }[] = [];
   private textures = new Set<T.Texture>();
@@ -242,6 +243,13 @@ export class BusinessRoom {
       this.group.add(mesh);
     }
     this.batches.clear();
+  }
+  actorInView({ x, y, z }: T.Vector3) {
+    // Room-local envelope around the 1.74 m standing rig, including a
+    // turned greeting hand, the mechanic's ratchet and the reception stamp.
+    this.actorBounds.min.set(x - 0.85, y - 0.1, z - 0.85);
+    this.actorBounds.max.set(x + 0.85, y + 2, z + 0.85);
+    return this.visibility.intersects(this.actorBounds);
   }
   cull(camera: T.PerspectiveCamera) {
     this.visibility.update(camera);

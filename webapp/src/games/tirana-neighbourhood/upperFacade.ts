@@ -32,11 +32,14 @@ export function paneCode(finish: number, column: number, row: number) {
 export const streetPaneCode=(finish:number,column:number)=>1+(finish*13+column*23)%31;
 
 export const roomLightGLSL = `
+// Per-fragment transfer to the later emissive pass. Keep it independent
+// of the exposure mask, which also controls roughness and reflections.
+float tiranaRoomTransfer = 1.;
 // Both the projected windows and physical panes receive exactly the same
 // occupancy and colour. The key is the existing 8-bit cityBay attribute.
 vec3 tiranaRoomLight(float bay) {
   float occupied = fract(bay*(bay+1.)/64.);
-  return step(.42,occupied)*mix(vec3(1.,.68,.38),vec3(.78,.88,1.),step(.88,occupied));
+  return tiranaRoomTransfer*step(.42,occupied)*mix(vec3(1.,.68,.38),vec3(.78,.88,1.),step(.88,occupied));
 }
 `;
 
@@ -107,6 +110,32 @@ vec3 tiranaSight(vec3 toEye, vec3 normalView, mat3 worldToView) {
   vec3 outward = normalize(normalView) * worldToView;
   return vec3(dot(sight.xz,vec2(outward.z,-outward.x)), sight.y, abs(dot(outward,sight)));
 }
+#if defined(TIRANA_ROOM_DEPTH) && defined(TIRANA_STREET_GLASS) && !defined(FLAT_SHADED)
+// A single analytic room behind both halves of the window. Intersect the
+// ray with the first wall, ceiling or floor, in window units. The decoration
+// is illustrative, seeded by flat, not a survey of individual interiors.
+float tiranaInterior(vec2 inset, vec2 slope, float draw, float aa) {
+  vec2 bounds = mix(vec2(-.58,-.53),vec2(1.58,1.34),step(slope,vec2(0.)));
+  vec2 hit = abs(bounds-inset)/max(abs(slope),vec2(.001));
+  float depth = 1.78+.56*draw;
+  float t = min(depth,min(hit.x,hit.y));
+  vec2 at = inset-slope*t;
+  float blur = .012+aa*(1.+t);
+  float side = 1.-smoothstep(0.,blur,1.08-abs(at.x-.5));
+  float top = smoothstep(1.34-blur,1.34,at.y);
+  float base = 1.-smoothstep(-.53,-.53+blur,at.y);
+  // A recessed doorway on the rear wall and soft light under a ceiling rose.
+  vec2 door = vec2(abs(at.x-(.11+.78*draw))-.32,at.y-.89);
+  float opening = 1.-smoothstep(-blur,blur,max(door.x,door.y));
+  float wall = mix(.81-.19*at.y, .21+.09*draw, opening);
+  wall = mix(wall,.39+.19*at.y,side);
+  vec2 lamp = vec2(at.x-.5,t-.94);
+  float r = dot(lamp,lamp);
+  float fixture = 1.-smoothstep(.085-blur,.085+blur,sqrt(r));
+  float ceilingLight = .34+.56/(1.+5.*r)+1.17*fixture;
+  return mix(mix(wall,ceilingLight,top),.19,base);
+}
+#endif
 vec4 tiranaPane(vec2 uvPane, vec2 pixel, float style, float seed, vec3 glassBase, vec3 sight TIRANA_RAY_PARAM) {
   bool slim = style == 3. || style == 5.;
   vec3 framePaint = slim ? vec3(.047,.063,.068) : vec3(.53,.505,.446);
@@ -200,6 +229,16 @@ vec4 tiranaPane(vec2 uvPane, vec2 pixel, float style, float seed, vec3 glassBase
   #ifdef TIRANA_STREET_GLASS
     #if defined(TIRANA_REFLECT_SKY) && !defined(FLAT_SHADED)
       if (openGlass * exposed * (1.-shade) > .001) {
+        #ifdef TIRANA_ROOM_DEPTH
+          // Only residential upper bays large enough to read. Curtains,
+          // blinds and the existing sky reflection remain in front.
+          if (!paneEconomy && !slim && style > 0. && style < 7. && aa < .035 && curtain < .999) {
+            float amount = (1.-smoothstep(.012,.035,aa))*(1.-curtain)*(1.-shade)*exposed;
+            float roomValue = tiranaInterior(inset,slope,draw,aa);
+            tiranaRoomTransfer = mix(1.,roomValue,amount);
+            tint = mix(tint,.35*tint+vec3(.23,.205,.175)*roomValue,amount);
+          }
+        #endif
         vec2 receiver = mix(inset,room,curtain);
         vec2 depth = vec2((slim ? .036 : .061) + .11*curtain);
         tint *= mix(1.,frameSunlight(reflectionRay,receiver,depth,rim,vec2(.5,.753),vec2(.018),aa,shutterBottom),1.-shade);
