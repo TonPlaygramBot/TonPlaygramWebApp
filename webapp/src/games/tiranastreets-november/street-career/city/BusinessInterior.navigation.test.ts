@@ -84,6 +84,9 @@ it('slides along table footprints, clamps long frames and releases input on blur
   for (let i = 0; i < 48; i++) room.draw(renderer, 1 / 30, true);
   expect(room.camera.position.x).toBeGreaterThan(1);
   expect(room.camera.position.x).toBeLessThan(1.2);
+  render.mockClear();
+  room.draw(renderer, 1 / 30, true);
+  expect(render).not.toHaveBeenCalled(); // Held against the table, no camera displacement.
   room.stop();
   const p = room.camera.position.clone();
   room.look(30, 0);
@@ -287,7 +290,7 @@ it.each([
   }
 );
 
-it('runs offset wash cycles on shared rigs, swaps in the street car and frees only local resources', async () => {
+async function loadShopActor() {
   const actor = readFileSync(
     new FileURL('../../../../../public/assets/tirana-streets/population/citizen-0.glb', import.meta.url)
   );
@@ -295,7 +298,43 @@ it('runs offset wash cycles on shared rigs, swaps in the street car and frees on
     name: 'stub-image',
     loadTexture: async () => new T.Texture()
   }));
-  const model = (await loader.parseAsync(Uint8Array.from(actor).buffer, '')).scene;
+  return (await loader.parseAsync(Uint8Array.from(actor).buffer, '')).scene;
+}
+
+it('keeps an unseen shopper browsing without redrawing the room, then draws the shopper alone', async () => {
+  const model = await loadShopActor();
+  const room = new BusinessInterior({ ...door('tech'), id: 'site' }, 0, () => model, vi.fn());
+  const draw = (frames = 1) => {
+    for (let i = 0; i < frames; i++) room.draw(renderer, 1 / 60, false);
+  };
+  try {
+    draw();
+    const shopper = room.scene.getObjectByName('Browsing customer')!;
+    expect(shopper.visible).toBe(true);
+    const head = humanoidBones(shopper).get('head')!;
+    const pose = head.quaternion.clone();
+    room.look(Math.PI / 0.006, 0);
+    draw();
+    render.mockClear();
+    draw(60);
+    expect(render).not.toHaveBeenCalled();
+    expect(head.quaternion.angleTo(pose)).toBeGreaterThan(0.001);
+    room.invalidate();
+    draw();
+    expect(render).toHaveBeenCalledTimes(1);
+    // The left shelf is visible, but the clerk behind the counter is not.
+    room.look((room.camera.rotation.y - 1.02) / 0.006, 0);
+    draw();
+    render.mockClear();
+    draw(60);
+    expect(render).toHaveBeenCalledTimes(10);
+  } finally {
+    room.dispose();
+  }
+});
+
+it('runs offset wash cycles on shared rigs, swaps in the street car and frees only local resources', async () => {
+  const model = await loadShopActor();
   const vehicle = new T.Group();
   const paint = new T.MeshStandardMaterial({ name: 'Car_Paint', color: 0x336699 });
   const shell = new T.Mesh(new T.BoxGeometry(1.8, 1.45, 4), paint);

@@ -27,7 +27,7 @@ export function bankFront(points: number[][], height: number) {
     return [x - nx * d, z - nz * d];
   });
   const shell = [...points.slice(0, 5), ...inset, ...points.slice(13)];
-  return { shell, arc, rim, inset, height };
+  return { shell, arc, rim, inset, height, sill: 0.87, soffit: height - 1.67 };
 }
 
 type Add = (color: number, geometry: T.BufferGeometry) => void;
@@ -58,8 +58,7 @@ export function bankEntrance(
       color,
       new T.ExtrudeGeometry(path, { bevelEnabled: false, depth: h }).rotateX(-Math.PI / 2).translate(0, y, 0)
     );
-  const sill = 0.87,
-    soffit = height - 1.67;
+  const { sill, soffit } = front;
   band(trim, 0, sill);
   band(trim, soffit, 0.11);
   band(brick, soffit + 0.11, height - soffit - 0.11);
@@ -167,4 +166,71 @@ export function bankStreetWindows(e: FacadeEdge, trim: number, add: Add, wall: W
       wall(e, iron, u, y - h / 2 - 0.072, 1.61, 0.085, 0.22, 0.102);
     }
   }
+}
+
+// bank-albania-2017.jpg (2 December 2017). The recessed entry has pale
+// stacked stone piers. Course count and surface wear are interpretations.
+export function bankPierFinish(
+  geometry: T.BufferGeometry,
+  front: NonNullable<ReturnType<typeof bankFront>>,
+  color: number,
+  tile: T.DataTexture
+) {
+  const { position, uv } = geometry.attributes;
+  const { sill, soffit, arc } = front;
+  const centre = arc[4];
+  // The existing trim batch is non-indexed. Identify just triangles spanning
+  // the full pier, never the soffit, window frames, plinth or horizontal caps.
+  // Reuse their untextured UVs. Negative V keeps all other trim unchanged.
+  for (let i = 0; i < position.count; i += 3) {
+    const a = position.getY(i), b = position.getY(i + 1), c = position.getY(i + 2);
+    const pier = Math.abs(Math.min(a, b, c) - sill) < 0.001 && Math.abs(Math.max(a, b, c) - soffit) < 0.001;
+    for (let j = i; j < i + 3; j++) {
+      if (!pier) {
+        uv.setY(j, -1);
+        continue;
+      }
+      // Projection on the central tangent keeps the same course colour
+      // around the corners of each pier. Their centres are ~4.52 m apart.
+      const u = (position.getX(j) - centre.a[0]) * centre.ux + (position.getZ(j) - centre.a[1]) * centre.uz;
+      const id = Math.round((u - centre.length / 2) / 4.52 + 1.5);
+      uv.setXY(j, 2 * id + uv.getX(j), 14 * uv.getY(j));
+    }
+  }
+
+  const material = new T.MeshStandardMaterial({ name: 'Career:bank-piers', color, roughness: 0.88, map: tile });
+  material.customProgramCacheKey = () => 'career-bank-piers-v1';
+  material.onBeforeCompile = shader => {
+    // The shared tile's repeat is in brick metres. The new UVs are instead
+    // in courses per pier, so use them directly without changing the tile.
+    shader.vertexShader = shader.vertexShader.replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv = uv;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
+      vec2 bankDx = dFdx(vMapUv), bankDy = dFdy(vMapUv);
+      vec2 footprint = abs(bankDx) + abs(bankDy);
+      if (vMapUv.y >= 0.) {
+        float pier = floor(vMapUv.x * .5);
+        float across = vMapUv.x - pier * 2.;
+        float level = vMapUv.y;
+        float course = floor(level);
+        float shade = fract((course + 1.) * (.589 + .043 * pier) + pier * .631);
+        float fine = 1. - smoothstep(.065, .32, max(footprint.x, footprint.y));
+        float row = fract(level);
+        float edge = min(row, 1. - row);
+        float aa = max(.001, footprint.y * .5);
+        // Box-filter the recessed joint and lose the narrow bevel first.
+        float joint = clamp((.006 + aa - edge) / (2. * aa), 0., min(1., .006 / aa));
+        float lip = (1. - smoothstep(.003, .014, abs(row - .017))) * (1. - smoothstep(.002, .013, aa));
+        mat2 grainAxes = mat2(1., -.25, .42, 1.);
+        vec2 grain = grainAxes * vec2(across, level) + vec2(pier, 0.);
+        vec2 dx = grainAxes * bankDx, dy = grainAxes * bankDy;
+        vec2 broad = vec2(.027, .071), speck = vec2(.48, .82);
+        float cloud = textureGrad(map, grain * broad, dx * broad, dy * broad).b - .5;
+        float pore = textureGrad(map, grain * speck, dx * speck, dy * speck).b - .5;
+        float detail = .23 * (shade - .5) + .17 * cloud + .11 * pore - .48 * joint + .16 * lip;
+        float contact = smoothstep(.0, .82, level) * smoothstep(.0, 1.38, 14. - level);
+        diffuseColor.rgb *= vec3(.86, .91, 1.02) * mix(.62, 1., contact) * (1. + fine * detail);
+      }
+    `);
+  };
+  return material;
 }

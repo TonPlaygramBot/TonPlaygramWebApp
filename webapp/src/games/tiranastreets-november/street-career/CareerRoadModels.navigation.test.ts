@@ -62,3 +62,36 @@ it('shares a prepared Mercedes between sedan and taxi but not transforms or whee
   expect(cache.reuse('different.glb')).toBeUndefined();
   expect(new CareerRoadModels().reuse(url.href)).toBeUndefined();
 });
+
+it('caches rigid local matrices without locking wheel, door or cabin motion',()=>{
+  const car=new Group(), axle=new Group();
+  axle.userData.rollingWheel={axis:[1,0,0],radius:.39};
+  const rim=new Mesh(), door=new Mesh(), steering=new Mesh(), glass=new Mesh();
+  rim.position.set(.02,.03,.04);
+  door.name='BodyDoorLColor1';
+  steering.name='InteriorSteeringCylinder';
+  glass.position.set(0,.6,.02);
+  axle.add(rim);
+  door.add(glass);
+  car.add(axle,door,steering);
+  const reference=car.clone();
+  const cache=new CareerRoadModels();
+  cache.remember('car',car);
+  const instance=cache.reuse('car')!;
+  expect(instance.children[0].children[0].matrixAutoUpdate).toBe(false);
+  expect(instance.children[1].children[0].matrixAutoUpdate).toBe(false);
+  for(const frame of [0,1,2,3]){
+    const snapshots=[reference,instance].map(actor=>{
+      actor.position.x=frame*2;
+      actor.rotation.y=frame*.1;
+      rollWheels(collectRollingWheels(actor),9,1/60);
+      actor.getObjectByName(door.name)!.rotation.y=.4*frame;
+      actor.getObjectByName(steering.name)!.rotation.z=-.1*frame;
+      actor.updateMatrixWorld(true);
+      const matrices:number[][]=[];
+      actor.traverse(node=>matrices.push(node.matrixWorld.toArray()));
+      return matrices;
+    });
+    expect(snapshots[1]).toEqual(snapshots[0]);
+  }
+});

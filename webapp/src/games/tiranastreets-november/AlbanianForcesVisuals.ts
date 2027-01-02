@@ -1,3 +1,4 @@
+import {finishCareerForceVehicle} from './forceVehicleFinish';
 import {nameTabs} from './forceNameTabs';
 import {HumanModelLoader} from './HumanModelLoader';
 import {loadCityAssetBytes} from './cityAssetBytes.mjs';
@@ -10,6 +11,7 @@ import {forcePersonBudget,forcePoseInterval} from './shared/parliamentCordon.mjs
 import {groundHeight} from '../tirana-east/terrainCore.mjs';
 import * as T from 'three';
 import {mountPatrolBody} from './patrolSuspension';
+import {alignOfficerEyes,careerOfficerIdentity} from './careerOfficerIdentity';
 import {PursuitStride} from './forcePursuit';
 import {resetForcePose,poseForce} from './forcePose';
 import type {GLTF} from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -37,6 +39,8 @@ type Actor = {
   poseTime?:number;
   lod?:boolean;
   releaseBackCode?:()=>void;
+  identity?:ReturnType<typeof careerOfficerIdentity>;
+  riding?:boolean;
 };
 
 /** Prefetch final models outside their visible range. Generic role models are
@@ -59,7 +63,7 @@ export class AlbanianForcesVisuals {
   whenIdle(){return this.pending.size?new Promise<void>(resolve=>this.waiters.push(resolve)):Promise.resolve();}
   private settleWaiters(){if(!this.pending.size)for(const resolve of this.waiters.splice(0))resolve();}
 
-  constructor() { this.group.name = 'Tirana:Albanian-Forces'; }
+  constructor(private readonly careerDetail=false) { this.group.name = 'Tirana:Albanian-Forces'; }
 
   ownsVehicle(car: ForceCar) {const a=forceVehicleFor(car);return !!a&&!this.errors.has(a.id);}
   ownsPerson(npc: ForceNPC) {const a=forceCharacterFor(npc);return !!a&&!this.errors.has(a.id);}
@@ -86,11 +90,12 @@ export class AlbanianForcesVisuals {
       if (this.dead) return;
       gltf = await this.loader.parseAsync(bytes, '/assets/tirana-streets/albanian-forces/glb/');
       if (this.dead) { disposeWeaponResources([gltf.scene]); return; }
-      prepareForceUniform(gltf.scene,asset.id);
+      prepareForceUniform(gltf.scene,asset.id,this.careerDetail);
+      if(this.careerDetail&&asset.id.endsWith('_officer')&&asset.id!=='renea_officer')alignOfficerEyes(gltf.scene);
       try{lod=await loadForceLOD(gltf,asset.id,bytes,abort.signal);this.errors.delete(asset.id+'/lod');}
       catch(error){if(!this.dead)this.errors.set(asset.id+'/lod',String(error));}
       if(this.dead){disposeWeaponResources([gltf.scene]);lod?.forEach(g=>g.dispose());gltf=undefined;lod=undefined;return;}
-      const frame = prepareForceModel(gltf.scene, asset);
+      const frame = prepareForceModel(gltf.scene, asset, this.careerDetail);
       const releaseMaterials=asset.category==='person'?prepareHumanMaterials(frame):undefined;
       this.sources.set(asset.id, {gltf, frame, used: this.frame,lod,releaseMaterials});
       this.errors.delete(asset.id);this.retries.delete(asset.id);
@@ -146,6 +151,9 @@ export class AlbanianForcesVisuals {
       if (idle) actor.idle = actor.mixer.clipAction(idle);
       if (walk) actor.walk = actor.mixer.clipAction(walk);
       actor.idle?.play();
+      if(this.careerDetail&&asset.id.endsWith('_officer')){
+        actor.identity=careerOfficerIdentity(root,asset.id!=='renea_officer');
+      }
     }
     this.group.add(root);
     this.actors.set(key, actor);
@@ -196,7 +204,12 @@ export class AlbanianForcesVisuals {
         // Hysteresis avoids changing topology repeatedly at the distance edge.
         const detailed=!battery&&c.distance<(actor.lod?14:20)&&detailedCordon<4;
         if(detailed)detailedCordon++;
-        if(actor.lod!==!detailed){applyForceLOD(actor.root,source.lod,!detailed);actor.lod=!detailed;}
+        if(actor.lod!==!detailed){
+          actor.identity?.clear();
+          applyForceLOD(actor.root,source.lod,!detailed);
+          actor.lod=!detailed;
+          actor.riding=undefined;
+        }
       }
       actor.root.visible=true;
       const e = c.entity, person = c.asset.category === 'person';
@@ -214,6 +227,11 @@ export class AlbanianForcesVisuals {
       actor.root.userData.placed = true;
       if (person) {
         const npc = e as ForceNPC, riding = npc.motion === 'drive';
+        if(actor.identity&&actor.riding!==riding){
+          actor.identity.assign(c.key);
+          if(riding)actor.root.scale.setScalar(1); // retain original seat / grip calibration
+          actor.riding=riding;
+        }
         const measured=relocated||dt<=0?0:Math.min(7,Math.hypot(actor.root.position.x-oldX,actor.root.position.z-oldZ)/dt);
         actor.gaitSpeed=relocated?0:(actor.gaitSpeed||0)+(measured-(actor.gaitSpeed||0))*(1-Math.exp(-dt*12));
         const moving=actor.gaitSpeed>(actor.moving?.08:.18)&&npc.health>0&&!riding;
@@ -310,8 +328,9 @@ export class AlbanianForcesVisuals {
 }
 
 /** Preserve metres, PBR maps, rig tracks, and wheel pivots from the pack. */
-export function prepareForceModel(scene: T.Group, asset: ForceAsset): T.Group {
+export function prepareForceModel(scene: T.Group, asset: ForceAsset, careerDetail=false): T.Group {
   if(asset.category==='vehicle')prepareVehicleMaterials(scene);
+  if(careerDetail&&asset.category==='vehicle')finishCareerForceVehicle(scene,asset.id);
   const facing = new T.Group();
   facing.add(scene);
   // Pack vehicles face +X. Existing game actor models face +Z before heading.

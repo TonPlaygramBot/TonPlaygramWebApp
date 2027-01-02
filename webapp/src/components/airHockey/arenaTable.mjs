@@ -54,26 +54,36 @@ export function buildAirHockeyArenaTable(field, goalMaterial, contacts) {
   const rink = buildRinkSurface(field, contacts);
   const ownedMaterials = [carbon, frame, bumper, trim, shadow, north, south, rink];
   const boxes = new Map();
-  function box(name, width, height, length, radius, x, y, z, material) {
+  const batches = new Map();
+  function box(name, width, height, length, radius, x, y, z, material, tilt = 0) {
     const bevel = Math.max(0, Math.min(radius, width * 0.45, height * 0.45, length * 0.45));
     const key = [width, height, length, bevel].join(',');
     if (!boxes.has(key)) boxes.set(key, bevel
       ? new RoundedBoxGeometry(width, height, length, 2, bevel)
       : new THREE.BoxGeometry(width, height, length));
-    const mesh = new THREE.Mesh(boxes.get(key), material);
-    mesh.name = name;
-    mesh.position.set(x, y, z);
-    group.add(mesh);
-    return mesh;
+    // All these pieces are rigid. Keep the two ends' emissive colours and
+    // the live goal theme separate, even when they share the same bevel.
+    const geometry = boxes.get(key);
+    const batchKey = [name, geometry.id, material.id].join(':');
+    if (!batches.has(batchKey)) batches.set(batchKey, { name, geometry, material, points: [] });
+    batches.get(batchKey).points.push([x, y, z, tilt]);
   }
-  // Batch all repeated hardware by geometry, including the hex sockets.
-  function hardware(name, geometry, material, points) {
-    const parts = new THREE.InstancedMesh(geometry, material, points.length);
+  const transform = new THREE.Matrix4();
+  function addParts(name, geometry, material, points) {
+    let parts;
+    if (points.length === 1) {
+      const [x, y, z, tilt] = points[0];
+      parts = new THREE.Mesh(geometry, material);
+      parts.position.set(x, y, z);
+      parts.rotation.z = tilt;
+    } else {
+      parts = new THREE.InstancedMesh(geometry, material, points.length);
+      points.forEach(([x, y, z, tilt = 0], index) => {
+        parts.setMatrixAt(index, transform.makeRotationZ(tilt).setPosition(x, y, z));
+      });
+    }
     parts.name = name;
-    const transform = new THREE.Matrix4();
-    points.forEach(([x, y, z], index) => parts.setMatrixAt(index, transform.makeTranslation(x, y, z)));
     group.add(parts);
-    boxes.set(name, geometry);
   }
   const screws = [], vents = [];
   const deck = new THREE.Mesh(new THREE.PlaneGeometry(w, h), rink);
@@ -110,18 +120,17 @@ export function buildAirHockeyArenaTable(field, goalMaterial, contacts) {
       box('goal collar', 0.85, 2.88, rail + 0.14, 0.34, side * (goalW / 2 + 0.425), 1.15, stopZ, trim);
       const legZ = end * h * 0.322;
       const legX = side * w * 0.33;
-      const leg = box('angled cabinet support', w * 0.105, -floorY - 7.4, rail * 2.1, 1.1,
-        legX, (floorY - 7.4) / 2 + 0.5, legZ, frame);
-      leg.rotation.z = side * -0.09;
+      box('angled cabinet support', w * 0.105, -floorY - 7.4, rail * 2.1, 1.1,
+        legX, (floorY - 7.4) / 2 + 0.5, legZ, frame, side * -0.09);
       box('rubber foot', w * 0.19, 1.5, rail * 2.9, 0.62, legX, floorY + 0.75, legZ, bumper);
       box('cabinet side light', 0.45, 0.54, h * 0.32, 0.19,
         side * (outerWidth / 2 - 0.06), -3.6, end * h * 0.25, zone);
     }
   }
-  hardware('flush bolt heads', new THREE.CylinderGeometry(.34, .37, .11, 16), trim, screws);
-  hardware('hex sockets', new THREE.CylinderGeometry(.17, .17, .05, 6), shadow,
+  addParts('flush bolt heads', new THREE.CylinderGeometry(.34, .37, .11, 16), trim, screws);
+  addParts('hex sockets', new THREE.CylinderGeometry(.17, .17, .05, 6), shadow,
     screws.map(([x, y, z]) => [x, y + .055, z]));
-  hardware('blower intake vents', new THREE.BoxGeometry(.45, 2.22, .1), shadow, vents);
+  addParts('blower intake vents', new THREE.BoxGeometry(.45, 2.22, .1), shadow, vents);
   for (const end of [-1, 1]) {
     const zone = end < 0 ? north : south;
     box('dark goal return bed', goalW, 0.3, rail * 0.92, 0.09, 0, 0.06, end * (h / 2 + rail * .46), shadow);
@@ -132,11 +141,14 @@ export function buildAirHockeyArenaTable(field, goalMaterial, contacts) {
     box('return lip', goalW * 1.19, .46, 1.2, .18, 0, -5.04, end * (outerLength / 2 + .56), bumper);
     box('goal apron light', goalW * .72, .26, .28, .08, 0, -2.81, end * (outerLength / 2 + .6), zone);
   }
+  for (const { name, geometry, material, points } of batches.values()) {
+    addParts(name, geometry, material, points);
+  }
+  const ownedGeometry = new Set(group.children.map(part => part.geometry));
   return {
     group, floorY, outerWidth, outerLength,
     dispose() {
-      deck.geometry.dispose();
-      for (const geometry of boxes.values()) geometry.dispose();
+      for (const geometry of ownedGeometry) geometry.dispose();
       for (const material of ownedMaterials) material.dispose();
       for (const part of group.children) if (part.isInstancedMesh) part.dispose();
       grain.dispose();

@@ -23,6 +23,9 @@ export function prepareCareerGlazing(root: Object3D, assetId: string) {
     if (assetId === 'benz' && pane.name === 'Meshesmiutulffrontglass1Mtl' &&
         pane.opacity === 0 && pane.alphaTest > 0) {
       node.castShadow = false;
+      // The alpha test rejects every fragment of this untextured opening.
+      // Hide just the leaf, never its material or a possible child.
+      if (!node.children.length) node.visible = false;
       return;
     }
 

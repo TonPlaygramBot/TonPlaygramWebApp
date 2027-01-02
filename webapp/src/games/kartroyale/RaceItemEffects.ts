@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {raceItemPickups} from './raceItems.mjs';
+import {raceItemPickups,type RaceItemPickup} from './raceItems.mjs';
 import {surfaceHeight} from './racingSurface.mjs';
 import type {Racer,Track} from './simulation.mjs';
 
@@ -8,6 +8,7 @@ const TRAIL_LIFETIME=.24;
 const RACERS=12;
 const SPARKS=14;
 const CONTACT_LIFE=.5;
+const PICKUP_COLORS = {rocket:0xff985b,shield:0x68dfff,hazard:0xf0a76d,tireRepair:0xe1ffed,boost:0xbcf75c};
 type TrailSample = {x:number;y:number;z:number;time:number};
 type RocketTrail = {id:number; samples:TrailSample[];start:number;count:number};
 type ImpactPresentation = {
@@ -162,8 +163,12 @@ export class RaceItemEffects {
     new T.MeshBasicMaterial({vertexColors:true,transparent:true,toneMapped:false,depthWrite:false,side:T.DoubleSide}));
   private shields=this.batch(new T.SphereGeometry(1,24,14),RACERS,true,shieldMaterial());
   private sparks=this.batch(new T.OctahedronGeometry(1),RACERS*SPARKS*2,true);
-  private layers=[this.boxes,this.rings,this.tireTraps,this.rockets,this.flames,
+  private pickups:RaceItemPickup[]=[];
+  private heights:number[]=[];
+  private boxTime:number|null=null;
+  private dynamicLayers=[this.tireTraps,this.rockets,this.flames,
     this.shields,this.impacts,this.trailsMesh,this.flash,this.sparks];
+  private layers=[this.boxes,this.rings,...this.dynamicLayers];
   constructor(impactFactory?:(group:T.Group)=>ImpactPresentation){
     this.group.name='Tirana Racing Streets · race pickups';
     this.boxes.name='Race pickup boxes';this.rings.name='Race pickup rings';
@@ -226,6 +231,48 @@ export class RaceItemEffects {
         width,width,.055+.19*fade,this.color.set(fade>.67?0xfff5db:tint).multiplyScalar(fade*1.85),pitch,yaw);
     }
   }
+  // raceItemPickups returns stable objects per track. Compare the compacted
+  // sequence rather than its size: one cooldown may expire as another starts.
+  private updatePickups(me:Racer,track:Track,time:number,reduced:boolean){
+    let count=0,changed=false;
+    if(!me.rush)for(const p of raceItemPickups(track)){
+      if((me.itemCooldowns?.[p.id]||0)>time)continue;
+      if(this.pickups[count]!==p){
+        this.pickups[count]=p;
+        changed=true;
+      }
+      count++;
+    }
+    const layoutChanged=changed||count!==this.rings.count;
+    if(layoutChanged){
+      this.pickups.length=count;
+      this.rings.count=0;
+      this.boxes.count=count;
+      for(let i=0;i<count;i++){
+        const p=this.pickups[i],y=surfaceHeight(track,p.x,p.z);
+        this.heights[i]=y;
+        this.color.set(PICKUP_COLORS[p.kind]);
+        this.boxes.setColorAt(i,this.color);
+        this.put(this.rings,p.x,y+.08,p.z,1,1,1,this.color,-Math.PI/2);
+      }
+      publishRaceInstances(this.rings);
+    }
+    const poseTime=reduced?null:time;
+    if(!layoutChanged&&poseTime===this.boxTime)return;
+    this.boxTime=poseTime;
+    // All boxes have the same yaw and scale. Only their translations differ.
+    if(count){
+      this.transform.scale.set(1,1,1);
+      this.transform.rotation.set(0,reduced?0:time*.7,0,'YXZ');
+      this.transform.updateMatrix();
+      for(let i=0;i<count;i++){
+        const p=this.pickups[i];
+        const y=this.heights[i]+.75+(reduced?0:Math.sin(time*2+p.id)*.08);
+        this.boxes.setMatrixAt(i,this.transform.matrix.setPosition(p.x,y,p.z));
+      }
+    }
+    publishRaceInstances(this.boxes,layoutChanged?this.boxes.instanceColor:null);
+  }
   update(racers:Racer[],me:Racer,track:Track,time:number,reduced=false){
     const elapsed=time-this.lastTime;
     if(reduced||elapsed<0){
@@ -233,14 +280,8 @@ export class RaceItemEffects {
       if(elapsed<0)this.lastRocketHit.clear();
     }
     this.lastTime=time;
-    for(const layer of this.layers)layer.count=0;
-    if(!me.rush)for(const p of raceItemPickups(track)){
-      if((me.itemCooldowns?.[p.id]||0)>time)continue;
-      const color=p.kind==='rocket'?'#ff985b':p.kind==='shield'?'#68dfff':p.kind==='hazard'?'#f0a76d':p.kind==='tireRepair'?'#e1ffed':'#bcf75c';
-      const y=surfaceHeight(track,p.x,p.z);
-      this.put(this.boxes,p.x,y+.75+(reduced?0:Math.sin(time*2+p.id)*.08),p.z,1,1,1,color,0,reduced?0:time*.7);
-      this.put(this.rings,p.x,y+.08,p.z,1,1,1,color,-Math.PI/2);
-    }
+    for(const layer of this.dynamicLayers)layer.count=0;
+    this.updatePickups(me,track,time,reduced);
     for(const r of racers){
       const trap=r.tireHazard;
       if(!me.rush&&trap&&trap.expiresAt>time)
@@ -326,7 +367,7 @@ export class RaceItemEffects {
       }
     }
     if(!reduced)this.aviationImpact?.update(T.MathUtils.clamp(elapsed,0,.1));
-    for(const mesh of this.layers)publishRaceInstances(mesh);
+    for(const mesh of this.dynamicLayers)publishRaceInstances(mesh);
   }
   dispose(){
     this.trails.clear();this.lastRocketHit.clear();this.aviationImpact?.dispose();

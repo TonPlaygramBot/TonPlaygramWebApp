@@ -2,7 +2,11 @@ import * as T from 'three';
 import {afterEach,expect,it,vi} from 'vitest';
 import {ShopLettering} from './ShopLettering';
 import {doorHours,schedules} from './shopHours';
-import {weeklyLines,words} from './shopGlassArt';
+import {etchingCells,glassAtlasSize,weeklyLines,words} from './shopGlassArt';
+import {ADDITIONAL_COMMERCIAL_FRONTAGES} from './additionalCommercialFrontages.mjs';
+import {reviewedRetailSites} from './reviewedRetailSites.mjs';
+import {buildStreetModel} from './streetModels.mjs';
+import {businessDoor,careerWindowPlan} from './businessDoor.mjs';
 import {windowPlan} from './shopWindows.mjs';
 
 const site={id:'test',buildingId:'42',kind:'cafe',width:4};
@@ -20,6 +24,42 @@ it('uses specific trades and leaves ambiguous, custom and unanchored openings al
   expect(windowPlan(site,undefined,{tile:0,flip:false})!.etching).toBeUndefined();
   expect(windowPlan({...site,buildingId:undefined})).toBeUndefined();
   expect(windowPlan({...site,facadeEntrance:true})).toBeUndefined();
+});
+
+it('etches the reviewed Career pastry shop without moving the Reka entrance or relabelling other trades',()=>{
+  const [reka]=reviewedRetailSites(ADDITIONAL_COMMERCIAL_FRONTAGES.filter(s=>s.id==='commercial-frontage/node/6841201387'));
+  const {parts}=buildStreetModel(reka,'storefront');
+  const city=windowPlan(reka,parts)!;
+  const career=careerWindowPlan(reka,parts)!;
+  expect(city.etching).toBeUndefined();
+  expect(words[career.etching!]).toBe('PASTIÇERI');
+  expect(career).toEqual({...city,etching:career.etching});
+  expect(businessDoor(reka,career)).toEqual(businessDoor(reka,city));
+  expect(businessDoor(reka,career)?.name).toBe('Pastiçeri Reka');
+  expect(careerWindowPlan({...reka,shop:'bakery'},parts)?.etching).toBe(2);
+  for(const shop of ['chocolate','confectionery']){
+    expect(careerWindowPlan({...reka,shop},parts)?.etching).toBeUndefined();
+  }
+  expect(careerWindowPlan({...reka,placementMatch:'estimated-adjacent-footprint'},parts)).toBeUndefined();
+
+  const layer=new ShopLettering();
+  layer.add(id,career,matrix,3,false,true);
+  expect(layer.mesh.count).toBe(3); // Etching, opening status and hours in one batch.
+  const uv=layer.mesh.geometry.getAttribute('letteringCell');
+  const cell=etchingCells[career.etching!]!;
+  expect(uv.getX(0)*glassAtlasSize).toBeCloseTo(cell.x);
+  expect((1-uv.getY(0)-uv.getW(0))*glassAtlasSize).toBeCloseTo(cell.y);
+  expect(uv.getZ(0)*glassAtlasSize).toBeCloseTo(cell.w);
+  expect(uv.getW(0)*glassAtlasSize).toBeCloseTo(cell.h);
+  expect(cell.w).toBe(2*cell.h);
+  expect(cell.x+cell.w).toBeLessThanOrEqual(glassAtlasSize);
+  expect(cell.y+cell.h).toBeLessThanOrEqual(glassAtlasSize);
+  expect(cell.x).toBeGreaterThanOrEqual(2*208); // Clear both status plates.
+  expect(cell.y).toBeGreaterThanOrEqual(768);
+  for(let i=0;i<schedules.length;i++){
+    expect((i%16+1)*96<=cell.x||768+(Math.floor(i/16)+1)*76<=cell.y).toBe(true);
+  }
+  layer.dispose();
 });
 
 it('fits the weekly plates in the atlas and keeps split shifts, overnight hours and days off',()=>{

@@ -1,4 +1,4 @@
-import {bankFront,bankEntrance,bankStreetWindows,BANK_GILT} from './BankPortico';
+import {bankFront,bankEntrance,bankStreetWindows,bankPierFinish,BANK_GILT} from './BankPortico';
 import {firedBrick,firedBrickTile} from './SquareFinish';
 import {civicWindowMaterial,hasCivicWindows} from './CivicWindowFinish';
 import type {StreetGlassWeather} from '../tirana-neighbourhood/upperFacade';
@@ -7,10 +7,11 @@ import {internationalHotelExterior} from './InternationalHotelExterior';
 import {INTERNATIONAL_HOTEL_WAY} from './internationalHotelVolumes.mjs';
 import {MONDIAL_SOFFIT_KEY,mondialNightWeight,mondialSoffitMaterial,reviewedMondial} from './MondialSoffitLighting';
 import {financeFinishKind,financeFinishMaterial,financeFinishTile,financeFinishUV} from './FinanceFacadeFinish';
-import {POLICE_BLUE,policeLettering,policeNameBay} from './PoliceLettering';
+import {artsFront} from './ArtsFront';
+import {POLICE_BLUE,policeBayFinish,policeLettering,policeNameBay} from './PoliceLettering';
 import {CORNER_GLASS,qemalCornerDetails} from './QemalStafaCorner';
 import {operaPalace,OPERA_WAY} from './OperaPalace';
-import {centralArchitecture} from './CentralArchitecture';
+import {centralArchitecture,TAIVANI_RIBBON_LIGHT} from './CentralArchitecture';
 import {shallvaretFacadeDetails} from './ShallvaretFacadeDetails';
 import {pyramidKioskDetails} from './PyramidKioskDetails';
 import {vila31Details} from './Vila31Details';
@@ -20,6 +21,7 @@ import {TwinTowersFront, podiumFace, podiumId} from './TwinTowersFront';
 import {ParliamentEntrance} from './ParliamentEntrance';
 import * as T from 'three';
 import { FacadeBatch } from './FacadeBatch';
+import { batchFacadePalette } from './FacadePaletteBatch';
 import { WORLD } from '../tiranastreets/shared/world.mjs';
 import { REFERENCE_BUILDINGS, type ReferenceProfile } from './profiles.mjs';
 import { facadeEdges, type FacadeEdge } from './sourceCore.mjs';
@@ -28,6 +30,10 @@ import { CLASSICAL_WINDOW_PANE, civicBuildingDetails, parliamentFront } from './
 import { landmarkDetails } from './LandmarkDetails';
 import {ROGNER_RED} from './RognerRoof';
 import {hotelMunicipalEntrances} from './HotelMunicipalEntrances';
+import {AbdiToptaniFronts} from './AbdiToptaniFronts';
+import {BashkiaPlaque} from './BashkiaPlaque';
+import {bakeBashkiaRelief,BASHKIA_BRASS} from './BashkiaFront';
+import {tintMinistryPanels} from './EnergyMinistryFront';
 import {NEIGHBOURHOOD_REFERENCE_PROFILES} from './neighbourhoodProfiles.mjs';
 import {neighbourhoodBuildingDetails} from './NeighbourhoodBuildingDetails';
 import {businessBuildingDetails} from './BusinessBuildingDetails';
@@ -38,6 +44,8 @@ import {cityBusinessDetails} from './CityBusinessDetails';
 // panes. Keep a separate, opt-in material key so the same color in unrelated
 // buildings retains its original finish.
 const COMMERCIAL_GLASS_KEY='commercial:exterior-glazing';
+const TAIVANI_RIBBON_KEY='taivani:roof-edge-light';
+const TAIVANI_CUPOLA_KEY='taivani:cupola-glass';
 const isCommercialGlass=(style:string,color:number)=>
   ((style==='toptani'||style==='plaza'||style==='stadium')&&color===0x365867)||
   (style==='sheraton'&&color===0x233c56);
@@ -53,11 +61,16 @@ export class ReferenceFacades {
   private readonly commercialGlassNight={value:0};
   private opera?:ReturnType<typeof operaPalace>;
   private disposed=false;
+  private corridor?:AbdiToptaniFronts;
+  private administration?:BashkiaPlaque;
   private mosque?:BlenderMosque;
   private parliament?:ParliamentEntrance;
   private podium?:TwinTowersFront;
-  constructor(world=WORLD, onlyIds?:ReadonlySet<string>, {careerDetail=false,bankPortico=false,civicWeather,financeFinish=false,etcCurtainFinish=false,etcDowntownGlassFinish=false,operaPorticoFinish=false,mondialLighting=false,internationalHotel=false,commercialGlassFinish=false}:{careerDetail?:boolean;bankPortico?:boolean;civicWeather?:StreetGlassWeather;etcDowntownGlassFinish?:boolean;commercialGlassFinish?:boolean;internationalHotel?:boolean;mondialLighting?:boolean;financeFinish?:boolean;etcCurtainFinish?:boolean;operaPorticoFinish?:boolean}={}) {
+  constructor(world=WORLD, onlyIds?:ReadonlySet<string>, {careerDetail=false,abdiToptani=false,bankPortico=false,civicWeather,financeFinish=false,etcCurtainFinish=false,etcDowntownGlassFinish=false,operaPorticoFinish=false,mondialLighting=false,internationalHotel=false,commercialGlassFinish=false,batchOpaquePalette=false}:{batchOpaquePalette?:boolean;careerDetail?:boolean;abdiToptani?:boolean;bankPortico?:boolean;civicWeather?:StreetGlassWeather;etcDowntownGlassFinish?:boolean;commercialGlassFinish?:boolean;internationalHotel?:boolean;mondialLighting?:boolean;financeFinish?:boolean;etcCurtainFinish?:boolean;operaPorticoFinish?:boolean}={}) {
     this.group.name='Tirana:photo-referenced-institution-facades';
+    const plainMeshes=new Set<T.Mesh>();
+    const corridor=careerDetail && abdiToptani;
+    if(corridor)this.corridor=new AbdiToptaniFronts(this.group);
     if(!onlyIds || onlyIds.has(podiumId)){
       const edge=podiumFace(world.buildings.find(b=>b.id===podiumId));
       if(edge){
@@ -70,6 +83,7 @@ export class ReferenceFacades {
       // keeps its selected-site fallback until its own asset finishes loading.
       if(!onlyIds&&'neighbourhood' in b&&b.neighbourhood&&!NEIGHBOURHOOD_REFERENCE_PROFILES[b.id])continue;
       if(onlyIds&&!onlyIds.has(b.id))continue;
+      this.corridor?.register(b);
       const profile=REFERENCE_BUILDINGS[b.id];if(!profile)continue;
       const group=new T.Group(),height=b.visualHeightSource?b.h:profile.height??b.h;
       group.name=profile.name;group.userData={osmWay:b.id,site:b.site,reference:profile.source,referenceDate:profile.date,
@@ -159,9 +173,11 @@ export class ReferenceFacades {
       if(nameBay)policeLettering(nameBay,height,add);
       const corner=profile.style==='qemal-stafa-corner';
       if(corner)qemalCornerDetails(b,edges,wall);
-      const detailed=corner||centralArchitecture(profile,edges,height,add)||pyramidKioskDetails(profile,edges,wall)||vila31Details(profile,edges,height,wall)||westernFacadeDetails(profile,edges,height,add,wall)||cityBusinessDetails(profile,edges,height,add,wall)||businessBuildingDetails(profile,edges,height,add,wall)||neighbourhoodBuildingDetails(profile,edges,height,add,wall)||civicBuildingDetails(profile,edges,height,b.p,b.holes??[],add,box,wall)||landmarkDetails(profile,edges,height,add,box,wall,centre);
+      const detailed=corner||centralArchitecture(profile,edges,height,add)||pyramidKioskDetails(profile,edges,wall)||vila31Details(profile,edges,height,wall)||westernFacadeDetails(profile,edges,height,add,wall)||cityBusinessDetails(profile,edges,height,add,wall)||businessBuildingDetails(profile,edges,height,add,wall)||neighbourhoodBuildingDetails(profile,edges,height,add,wall)||civicBuildingDetails(profile,edges,height,b.p,b.holes??[],add,box,wall,careerDetail?b.id:undefined)||landmarkDetails(profile,edges,height,add,box,wall,centre,corridor);
+      const municipalDetail=corridor && profile.style==='city-hall';
+      if(municipalDetail)this.administration=new BashkiaPlaque(group,b.p,height);
       const shutterRelief=careerDetail && !!civicWeather && profile.style==='city-hall';
-      const municipalFacade=hotelMunicipalEntrances(profile,edges,add,wall,height,shutterRelief);
+      const municipalFacade=hotelMunicipalEntrances(profile,edges,add,wall,height,shutterRelief,municipalDetail);
       if(profile.style==='stadium'&&b.holes?.length){
         const hole=b.holes[0],pitch=new T.Shape(hole.map(p=>new T.Vector2(p[0],-p[1])));
         add(0x4f7846,new T.ShapeGeometry(pitch).rotateX(-Math.PI/2).translate(0,.08,0));
@@ -198,6 +214,8 @@ export class ReferenceFacades {
           }
           continue;
         }
+        if(careerDetail&&b.id==='410277122'&&profile.style==='arts'&&artsFront(e,edges,height,profile.trim,add))continue;
+        if(careerDetail&&e===nameBay&&policeBayFinish(e,height,profile,add))continue;
         // Segment-by-segment cornices preserve rounded and irregular corners.
         wall(e,profile.trim,e.length/2,height-.12,e.length+.02,.24,.32,.06);
         wall(e,profile.trim,e.length/2,height-.48,e.length+.02,.12,.24,.07);
@@ -300,7 +318,8 @@ export class ReferenceFacades {
       for(const [color,part] of parts){
         const geometry=part.finish();if(!geometry)continue;
         const glass=[MARKET_GLAZING,0x28434a,0x345663,0x354349,0x48605f,0x435c68,0x425864].includes(color);
-        const stone=(profile.style==='polytechnic-tower'||profile.style==='polytechnic-wing')&&color===profile.color;
+        const stone=(profile.style==='polytechnic-tower'||profile.style==='polytechnic-wing'||
+          (careerDetail&&b.id==='410277122'&&profile.style==='arts'))&&color===profile.color;
         const brick=careerDetail && ((profile.style==='bank'&&color===profile.color)||
           (profile.style==='city-hall'&&color===0xa44a36));
         const townHall=careerDetail && profile.style==='city-hall' && color===profile.color;
@@ -314,17 +333,27 @@ export class ReferenceFacades {
         const commercialGlass=commercialGlassFinish&&isCommercialGlass(profile.style,color);
         const etcDowntownGlass=etcDowntownGlassFinish&&etcDowntownPane(profile.style,color);
         const mondialWall=mondialLighting&&profile.style==='mondial'&&color===profile.color&&reviewedMondial(b,height);
-        const key=brick?'square:brick:'+color:civicPane?'civic:exterior-glazing':etcDowntownGlass?`commercial-pane:${profile.style}:${color}`:commercialGlass?`${COMMERCIAL_GLASS_KEY}:${color}`:mondialWall?MONDIAL_SOFFIT_KEY:financePane?'finance:exterior-glazing':finish?`finance:${finish}:${color}`:etcGlazing?`etc-curtain:${color}`:color;
+        const bankTrim=bank&&color===profile.trim;
+        const bashkiaRelief=(shutterRelief || (municipalDetail && color===profile.trim)) && bakeBashkiaRelief(geometry,color,profile.trim);
+        const brass=shutterRelief && color===BASHKIA_BRASS;
+        const ministryTint=careerDetail && (b.id==='462244352'||b.id==='460696070') && color===0xdfc782 && tintMinistryPanels(geometry);
+        const taivaniRibbon=profile.style==='taivani'&&color===TAIVANI_RIBBON_LIGHT;
+        const taivaniCupola=profile.style==='taivani'&&color===0x435c68;
+        const key=taivaniRibbon?TAIVANI_RIBBON_KEY:taivaniCupola?TAIVANI_CUPOLA_KEY:ministryTint?'energy:plaster':bashkiaRelief||brass?'bashkia:relief:'+color:bankTrim?'bank:stone':brick?'square:brick:'+color:civicPane?'civic:exterior-glazing':etcDowntownGlass?`commercial-pane:${profile.style}:${color}`:commercialGlass?`${COMMERCIAL_GLASS_KEY}:${color}`:mondialWall?MONDIAL_SOFFIT_KEY:financePane?'finance:exterior-glazing':finish?`finance:${finish}:${color}`:etcGlazing?`etc-curtain:${color}`:color;
         if(finish||brick)financeFinishUV(geometry);
         if(!this.materials.has(key)){
           if(finish&&finish!=='shutter')this.financeTile??=financeFinishTile();
-          this.materials.set(key,brick?firedBrick(color,this.brickTile??=firedBrickTile()):civicPane?civicWindowMaterial(color,civicWeather!):(commercialGlass||etcDowntownGlass)?commercialGlassMaterial(color,this.commercialGlassNight):mondialWall?mondialSoffitMaterial(color,this.mondialNight):financePane?new T.MeshStandardMaterial({
+          this.materials.set(key,taivaniRibbon?new T.MeshStandardMaterial({name:TAIVANI_RIBBON_KEY,color:0xff5b78,emissive:0xff2350,emissiveIntensity:0,roughness:.65,visible:false}):taivaniCupola?new T.MeshStandardMaterial({name:TAIVANI_CUPOLA_KEY,color,roughness:.33,metalness:.22,emissive:0x3c65b9,emissiveIntensity:0}):bankTrim?bankPierFinish(geometry,bank,color,this.brickTile??=firedBrickTile())
+            :brick?firedBrick(color,this.brickTile??=firedBrickTile()):civicPane?civicWindowMaterial(color,civicWeather!):(commercialGlass||etcDowntownGlass)?commercialGlassMaterial(color,this.commercialGlassNight):mondialWall?mondialSoffitMaterial(color,this.mondialNight):financePane?new T.MeshStandardMaterial({
             name:'Tirana:finance:exterior-glazing',color,roughness:.29,metalness:0
           }):finish?financeFinishMaterial(color,finish,this.financeTile)
-            :new T.MeshStandardMaterial({color,roughness:glass?.33:.88,metalness:glass?.22:0}));
+            :new T.MeshStandardMaterial({color,vertexColors:bashkiaRelief,roughness:glass?.33:.88,metalness:glass?.22:0}));
         }
         const material=this.materials.get(key)!;
-        if(bank&&color===BANK_GILT){
+        if(ministryTint)material.vertexColors=true;
+        if(brass){
+          material.roughness=.37;material.metalness=.52;
+        }else if(bank&&color===BANK_GILT){
           material.roughness=.44;material.metalness=.36;
         }else if(color===POLICE_BLUE){
           material.emissive.setHex(0x2465ff);material.emissiveIntensity=.94;
@@ -340,22 +369,34 @@ export class ReferenceFacades {
           material.side=T.DoubleSide;
           material.forceSinglePass=true;material.transparent=true;material.opacity=.61;
           material.depthWrite=false;material.roughness=.42;material.metalness=.04;
-        }else if(glass&&!etcGlazing&&!commercialGlass&&!etcDowntownGlass)material.userData.environmentWindow=true;
-        const mesh=new T.Mesh(geometry,material);mesh.castShadow=color!==MARKET_GLAZING;mesh.receiveShadow=true;group.add(mesh);
+        }else if(glass&&!taivaniCupola&&!etcGlazing&&!commercialGlass&&!etcDowntownGlass)material.userData.environmentWindow=true;
+        const mesh=new T.Mesh(geometry,material);mesh.castShadow=color!==MARKET_GLAZING&&!taivaniRibbon;mesh.receiveShadow=true;group.add(mesh);
+        if(typeof key==='number'&&batchOpaquePalette)plainMeshes.add(mesh);
       }
       if(profile.style==='parliament'){
         const front=parliamentFront(edges);
-        if(front){this.parliament=new ParliamentEntrance(front);group.add(this.parliament.group);}
+        if(front){this.parliament=new ParliamentEntrance(front,careerDetail);group.add(this.parliament.group);}
       }
       this.group.add(group);this.entries.push({group,x:b.p.reduce((s,p)=>s+p[0],0)/b.p.length,z:b.p.reduce((s,p)=>s+p[1],0)/b.p.length});
+    }
+    if(batchOpaquePalette){
+      const palette=batchFacadePalette(this.entries.map(entry=>entry.group),plainMeshes);
+      if(palette)this.materials.set('opaque-facade-palette',palette);
     }
   }
   update(viewer?:{x:number;z:number},battery=false,night=0){
     if(!viewer||this.disposed)return;
     this.commercialGlassNight.value=T.MathUtils.clamp(Number.isFinite(night)?night:0,0,1);
+    const taivaniNight=T.MathUtils.smoothstep(this.commercialGlassNight.value,.15,.9);
+    const ribbon=this.materials.get(TAIVANI_RIBBON_KEY);
+    if(ribbon){ribbon.visible=taivaniNight>0;ribbon.emissiveIntensity=2.2*taivaniNight;}
+    const cupola=this.materials.get(TAIVANI_CUPOLA_KEY);
+    if(cupola)cupola.emissiveIntensity=.42*taivaniNight;
     if(this.materials.has(MONDIAL_SOFFIT_KEY))this.mondialNight.value=mondialNightWeight(night);
     const lettering=this.materials.get(POLICE_BLUE);
     if(lettering)lettering.emissiveIntensity=.045+.94*T.MathUtils.clamp(night,0,1);
+    this.corridor?.update(viewer,battery);
+    this.administration?.update(viewer,battery);
     this.podium?.update(viewer,battery);this.mosque?.update(viewer,battery);
     if(this.opera){
       const {centre,fine}=this.opera;
@@ -363,5 +404,5 @@ export class ReferenceFacades {
     }
     for(const entry of this.entries)entry.group.visible=Math.hypot(entry.x-viewer.x,entry.z-viewer.z)<2400;
   }
-  dispose(){if(this.disposed)return;this.disposed=true;this.opera?.grain.dispose();this.financeTile?.dispose();this.brickTile?.dispose();this.podium?.dispose();this.mosque?.dispose();this.parliament?.dispose();this.group.removeFromParent();this.group.traverse(o=>{if(o instanceof T.Mesh||o instanceof T.LineSegments){o.geometry.dispose();if(o instanceof T.LineSegments)(o.material as T.Material).dispose();}});this.materials.forEach((m,key)=>{if(key==='tirana-international-lettering')m.map?.dispose();m.dispose();});this.group.clear();}
+  dispose(){if(this.disposed)return;this.disposed=true;this.corridor?.dispose();this.administration?.dispose();this.opera?.grain.dispose();this.financeTile?.dispose();this.brickTile?.dispose();this.podium?.dispose();this.mosque?.dispose();this.parliament?.dispose();this.group.removeFromParent();this.group.traverse(o=>{if(o instanceof T.Mesh||o instanceof T.LineSegments){o.geometry.dispose();if(o instanceof T.LineSegments)(o.material as T.Material).dispose();}});this.materials.forEach((m,key)=>{if(key==='tirana-international-lettering')m.map?.dispose();m.dispose();});this.group.clear();}
 }

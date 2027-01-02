@@ -1,6 +1,8 @@
 import type { BusinessDoor, BusinessKind } from '../../../tirana-street-life/businessDoor.mjs';
 import type { BusinessRoom } from './BusinessRoom';
 import { cafeCounter, cafeStyle, cafeTable, cafeWall, coffeeShelf } from './cafeFittings';
+import { bakeryBadge, bakeryShelf, bakerySign, bakeryStyle, bakeryWall } from './bakeryFittings';
+import { bakeCafeLight } from './cafeLight';
 import { furnishGarage } from './garage';
 import { furnishLobby } from './lodging';
 import { furnishWash } from './washFittings';
@@ -76,10 +78,15 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
   const display = ['bakery', 'deli', 'gelato'].includes(kind);
   const service = ['clinic', 'finance', 'office', 'home'].includes(kind);
   const plan = tradeDisplay(door.trade);
+  const bakeShop = bakeryStyle(door);
+  // Counter, pendant and wall positions coincide with the café's light bake.
+  if (bakeShop) r.setCafeLight(bakeCafeLight(night, 1.83, 1.83));
   const accent =
     localAccent(door) ??
+    (bakeShop?.sign ? parseInt(bakeShop.sign.bg.slice(1), 16) : undefined) ??
     (bakery ? 0x842b27 : kind === 'pharmacy' ? 0x106b58 : colours[Math.floor(r.random() * colours.length)]);
   const cafe = cafeStyle(door, accent);
+  const seating = cafe ?? bakeShop?.seating;
   const pick = () => stock[Math.floor(r.random() * stock.length)];
   const { box } = r;
   const part = r.part.bind(r);
@@ -153,7 +160,9 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
     }
     fitBackbar(r, kind, accent);
     box(ink, 0, 2.21, -3.12, 2.74, 0.52, 0.1);
-    r.sign(bakery ? 'BYREKTORE' : door.name || tradeWelcome(door)[0], 0, 2.21, -3.064, 2.68, 0.46, bakery);
+    if (bakeShop?.sign) bakerySign(r, bakeShop.sign);
+    else
+      r.sign(bakery ? 'BYREKTORE' : door.name || tradeWelcome(door)[0], 0, 2.21, -3.064, 2.68, 0.46, bakery);
     lamp(0, 1.94, -3.12, 2.52, 0.042);
   }
   if (bakery) {
@@ -174,7 +183,9 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
     }
     box(0xe4e9e6, 0, 1, -1.5, 4.68, 0.09, 0.64);
   } else {
-    for (let i = -19; i <= 19; i++) box(cafe?.counter ?? accent, i * 0.115, 0.52, -1.22, 0.104, 0.79, 0.05);
+    const slats = bakeShop?.sign ? (bakeShop.bread ? 0x544d46 : 0x476265) : (cafe?.counter ?? accent);
+    for (let i = -19; i <= 19; i++) box(slats, i * 0.115, 0.52, -1.22, 0.104, 0.79, 0.05);
+    if (bakeShop) bakeryBadge(r, bakeShop, accent);
     box(brass, 0, 0.14, -1.19, 4.5, 0.028, 0.018);
     part('wood', ivory, 0, 1, -1.5, 4.68, 0.09, 0.64);
   }
@@ -245,8 +256,14 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
       box(ink, -1.29, y, -1.46, 1.74, 0.024, 0.54);
       lamp(-1.29, y - 0.024, -1.24, 1.65, 0.04);
       for (let j = 0; j < 6; j++) {
-        const x = -2 + j * 0.28;
-        box(0xc3c1b5, x, y - 0.154, -1.46, 0.257, 0.018, 0.413);
+        const x = (bakeShop ? -1.99 : -2) + j * 0.28;
+        if (bakeShop) {
+          const top = y - 0.145;
+          const bottom = y < 1.4 ? 1.118 : 1.298;
+          box(0xc0b5a4, x, (top + bottom) / 2, -1.46, 0.257, top - bottom, 0.413);
+          r.contact(x, top, -1.46, 0.181, 0.303);
+          box(brass, x, y, -1.187, 0.255, 0.009, 0.007);
+        } else box(0xc3c1b5, x, y - 0.154, -1.46, 0.257, 0.018, 0.413);
         for (const z of [-1.56, -1.36]) {
           if (bakery) {
             // Cut portions on two trays. Light edges between the baked layers.
@@ -273,6 +290,7 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
       lamp(side * 2.035, y - 0.035, -2.925, 0.83, 0.029);
       if (y < 2.4) r.contact(side * 2.035, y + 0.0235, -3.05, 0.613, 0.18);
       if (y < 2.4 && cafe) coffeeShelf(r, cafe, side * 2.035, y);
+      else if (y < 2.4 && bakeShop) bakeryShelf(r, bakeShop, side * 2.035, y + 0.0235, accent);
       else if (y < 2.4)
         for (let j = -2; j <= 2; j++) {
           if (kind === 'bar') bottle(side * 2.035 + j * 0.155, y + 0.03, -3.052, pick());
@@ -317,7 +335,7 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
     }
     if (food || service || kind === 'barber') {
       for (const z of [0, 1.715]) {
-        const x = cafe ? cafeTable(r, cafe, side, z) : side * 1.83;
+        const x = seating ? cafeTable(r, seating, side, z) : side * 1.83;
         if (kind === 'barber') {
           box(ink, side * 2.614, 1.62, z, 0.08, 1.84, 1.12);
           box(0x9aafb2, side * 2.562, 1.62, z, 0.036, 1.74, 1);
@@ -336,11 +354,11 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
           for (const dz of [-0.67, 0.67]) wood(x, 0.534, z + dz, 0.67, 0.268, 0.09);
           r.footprint(x, z, 0.75, 1.47);
         } else {
-          if (!cafe) part('wood', localTable(door) ?? 0xffdfae, x, 0.762, z, 0.892, 0.062, 0.698);
+          if (!seating) part('wood', localTable(door) ?? 0xffdfae, x, 0.762, z, 0.892, 0.062, 0.698);
           round(ink, x, 0.371, z, 0.088, 0.736);
           round(ink, x, 0.025, z, 0.44, 0.047);
           for (const dir of [-1, 1]) {
-            if (!cafe) chair(x, z + dir * 0.577, dir, bakery ? 0xe8b237 : accent);
+            if (!seating) chair(x, z + dir * 0.577, dir, bakery ? 0xe8b237 : accent);
             placeSetting(r, kind, x, z + dir * 0.175, dir);
           }
           // Folded napkins between the place settings, next to the wall.
@@ -350,7 +368,7 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
           box(brass, holder, 0.892, z, 0.12, 0.017, 0.184);
           for (const dir of [-1, 1])
             box(ivory, holder + dir * 0.019, 0.927, z, 0.018, 0.069, 0.142, 0, 0, -dir * 0.248);
-          if (!cafe) r.footprint(x, z, 0.945, 1.645);
+          if (!seating) r.footprint(x, z, 0.945, 1.645);
           box(ink, x, 2.812, z, 0.015, 0.545, 0.015);
           round(cafe?.shade ?? accent, x, 2.454, z, 0.381, 0.217);
           round(brass, x, 2.345, z, 0.386, 0.022);
@@ -358,6 +376,7 @@ export function furnish(r: BusinessRoom, door: BusinessDoor, night: number) {
         }
       }
       if (cafe) cafeWall(r, cafe, side, night);
+      else if (bakeShop) bakeryWall(r, bakeShop, side, accent);
       else if (food && !bakery) {
         box(ink, side * 2.642, 1.858, 0.857, 0.074, 1.088, 2.827);
         for (let j = 0; j < 10; j++) box(accent, side * 2.598, 1.858, -0.462 + j * 0.29, 0.03, 0.935, 0.254);

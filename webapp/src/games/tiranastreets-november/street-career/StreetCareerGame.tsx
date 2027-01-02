@@ -16,7 +16,7 @@ import {RadioControls} from '../radio/RadioControls';
 import {firstShiftPrompt} from './firstShiftPrompt.mjs';
 import {MissionReadout} from '../MissionReadout';
 import {GraphicsControl} from '../GraphicsControl';
-import {PEACEFUL_CAST} from './city/venueGuestPolicy.mjs';
+import {WEST_COURT_CAST} from './city/venueGuestPolicy.mjs';
 import {NEUTRAL_DETAIL_PROFILES} from './neutralDetailRoster.mjs';
 import {neutralDetailPairPartner,browserNeutralDetailPairAllowed} from './neutralDetailPairPolicy.mjs';
 import {MovementStick} from '../MovementStick';
@@ -731,9 +731,9 @@ export function StreetCareerGame({ onExit, initialOperation, initialDifficulty='
                          <small style={{display:"block",marginTop:4}}>{pair||detail.locked?'The current profile stays reserved; your selection applies on the next visit when device storage is available.':'Choose before resuming play; the selection can be changed until a profile is reserved.'} {pair?'This visit has two bounded ordinary civilian slots.':'One profile and one ordinary civilian per session by default.'} Turi is unchanged.{!view.storageOK&&' Device storage is unavailable; the next-visit choice may not be saved.'}</small></div>;
                        })()}
                        <div className="ts-graphics-control"><label>West Court cast (optional) <select aria-label="Peaceful civic cast" value={view.settings.peacefulCastPreference??''} onChange={e=>runtime.current?.setSettings({peacefulCastPreference:e.target.value||null})}>
-                         <option value="">Automatic rotation</option>{PEACEFUL_CAST.map(p=><option value={p.id} key={p.id}>{p.label}</option>)}
+                         <option value="">Automatic rotation</option>{WEST_COURT_CAST.map(p=><option value={p.id} key={p.id}>{p.label}</option>)}
                        </select></label>
-                       <small style={{display:'block'}}>The fictional square cast appears automatically in calm solo free roam: 16 registered identities at fixed sites, streaming up to two or four nearby models, not during an active encounter. This separate selection applies only at West Court (Laguna). One guest or complete pair at a time, only in calm solo free roam. Selection applies after resuming play. Automatic rotation visits each group before repeating. Requires manual and resolved High, browser memory ≥8 GB, ≥6 CPU threads, and no data saver.</small>
+                       <small style={{display:'block'}}>The fictional square cast appears automatically in calm solo free roam: 16 registered identities at fixed sites, streaming up to two or four nearby models, not during an active encounter. This separate selection applies only at West Court (Laguna). One guest or complete pair at a time, only in calm solo free roam. Selection applies after resuming play. Automatic rotation visits the existing groups before repeating; Andrea is a separate explicit choice at West Court only. Requires manual and resolved High, browser memory ≥8 GB, ≥6 CPU threads, and no data saver.</small>
                        <small role="status" style={{display:'block'}}>{view.settings.quality!=='high'?'Manual High is required.':runtime.current?.renderer.quality!=='high'?'Effective High is not active.':Number((navigator as Navigator & {deviceMemory?:number}).deviceMemory)>=8&&navigator.hardwareConcurrency>=6&&!(navigator as Navigator & {connection?:{saveData?:boolean}}).connection?.saveData?'Device admission requirements met; appearance also requires a calm, clear site.':'Browser memory/CPU requirements or data saver prevent admission.'}</small>
                        </div>
                        <p>{view.fps} FPS · {view.metrics.p95} ms frame time (95th percentile)</p>

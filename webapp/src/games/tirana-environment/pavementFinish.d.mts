@@ -1,5 +1,5 @@
 import type {Road} from './roadSurfaceCore.mjs';
-type Frame={profile:1|2;x:number;z:number;left:boolean;right:boolean;origin:number[]|null};
+type Frame={profile:1|2;x:number;z:number;left:boolean;right:boolean;origin:number[]|null;along?:(x:number,z:number)=>number};
 type Position={count:number;getX(i:number):number;getZ(i:number):number};
 export function pathAggregate(road:Road):{x:number;z:number;bias:number}|undefined;
 export function margin(tags:Record<string,string>,side:string):string|undefined;

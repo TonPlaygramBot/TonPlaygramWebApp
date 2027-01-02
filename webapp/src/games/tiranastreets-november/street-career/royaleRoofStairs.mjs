@@ -42,12 +42,24 @@ export function buildResidentialRoofStairs(world,space,{ground,inside}){
   const xs=b.p.map(p=>p[0]),zs=b.p.map(p=>p[1]);
   return [Math.min(...xs)-16,Math.max(...xs)+16,Math.min(...zs)-16,Math.max(...zs)+16];
  });
- const roads=world.roads.filter(({a,b,w})=>{
-  const d=(w??3)/2+2;
-  return boxes.some(([x0,x1,z0,z1])=>
-   Math.min(a[0],b[0])-d<x1&&Math.max(a[0],b[0])+d>x0&&
-   Math.min(a[1],b[1])-d<z1&&Math.max(a[1],b[1])+d>z0);
- });
+ // Reject distant streets against the combined bounds first. Compute the
+ // padded extents once per road, keeping strict overlap for each actual plot.
+ const minX=Math.min(...boxes.map(box=>box[0])),maxX=Math.max(...boxes.map(box=>box[1]));
+ const minZ=Math.min(...boxes.map(box=>box[2])),maxZ=Math.max(...boxes.map(box=>box[3]));
+ const roads=[];
+ for(const road of world.roads){
+  const {a,b,w}=road,d=(w??3)/2+2;
+  const left=Math.min(a[0],b[0])-d,right=Math.max(a[0],b[0])+d;
+  if(left>=maxX||right<=minX)continue;
+  const near=Math.min(a[1],b[1])-d,far=Math.max(a[1],b[1])+d;
+  if(near>=maxZ||far<=minZ)continue;
+  for(const box of boxes){
+   if(left<box[1]&&right>box[0]&&near<box[3]&&far>box[2]){
+    roads.push(road);
+    break;
+   }
+  }
+ }
  const opts={ground,inside,homes:true,atRoad:p=>roads.some(r=>roadNear(r,p))};
  const turns=routesFor({buildings},space,{...opts,sideRun:true});
  const straight=routesFor({buildings},space,{...opts,previous:turns});
@@ -212,7 +224,8 @@ function sideRoute(b,edges,space,{ground,inside,atRoad,homes},others){
 function canWalkRoute(space,route){
  const preview=Object.assign(Object.create(space),{cells:new Map(),solids:[]});
  for(const solid of route.solids)preview.indexSolid(solid);
- preview.nearby=(x,z)=>[...space.nearby(x,z),...(preview.cells.get(Math.floor(x/40)+','+Math.floor(z/40))||[])];
+ const overlayNearby=preview.nearby.bind(preview);
+ preview.nearby=(x,z)=>[...space.nearby(x,z),...overlayNearby(x,z)];
  const p={...route.start};
  if(!preview.clearance(p,1.78))return false;
  const path=route.turn?[...route.treads.slice(0,-1),route.turn,route.treads.at(-1)]:route.treads;

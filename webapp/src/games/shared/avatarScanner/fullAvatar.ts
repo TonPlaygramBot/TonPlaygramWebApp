@@ -1,3 +1,4 @@
+import {compactAvatarGlb} from './glbCompact'
 import {clone} from 'three/examples/jsm/utils/SkeletonUtils.js'
 import {type AnimationClip,type Object3D,type SkinnedMesh} from 'three'
 const MAX_BYTES=32*1024*1024
@@ -12,8 +13,10 @@ export async function exportFullAvatar(model:Object3D,animations:AnimationClip[]
  avatar.updateMatrixWorld(true)
  const clips=animations.filter(c=>c.duration>0&&Number.isFinite(c.duration)&&c.tracks.length)
  const {GLTFExporter}=await import('three/examples/jsm/exporters/GLTFExporter.js')
- const buffer=await new GLTFExporter().parseAsync(avatar,{binary:true,onlyVisible:true,animations:clips,maxTextureSize:1024})
- if(!(buffer instanceof ArrayBuffer)||buffer.byteLength>MAX_BYTES||buffer.byteLength<20)throw Error('Full avatar exceeds the mobile export budget.')
+ const exportedBuffer=await new GLTFExporter().parseAsync(avatar,{binary:true,onlyVisible:true,animations:clips,maxTextureSize:1024})
+ if(!(exportedBuffer instanceof ArrayBuffer))throw Error('Invalid full avatar export.')
+ const buffer=exportedBuffer.byteLength>MAX_BYTES?compactAvatarGlb(exportedBuffer):exportedBuffer
+ if(buffer.byteLength>MAX_BYTES||buffer.byteLength<20)throw Error('Full avatar exceeds the mobile export budget.')
  const view=new DataView(buffer),len=view.getUint32(12,true)
  if(view.getUint32(0,true)!==0x46546c67||view.getUint32(4,true)!==2||view.getUint32(8,true)!==buffer.byteLength||view.getUint32(16,true)!==0x4e4f534a||len+20>buffer.byteLength)throw Error('Invalid full avatar export.')
  const metadata=JSON.parse(new TextDecoder().decode(new Uint8Array(buffer,20,len)))

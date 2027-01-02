@@ -49,7 +49,7 @@ function prepareAttendant(model: T.Object3D, working: boolean) {
   return {
     root,
     bones,
-    pose(look: number, breath: number, greeting: number, wave = 0) {
+    pose(look: number, breath: number, greeting: number, wave = 0, pitch = 0) {
       upper.quaternion.slerpQuaternions(restUpper, greetUpper, greeting);
       forearm.quaternion.slerpQuaternions(restForearm, greetForearm, greeting);
       chest.quaternion.copy(restChest);
@@ -66,7 +66,7 @@ function prepareAttendant(model: T.Object3D, working: boolean) {
       }
       head.quaternion.copy(restHead);
       head.rotateY(neck ? look * 0.81 : look);
-      head.rotateX(0.095 * greeting);
+      head.rotateX(0.095 * greeting + pitch);
     }
   };
 }
@@ -98,7 +98,8 @@ export class BusinessAttendant {
       x: number,
       z: number
     ) => void,
-    private readonly workShirt?: number
+    private readonly workShirt?: number,
+    private readonly role: 'clerk' | 'shopper' = 'clerk'
   ) {
     this.group.name = 'Business attendant';
     this.group.visible = false;
@@ -114,21 +115,23 @@ export class BusinessAttendant {
         const asset = this.source(this.seed & 1);
         if (!asset) return false;
         const model = clone(asset);
+        // The two citizen outfits share a pale tan trouser map. Give the
+        // browsing visitor a contrasting denim tint on a private material.
+        const shopper = this.role === 'shopper';
+        const tint = shopper ? 0x527495 : this.workShirt;
         model.traverse((o) => {
           if (!(o instanceof T.SkinnedMesh)) return;
           this.skins.add(o.skeleton);
-          // These two stock citizens have one jacket material. Never recolour
-          // its shared original or the actor's face and hands.
           if (
-            this.workShirt !== undefined &&
+            tint !== undefined &&
             !this.uniform &&
             o.material instanceof T.MeshStandardMaterial &&
-            o.material.name.includes('Outfit_Top')
+            o.material.name.includes(shopper ? 'Outfit_Bottom' : 'Outfit_Top')
           ) {
             this.uniform = o.material.clone();
-            this.uniform.color.setHex(this.workShirt);
+            this.uniform.color.setHex(tint);
             o.material = this.uniform;
-            this.jacket = workJacket(o.geometry);
+            if (!shopper) this.jacket = workJacket(o.geometry);
             if (this.jacket) o.geometry = this.jacket;
           }
         });
@@ -146,7 +149,7 @@ export class BusinessAttendant {
       this.wasReduced = true;
       this.tick = 0;
       if (this.work) this.work(this.rig.root, this.rig.bones, this.elapsed, x, z);
-      else this.rig.pose(0, 0, 0);
+      else this.rig.pose(0, 0, 0, 0, this.role === 'shopper' ? 0.18 : 0);
       return true;
     }
 
@@ -168,14 +171,24 @@ export class BusinessAttendant {
       this.work(this.rig.root, this.rig.bones, this.elapsed, x, z);
       return true;
     }
+    const phase = this.elapsed + (this.seed & 63);
+    const arrived = close && !this.wasClose;
+    this.wasClose = close;
+    if (this.role === 'shopper') {
+      // Browse two shelf heights with a pause between glances. A customer
+      // looking at the stock should not wave through it like a second clerk.
+      const cycle = phase % 7;
+      const lower = T.MathUtils.smoothstep(cycle, 0.4, 1.1) - T.MathUtils.smoothstep(cycle, 3.1, 3.9);
+      const scan = 0.24 * Math.sin(phase * 0.92);
+      this.rig.pose(scan, 0.012 * Math.sin(1.65 * phase), 0, 0, 0.09 + 0.36 * lower);
+      return true;
+    }
     this.greetingAge += step;
     this.greetingCooldown -= step;
-    if (close && !this.wasClose && this.greetingCooldown <= 0) {
+    if (arrived && this.greetingCooldown <= 0) {
       this.greetingAge = 0;
       this.greetingCooldown = 9;
     }
-    this.wasClose = close;
-    const phase = this.elapsed + (this.seed & 63);
     const target = close ? T.MathUtils.clamp(Math.atan2(x, z), -0.52, 0.52) : 0.19 * Math.sin(0.75 * phase);
     this.look = T.MathUtils.damp(this.look, target, 5, step);
     const greeting =

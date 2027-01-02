@@ -1,4 +1,5 @@
-import {cellKey as signalCellKey} from './spatialKeys.mjs';
+import {cellKey} from './spatialKeys.mjs';
+import {footprintBounds} from './footprintBounds.mjs';
 import { WORLD } from './world.mjs';
 import { spatialIndex } from '../../tirana-city-completion/placementCore.mjs';
 import { CITY_COMPLETION } from '../../tirana-city-completion/data.mjs';
@@ -20,12 +21,9 @@ export const segmentDistance = (x, z, a, b) => {
   return Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t);
 };
 // Keep exact clearance tests after discarding blocks outside the query.
-const footprintsAt = spatialIndex(WORLD.buildings.map((b) => ({
-  minX: Math.min(...b.p.map((p) => p[0])),
-  maxX: Math.max(...b.p.map((p) => p[0])),
-  minZ: Math.min(...b.p.map((p) => p[1])),
-  maxZ: Math.max(...b.p.map((p) => p[1]))
-})), b => [b.minX,b.minZ,b.maxX,b.maxZ], 80);
+const footprintsAt = spatialIndex(
+  WORLD.buildings.map(footprintBounds), b => [b.minX, b.minZ, b.maxX, b.maxZ], 80
+);
 function shopSite() {
   for (let radius = 22; radius <= 100; radius += 9) {
     for (let i = 0; i < 24; i++) {
@@ -108,23 +106,21 @@ const roadCells = new Map();
 for (const r of WORLD.roads) {
   if (r.walk) continue;
   const pad = r.w / 2 + SIDEWALK_WIDTH + 1;
-  for (
-    let x = Math.floor((Math.min(r.a[0], r.b[0]) - pad) / 32);
-    x <= Math.floor((Math.max(r.a[0], r.b[0]) + pad) / 32);
-    x++
-  )
-    for (
-      let z = Math.floor((Math.min(r.a[1], r.b[1]) - pad) / 32);
-      z <= Math.floor((Math.max(r.a[1], r.b[1]) + pad) / 32);
-      z++
-    ) {
-      const key = `${x},${z}`;
-      if (!roadCells.has(key)) roadCells.set(key, []);
-      roadCells.get(key).push(r);
+  const x0 = Math.floor((Math.min(r.a[0], r.b[0]) - pad) / 32);
+  const x1 = Math.floor((Math.max(r.a[0], r.b[0]) + pad) / 32);
+  const z0 = Math.floor((Math.min(r.a[1], r.b[1]) - pad) / 32);
+  const z1 = Math.floor((Math.max(r.a[1], r.b[1]) + pad) / 32);
+  for (let x = x0; x <= x1; x++) {
+    for (let z = z0; z <= z1; z++) {
+      const key = cellKey(x, z);
+      const roads = roadCells.get(key);
+      if (roads) roads.push(r);
+      else roadCells.set(key, [r]);
     }
+  }
 }
 export const roadsNear = (x, z) =>
-  roadCells.get(`${Math.floor(x / 32)},${Math.floor(z / 32)}`) || [];
+  roadCells.get(cellKey(Math.floor(x / 32), Math.floor(z / 32))) || [];
 export function onCarriageway(x, z, margin = 0) {
   return roadsNear(x, z).some(
     (r) => segmentDistance(x, z, r.a, r.b) < r.w / 2 + margin
@@ -157,35 +153,43 @@ export const poleClear = (x,z) => !onCarriageway(x,z,.28)
   && Math.abs(x-SHOP.x)+Math.abs(z-SHOP.z)>13
   && !footprintsAt(x,z,.2).some(b=>x>=b.minX-.2 && x<=b.maxX+.2 && z>=b.minZ-.2 && z<=b.maxZ+.2);
 export const VERIFIED_SIGNALS = resolveVerifiedSignals(OSM_SIGNAL_NODES,CITY_COMPLETION.fixtures,roadsNear,poleClear);
-const junctions = new Map();
-for (const road of WORLD.roads) {
-  if (road.walk || road.w < 5.8 || road.bridge) continue;
-  for (const [a, b] of [
-    [road.a, road.b],
-    [road.b, road.a]
-  ]) {
-    const key = `${Math.round(a[0])},${Math.round(a[1])}`;
-    if (!junctions.has(key)) junctions.set(key, { x: a[0], z: a[1], arms: [] });
-    const j = junctions.get(key),
-      len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    if (len < 13) continue;
-    const yaw = Math.atan2(b[0] - a[0], b[1] - a[1]);
-    if (
-      !j.arms.some(
-        (v) =>
-          Math.abs(Math.atan2(Math.sin(v.yaw - yaw), Math.cos(v.yaw - yaw))) <
-          0.35
+// Retain only candidate intersections while placing lights. Even a short
+// segment establishes the original position and tie order of a junction.
+function signalJunctions() {
+  const junctions = new Map();
+  for (const road of WORLD.roads) {
+    if (road.walk || road.w < 5.8 || road.bridge) continue;
+    const len = Math.hypot(road.b[0] - road.a[0], road.b[1] - road.a[1]);
+    for (let end = 0; end < 2; end++) {
+      const a = end ? road.b : road.a, b = end ? road.a : road.b;
+      const key = cellKey(Math.round(a[0]), Math.round(a[1]));
+      let j = junctions.get(key);
+      if (!j) {
+        j = { x: a[0], z: a[1], arms: [] };
+        junctions.set(key, j);
+      }
+      if (len < 13) continue;
+      const yaw = Math.atan2(b[0] - a[0], b[1] - a[1]);
+      if (
+        !j.arms.some(
+          (v) =>
+            Math.abs(Math.atan2(Math.sin(v.yaw - yaw), Math.cos(v.yaw - yaw))) <
+            0.35
+        )
       )
-    )
-      j.arms.push({ road, yaw, len });
+        j.arms.push({ road, yaw, len });
+    }
   }
+  const candidates = [];
+  for (const j of junctions.values()) {
+    if (j.arms.length < 3) continue;
+    j.distance = Math.hypot(j.x + 59, j.z - 126);
+    candidates.push(j);
+  }
+  return candidates.sort((a, b) => a.distance - b.distance);
 }
 export const SIGNALS = [];
-for (const j of [...junctions.values()]
-  .filter((j) => j.arms.length >= 3)
-  .sort(
-    (a, b) => Math.hypot(a.x + 59, a.z - 126) - Math.hypot(b.x + 59, b.z - 126)
-  )) {
+for (const j of signalJunctions()) {
   if (VERIFIED_SIGNALS.some(s=>Math.hypot(s.x-j.x,s.z-j.z)<34)) continue;
   if (SIGNALS.some((s) => Math.hypot(s.x - j.x, s.z - j.z) < 35)) continue;
   const junction = SIGNALS.length;
@@ -248,14 +252,14 @@ for (const signal of SIGNALS) {
       z <= Math.floor((signal.z + pad) / 32);
       z++
     ) {
-      const key = signalCellKey(x,z);
+      const key = cellKey(x,z);
       if (!signalCells.has(key)) signalCells.set(key, []);
       signalCells.get(key).push(signal);
     }
 }
 const noSignals = Object.freeze([]);
 export const signalsNear = (x, z) =>
-  signalCells.get(signalCellKey(Math.floor(x / 32), Math.floor(z / 32))) || noSignals;
+  signalCells.get(cellKey(Math.floor(x / 32), Math.floor(z / 32))) || noSignals;
 const signalCycleSecond=(signal,seconds)=>(((seconds+signal.junction*1.7)%32)+32)%32;
 export function signalPhase(signal, seconds) {
   const t = signalCycleSecond(signal,seconds);

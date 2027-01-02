@@ -4,12 +4,14 @@ import * as T from 'three';
 import {bindStreetSky,streetSkyKey} from '../tirana-neighbourhood/streetSky';
 import type {StreetGlassWeather} from '../tirana-neighbourhood/upperFacade';
 import {storeBead,storeGlassUniforms,storeReflection} from './shopGlassFinish';
+import {shopDiningFinish} from './shopDiningFinish';
+import {shopCafeActivity} from './shopCafeActivity';
 import {shopFixtures} from './shopFixtures';
 import {shopDisplayParts} from './shopDisplayArt.mjs';
 import type { WindowPlan } from './shopWindows.mjs';
 
 const asset = '/assets/tirana-streets/materials/shop-interiors.webp';
-type Atlas = {map:T.Texture; users:number; ready:boolean; goods?:ShopGoods; retail?:ShopGoods; workshop?:ShopGoods; service?:ShopGoods};
+type Atlas = {map:T.Texture; users:number; ready:boolean; goods?:ShopGoods; retail?:ShopGoods; careerRetail?:ShopGoods; workshop?:ShopGoods; service?:ShopGoods};
 
 // Start work outside the street draw and only for nearby eligible windows.
 // An unloaded, cancelled or failed image leaves the original room untouched.
@@ -17,8 +19,8 @@ class ShopGoods {
   private source:Generator<string,void,unknown>;
   private pieces:string[]=[];
   private timer:ReturnType<typeof setTimeout>;
-  constructor(private readonly page:0|1|2|3) {
-    this.source=shopDisplayParts(page);
+  constructor(private readonly page:0|1|2|3,career=false) {
+    this.source=shopDisplayParts(page,career);
     this.timer=setTimeout(()=>this.prepare(),0);
   }
   private image?:HTMLImageElement;
@@ -124,6 +126,7 @@ function glassShader(shader:T.WebGLProgramParametersWithUniforms,weather?:Street
   `);
   shader.fragmentShader = varying + shopFixtures + `
     ${weather?storeGlassUniforms:''}
+    ${leaves?shopCafeActivity+shopDiningFinish:''}
     uniform sampler2D shopGoods;
     uniform sampler2D shopRetail;
     uniform sampler2D shopWorkshop;
@@ -307,13 +310,34 @@ function glassShader(shader:T.WebGLProgramParametersWithUniforms,weather?:Street
         // Keep the original phone, book or jewelry case until the new
         // artwork resolves, then fade between them instead of stacking both.
         if(page>.5 && fitting>.5) interior=mix(interior,unfurnished,amount);
+        ${leaves?`
+        #ifdef TIRANA_CAFE_ACTIVITY
+        // Slot zero is the café on the first page. Other trades, the door
+        // and the unloaded atlas never enter these close-up effects.
+        float cafeDetail=!paneEconomy && slot==0.?amount*(1.-smoothstep(.005,.015,footprint)):0.;
+        #endif`:''}
         if(depth>.53) {
           vec2 shelfUV=(local+.53*ray)*scale+vec2(.5,0.);
           interior=counterLayer(interior,cell,shelfUV,amount,page,palette);
+          ${leaves?`
+          #ifdef TIRANA_CAFE_ACTIVITY
+          if(cafeDetail>.0)interior=espressoMachine(interior,shelfUV,cafeDetail,max(.15,footprint*.5*240.*abs(scale.x)));
+          #endif`:''}
         }
         if(vDisplay.x>0.) {
           vec2 frontUV=(local+.15*ray)*scale+vec2(.5,0.);
           interior=counterLayer(interior,cell-vec2(0.,2.),frontUV,amount,page,palette);
+          ${leaves?`
+          #ifdef TIRANA_CAFE_ACTIVITY
+          if(cafeDetail>.0)interior=coffeeSteam(interior,frontUV,cafeDetail);
+          #endif
+          #ifdef TIRANA_DINING_FINISH
+          if(slot==1. && !paneEconomy && footprint<.015) {
+            float detail=amount*(1.-smoothstep(.005,.015,footprint));
+            float aa=max(.18,120.*footprint*abs(scale.x));
+            interior=diningTable(interior,frontUV,detail,aa,eye.x*sign(scale.x));
+          }
+          #endif`:''}
         }
       }
       float lit = smoothstep(0.,.48,totalEmissiveRadiance.r);
@@ -440,7 +464,7 @@ export class ShopWindowLayer {
   private readonly shutters?:FittingMap;
   private nearShutter=false;
 
-  constructor(capacity=48,weather?:StreetGlassWeather,careerDetail=false) {
+  constructor(capacity=48,weather?:StreetGlassWeather,private readonly careerDetail=false) {
     if(careerDetail && weather)this.shutters=new FittingMap('leaves');
     const geometry = new T.PlaneGeometry();
     const attribute = () => new T.InstancedBufferAttribute(new Float32Array(capacity*4),4).setUsage(T.DynamicDrawUsage);
@@ -503,6 +527,9 @@ export class ShopWindowLayer {
         typeof Image!=='undefined' && typeof URL.createObjectURL==='function') {
       const goods=service?(this.atlas.service??=new ShopGoods(3)):
         workshop?(this.atlas.workshop??=new ShopGoods(2)):
+        // Dress the books in the existing retail page before upload. Keep
+        // its deferred job separate if a preview and Career overlap.
+        retail&&this.careerDetail?(this.atlas.careerRetail??=new ShopGoods(1,true)):
         retail?(this.atlas.retail??=new ShopGoods(1)):(this.atlas.goods??=new ShopGoods(0));
       if (goods.map) {
         (service?this.service:workshop?this.workshop:retail?this.retail:this.goods).value=goods.map;
@@ -561,6 +588,7 @@ export class ShopWindowLayer {
     if (this.atlas && --this.atlas.users===0) {
       this.atlas.service?.dispose();
       this.atlas.workshop?.dispose();
+      this.atlas.careerRetail?.dispose();
       this.atlas.retail?.dispose();
       this.atlas.goods?.dispose();
       this.atlas.map.dispose();

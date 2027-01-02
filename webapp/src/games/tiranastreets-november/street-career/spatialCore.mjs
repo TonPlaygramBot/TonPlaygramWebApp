@@ -1,3 +1,4 @@
+import {cellKey} from '../shared/spatialKeys.mjs';
 import {withGroundedFootprint} from '../shared/footprintBounds.mjs';
 import {StreetImpacts} from './StreetImpacts.mjs';
 import {PYRAMID,pyramidWalk} from './pyramidWalk.mjs';
@@ -47,25 +48,41 @@ export function rayBox(a, d, b, max = Infinity) {
   }
   return lo;
 }
-const nearest = (x, z, a, b) => {
-  const dx = b[0] - a[0],
-    dz = b[1] - a[1],
-    t = clamp(
-      ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1),
-      0,
-      1
-    );
-  return [a[0] + dx * t, a[1] + dz * t];
-};
 const solidAt = (b, x, z) =>
   insidePolygon(x, z, b.p) &&
-  !(b.holes || []).some((h) => insidePolygon(x, z, h));
+  !b.holes?.some(h => insidePolygon(x, z, h));
 // A carved entrance can extend beyond the original footprint. Such a hole edge
 // is not a wall unless material exists on one of its sides.
+const MATERIAL_PROBE = .004;
+const SUPPORT_RADIUS = .34;
+// Bounds cover the outer ring only. Allow the material probe and a small
+// rounding tolerance, without widening the actual foot contact.
+const SUPPORT_BOUNDS = SUPPORT_RADIUS + MATERIAL_PROBE + 1e-6;
 const edgeHasMaterial=(b,a,c,q)=>{
- const dx=c[0]-a[0],dz=c[1]-a[1],l=Math.hypot(dx,dz)||1,nx=-dz/l*.004,nz=dx/l*.004;
+ const dx=c[0]-a[0],dz=c[1]-a[1],l=Math.hypot(dx,dz)||1,nx=-dz/l*MATERIAL_PROBE,nz=dx/l*MATERIAL_PROBE;
  return solidAt(b,q[0]+nx,q[1]+nz)||solidAt(b,q[0]-nx,q[1]-nz);
 };
+// Check the exterior and cut-outs in place. A tangential contact can support
+// a foot, but must still allow a capsule to slide alongside the wall.
+function touchesEdge(b, x, z, radius, inclusive) {
+  const holes = b.holes;
+  const count = holes?.length ?? 0;
+  for (let r = -1; r < count; r++) {
+    const ring = r < 0 ? b.p : holes[r];
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i], c = ring[(i + 1) % ring.length];
+      const dx = c[0] - a[0], dz = c[1] - a[1];
+      const t = clamp(((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+      const qx = a[0] + dx * t, qz = a[1] + dz * t;
+      const ox = x - qx, oz = z - qz;
+      if (Math.abs(ox) > radius || Math.abs(oz) > radius) continue;
+      const distance = Math.hypot(ox, oz);
+      if ((inclusive ? distance <= radius : distance < radius) &&
+          edgeHasMaterial(b, a, c, [qx, qz])) return true;
+    }
+  }
+  return false;
+}
 const NO_ROYALE_STAIRS = Object.freeze([]);
 let cachedHomeStairs, cachedCareerFixtures, cachedCareerTrees;
 let cachedRoyaleStairs, cachedFixtures;
@@ -139,26 +156,21 @@ export class StreetWorld {
     this.addToCells(solid);
   }
   addToCells(solid) {
-    const {minX,maxX,minZ,maxZ}=solid;
-    for (
-        let x = Math.floor((minX - 1) / 40);
-        x <= Math.floor((maxX + 1) / 40);
-        x++
-      )
-        for (
-          let z = Math.floor((minZ - 1) / 40);
-          z <= Math.floor((maxZ + 1) / 40);
-          z++
-        ) {
-          const key = x + ',' + z;
-          if (!this.cells.has(key)) this.cells.set(key, []);
-          this.cells.get(key).push(solid);
-        }
+    const x0 = Math.floor((solid.minX - 1) / 40), x1 = Math.floor((solid.maxX + 1) / 40);
+    const z0 = Math.floor((solid.minZ - 1) / 40), z1 = Math.floor((solid.maxZ + 1) / 40);
+    for (let x = x0; x <= x1; x++) {
+      for (let z = z0; z <= z1; z++) {
+        const key = cellKey(x, z);
+        const row = this.cells.get(key);
+        if (row) row.push(solid);
+        else this.cells.set(key, [solid]);
+      }
+    }
   }
   removeFromCells(solid) {
     for(let i=Math.floor((solid.minX-1)/40);i<=Math.floor((solid.maxX+1)/40);i++)
       for(let j=Math.floor((solid.minZ-1)/40);j<=Math.floor((solid.maxZ+1)/40);j++){
-        const row=this.cells.get(i+','+j),k=row?.indexOf(solid);
+        const row=this.cells.get(cellKey(i,j)),k=row?.indexOf(solid);
         if(k>=0)row.splice(k,1);
       }
   }
@@ -177,7 +189,7 @@ export class StreetWorld {
     return true;
   }
   nearby(x, z) {
-    return this.cells.get(Math.floor(x / 40) + ',' + Math.floor(z / 40)) || [];
+    return this.cells.get(cellKey(Math.floor(x / 40), Math.floor(z / 40))) || [];
   }
   fracture(objectId, point, radius) {
     if (this.fractures.length >= 12 || !this.solids.some(b=>!b.fixture && String(b.id)===String(objectId)&&b.h-b.minY>4)) return null;
@@ -196,15 +208,10 @@ export class StreetWorld {
     if(landing!==undefined&&landing<=below)y=Math.max(y,landing);
     const bridge=tabakeveBridgeHeight(x,z);if(bridge!==undefined&&bridge<=below)y=Math.max(y,bridge);
     for (const b of this.nearby(x, z)) {
-      if (b.fixture || b.pyramidStep || b.h > below) continue;
-      let support = solidAt(b, x, z);
-      if (!support)
-        for (const ring of [b.p, ...(b.holes || [])])
-          for (let i = 0; i < ring.length; i++) {
-            const q = nearest(x, z, ring[i], ring[(i + 1) % ring.length]);
-            if (Math.hypot(x - q[0], z - q[1]) <= 0.34 && edgeHasMaterial(b,ring[i],ring[(i+1)%ring.length],q)) support = true;
-          }
-      if (support) y = Math.max(y, b.h);
+      if (b.fixture || b.pyramidStep || b.h > below || b.h <= y) continue;
+      if (x < b.minX - SUPPORT_BOUNDS || x > b.maxX + SUPPORT_BOUNDS ||
+          z < b.minZ - SUPPORT_BOUNDS || z > b.maxZ + SUPPORT_BOUNDS) continue;
+      if (solidAt(b, x, z) || touchesEdge(b, x, z, SUPPORT_RADIUS, true)) y = Math.max(y, b.h);
     }
     return y;
   }
@@ -215,12 +222,7 @@ export class StreetWorld {
       // Reject distant fixtures in this 40 m cell before testing every edge.
       if(p.x+radius<b.minX||p.x-radius>b.maxX||p.z+radius<b.minZ||p.z-radius>b.maxZ)continue;
       if(this.broken(b,p.x,p.y+radius,p.z,radius)&&this.broken(b,p.x,p.y+height-radius,p.z,radius))continue;
-      if (solidAt(b, p.x, p.z)) return false;
-      for (const ring of [b.p, ...(b.holes || [])])
-        for (let i = 0; i < ring.length; i++) {
-          const q = nearest(p.x, p.z, ring[i], ring[(i + 1) % ring.length]);
-          if (Math.hypot(p.x - q[0], p.z - q[1]) < radius && edgeHasMaterial(b,ring[i],ring[(i+1)%ring.length],q)) return false;
-        }
+      if (solidAt(b, p.x, p.z) || touchesEdge(b, p.x, p.z, radius, false)) return false;
     }
     return true;
   }
@@ -296,7 +298,8 @@ export class StreetWorld {
     let nx = sx ? ((cx + (sx > 0 ? 1 : 0)) * 40 - a.x) / d.x : Infinity,
       nz = sz ? ((cz + (sz > 0 ? 1 : 0)) * 40 - a.z) / d.z : Infinity;
     for (let limit = 0; at <= max && limit < 512; limit++) {
-      crossed.push(this.cells.get(cx + ',' + cz) || []);
+      const row = this.cells.get(cellKey(cx, cz));
+      if (row) crossed.push(row);
       if (nx < nz) {
         at = nx;
         nx += tx;

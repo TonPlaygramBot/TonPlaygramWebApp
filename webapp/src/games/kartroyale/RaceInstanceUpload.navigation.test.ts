@@ -4,6 +4,8 @@ import * as T from 'three';
 import {WebGLAttributes} from 'three/src/renderers/webgl/WebGLAttributes.js';
 import {KartGround,fittedAxles} from './KartGround';
 import {RaceItemEffects} from './RaceItemEffects';
+import {DrivingLineLayer} from './DrivingLineLayer';
+import {raceItemPickups} from './raceItems.mjs';
 import {RaceEffects} from './raceEffects';
 import type {KartMotion} from './KartMotion';
 import type {Racer,Track} from './simulation.mjs';
@@ -28,7 +30,9 @@ function uploads(){
       if(!(attr instanceof T.InstancedBufferAttribute))continue;
       attributes.update(attr,0x8892);
       const length=mesh.count*attr.itemSize;
-      expect(bound.data.subarray(0,length)).toEqual(attr.array.subarray(0,length));
+      // Unchanged attributes skip the bind. Inspect their own cached storage.
+      const uploaded=attributes.get(attr)!.buffer as typeof bound;
+      expect(uploaded.data.subarray(0,length)).toEqual(attr.array.subarray(0,length));
     }
     return sizes.slice();
   };
@@ -106,4 +110,76 @@ it('uploads only the active transform and RGB prefixes for bumper and item spark
   }finally{
     fx.dispose();items.dispose();
   }
+});
+
+it.each([30,60,90,120])('only uploads animated box transforms on stable pickup frames at %i Hz',hz=>{
+  const send=uploads(),items=new RaceItemEffects();
+  const boxes=items.group.getObjectByName('Race pickup boxes') as T.InstancedMesh;
+  const rings=items.group.getObjectByName('Race pickup rings') as T.InstancedMesh;
+  const track={length:400,points:[{x:0,z:0},{x:0,z:100},{x:100,z:100},{x:100,z:0}]} as Track;
+  const pickups=raceItemPickups(track),count=pickups.length;
+  const me={...kart,itemCooldowns:{} as Record<number,number>};
+  const tick=(t:number,reduced=false,layout=track)=>items.update([me],me,layout,t,reduced);
+  const upload=()=>[...send(boxes),...send(rings)];
+  const all=(n:number)=>[64*n,12*n,64*n,12*n];
+  try{
+    tick(0);upload();
+    tick(1/hz);
+    expect(upload()).toEqual([64*count]);
+    expect(boxes.instanceMatrix.array[13]).toBeCloseTo(.75+.08*Math.sin(2/hz));
+    tick(1/hz); // paused
+    expect(upload()).toEqual([]);
+    tick(1/hz,true);
+    expect(upload()).toEqual([64*count]);
+    expect(boxes.instanceMatrix.array[13]).toBeCloseTo(.75);
+    tick(2/hz,true);
+    expect(upload()).toEqual([]);
+
+    // A skipped draw must retain the dirty colours and ring transforms.
+    me.itemCooldowns={0:2};
+    tick(1);
+    tick(1+1/hz);
+    expect(upload()).toEqual(all(count-1));
+    expect(rings.instanceMatrix.array[14]).toBeCloseTo(pickups[1].z);
+    me.itemCooldowns={1:3}; // different slots with the same visible count
+    tick(2);
+    expect(upload()).toEqual(all(count-1));
+    expect(rings.instanceMatrix.array[14]).toBeCloseTo(pickups[0].z);
+    expect(new T.Color().fromArray(boxes.instanceColor!.array).g).toBeCloseTo(new T.Color('#ff985b').g);
+
+    tick(3); // expiry
+    expect(upload()).toEqual(all(count));
+    tick(3,false,{...track,points:track.points.map(p=>({...p,x:p.x+12}))});
+    expect(upload()).toEqual(all(count));
+    expect(boxes.instanceMatrix.array[12]).toBeCloseTo(pickups[0].x+12);
+    me.itemCooldowns=Object.fromEntries(pickups.map(p=>[p.id,3]));
+    tick(0); // seek back while every item is unavailable
+    expect(boxes.visible||rings.visible).toBe(false);
+    expect(upload()).toEqual([]);
+    tick(3);
+    expect(upload()).toEqual(all(count));
+  }finally{items.dispose();}
+});
+
+it('limits driving-line uploads to the live arrows after a skipped draw and a mode change',()=>{
+  const track={length:400,width:9,points:[{x:0,z:0},{x:0,z:100},{x:100,z:100},{x:100,z:0}]} as Track;
+  const line=new DrivingLineLayer(track),send=uploads();
+  const racer={...kart,index:0,z:10,lap:1,nextGate:1};
+  const mesh=line.mesh;
+  try{
+    line.update(racer,'full');
+    expect(mesh.count).toBeGreaterThan(0);
+    expect(send(mesh)).toEqual([64*mesh.instanceMatrix.count,12*mesh.instanceMatrix.count]);
+    line.update({...racer,speed:48,z:75},'full');
+    const braking=mesh.count;
+    line.update({...racer,speed:8},'full');
+    expect(mesh.count).toBeGreaterThan(0);
+    expect(mesh.count).toBeLessThan(braking);
+    expect(send(mesh)).toEqual([64*mesh.count,12*mesh.count]);
+    line.update(racer,'off');
+    expect(mesh.visible).toBe(false);
+    expect(send(mesh)).toEqual([]);
+    line.update({...racer,speed:48,z:75},'full');
+    expect(send(mesh)).toEqual([64*braking,12*braking]);
+  }finally{line.dispose();}
 });

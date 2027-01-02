@@ -4,7 +4,7 @@ import {groundHeight} from '../../tirana-east/terrainCore.mjs';
 import {alignVehicle} from '../../tirana-east/terrainTransforms';
 import * as T from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
-import {clone} from 'three/examples/jsm/utils/SkeletonUtils.js';
+import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type {State,Point} from '../shared/engine.mjs';
 import {disposeWeaponResources,clearWeaponInstance} from '../weaponModelResources';
 import {prepareBusWheels,collectRollingWheels,rollWheels,type RollingWheel} from '../rollingWheels';
@@ -33,6 +33,30 @@ const assets='/assets/tirana-streets/population/';
    o.castShadow=!(slots.length&&slots.every(isOriginalBusGlazing));
   });
  }
+// Bake only the eight rigid fasteners into their own wheel's local frame.
+// The template owns the buffers. Each clone keeps its own axle and rear hinge.
+function prepareTransitWheels(root:T.Group){
+ prepareBusWheels(root);
+ for(const {pivot} of collectRollingWheels(root)){
+  const bolts=pivot.children.filter((o):o is T.Mesh=>o instanceof T.Mesh&&/^Wheel_bolt\d*$/.test(o.name));
+  if(bolts.length!==8)continue;
+  const first=bolts[0],material=first.material;
+  if(Array.isArray(material)||material.transparent||bolts.some(o=>
+   o.material!==material||o.children.length||!o.visible||o instanceof T.SkinnedMesh||
+   o.morphTargetInfluences||o.geometry.groups.length||o.geometry.drawRange.start!==0||
+   o.geometry.drawRange.count!==Infinity||o.matrix.determinant()<=0
+  ))continue;
+  const geometry=mergeGeometries(bolts.map(o=>o.geometry.clone().applyMatrix4(o.matrix)));
+  if(!geometry)continue;
+  const batch=new T.Mesh(geometry,material);
+  batch.name='Wheel fasteners';
+  batch.castShadow=first.castShadow;
+  batch.receiveShadow=first.receiveShadow;
+  pivot.remove(...bolts);
+  pivot.add(batch);
+ }
+}
+
 export class BusVisuals {
  readonly group=new T.Group();
  private source?:T.Group;
@@ -57,15 +81,15 @@ export class BusVisuals {
    load('tirana-articulated-bus',root=>{
     this.source=root;
     prepareBusShadows(root);
+    prepareTransitWheels(root);
    }),
    load('bus-occupants',root=>{this.models=new CabinModels(root);})
   ]).then(()=>{});
  }
  private create(id:string){
-  const root=clone(this.source!) as T.Group;
+  const root=this.source!.clone();
   root.name=id;
   const rear=root.getObjectByName('ArticulatedRear');
-  prepareBusWheels(root);
   const wheels=collectRollingWheels(root),doors:T.Object3D[]=[];
   root.traverse(o=>{
    if(o.name.startsWith('Door_')){o.userData.rest=o.position.clone();doors.push(o);}

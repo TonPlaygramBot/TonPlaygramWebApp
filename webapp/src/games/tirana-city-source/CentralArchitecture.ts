@@ -7,6 +7,8 @@ export type Face=(u:number,y:number,out:number)=>Point;
 type Add=(color:number,geometry:T.BufferGeometry)=>void;
 const tau=Math.PI*2;
 const glass=0x345663,sky=0x435c68,dark=0x28434a,bronze=0x97754e;
+// Dedicated Taivani light channel; do not recolour the shared trim material.
+export const TAIVANI_RIBBON_LIGHT=0xfb2450;
 
 // Local +u always reads left to right from outside, on either ring winding.
 export function face({x,z,nx,nz}:Pick<FacadeEdge,'x'|'z'|'nx'|'nz'>):Face {
@@ -43,12 +45,19 @@ export class Exterior {
     const edge=(i:number)=>f(Math.cos(Math.PI*i/n)*r,spring+Math.sin(Math.PI*i/n)*r,out);
     for(let i=0;i<n;i++)this.triangle(c,f(0,spring,out),edge(i),edge(i+1));
   }
-  finish(add:Add){
+  // Only specify a glass colour for batches built entirely from pane().
+  // The civic window shader reads a separate [0,1] UV square per opening.
+  finish(add:Add, paneColour?:number){
     for(const [c,points] of this.byColour){
       const g=new T.BufferGeometry();
       g.setAttribute('position',new T.Float32BufferAttribute(points,3));
       // The host also merges extrusions, which have UVs.
-      g.setAttribute('uv',new T.BufferAttribute(new Float32Array(points.length/3*2),2));
+      const uv=new Float32Array(points.length/3*2);
+      if(c===paneColour){
+        const corners=[0,0,1,0,1,1,1,1,0,1,0,0];
+        for(let i=0;i<uv.length;i+=corners.length)uv.set(corners,i);
+      }
+      g.setAttribute('uv',new T.BufferAttribute(uv,2));
       g.computeVertexNormals();
       add(c,g);
     }
@@ -194,6 +203,10 @@ function terraceRibbon(o:Exterior,bays:FacadeEdge[],colour:number){
       o.quad(colour,pt(a,0,0),pt(b,0,0),pt(b,.93,0),pt(a,.93,0));
       o.quad(colour,pt(a,.93,0),pt(b,.93,0),pt(b,.93,-.21),pt(a,.93,-.21));
       o.quad(colour,pt(a,0,-.21),pt(b,0,-.21),pt(b,0,0),pt(a,0,0));
+      // The dated evening reference shows two illuminated edges, rather than
+      // a solid red fascia. Keep the fittings within the authored concrete band.
+      for(const low of [.028,.78])
+        o.quad(TAIVANI_RIBBON_LIGHT,pt(a,low,.018),pt(b,low,.018),pt(b,low+.12,.018),pt(a,low+.12,.018));
     }
     run+=e.length;
   }

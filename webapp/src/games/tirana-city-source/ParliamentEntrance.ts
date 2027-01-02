@@ -53,9 +53,9 @@ function assemblyInsignia(){
 
 export class ParliamentEntrance {
   readonly group=blenderGroup(DATA);
-  constructor(front:FacadeEdge){
+  constructor(front:FacadeEdge, careerDetail=false){
     this.group.name='Kuvendi: public plenary entrance';
-    this.group.add(parliamentPalms(),assemblyCornice(),assemblyInsignia());
+    this.group.add(parliamentPalms(careerDetail),assemblyCornice(),assemblyInsignia());
     this.group.position.set((front.a[0]+front.b[0])/2+front.nx*.1,0,(front.a[1]+front.b[1])/2+front.nz*.1);
     this.group.rotation.y=Math.atan2(front.nx,front.nz);this.group.scale.x=Math.min(1,front.length/23);
   }

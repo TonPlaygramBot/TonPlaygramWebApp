@@ -2,7 +2,7 @@ import * as T from 'three';
 import {RoyaleParachuteVisuals} from '../battle-royale/RoyaleParachuteVisuals';
 import {isRoyaleCanopy} from '../battle-royale/royaleParachutePose.mjs';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { buildingAccessSites, stairTreads, siteVolumes, CAFE_REVOLUTION_SECONDS, type AccessSite } from '../shared/buildingAccess.mjs';
+import { buildingAccessSites, entranceLabel, stairTreads, siteVolumes, CAFE_REVOLUTION_SECONDS, type AccessSite } from '../shared/buildingAccess.mjs';
 import type { RoyaleRoofRoute } from './royaleRoofStairs.mjs';
 import type { StreetSimulation } from './StreetSimulation.mjs';
 import {createResidentialBuildingForSite,setResidentialDoorOpen,releaseResidentialBuilding} from './residentialAssets';
@@ -85,7 +85,7 @@ export class BuildingAccessVisuals {
   * all original glTF meshes and textures have loaded successfully. */
  get assetErrors(){return [...this.residenceFailures.values()];}
  get loadedResidenceIds(){return [...this.residenceModels.keys()];}
- constructor(scene:T.Scene,sim?:StreetSimulation,readonly sites:AccessSite[]=sim?.access.sites||buildingAccessSites()){
+ constructor(scene:T.Scene,sim?:StreetSimulation,readonly sites:AccessSite[]=sim?.access.sites||buildingAccessSites(),private readonly careerDetail=sim?.streetKitOnly??false){
   this.scene=scene;this.sim=sim;this.group.name='Tirana:playable-building-access';
   this.residenceGroup.name='Tirana:licensed-playable-residences';scene.add(this.residenceGroup);
   this.group.userData.accuracy='Public building identities; authored game interiors and equipment';
@@ -137,11 +137,16 @@ export class BuildingAccessVisuals {
   const flush=()=>{for(const [c,gs]of parts){const geo=mergeGeometries(gs,false);gs.forEach(g=>g.dispose());if(geo){const mesh=new T.Mesh(geo,this.material(c));mesh.castShadow=false;mesh.receiveShadow=true;parent.add(mesh);}}};
   return {add,box,flush};
  }
- private label(text:string,parent:T.Group,x:number,y:number,z:number,width=4,small=false){
+ private label(text:string,parent:T.Group,x:number,y:number,z:number,width=4,small=false,yaw?:number){
   const canvas=document.createElement('canvas');canvas.width=small?512:1024;canvas.height=small?96:192;
   const c=canvas.getContext('2d');if(!c)return;if(small)c.scale(.5,.5);c.fillStyle='#09201fe8';c.fillRect(0,0,1024,192);c.fillStyle='#58ddae';c.fillRect(0,0,1024,9);
   c.font='600 50px sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillStyle='#f4f4e8';c.fillText(text,512,100,990);
   const texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace;this.textures.push(texture);
+  if(yaw!==undefined){
+   // A painted sign mounted on the lintel must not turn toward the eye.
+   const board=new T.Mesh(new T.PlaneGeometry(width,width*192/1024),new T.MeshBasicMaterial({map:texture}));
+   board.rotation.y=yaw;board.position.set(x,y,z);board.name=text;parent.add(board);return;
+  }
   const sprite=new T.Sprite(new T.SpriteMaterial({map:texture,depthTest:true}));sprite.position.set(x,y,z);sprite.scale.set(width,width*192/1024,1);parent.add(sprite);
  }
  private buildSite(site:AccessSite){
@@ -223,7 +228,24 @@ export class BuildingAccessVisuals {
    box(0x777b73,e.doorX,floor+.045,e.doorZ,2.24,.09,.64,yaw);
    this.label('DALJE',root,site.lobbyPoint.x,floor+2.18,site.lobbyPoint.z,1.2,true);
   }
-  this.label(site.kind==='cafe'?'SKY CLUB 360° · ASHENSOR':'HYR · '+site.name,root,e.x,floor+3.65,e.z,5.5,foyer);
+  const title=entranceLabel(site,this.careerDetail);
+  if(this.careerDetail && site.kind==='institution' && site.buildingId==='356918582'){
+   // The playable vestibule cuts the display door out of the street shell.
+   // Finish its actual outer edge. Keep the full 2.4 m opening clear.
+   const edge=(c:number,u:number,y:number,out:number,w:number,h:number,d:number)=>
+    box(c,e.x+e.ux*u+e.nx*out,floor+y,e.z+e.uz*u+e.nz*out,w,h,d,yaw);
+   for(const side of [-1,1]){
+    edge(0xd3ccbe,side*1.347,1.525,-.06,.28,3.05,.34);
+    edge(0x5e675f,side*1.365,.187,-.033,.31,.374,.397);
+    edge(0xd3ccbe,side*1.36,2.966,-.025,.318,.142,.46);
+    // Fixed open leaves sit parallel to the passage, inside the jambs.
+    edge(0x30393c,side*1.242,1.489,-.644,.06,2.978,1.16);
+    edge(0x5e675f,side*1.21,1.882,-.644,.016,1.84,.97);
+   }
+   edge(0x30393c,0,3.314,-.02,3.15,.596,.35);
+   edge(0xd3ccbe,0,3.644,-.059,3.331,.098,.58);
+   this.label(title,root,e.x+e.nx*.16,floor+3.314,e.z+e.nz*.16,3.08,false,yaw);
+  }else this.label(site.kind==='cafe'?'SKY CLUB 360° · ASHENSOR':title,root,e.x,floor+3.65,e.z,5.5,foyer);
   box(0x856a43,site.center.x+site.half-1.15,floor+.48,site.center.z,1.6,.14,2.2);
   box(0x30393c,site.center.x+site.half-1.15,floor+.24,site.center.z,.1,.48,1.8);
   if(site.economyId){

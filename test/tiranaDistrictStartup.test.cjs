@@ -83,6 +83,7 @@ function roads(rows){
  const layout={'../tiranastreets/shared/streetLayout.mjs':{SIDEWALK_HEIGHT:.23}};
  const {UrbanRoadCells}=load('tirana-neighbourhood/UrbanRoadCells.ts',{
   ...fixture.dependencies,'../tirana-environment/squarePavingContact':{},
+  './ministryApproaches':load('tirana-neighbourhood/ministryApproaches.ts',{}),
   ...layout,'../tirana-street-detail/sharedRoadDetails.mjs':{streetDetailsFor:()=>({decals:[]})},
   './sidewalkLevels':load('tirana-neighbourhood/sidewalkLevels.ts',{three:T,...layout}),
   './streetSampling':streetSampling,

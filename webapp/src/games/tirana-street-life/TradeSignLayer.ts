@@ -1,6 +1,6 @@
 import {uploadRetailBatch} from './retailBatches';
 import * as T from 'three';
-import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {TRADE_SIGN_LIMIT} from './tradeSignStyle.mjs';
 
 type TradeSign={kind:'Barber'|'Pharmacy';x:number;y:number;z:number;depth:number};

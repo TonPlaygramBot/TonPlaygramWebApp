@@ -1,17 +1,38 @@
-export function unpackRecords({keys,defaults,rows}){
- return rows.map(row=>{
-  const record={};
-  let cursor=1;
-  for(let i=0;i<keys.length;i++)record[keys[i]]=row[0]&(1<<i)?row[cursor++]:defaults[i];
-  return record;
- });
+// packRecords stores up to 30 columns. Copying one shape per table avoids
+// building a property dictionary for each 22-column road in the archive.
+function recordReader({keys, defaults}) {
+  const base = Object.fromEntries(keys.map((key, i) => [key, defaults[i]]));
+  return row => {
+    const record = {...base};
+    let mask = row[0], cursor = 1;
+    // Overrides are packed in column order. Read and clear the lowest set
+    // bit each time, skipping columns already supplied by the defaults.
+    while (mask) {
+      const column = 31 - Math.clz32(mask & -mask);
+      record[keys[column]] = row[cursor++];
+      mask &= mask - 1;
+    }
+    return record;
+  };
 }
 
-// The generator provides a literal matching its archived schema. This keeps
-// a single compact object shape on mobile instead of dynamically adding
-// 27 properties per road. Each road still owns its two endpoint arrays.
-export function unpackSegments({ways,segments,points},expand){
- const byId=new Map();
- for(const way of unpackRecords(ways))byId.set(way.way,way);
- return segments.map(row=>expand(byId.get(row[0]),row[1],points[row[2]],points[row[3]]));
+export function unpackRecords(table) {
+  return table.rows.map(recordReader(table));
+}
+
+// Keep the generated road constructor and independently owned endpoints.
+// Decode directly into the lookup table. Adjacent segments usually belong
+// to the same OSM way, but the input need not be sorted by way ID.
+export function unpackSegments({ways, segments, points}, expand) {
+  const read = recordReader(ways);
+  const byId = new Map();
+  for (const row of ways.rows) {
+    const way = read(row);
+    byId.set(way.way, way);
+  }
+  let way;
+  return segments.map(row => {
+    if (!way || way.way !== row[0]) way = byId.get(row[0]);
+    return expand(way, row[1], points[row[2]], points[row[3]]);
+  });
 }
