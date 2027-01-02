@@ -5,6 +5,7 @@ import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type {Car,State} from '../shared/engine.mjs';
 import {busSeat} from './BusCabin';
 import {BusVisuals} from './BusVisuals';
+import {collectRollingWheels,prepareBusWheels,rollWheels} from '../rollingWheels';
 import {TransitDisplay} from './TransitDisplay';
 
 afterEach(()=>{vi.restoreAllMocks();});
@@ -247,4 +248,45 @@ it('keeps a moving bus and its route signs when the optional passenger GLB is of
   update([car],1);
   expect(root.position.x).toBe(21);
   layer.dispose();
+});
+
+it('keeps every fastener on its moving axle and shares only the geometry across buses',async()=>{
+  const {layer,update}=await fleet();
+  const car=bus({speed:9});
+  update([car,bus({id:'parked',x:30})],1);
+  const [moving,parked]=layer.group.children;
+  const bytes=readFileSync('public/assets/tirana-streets/population/tirana-articulated-bus.glb');
+  const original=(await new GLTFLoader().parseAsync(new Uint8Array(bytes).buffer,'')).scene;
+  prepareBusWheels(original);
+  original.position.copy(moving.position);
+  original.quaternion.copy(moving.quaternion);
+  original.getObjectByName('ArticulatedRear')!.rotation.y=car.trailerHeading!-car.heading;
+  const reference=collectRollingWheels(original);
+  rollWheels(reference,car.speed,1/30);
+  original.updateMatrixWorld(true);
+  const wheels=collectRollingWheels(moving),idle=collectRollingWheels(parked);
+  expect(wheels).toHaveLength(6);
+  const disposed=vi.fn();
+  for(const [i,{pivot}] of wheels.entries()){
+    const merged=pivot.getObjectByName('Wheel fasteners') as T.Mesh;
+    const other=idle[i].pivot.getObjectByName('Wheel fasteners') as T.Mesh;
+    expect(merged.geometry).toBe(other.geometry);
+    expect(pivot.quaternion.equals(idle[i].pivot.quaternion)).toBe(false);
+    expect(merged.castShadow && merged.receiveShadow).toBe(true);
+    merged.geometry.addEventListener('dispose',disposed);
+    const bolts=reference[i].pivot.children.filter(o=>o.name.startsWith('Wheel_bolt')) as T.Mesh[];
+    expect(bolts).toHaveLength(8);
+    let index=0,maxError=0;
+    const vertex=(m:T.Mesh,j:number)=>new T.Vector3()
+      .fromBufferAttribute(m.geometry.attributes.position,m.geometry.index!.getX(j))
+      .applyMatrix4(m.matrixWorld);
+    for(const bolt of bolts)for(let j=0;j<bolt.geometry.index!.count;j++)
+      maxError=Math.max(maxError,vertex(merged,index++).distanceTo(vertex(bolt,j)));
+    expect(merged.geometry.index!.count).toBe(index);
+    expect(maxError).toBeLessThan(1e-6);
+  }
+  update([],2);
+  expect(disposed).not.toHaveBeenCalled();
+  layer.dispose();
+  expect(disposed).toHaveBeenCalledTimes(6);
 });

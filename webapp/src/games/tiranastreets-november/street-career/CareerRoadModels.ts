@@ -1,4 +1,4 @@
-import { BufferAttribute, Group, Mesh, StaticDrawUsage } from 'three';
+import { BufferAttribute, Group, Mesh, SkinnedMesh, StaticDrawUsage } from 'three';
 
 // DRACOLoader emits 32-bit indices even for very small primitives. Narrow
 // the final index (after wheel partitioning), never the position or UV.
@@ -31,6 +31,15 @@ export class CareerRoadModels {
 
   remember(url: string, prepared: Group) {
     packRoadIndices(prepared);
+    // Only rigid GLB leaves are fixed in their parent's space. The wrapper,
+    // steering, suspension, rolling pivots and articulated doors still move.
+    prepared.traverse(node => {
+      if (!(node instanceof Mesh) || node instanceof SkinnedMesh || node.children.length ||
+          !node.matrixAutoUpdate || node.morphTargetInfluences || node.userData.rollingWheel ||
+          node.name === 'InteriorSteeringCylinder' || /^BodyDoor[LR]Color1$/.test(node.name)) return;
+      node.updateMatrix();
+      node.matrixAutoUpdate = false;
+    });
     this.ready.set(url, prepared);
   }
 }

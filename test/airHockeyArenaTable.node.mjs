@@ -10,6 +10,19 @@ const field = { w: D.playfieldWidth, h: D.playfieldHeight, goalW: D.playfieldWid
 const bounds = (object) => new THREE.Box3().setFromObject(object);
 const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < .00005, `${actual} differs from ${expected}`);
 
+// Inspect individual contact planes, not the union of both ends of a batch.
+function partsNamed(table, name) {
+  return table.group.children.filter(mesh => mesh.name === name).flatMap(mesh => {
+    if (!mesh.isInstancedMesh) return [mesh];
+    return Array.from({ length: mesh.count }, (_, index) => {
+      const part = new THREE.Mesh(mesh.geometry, mesh.material);
+      mesh.getMatrixAt(index, part.matrix);
+      part.matrix.decompose(part.position, part.quaternion, part.scale);
+      return part;
+    });
+  });
+}
+
 test('rink perforations use a square physical pitch and circular holes on the existing atlas', () => {
   for (const size of [[768, 1536], [512, 1024], [1440, 900]]) {
     const [width, height] = size;
@@ -22,7 +35,7 @@ test('rink perforations use a square physical pitch and circular holes on the ex
 test('authored table aligns with the simulation surface, end openings, side rails and floor', () => {
   const goalMaterial = new THREE.MeshStandardMaterial();
   const table = buildAirHockeyArenaTable(field, goalMaterial);
-  const find = (name) => table.group.children.filter((o) => o.name === name);
+  const find = name => partsNamed(table, name);
   const deck = bounds(find('air-hockey-playing-plane')[0]);
   near(deck.min.x, -field.w / 2);
   near(deck.max.z, field.h / 2);
@@ -58,6 +71,26 @@ test('authored table aligns with the simulation surface, end openings, side rail
   assert.equal(disposals.size, geometries.size);
   assert.ok([...disposals.values()].every((count) => count === 1));
   assert.equal(externalDisposals, 0);
+});
+
+test('static rink batches keep both support angles, emissive zones and the full hardware count', () => {
+  const goal = new THREE.MeshStandardMaterial();
+  const table = buildAirHockeyArenaTable(field, goal);
+  const parts = table.group.children;
+  assert.ok(parts.length <= 32, '65 separate meshes before batching');
+  assert.equal(parts.reduce((n, p) => n + (p.isInstancedMesh ? p.count : 1), 0), 166);
+  const legs = partsNamed(table, 'angled cabinet support');
+  assert.equal(legs.length, 4);
+  for (const leg of legs) near(leg.rotation.z, -Math.sign(leg.position.x) * .09);
+  for (const name of ['side light diffuser', 'color-coded end cap', 'cabinet side light', 'goal apron light']) {
+    const lights = partsNamed(table, name);
+    assert.equal(lights.length, name === 'goal apron light' ? 2 : 4);
+    for (const light of lights) {
+      assert.equal(light.material.emissive.getHex(), light.position.z < 0 ? 0x0274ee : 0xf91709);
+    }
+  }
+  table.dispose();
+  goal.dispose();
 });
 
 test('new mallets and puck sit on the deck with geometry matching exact hit radii', () => {
@@ -178,7 +211,9 @@ test('deck contact shading follows all three moving pieces and releases the shar
   const grain = find('outer side rail').material.roughnessMap;
   assert.equal(grain, find('side satin inlay').material.roughnessMap);
   const parts = table.group.children.filter(o => o.isInstancedMesh);
-  assert.equal(parts.length, 3);
+  for (const [name, count] of [['flush bolt heads', 26], ['hex sockets', 26], ['blower intake vents', 52]]) {
+    assert.equal(parts.find(part => part.name === name)?.count, count);
+  }
   let disposals = 0;
   for (const resource of [...parts, grain]) resource.addEventListener('dispose', () => disposals++);
   table.dispose();

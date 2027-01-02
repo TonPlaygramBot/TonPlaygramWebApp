@@ -139,11 +139,11 @@ export class BusinessInterior {
         a = Math.sin(this.yaw);
       const x = p.x + (c * s - a * f) * step,
         z = p.z - (c * f + a * s) * step;
-      if (this.room.clear(x, p.z) && (!this.customer || this.customer.clear(x, p.z))) {
+      if (x !== p.x && this.room.clear(x, p.z) && (!this.customer || this.customer.clear(x, p.z))) {
         p.x = x;
         this.dirty = true;
       }
-      if (this.room.clear(p.x, z) && (!this.customer || this.customer.clear(p.x, z))) {
+      if (z !== p.z && this.room.clear(p.x, z) && (!this.customer || this.customer.clear(p.x, z))) {
         p.z = z;
         this.dirty = true;
       }
@@ -161,8 +161,17 @@ export class BusinessInterior {
     }
     if (this.bays) {
       for (const bay of this.bays) if (bay.update(p, this.yaw, dt, reduced)) this.dirty = true;
-    } else if (this.worker.update(across, distance, dt, reduced)) this.dirty = true;
-    if (this.customer?.update(p, dt, reduced)) this.dirty = true;
+    } else {
+      // Keep both actors on the same timeline even behind the camera. An
+      // offscreen pose alone should not redraw a stationary shop. Moving,
+      // looking, resizing and loading finishes still invalidate the view.
+      if (this.worker.update(across, distance, dt, reduced) && !this.dirty) {
+        this.dirty = this.room.actorInView(this.worker.group.position);
+      }
+      if (this.customer?.update(p, dt, reduced) && !this.dirty) {
+        this.dirty = this.room.actorInView(this.customer.actor.group.position);
+      }
+    }
     const near =
       this.worker.group.visible &&
       Math.hypot(across, distance) < (this.near ? 3.25 : 2.92) &&

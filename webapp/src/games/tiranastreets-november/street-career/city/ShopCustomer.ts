@@ -27,7 +27,7 @@ export class ShopCustomer {
     space: {x:number;z:number;yaw:number}
   ) {
     // Select the other shared citizen, never a copy of the same clerk.
-    this.actor = new BusinessAttendant(source, seed ^ 1);
+    this.actor = new BusinessAttendant(source, seed ^ 1, undefined, undefined, 'shopper');
     this.actor.group.name = 'Browsing customer';
     this.actor.group.position.set(space.x,0,space.z);
     this.actor.group.rotation.y = space.yaw;

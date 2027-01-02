@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {publishRaceInstances} from './RaceItemEffects';
 import type {Track,Racer} from './simulation.mjs';
 import {surfaceHeight} from './racingSurface.mjs';
 import {ROAD_SURFACE_Y} from './roadFeel.mjs';
@@ -69,11 +70,7 @@ export class DrivingLineLayer {
   // needs to rejoin. Never fall back to closing the course at that point.
   const cue=sprint===undefined?visitDrivingLine(this.track,racer,mode,this.draw):
     visitSprintLine(sprint,racer,mode,this.draw);
-  this.mesh.visible=this.mesh.count>0;
-  if(this.mesh.visible){
-   this.mesh.instanceMatrix.needsUpdate=true;
-   this.mesh.instanceColor!.needsUpdate=true;
-  }
+  publishRaceInstances(this.mesh);
   return cue;
  }
  dispose(){
