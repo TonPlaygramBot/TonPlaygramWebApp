@@ -55,7 +55,46 @@ it('keeps ETC glazing reflective at night without changing the other curtain wal
       expect(etc.metalness).toBe(taivani.metalness);
       expect(etc.userData.environmentWindow).toBeUndefined();
       expect(etc.emissive.getHex()).toBe(0);
-      expect(taivani.userData.environmentWindow).toBe(true);
+      expect(taivani.userData.environmentWindow).toBe(colour===0x435c68?undefined:true);
     }
   }finally{layer.dispose();defaultLayer.dispose();}
+});
+
+it('Taivani lights only the existing roof ribbon and cupola at night, without sharing material state',()=>{
+  const layer=new ReferenceFacades(tirana,new Set(ids));
+  try{
+    const meshes=(id:string)=>layer.group.children.find(g=>g.userData.osmWay===id)!.children as T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>[];
+    const local=meshes('236569963');
+    const ribbon=local.find(m=>m.material.name==='taivani:roof-edge-light')!;
+    const cupola=local.find(m=>m.material.name==='taivani:cupola-glass')!;
+    const other=ids.filter(id=>id!=='236569963').flatMap(meshes);
+    expect(ribbon).toBeDefined();expect(cupola).toBeDefined();
+    expect(ribbon.castShadow).toBe(false);
+    expect(ribbon.geometry.attributes.position.count/3).toBeLessThanOrEqual(250);
+    expect(other.every(m=>m.material!==cupola.material&&m.material!==ribbon.material)).toBe(true);
+    expect(cupola.material.userData.environmentWindow).toBeUndefined();
+    const day=()=>{
+      expect(ribbon.material.visible).toBe(false);
+      expect(ribbon.material.emissiveIntensity).toBe(0);
+      expect(cupola.material.emissiveIntensity).toBe(0);
+      expect(cupola.material.color.getHex()).toBe(0x435c68);
+    };
+    day();
+    layer.update({x:-94,z:315},true,.5);
+    expect(ribbon.material.visible).toBe(true);
+    expect(ribbon.material.emissiveIntensity).toBeGreaterThan(0);
+    expect(ribbon.material.emissiveIntensity).toBeLessThan(2.2);
+    layer.update({x:-94,z:315},false,1);
+    expect(ribbon.material.emissiveIntensity).toBeCloseTo(2.2);
+    expect(cupola.material.emissiveIntensity).toBeCloseTo(.42);
+    expect(local.filter(m=>m.material.name.startsWith('taivani:'))).toHaveLength(2);
+    layer.update({x:4500,z:5000},true,1);
+    expect(ribbon.parent!.visible).toBe(false);
+    layer.update({x:-94,z:315},true,Number.NaN);
+    day();
+    expect(ribbon.parent!.visible).toBe(true);
+    layer.update({x:-94,z:315},false,1);
+    layer.update({x:-94,z:315},false,0);
+    day();
+  }finally{layer.dispose();}
 });
