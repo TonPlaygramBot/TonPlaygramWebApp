@@ -227,6 +227,7 @@ function rasterize(svg:string):Promise<string>{
 export class StreetDetailLayer {
   readonly group=new T.Group();readonly ready:Promise<void>;
   private dead=false;private disposed=false;private last=-Infinity;
+  private lastPaintX=Infinity;private lastPaintZ=Infinity;private lastPaintBattery?:boolean;
   private batches:Batch[]=[];private postMesh:T.InstancedMesh;private posts:readonly Post[];private nearPosts:Nearby<Post>;
   private dummy=new T.Object3D();private material?:T.MeshStandardMaterial;
   private sources:T.Group[]=[];private replacements=new Map<T.Material,T.MeshStandardMaterial>();
@@ -356,6 +357,15 @@ export class StreetDetailLayer {
     this.last=time;
     this.cycling.select(viewer,battery);
     for(const signs of this.signs)signs.update(viewer,battery);
+    // Static paint and post rows do not change with the clock or the camera's
+    // rotation. Keep asynchronous cycling/sign work above, and retain the
+    // bicycle symbol's visibility transition when its texture arrives.
+    if(viewer.x===this.lastPaintX&&viewer.z===this.lastPaintZ&&battery===this.lastPaintBattery){
+      const bicycle=this.batches.find(b=>b.kind==='bicycle');
+      if(bicycle)bicycle.mesh.visible=bicycle.mesh.count>0&&!!this.glyph;
+      return;
+    }
+    this.lastPaintX=viewer.x;this.lastPaintZ=viewer.z;this.lastPaintBattery=battery;
     const radius=battery?100:220,profile=streetDetailProfile(this.profile),base=profile.roadY;
     const limit=battery?400:1200,signals=this.signals(viewer,radius,limit);
     for(const b of this.batches){
