@@ -14,11 +14,13 @@ function PlacementMap({ lab }: { lab: ReturnLab }) {
       aria-label={summary ? 'Return placements' : 'Far half of the table'}
       role="img"
     >
-      <rect width="152.5" height="137" rx="4" fill="#176881" />
+      {/* Keep the full touch map and ring, but let the court show beneath it.
+          The completed review is opaque, since gameplay is no longer active. */}
+      <rect width="152.5" height="137" rx="4" fill="#176881" fillOpacity={summary ? 1 : 0.76} />
       <path
         d="M2 135V2h148.5v133M76.25 2v133"
         fill="none"
-        stroke="#a5d4df"
+        stroke={summary ? "#a5d4df" : "#e8f5f7"}
         strokeWidth="1.4"
       />
       <path d="M1 134h150" stroke="white" strokeWidth="4" />
