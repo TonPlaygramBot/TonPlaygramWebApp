@@ -16,6 +16,7 @@ import {urbanDistance} from '../tirana-east/terrainCore.mjs';
 import * as T from 'three';
 import {streetSurfaceStyle,streetProjection,reviewedSurface} from './streetCorridorMaterial.mjs';
 import {appendStreetStrip,compactStreetIndices,samplePaving} from './streetSampling';
+import {reviewedAreaPathDuplicate} from './reviewedAreaPath';
 import {refineSurface} from '../tirana-east/refineSurface';
 import {alignWalkReliefSteps,publishWalkReliefMesh,WALK_RELIEF_DIRECT_SPAN} from './walkReliefSampling';
 import {CellWorkQueue} from './cellWorkQueue.mjs';
@@ -848,6 +849,10 @@ export class UrbanRoadCells {
     roads=near.concat(next,rest);
     priority=Math.min(16,near.length);
    }
+   // Separate visual ownership only: the original district and paving-cell
+   // source arrays still retain both records for all other consumers.
+   const redundantPath=reviewedAreaPathDuplicate(d.roads,this.bends);
+   if(redundantPath)roads=roads.filter(r=>r!==redundantPath);
    const ground=yield* groundFootprints();
    const cuts=yield* junctionCutSteps(d.roads,this.bends,([x,z])=>urbanDistance(x,z)===0);
    for(let start=0;start<roads.length;start+=256){
