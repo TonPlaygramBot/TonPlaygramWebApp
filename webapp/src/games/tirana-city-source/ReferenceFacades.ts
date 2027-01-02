@@ -21,6 +21,7 @@ import {TwinTowersFront, podiumFace, podiumId} from './TwinTowersFront';
 import {ParliamentEntrance} from './ParliamentEntrance';
 import * as T from 'three';
 import { FacadeBatch } from './FacadeBatch';
+import { batchFacadePalette } from './FacadePaletteBatch';
 import { WORLD } from '../tiranastreets/shared/world.mjs';
 import { REFERENCE_BUILDINGS, type ReferenceProfile } from './profiles.mjs';
 import { facadeEdges, type FacadeEdge } from './sourceCore.mjs';
@@ -65,8 +66,9 @@ export class ReferenceFacades {
   private mosque?:BlenderMosque;
   private parliament?:ParliamentEntrance;
   private podium?:TwinTowersFront;
-  constructor(world=WORLD, onlyIds?:ReadonlySet<string>, {careerDetail=false,abdiToptani=false,bankPortico=false,civicWeather,financeFinish=false,etcCurtainFinish=false,etcDowntownGlassFinish=false,operaPorticoFinish=false,mondialLighting=false,internationalHotel=false,commercialGlassFinish=false}:{careerDetail?:boolean;abdiToptani?:boolean;bankPortico?:boolean;civicWeather?:StreetGlassWeather;etcDowntownGlassFinish?:boolean;commercialGlassFinish?:boolean;internationalHotel?:boolean;mondialLighting?:boolean;financeFinish?:boolean;etcCurtainFinish?:boolean;operaPorticoFinish?:boolean}={}) {
+  constructor(world=WORLD, onlyIds?:ReadonlySet<string>, {careerDetail=false,abdiToptani=false,bankPortico=false,civicWeather,financeFinish=false,etcCurtainFinish=false,etcDowntownGlassFinish=false,operaPorticoFinish=false,mondialLighting=false,internationalHotel=false,commercialGlassFinish=false,batchOpaquePalette=false}:{batchOpaquePalette?:boolean;careerDetail?:boolean;abdiToptani?:boolean;bankPortico?:boolean;civicWeather?:StreetGlassWeather;etcDowntownGlassFinish?:boolean;commercialGlassFinish?:boolean;internationalHotel?:boolean;mondialLighting?:boolean;financeFinish?:boolean;etcCurtainFinish?:boolean;operaPorticoFinish?:boolean}={}) {
     this.group.name='Tirana:photo-referenced-institution-facades';
+    const plainMeshes=new Set<T.Mesh>();
     const corridor=careerDetail && abdiToptani;
     if(corridor)this.corridor=new AbdiToptaniFronts(this.group);
     if(!onlyIds || onlyIds.has(podiumId)){
@@ -369,12 +371,17 @@ export class ReferenceFacades {
           material.depthWrite=false;material.roughness=.42;material.metalness=.04;
         }else if(glass&&!taivaniCupola&&!etcGlazing&&!commercialGlass&&!etcDowntownGlass)material.userData.environmentWindow=true;
         const mesh=new T.Mesh(geometry,material);mesh.castShadow=color!==MARKET_GLAZING&&!taivaniRibbon;mesh.receiveShadow=true;group.add(mesh);
+        if(typeof key==='number'&&batchOpaquePalette)plainMeshes.add(mesh);
       }
       if(profile.style==='parliament'){
         const front=parliamentFront(edges);
         if(front){this.parliament=new ParliamentEntrance(front,careerDetail);group.add(this.parliament.group);}
       }
       this.group.add(group);this.entries.push({group,x:b.p.reduce((s,p)=>s+p[0],0)/b.p.length,z:b.p.reduce((s,p)=>s+p[1],0)/b.p.length});
+    }
+    if(batchOpaquePalette){
+      const palette=batchFacadePalette(this.entries.map(entry=>entry.group),plainMeshes);
+      if(palette)this.materials.set('opaque-facade-palette',palette);
     }
   }
   update(viewer?:{x:number;z:number},battery=false,night=0){
