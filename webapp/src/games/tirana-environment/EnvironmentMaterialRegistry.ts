@@ -38,7 +38,18 @@ export class EnvironmentMaterialRegistry {
   }
   private *nodes(root:T.Object3D):Generator<T.Object3D> {
     yield root;
-    for(const child of root.children)yield* this.nodes(child);
+    // The walk spans frames while city cells may remove or append children.
+    // Snapshot the sibling list so removals cannot skip a still-mounted cell.
+    // New siblings are discovered on the next periodic scan.
+    if(!root.children.length)return;
+    for(const child of root.children.slice()){
+      // A parent can detach while this generator is paused inside a descendant.
+      // Do not visit its remaining subtree or keep registering discarded art.
+      let attached:T.Object3D|null=root;
+      while(attached&&attached!==this.scene)attached=attached.parent;
+      if(attached!==this.scene)return;
+      if(child.parent===root)yield* this.nodes(child);
+    }
   }
   dispose() { this.walk=undefined;this.materials.clear();this.lights.clear();this.foundMaterials.clear();this.foundLights.clear(); }
 }
