@@ -1,0 +1,457 @@
+{
+  "source_url": "https://www.kaimi.kontakt.al/sites/default/files/fotogaleri/8-new.jpg",
+  "photo_preview_dimensions": [
+    1000,
+    800
+  ],
+  "source_roof_perimeter_px": {
+    "1317373407": [
+      [
+        92,
+        676
+      ],
+      [
+        213,
+        581
+      ],
+      [
+        253,
+        598
+      ],
+      [
+        131,
+        696
+      ]
+    ],
+    "1317373408": [
+      [
+        254,
+        536
+      ],
+      [
+        347,
+        484
+      ],
+      [
+        386,
+        498
+      ],
+      [
+        385,
+        517
+      ],
+      [
+        628,
+        580
+      ],
+      [
+        562,
+        600
+      ],
+      [
+        356,
+        532
+      ],
+      [
+        312,
+        542
+      ]
+    ],
+    "1317373409": [
+      [
+        448,
+        485
+      ],
+      [
+        476,
+        469
+      ],
+      [
+        690,
+        520
+      ],
+      [
+        648,
+        539
+      ]
+    ],
+    "1317373413": [
+      [
+        524,
+        446
+      ],
+      [
+        557,
+        430
+      ],
+      [
+        682,
+        453
+      ],
+      [
+        704,
+        446
+      ],
+      [
+        728,
+        467
+      ],
+      [
+        676,
+        488
+      ]
+    ],
+    "1317373410": [
+      [
+        570,
+        413
+      ],
+      [
+        596,
+        395
+      ],
+      [
+        716,
+        400
+      ],
+      [
+        759,
+        402
+      ],
+      [
+        831,
+        459
+      ],
+      [
+        783,
+        476
+      ],
+      [
+        734,
+        423
+      ]
+    ],
+    "1317373411": [
+      [
+        595,
+        365
+      ],
+      [
+        615,
+        350
+      ],
+      [
+        739,
+        355
+      ],
+      [
+        757,
+        368
+      ]
+    ]
+  },
+  "center_dem_m": {
+    "1317373407": 151.92,
+    "1317373408": 152.63,
+    "1317373409": 156.42,
+    "1317373413": 160.01,
+    "1317373410": 163.81,
+    "1317373411": 167.15
+  },
+  "model_floor_height_estimate_m": 22.4,
+  "train_errors_px": [
+    4.738636462354062,
+    1.5422851279698937,
+    2.301790277190109,
+    8.198575757866779,
+    1.8916485848527194,
+    4.1833594991958165,
+    2.571213539773242
+  ],
+  "train_mean_px": 3.6325013213146606,
+  "camera_approximate": [
+    -152.0021468286644,
+    203.32948672440813,
+    -199.0041172882961,
+    0.7527009662027384,
+    -0.48083151345147196,
+    0.031805781035052716,
+    936.4745240222677
+  ],
+  "results": [
+    {
+      "id": "1317373407",
+      "type": "control",
+      "source_centroid_px": [
+        171.87661248177793,
+        638.140523145474
+      ],
+      "projected_centroid_px": [
+        175.58478642814742,
+        634.1459192514742
+      ],
+      "centroid_error_px": 5.45045083332492
+    },
+    {
+      "id": "1317373408",
+      "type": "control",
+      "source_centroid_px": [
+        433.68407263528775,
+        544.1130484536393
+      ],
+      "projected_centroid_px": [
+        434.07199366771795,
+        545.9644942781704
+      ],
+      "centroid_error_px": 1.8916485848527191
+    },
+    {
+      "id": "1317373409",
+      "type": "control",
+      "source_centroid_px": [
+        569.8588522588523,
+        504.2991452991453
+      ],
+      "projected_centroid_px": [
+        566.4300877519771,
+        506.6958243881986
+      ],
+      "centroid_error_px": 4.183359499195849
+    },
+    {
+      "id": "1317373413",
+      "type": "heldout",
+      "source_centroid_px": [
+        632.4456436727671,
+        458.02618488972314
+      ],
+      "projected_centroid_px": [
+        629.2344453464925,
+        461.3078924887857
+      ],
+      "centroid_error_px": 4.591448513967419
+    },
+    {
+      "id": "1317373410",
+      "type": "control",
+      "source_centroid_px": [
+        720.6018455142342,
+        424.1268284026669
+      ],
+      "projected_centroid_px": [
+        721.6592816467585,
+        421.7831202525882
+      ],
+      "centroid_error_px": 2.5712135397731903
+    },
+    {
+      "id": "1317373411",
+      "type": "heldout",
+      "source_centroid_px": [
+        673.8760385510136,
+        359.7354602858092
+      ],
+      "projected_centroid_px": [
+        681.313676258731,
+        365.4893602705033
+      ],
+      "centroid_error_px": 9.403500396401453
+    }
+  ],
+  "note": "Preliminary 3D camera proxy with DEM centroid altitude and seven storey estimate; source roof centroids and red corners manually annotated; two entire blocks held out. This is identity/location corroboration, not measured exterior survey.",
+  "root_source": "OSM ODbL-1.0; retained exact public building shells; source photo not redistributed",
+  "osm_records": [
+    {
+      "id": "1317373407",
+      "version": 1,
+      "tags": {
+        "building": "apartments"
+      },
+      "retained_outline_cm": [
+        [
+          253374,
+          11214
+        ],
+        [
+          254531,
+          15468
+        ],
+        [
+          255978,
+          15063
+        ],
+        [
+          254821,
+          10549
+        ]
+      ],
+      "projected_current_osm_to_retained_rms_mm": 5.143276202148136
+    },
+    {
+      "id": "1317373408",
+      "version": 2,
+      "tags": {
+        "building": "apartments"
+      },
+      "retained_outline_cm": [
+        [
+          247760,
+          21776
+        ],
+        [
+          247281,
+          23304
+        ],
+        [
+          247152,
+          23716
+        ],
+        [
+          256673,
+          20821
+        ],
+        [
+          256499,
+          16915
+        ],
+        [
+          254879,
+          17899
+        ],
+        [
+          254879,
+          19490
+        ]
+      ],
+      "projected_current_osm_to_retained_rms_mm": 3.6994722913147564
+    },
+    {
+      "id": "1317373409",
+      "version": 2,
+      "tags": {
+        "building": "apartments"
+      },
+      "retained_outline_cm": [
+        [
+          246748,
+          25596
+        ],
+        [
+          246983,
+          26499
+        ],
+        [
+          247124,
+          27043
+        ],
+        [
+          254618,
+          24872
+        ],
+        [
+          254589,
+          23108
+        ]
+      ],
+      "projected_current_osm_to_retained_rms_mm": 3.17514324634291
+    },
+    {
+      "id": "1317373410",
+      "version": 1,
+      "tags": {
+        "building": "apartments"
+      },
+      "retained_outline_cm": [
+        [
+          245099,
+          32367
+        ],
+        [
+          249178,
+          35870
+        ],
+        [
+          254644,
+          30986
+        ],
+        [
+          254255,
+          29601
+        ],
+        [
+          253556,
+          29887
+        ],
+        [
+          249410,
+          33317
+        ],
+        [
+          246466,
+          30852
+        ]
+      ],
+      "projected_current_osm_to_retained_rms_mm": 3.9898652553724916
+    },
+    {
+      "id": "1317373411",
+      "version": 1,
+      "tags": {
+        "building": "apartments"
+      },
+      "retained_outline_cm": [
+        [
+          250229,
+          36651
+        ],
+        [
+          251511,
+          37802
+        ],
+        [
+          255965,
+          34054
+        ],
+        [
+          255686,
+          32279
+        ]
+      ],
+      "projected_current_osm_to_retained_rms_mm": 2.805572554338192
+    },
+    {
+      "id": "1317373413",
+      "version": 1,
+      "tags": {
+        "building": "apartments"
+      },
+      "retained_outline_cm": [
+        [
+          254039,
+          28133
+        ],
+        [
+          253963,
+          26391
+        ],
+        [
+          248794,
+          27944
+        ],
+        [
+          247942,
+          30329
+        ],
+        [
+          249457,
+          31238
+        ],
+        [
+          250158,
+          29249
+        ]
+      ],
+      "projected_current_osm_to_retained_rms_mm": 4.350938900223101
+    }
+  ]
+}

@@ -1,0 +1,182 @@
+{
+  "normal-long-day": {
+    "calls": [
+      2,
+      2
+    ],
+    "tris": [
+      89,
+      95
+    ],
+    "changed_px": 153447,
+    "strong_change_px": 153446,
+    "mean_abs_rgb": 16.94100380952381,
+    "blue_strong_px": 60496,
+    "median_blue_rgb": [
+      20.0,
+      114.0,
+      189.0
+    ]
+  },
+  "normal-end-day": {
+    "calls": [
+      2,
+      2
+    ],
+    "tris": [
+      89,
+      95
+    ],
+    "changed_px": 206866,
+    "strong_change_px": 206866,
+    "mean_abs_rgb": 22.774183333333333,
+    "blue_strong_px": 80128,
+    "median_blue_rgb": [
+      0.0,
+      103.0,
+      181.0
+    ]
+  },
+  "normal-close-day": {
+    "calls": [
+      2,
+      2
+    ],
+    "tris": [
+      89,
+      95
+    ],
+    "changed_px": 494410,
+    "strong_change_px": 494410,
+    "mean_abs_rgb": 51.68964952380952,
+    "blue_strong_px": 216886,
+    "median_blue_rgb": [
+      26.0,
+      115.0,
+      189.0
+    ]
+  },
+  "normal-back-day": {
+    "calls": [
+      2,
+      2
+    ],
+    "tris": [
+      89,
+      95
+    ],
+    "changed_px": 0,
+    "strong_change_px": 0,
+    "mean_abs_rgb": 0.0,
+    "blue_strong_px": 0
+  },
+  "normal-close-night": {
+    "calls": [
+      2,
+      2
+    ],
+    "tris": [
+      89,
+      95
+    ],
+    "changed_px": 493818,
+    "strong_change_px": 435423,
+    "mean_abs_rgb": 12.41805380952381,
+    "blue_strong_px": 0,
+    "warm_pane_mask_iou": 0.9859262076835299,
+    "warm_pane_pixels": [
+      18325,
+      18222
+    ]
+  },
+  "career-long-day": {
+    "calls": [
+      2,
+      2
+    ],
+    "tris": [
+      89,
+      95
+    ],
+    "changed_px": 153447,
+    "strong_change_px": 153446,
+    "mean_abs_rgb": 17.190897619047618,
+    "blue_strong_px": 60491,
+    "median_blue_rgb": [
+      26.0,
+      119.0,
+      193.0
+    ]
+  },
+  "career-end-day": {
+    "calls": [
+      2,
+      2
+    ],
+    "tris": [
+      89,
+      95
+    ],
+    "changed_px": 206866,
+    "strong_change_px": 206866,
+    "mean_abs_rgb": 23.129536666666667,
+    "blue_strong_px": 80040,
+    "median_blue_rgb": [
+      4.0,
+      109.0,
+      187.0
+    ]
+  },
+  "career-close-day": {
+    "calls": [
+      2,
+      2
+    ],
+    "tris": [
+      89,
+      95
+    ],
+    "changed_px": 494410,
+    "strong_change_px": 494410,
+    "mean_abs_rgb": 52.498826666666666,
+    "blue_strong_px": 216625,
+    "median_blue_rgb": [
+      28.0,
+      120.0,
+      193.0
+    ]
+  },
+  "career-back-day": {
+    "calls": [
+      2,
+      2
+    ],
+    "tris": [
+      89,
+      95
+    ],
+    "changed_px": 0,
+    "strong_change_px": 0,
+    "mean_abs_rgb": 0.0,
+    "blue_strong_px": 0
+  },
+  "career-close-night": {
+    "calls": [
+      2,
+      2
+    ],
+    "tris": [
+      89,
+      95
+    ],
+    "changed_px": 493663,
+    "strong_change_px": 428771,
+    "mean_abs_rgb": 13.251436190476191,
+    "blue_strong_px": 0,
+    "warm_pane_mask_iou": 0.9856716417910448,
+    "warm_pane_pixels": [
+      18347,
+      18239
+    ]
+  }
+}

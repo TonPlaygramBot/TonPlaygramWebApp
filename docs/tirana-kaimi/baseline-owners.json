@@ -1,0 +1,247 @@
+{
+  "expected": 3.2,
+  "probes": 24,
+  "maximumRoofError": 4.7683715642676816e-8,
+  "report": [
+    {
+      "careerDetail": false,
+      "battery": false,
+      "frames": 6,
+      "id": "1317373407",
+      "height": 3.2,
+      "expectedRoof": 3.2,
+      "actualRoof": 3.200000047683716,
+      "roofError": 4.7683715642676816e-8
+    },
+    {
+      "careerDetail": false,
+      "battery": false,
+      "frames": 6,
+      "id": "1317373408",
+      "height": 3.2,
+      "expectedRoof": 3.2,
+      "actualRoof": 3.200000047683716,
+      "roofError": 4.7683715642676816e-8
+    },
+    {
+      "careerDetail": false,
+      "battery": false,
+      "frames": 6,
+      "id": "1317373409",
+      "height": 3.2,
+      "expectedRoof": 3.2,
+      "actualRoof": 3.200000047683716,
+      "roofError": 4.7683715642676816e-8
+    },
+    {
+      "careerDetail": false,
+      "battery": false,
+      "frames": 6,
+      "id": "1317373410",
+      "height": 3.2,
+      "expectedRoof": 3.2,
+      "actualRoof": 3.200000047683716,
+      "roofError": 4.7683715642676816e-8
+    },
+    {
+      "careerDetail": false,
+      "battery": false,
+      "frames": 6,
+      "id": "1317373411",
+      "height": 3.2,
+      "expectedRoof": 3.2,
+      "actualRoof": 3.200000047683716,
+      "roofError": 4.7683715642676816e-8
+    },
+    {
+      "careerDetail": false,
+      "battery": false,
+      "frames": 6,
+      "id": "1317373413",
+      "height": 3.2,
+      "expectedRoof": 3.2,
+      "actualRoof": 3.200000047683716,
+      "roofError": 4.7683715642676816e-8
+    },
+    {
+      "careerDetail": false,
+      "battery": true,
+      "frames": 8,
+      "id": "1317373407",
+      "height": 3.2,
+      "expectedRoof": 3.2,
+      "actualRoof": 3.200000047683716,
+      "roofError": 4.7683715642676816e-8
+    },
+    {
+      "careerDetail": false,
+      "battery": true,
+      "frames": 8,
+      "id": "1317373408",
+      "height": 3.2,
+      "expectedRoof": 3.2,
+      "actualRoof": 3.200000047683716,
+      "roofError": 4.7683715642676816e-8
+    },
+    {
+      "careerDetail": false,
+      "battery": true,
+      "frames": 8,
+      "id": "1317373409",
+      "height": 3.2,
+      "expectedRoof": 3.2,
+      "actualRoof": 3.200000047683716,
+      "roofError": 4.7683715642676816e-8
+    },
+    {
+      "careerDetail": false,
+      "battery": true,
+      "frames": 8,
+      "id": "1317373410",
+      "height": 3.2,
+      "expectedRoof": 3.2,
+      "actualRoof": 3.200000047683716,
+      "roofError": 4.7683715642676816e-8
+    },
+    {
+      "careerDetail": false,
+      "battery": true,
+      "frames": 8,
+      "id": "1317373411",
+      "height": 3.2,
+      "expectedRoof": 3.2,
+      "actualRoof": 3.200000047683716,
+      "roofError": 4.7683715642676816e-8
+    },
+    {
+      "careerDetail": false,
+      "battery": true,
+      "frames": 8,
+      "id": "1317373413",
+      "height": 3.2,
+      "expectedRoof": 3.2,
+      "actualRoof": 3.200000047683716,
+      "roofError": 4.7683715642676816e-8
+    },
+    {
+      "careerDetail": true,
+      "battery": false,
+      "frames": 4,
+      "id": "1317373407",
+      "height": 3.2,
+      "expectedRoof": 3.2,
+      "actualRoof": 3.200000047683716,
+      "roofError": 4.7683715642676816e-8
+    },
+    {
+      "careerDetail": true,
+      "battery": false,
+      "frames": 4,
+      "id": "1317373408",
+      "height": 3.2,
+      "expectedRoof": 3.2,
+      "actualRoof": 3.200000047683716,
+      "roofError": 4.7683715642676816e-8
+    },
+    {
+      "careerDetail": true,
+      "battery": false,
+      "frames": 4,
+      "id": "1317373409",
+      "height": 3.2,
+      "expectedRoof": 3.2,
+      "actualRoof": 3.200000047683716,
+      "roofError": 4.7683715642676816e-8
+    },
+    {
+      "careerDetail": true,
+      "battery": false,
+      "frames": 4,
+      "id": "1317373410",
+      "height": 3.2,
+      "expectedRoof": 3.2,
+      "actualRoof": 3.200000047683716,
+      "roofError": 4.7683715642676816e-8
+    },
+    {
+      "careerDetail": true,
+      "battery": false,
+      "frames": 4,
+      "id": "1317373411",
+      "height": 3.2,
+      "expectedRoof": 3.2,
+      "actualRoof": 3.200000047683716,
+      "roofError": 4.7683715642676816e-8
+    },
+    {
+      "careerDetail": true,
+      "battery": false,
+      "frames": 4,
+      "id": "1317373413",
+      "height": 3.2,
+      "expectedRoof": 3.2,
+      "actualRoof": 3.200000047683716,
+      "roofError": 4.7683715642676816e-8
+    },
+    {
+      "careerDetail": true,
+      "battery": true,
+      "frames": 7,
+      "id": "1317373407",
+      "height": 3.2,
+      "expectedRoof": 3.2,
+      "actualRoof": 3.200000047683716,
+      "roofError": 4.7683715642676816e-8
+    },
+    {
+      "careerDetail": true,
+      "battery": true,
+      "frames": 7,
+      "id": "1317373408",
+      "height": 3.2,
+      "expectedRoof": 3.2,
+      "actualRoof": 3.200000047683716,
+      "roofError": 4.7683715642676816e-8
+    },
+    {
+      "careerDetail": true,
+      "battery": true,
+      "frames": 7,
+      "id": "1317373409",
+      "height": 3.2,
+      "expectedRoof": 3.2,
+      "actualRoof": 3.200000047683716,
+      "roofError": 4.7683715642676816e-8
+    },
+    {
+      "careerDetail": true,
+      "battery": true,
+      "frames": 7,
+      "id": "1317373410",
+      "height": 3.2,
+      "expectedRoof": 3.2,
+      "actualRoof": 3.200000047683716,
+      "roofError": 4.7683715642676816e-8
+    },
+    {
+      "careerDetail": true,
+      "battery": true,
+      "frames": 7,
+      "id": "1317373411",
+      "height": 3.2,
+      "expectedRoof": 3.2,
+      "actualRoof": 3.200000047683716,
+      "roofError": 4.7683715642676816e-8
+    },
+    {
+      "careerDetail": true,
+      "battery": true,
+      "frames": 7,
+      "id": "1317373413",
+      "height": 3.2,
+      "expectedRoof": 3.2,
+      "actualRoof": 3.200000047683716,
+      "roofError": 4.7683715642676816e-8
+    }
+  ]
+}
