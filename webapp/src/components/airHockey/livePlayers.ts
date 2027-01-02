@@ -56,7 +56,8 @@ export function createRinkPlayer(model:Object3D, dimensions:RinkDimensions, away
   const manifest = seat?.manifest ?? turi;
   const rig = bindVerifiedHumanRig(model,manifest,manifest.sha256);
   if (seat?.prepare && !seat.prepare(model)) throw Error('Unexpected rival materials');
-  const bones = new Map(manifest.bones.map(({semantic})=>[semantic.toLowerCase(),rig.bone(semantic)]));
+  // The verified binder rejects incomplete receipts and binds every entry above.
+  const bones = new Map(manifest.bones.map(({semantic})=>[semantic.toLowerCase(),rig.bone(semantic)!]));
   return new AirHockeyPlayer(model, dimensions, anisotropy, seat?.id, bones);
 }
 
