@@ -47,6 +47,9 @@ tag(5,'car_wash','lavazh');
 tag(5,'car_repair motorcycle_repair craft_electronics_repair','servis repair');
 tag(5,'hotel hostel guest_house','hotel accommodation');
 tag(5,'office_notary office_estate_agent office_lawyer office_insurance office_courier office_telecommunication','office');
+// These existing mapped public-facing services have their own authored bays.
+tag(5,'office_water_utility','office ukt ujesjelles kanalizime water utility');
+tag(5,'language_school','language school kurs gjuhe mesim education');
 tag(5,'office_travel_agent motorcycle_rental craft_shoemaker craft_watchmaker travel_agency dry_cleaning laundry tailor post_office car_rental photo copyshop shoe_repair','services sherbime');
 
 // The marker belongs to the authored bay. Never manufacture an address by

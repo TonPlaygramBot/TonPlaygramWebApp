@@ -1,0 +1,196 @@
+{
+  "career": {
+    "before": 3001,
+    "after": 3010,
+    "added": [
+      {
+        "id": "retail:node/10960664798",
+        "name": "Uj\u00ebsjell\u00ebs Kanalizime Tiran\u00eb Sh.a.",
+        "x": -396.928,
+        "z": -314.259,
+        "retail": "commercial-frontage/node/10960664798",
+        "group": "Services",
+        "keywords": "Services office ukt ujesjelles kanalizime water utility office_water_utility UKT Rruga Mine Peza",
+        "street": "Rruga Mine Peza"
+      },
+      {
+        "id": "retail:node/11094223638",
+        "name": "Uj\u00ebsjell\u00ebs Kanalizime Tiran\u00eb Sh.a.",
+        "x": -3212.169,
+        "z": -643.453,
+        "retail": "commercial-frontage/node/11094223638",
+        "group": "Services",
+        "keywords": "Services office ukt ujesjelles kanalizime water utility office_water_utility"
+      },
+      {
+        "id": "retail:node/11129846664",
+        "name": "Uj\u00ebsjell\u00ebs Kanalizime Tiran\u00eb Sh.a.",
+        "x": -97.501,
+        "z": -928.806,
+        "retail": "commercial-frontage/node/11129846664",
+        "group": "Services",
+        "keywords": "Services office ukt ujesjelles kanalizime water utility office_water_utility Rruga e Barrikadave",
+        "street": "Rruga e Barrikadave"
+      },
+      {
+        "id": "retail:node/11147220718",
+        "name": "Uj\u00ebsjell\u00ebs Kanalizime Tiran\u00eb Sh.a.",
+        "x": -899.059,
+        "z": 1192.86,
+        "retail": "commercial-frontage/node/11147220718",
+        "group": "Services",
+        "keywords": "Services office ukt ujesjelles kanalizime water utility office_water_utility Rruga Sk\u00ebnder Luarasi",
+        "street": "Rruga Sk\u00ebnder Luarasi"
+      },
+      {
+        "id": "retail:node/11168305093",
+        "name": "Uj\u00ebsjell\u00ebs Kanalizime Tiran\u00eb Sh.a.",
+        "x": -335.414,
+        "z": 1154.175,
+        "retail": "commercial-frontage/node/11168305093",
+        "group": "Services",
+        "keywords": "Services office ukt ujesjelles kanalizime water utility office_water_utility Rruga Sami Frash\u00ebri",
+        "street": "Rruga Sami Frash\u00ebri"
+      },
+      {
+        "id": "retail:node/11793823965",
+        "name": "Uj\u00ebsjell\u00ebs Kanalizime Tiran\u00eb Sh.a.",
+        "x": 811.078,
+        "z": 627.291,
+        "retail": "commercial-frontage/node/11793823965",
+        "group": "Services",
+        "keywords": "Services office ukt ujesjelles kanalizime water utility office_water_utility Rruga Pjet\u00ebr Budi",
+        "street": "Rruga Pjet\u00ebr Budi"
+      },
+      {
+        "id": "retail:node/6808361633",
+        "name": "Qendra E Gjuheve Te Huaja Naty",
+        "x": 1271.756,
+        "z": 419.713,
+        "retail": "commercial-frontage/node/6808361633",
+        "group": "Services",
+        "keywords": "Services language school kurs gjuhe mesim education language_school \u201cNATY\u201d Rruga Mihal Grameno",
+        "street": "Rruga Mihal Grameno"
+      },
+      {
+        "id": "retail:node/6968607521",
+        "name": "Uj\u00ebsjell\u00ebs Kanalizime Tiran\u00eb Sh.a.",
+        "x": -2881.62,
+        "z": -306.201,
+        "retail": "commercial-frontage/node/6968607521",
+        "group": "Services",
+        "keywords": "Services office ukt ujesjelles kanalizime water utility office_water_utility Rruga Teodor Keko",
+        "street": "Rruga Teodor Keko"
+      },
+      {
+        "id": "retail:node/8088943519",
+        "name": "European Course Center",
+        "x": -452.003,
+        "z": -277.233,
+        "retail": "commercial-frontage/node/8088943519",
+        "group": "Services",
+        "keywords": "Services language school kurs gjuhe mesim education language_school Rruga e Durr\u00ebsit",
+        "street": "Rruga e Durr\u00ebsit"
+      }
+    ],
+    "removed": [],
+    "changed": []
+  },
+  "racing": {
+    "before": 3001,
+    "after": 3010,
+    "added": [
+      {
+        "id": "retail:node/10960664798",
+        "name": "Uj\u00ebsjell\u00ebs Kanalizime Tiran\u00eb Sh.a.",
+        "x": -396.928,
+        "z": -314.259,
+        "retail": "commercial-frontage/node/10960664798",
+        "group": "Services",
+        "keywords": "Services office ukt ujesjelles kanalizime water utility office_water_utility UKT Rruga Mine Peza",
+        "street": "Rruga Mine Peza"
+      },
+      {
+        "id": "retail:node/11094223638",
+        "name": "Uj\u00ebsjell\u00ebs Kanalizime Tiran\u00eb Sh.a.",
+        "x": -3212.169,
+        "z": -643.453,
+        "retail": "commercial-frontage/node/11094223638",
+        "group": "Services",
+        "keywords": "Services office ukt ujesjelles kanalizime water utility office_water_utility"
+      },
+      {
+        "id": "retail:node/11129846664",
+        "name": "Uj\u00ebsjell\u00ebs Kanalizime Tiran\u00eb Sh.a.",
+        "x": -97.501,
+        "z": -928.806,
+        "retail": "commercial-frontage/node/11129846664",
+        "group": "Services",
+        "keywords": "Services office ukt ujesjelles kanalizime water utility office_water_utility Rruga e Barrikadave",
+        "street": "Rruga e Barrikadave"
+      },
+      {
+        "id": "retail:node/11147220718",
+        "name": "Uj\u00ebsjell\u00ebs Kanalizime Tiran\u00eb Sh.a.",
+        "x": -899.059,
+        "z": 1192.86,
+        "retail": "commercial-frontage/node/11147220718",
+        "group": "Services",
+        "keywords": "Services office ukt ujesjelles kanalizime water utility office_water_utility Rruga Sk\u00ebnder Luarasi",
+        "street": "Rruga Sk\u00ebnder Luarasi"
+      },
+      {
+        "id": "retail:node/11168305093",
+        "name": "Uj\u00ebsjell\u00ebs Kanalizime Tiran\u00eb Sh.a.",
+        "x": -335.414,
+        "z": 1154.175,
+        "retail": "commercial-frontage/node/11168305093",
+        "group": "Services",
+        "keywords": "Services office ukt ujesjelles kanalizime water utility office_water_utility Rruga Sami Frash\u00ebri",
+        "street": "Rruga Sami Frash\u00ebri"
+      },
+      {
+        "id": "retail:node/11793823965",
+        "name": "Uj\u00ebsjell\u00ebs Kanalizime Tiran\u00eb Sh.a.",
+        "x": 811.078,
+        "z": 627.291,
+        "retail": "commercial-frontage/node/11793823965",
+        "group": "Services",
+        "keywords": "Services office ukt ujesjelles kanalizime water utility office_water_utility Rruga Pjet\u00ebr Budi",
+        "street": "Rruga Pjet\u00ebr Budi"
+      },
+      {
+        "id": "retail:node/6808361633",
+        "name": "Qendra E Gjuheve Te Huaja Naty",
+        "x": 1271.756,
+        "z": 419.713,
+        "retail": "commercial-frontage/node/6808361633",
+        "group": "Services",
+        "keywords": "Services language school kurs gjuhe mesim education language_school \u201cNATY\u201d Rruga Mihal Grameno",
+        "street": "Rruga Mihal Grameno"
+      },
+      {
+        "id": "retail:node/6968607521",
+        "name": "Uj\u00ebsjell\u00ebs Kanalizime Tiran\u00eb Sh.a.",
+        "x": -2881.62,
+        "z": -306.201,
+        "retail": "commercial-frontage/node/6968607521",
+        "group": "Services",
+        "keywords": "Services office ukt ujesjelles kanalizime water utility office_water_utility Rruga Teodor Keko",
+        "street": "Rruga Teodor Keko"
+      },
+      {
+        "id": "retail:node/8088943519",
+        "name": "European Course Center",
+        "x": -452.003,
+        "z": -277.233,
+        "retail": "commercial-frontage/node/8088943519",
+        "group": "Services",
+        "keywords": "Services language school kurs gjuhe mesim education language_school Rruga e Durr\u00ebsit",
+        "street": "Rruga e Durr\u00ebsit"
+      }
+    ],
+    "removed": [],
+    "changed": []
+  }
+}
