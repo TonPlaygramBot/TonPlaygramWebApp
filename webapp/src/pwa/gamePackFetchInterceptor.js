@@ -1,6 +1,7 @@
 import { APP_BUILD } from '../config/buildInfo.js';
 import { resolveLocalAssetUrl } from './externalAssetUrls.js';
 import { GAME_PACK_CACHE_PREFIX, GAME_PACK_COMPLETE_PATH } from './gamePackCatalog.js';
+import { enablePackTransferStart, hasPackTransferStart, notifyPackTransferStart, waitForPackLookup } from './packTransferStart.mjs';
 
 const NETWORK_FETCH_SYMBOL = Symbol.for('tonplaygram.network-fetch');
 const CACHEABLE_PATH = /^\/(?:assets|models|game-preloads|lib|vendor)\//;
@@ -100,18 +101,36 @@ export function installGamePackFetchInterceptor() {
 
   window.fetch = async (input, init) => {
     const request = shouldCheckPackCache(input, init);
+    const signal = init?.signal || (input instanceof Request ? input.signal : undefined);
+    const tracked = !!signal && hasPackTransferStart(signal);
     if (request) {
       try {
-        const cached = await matchGamePackCache(request);
-        if (cached) return cached;
+        if (tracked && signal.aborted) throw signal.reason;
+        const lookup = matchGamePackCache(request);
+        const cached = await (tracked ? waitForPackLookup(lookup, signal) : lookup);
+        if (tracked && signal.aborted) throw signal.reason;
+        if (cached) {
+          if (tracked) {
+            notifyPackTransferStart(signal);
+            if (signal.aborted) throw signal.reason;
+          }
+          return cached;
+        }
       } catch (error) {
+        if (tracked && signal.aborted) throw signal.reason;
         console.warn('Game-pack cache lookup failed', error);
       }
+    }
+    if (tracked) {
+      if (signal.aborted) throw signal.reason;
+      notifyPackTransferStart(signal);
+      if (signal.aborted) throw signal.reason;
     }
     return networkFetch(input, init);
   };
 
   installed = true;
+  enablePackTransferStart();
   return true;
 }
 
