@@ -20187,6 +20187,7 @@ const shotPowerRef = useRef(0);
         }
         e.preventDefault?.();
       };
+      let openingPlacement = true;
       const endInHandDrag = (e) => {
         if (!inHandDrag.active) return;
         if (
@@ -20212,6 +20213,15 @@ const shotPowerRef = useRef(0);
         inHandDrag.cueOffset = null;
         inHandDrag.pointerId = null;
         if (committed) {
+          // Use the existing cue/standing blend for the default portrait
+          // opening. Do not replace a view the player has already chosen.
+          if (openingPlacement && camera.aspect < 0.85 &&
+              !topViewRef.current && !lookModeRef.current && !cueGalleryStateRef.current?.active &&
+              (cameraBlendRef.current ?? 1) >= 0.98 &&
+              Math.cos(sph.theta - Math.PI) > 0.999) {
+            applyCameraBlend(0.64);
+          }
+          openingPlacement = false;
           setInHandPlacementMode(false);
           autoAimRequestRef.current = true;
         } else if (hudRef.current?.inHand && hudRef.current.turn === 0) {
