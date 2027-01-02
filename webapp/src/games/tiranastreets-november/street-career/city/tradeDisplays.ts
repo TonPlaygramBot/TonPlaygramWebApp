@@ -170,14 +170,29 @@ function steak({ r }: Kit, x: number, y: number, z: number, j: number) {
   r.part('fruit', j % 2 ? 0xa13e34 : 0xc8584d, x, y - 0.089, z, 0.213, 0.092, 0.147);
   r.box(0xf6c8ad, x, y - 0.052, z, 0.012, 0.021, 0.104, 0, 0.42);
 }
+const sponge = [0xe1a056, 0x673729, 0xc38943, 0x542b20, 0xde9f4d, 0x9a4824];
+const glaze = [0xbf2240, 0x48221a, 0x91a14b, 0xf3cf9a, 0xef9199, 0x723a22];
 function cake({ r, round }: Kit, x: number, y: number, z: number, j: number) {
-  round(0xbe6c37, x, y - 0.108, z, 0.165, 0.067);
-  round(ivory, x, y - 0.068, z, 0.169, 0.025);
-  r.part('fruit', j % 2 ? 0xa73634 : 0x573728, x, y - 0.042, z, 0.051, 0.054, 0.051);
+  const base = y - 0.145;
+  const n = (j + (y < 1.4 ? 3 : 0)) % 6;
+  if (n % 2) {
+    // Two layers, with the filling and ganache proud of the cut edges.
+    r.box(sponge[n], x, base + 0.039, z, 0.184, 0.078, 0.132);
+    for (const dy of [0.025, 0.059]) r.box(ivory, x, base + dy, z, 0.186, 0.011, 0.134);
+    r.box(glaze[n], x, base + 0.085, z, 0.19, 0.014, 0.138);
+    for (const dx of [-0.045, 0, 0.045])
+      r.box(n === 3 ? 0x502314 : 0xe7b06e, x + dx, base + 0.094, z, 0.005, 0.004, 0.128, 0, 0.33);
+  } else {
+    round(sponge[n], x, base + 0.018, z, 0.162, 0.036);
+    round(ivory, x, base + 0.055, z, 0.154, 0.038);
+    round(glaze[n], x, base + 0.079, z, 0.16, 0.01);
+    for (const dx of [-0.018, 0.018])
+      r.part('fruit', n === 2 ? 0x633833 : 0xb1152f, x + dx, base + 0.1, z, 0.036, 0.036, 0.036);
+  }
 }
 function chocolate({ r }: Kit, x: number, y: number, z: number, j: number) {
   for (const dx of [-0.07, 0, 0.07]) {
-    r.box(j % 2 ? 0x64311c : 0x3f2418, x + dx, y - 0.117, z, 0.063, 0.051, 0.129);
+    r.box(j % 2 ? 0x64311c : 0x3f2418, x + dx, y - 0.119, z, 0.063, 0.052, 0.129);
     r.box(0xd7a169, x + dx, y - 0.09, z, 0.007, 0.006, 0.103, 0, 0.268);
   }
 }
@@ -738,14 +753,20 @@ function espresso({ r, round, accent }: Kit) {
   round(ink, x, 1.584, -1.48, 0.241, 0.026);
 }
 function rolls({ r }: Kit, x: number, y: number, z: number, j: number) {
-  if (j % 3 === 0) {
+  if (y < 1.4 && j % 2 === 0) {
+    // Sandwich rolls, scored on the crown.
+    for (const dx of [-0.055, 0.055]) {
+      r.part('fruit', 0xc27739, x + dx, y - 0.101, z, 0.111, 0.088, 0.144);
+      r.box(0xfedda7, x + dx, y - 0.06, z, 0.016, 0.009, 0.068, 0, 0.23);
+    }
+  } else if (j % 3 === 0) {
     // A braided loaf.
     for (let i = -1; i <= 1; i++)
       r.part(
         'fruit',
         i === 0 ? 0xc4722f : 0xe2a453,
         x + i * 0.059,
-        y - 0.091,
+        y - 0.094,
         z,
         0.113,
         0.102,
@@ -754,9 +775,9 @@ function rolls({ r }: Kit, x: number, y: number, z: number, j: number) {
         -0.26
       );
   } else {
-    r.part('fruit', j % 2 ? 0xe5ae57 : 0xb26932, x, y - 0.089, z, 0.237, 0.105, 0.161);
+    r.part('fruit', j % 2 ? 0xe5ae57 : 0xb26932, x, y - 0.0925, z, 0.237, 0.105, 0.161);
     for (const dx of [-0.056, 0, 0.056])
-      r.box(0xf8cf80, x + dx, y - (dx ? 0.049 : 0.038), z, 0.014, 0.013, 0.078, 0, 0.34);
+      r.box(0xf8cf80, x + dx, y - (dx ? 0.05 : 0.042), z, 0.014, 0.013, 0.078, 0, 0.34);
   }
 }
 function gelato({ r }: Kit, x: number, y: number, z: number, j: number) {

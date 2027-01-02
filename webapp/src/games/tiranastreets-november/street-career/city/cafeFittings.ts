@@ -182,7 +182,12 @@ export function cafeWall(r: BusinessRoom, c: Cafe, side: number, night: number) 
 
 // The wall bench extends inward from the dado. Its obstacle reaches the
 // same aisle edge as the original two chairs and leaves room for the door.
-export function cafeTable(r: BusinessRoom, c: Cafe, side: number, z: number) {
+export function cafeTable(
+  r: BusinessRoom,
+  c: Pick<Cafe, 'seat' | 'table'> & { ref?: Cafe['ref'] },
+  side: number,
+  z: number
+) {
   const { box } = r;
   const bench = c.ref === 'harli';
   const x = side * (bench ? 1.734 : 1.83);

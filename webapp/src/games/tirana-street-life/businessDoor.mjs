@@ -56,7 +56,13 @@ export function careerWindowPlan(site, parts) {
   if (kind === 'lodging') return windowPlan(site, parts, { tile: 11, flip: false });
   // The recessed wheel display is shared with mapped automotive shops.
   if (kind === 'garage') return windowPlan(site, parts, { tile: 11, flip: false, fitting: 5 });
-  return windowPlan(site, parts);
+  const plan = windowPlan(site, parts);
+  // Keep the shared bakery display. Only mapped pastry shops get the cake
+  // etching in the extra glass-atlas cell, never a guessed name or hours.
+  if (kind === 'bakery' && (site.shop || site.kind) === 'pastry' && plan?.showcase === 2) {
+    plan.etching = 16;
+  }
+  return plan;
 }
 
 // Transfer to a separate walkable room only on the pavement side of the

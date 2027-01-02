@@ -2,7 +2,7 @@ import {uploadRetailBatch} from './retailBatches';
 import * as T from 'three';
 import type {WindowPlan} from './shopWindows.mjs';
 import {doorHours,schedules} from './shopHours';
-import {drawGlassAtlas,glassAtlasSize as size} from './shopGlassArt';
+import {drawGlassAtlas,etchingCells,glassAtlasSize as size} from './shopGlassArt';
 
 let shared:T.CanvasTexture|undefined, users=0;
 
@@ -65,8 +65,8 @@ export class ShopLettering{
 
   add(id:string,plan:WindowPlan,parent:T.Matrix4,distance:number,battery:boolean,open?:boolean){
     if(this.dead||distance>(battery?14:28)||plan.panes.length<2||this.mesh.count>(battery?14:46))return;
-    const hours=doorHours.get(id),slot=plan.etching;
-    if(slot===undefined&&hours===undefined)return;
+    const hours=doorHours.get(id),cell=plan.etching===undefined?undefined:etchingCells[plan.etching];
+    if(!cell&&hours===undefined)return;
     const door=plan.panes[plan.panes.length-1];
     if(door.h<1.98)return;
     // Measure in physical metres, including the width scale applied to the
@@ -74,13 +74,13 @@ export class ShopLettering{
     const ex=parent.elements;
     const scale=Math.hypot(ex[0],ex[1],ex[2]);
     if(scale<.01)return;
-    if(slot!==undefined){
+    if(cell){
       const pane=plan.panes[plan.panes.length===3&&plan.flip?1:0];
       const width=Math.min(pane.w*scale*(pane.split ? .40 : .69),1.29);
       if(pane.w*scale*.69>=.49&&pane.h>1.74){
         const x=pane.x+(plan.flip?-1:1)*(pane.split ? .25*pane.w : .13*(pane.w-width/scale));
         const y=pane.y+Math.min(.28,pane.h*.12);
-        this.put(pane,parent,width/scale,width*.5,x,y,slot%4*384,Math.floor(slot/4)*192,384,192);
+        this.put(pane,parent,width/scale,width*.5,x,y,cell.x,cell.y,cell.w,cell.h);
       }
     }
     if(hours!==undefined&&door.w*scale>.51){

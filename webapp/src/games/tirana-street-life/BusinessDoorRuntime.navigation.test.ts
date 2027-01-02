@@ -3,6 +3,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { ImageLoader, InstancedMesh, Matrix4 } from 'three';
 import { StreetLifeLayer } from './StreetLifeLayer';
 import { STREET_LIFE } from './registry.mjs';
+import { ARTERIAL_FRONTAGES } from './arterialFrontageData.mjs';
+import { etchingCells, glassAtlasSize, words } from './shopGlassArt';
 import { NEIGHBOURHOOD } from '../tirana-neighbourhood/data.mjs';
 import { MARKET_FRONTAGE_WIDTHS } from '../tirana-neighbourhood/marketFrontagesData.mjs';
 import { withVerifiedNeighbourhoodStorefront } from '../tirana-neighbourhood/verifiedStorefrontAnchors.mjs';
@@ -195,5 +197,32 @@ it('registers mapped wash portals, lodging and repair shop doors only for Career
     }
     layer.update(100, { x: 0, z: 0 }, true);
     expect(layer.nearestBusiness(todi)).toBeUndefined();
+  }
+}, 60000);
+
+it('prints the pastry engraving only in Career on primary and arterial glass', async () => {
+  const { ADDITIONAL_COMMERCIAL_FRONTAGES } = await import('./additionalCommercialFrontages.mjs');
+  const fronts = [
+    ADDITIONAL_COMMERCIAL_FRONTAGES.find((s) => s.id === 'commercial-frontage/node/6841201387')!, // Reka
+    ARTERIAL_FRONTAGES.find((s) => s.id === 'arterial/node/6841113809')! // Dolce Arbi
+  ];
+  const cell = etchingCells[words.indexOf('PASTIÇERI')]!;
+  stubArtwork();
+  for (const careerDetail of [false, true]) {
+    const layer = new StreetLifeLayer(undefined, { careerDetail });
+    layers.push(layer);
+    const lettering = layer.group.getObjectByName('Tirana:glass-etchings-and-opening-hours') as InstancedMesh;
+    const uv = lettering.geometry.getAttribute('letteringCell');
+    const matrix = new Matrix4();
+    for (const [i, front] of fronts.entries()) {
+      layer.update(i, front, true);
+      let matches = 0;
+      for (let j = 0; j < lettering.count; j++) {
+        lettering.getMatrixAt(j, matrix);
+        if (Math.hypot(matrix.elements[12] - front.x, matrix.elements[14] - front.z) > front.width / 2) continue;
+        if (Math.round(uv.getZ(j) * glassAtlasSize) === cell.w) matches++;
+      }
+      expect(matches, front.id).toBe(careerDetail ? 1 : 0);
+    }
   }
 }, 60000);

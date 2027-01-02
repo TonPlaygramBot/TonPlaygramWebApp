@@ -355,7 +355,12 @@ export class StreetLifeLayer {
      const model:Model=arterialFrontageModel(s);
      model.cover=awningPlan(model,s);
      finishShop(s,model);
-     if(options.careerDetail && model.display)model.site=s;
+     if(options.careerDetail && model.display){
+       model.site=s;
+       // Arterial kits arrive with their own plan. Preserve the panes and
+       // door, and opt in only the pastry engraving used on primary fronts.
+       if(s.kind==='pastry')model.display.etching=careerWindowPlan(s,model.parts)?.etching;
+     }
      return model;
    });
   for(const model of models){

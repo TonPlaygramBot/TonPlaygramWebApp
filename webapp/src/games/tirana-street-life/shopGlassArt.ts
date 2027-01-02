@@ -1,14 +1,21 @@
 import { schedules } from './shopHours';
 
 // One atlas. The upper half follows windowPlan.showcase. The lower half holds
-// the weekly plates and two hanging plaques reserved in the last row.
+// weekly plates, two hanging plaques and a smaller Career pastry engraving.
 export const glassAtlasSize = 1536;
 export const words = [
   'KAFE','RESTORANT','FURRË','FRUTA • PERIME',
   'MARKET','FARMACI','PARUKERI','BAR',
   'MODË','KËPUCË','TELEFONI','ELEKTRONIKË',
-  'LULE','BUKURI','LIBRA','STOLI'
+  'LULE','BUKURI','LIBRA','STOLI',
+  'PASTIÇERI'
 ] as const;
+// Share the exact same cells between the canvas and instance UVs. Leave
+// the last four columns of the final two rows to timetables if they grow.
+export const etchingCells = words.map((_,i) => {
+  if(i<16)return {x:i%4*384,y:Math.floor(i/4)*192,w:384,h:192};
+  if(i===16 && schedules.length<=140)return {x:1152,y:1376,w:304,h:152};
+});
 const days:Record<string,string>={Mo:'Hën',Tu:'Mar',We:'Mër',Th:'Enj',Fr:'Pre',Sa:'Sht',Su:'Die'};
 export function weeklyLines(raw:string){
   if(raw==='24/7')return [['ÇDO DITË','24 / 7']];
@@ -41,13 +48,18 @@ export const emblems=[
   'M0 8 Q-28 -1 0 -33 Q28 -1 0 8 M-9 6 Q-36 1 -37 -19 Q-19 -15 -13 -7 M9 6 Q36 1 37 -19 Q19 -15 13 -7 M0 8 V32 M0 26 Q-22 29 -28 14 Q-4 13 0 26 M1 23 Q5 12 21 12',
   'M-35 -11 Q-26 -28 -8 -6 Q-3 -18 13 -28 Q26 -33 33 -8 C21 11 8 20 -3 28 Q-30 16 -35 -11 Z M-29 -5 Q-9 9 27 -6',
   'M0 -15 Q-21 -28 -36 -23 V19 Q-22 14 0 26 Q22 14 36 19 V-23 Q21 -28 0 -15 V26 M-28 -11 L-9 -5 M-28 0 L-9 6 M28 -11 L9 -5 M28 0 L9 6',
-  'M-40 -7 L-22 -26 H22 L40 -7 L0 31 Z M-40 -7 H40 M-22 -26 L-14 -7 L0 31 L14 -7 L22 -26 M-14 -7 L0 -26 L14 -7'
+  'M-40 -7 L-22 -26 H22 L40 -7 L0 31 Z M-40 -7 H40 M-22 -26 L-14 -7 L0 31 L14 -7 L22 -26 M-14 -7 L0 -26 L14 -7',
+  'M-37 -5 L15 -21 Q32 -18 37 -5 H-37 V24 H37 V-5 M-37 10 H37 M-43 30 H43 M-1 -17 A8 8 0 1 1 0 -17 Z M-1 -33 Q1 -40 9 -40'
 ];
 function etching(c:CanvasRenderingContext2D,slot:number){
+  const cell=etchingCells[slot];
+  if(!cell)return;
   c.save();
-  c.translate((slot%4+.5)*384,(Math.floor(slot/4)+.5)*192);
-  const dark=slot===5?'#00443c':slot===2?'#562911':'#152831';
-  const warm=slot===0||slot===1||slot===2||slot===7;
+  c.translate(cell.x+cell.w/2,cell.y+cell.h/2);
+  c.scale(cell.w/384,cell.h/192);
+  const bakery=slot===2||slot===16;
+  const dark=slot===5?'#00443c':bakery?'#562911':'#152831';
+  const warm=slot===0||slot===1||bakery||slot===7;
   const ivory=warm?'#ffeaba':'#fffefa';
   const colour=slot===5?'#96ffd5':warm?'#efbc78':'#d3f1f3';
   c.lineCap='round';c.lineJoin='round';c.textAlign='center';
