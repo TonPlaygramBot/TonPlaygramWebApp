@@ -206,5 +206,11 @@ it('keeps central Tirana as default and forwards the chosen staircase to the loc
   });
   act(()=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent==='Start match').click());
   expect(begin.mock.lastCall.slice(1)).toEqual([0,'solo','548698890']);
+  const show=target=>act(()=>publish({state:{players:{local:{health:100,x:0,z:0}}},settings:{},actions:[],body:{},ready:true,
+   insertion:{x:0,z:0,y:120,secondsLeft:30,progress:.1,canJump:true,target}}));
+  show({x:12,y:0,z:8,terraceId:'548698890'});
+  expect(host.querySelector('.tsc-royale-flight').textContent).toContain('Todi Shkurti · stairs');
+  show({x:15,y:0,z:11});
+  expect(host.querySelector('.tsc-royale-flight').textContent).not.toContain('Todi Shkurti');
  }finally{act(()=>root.unmount());host.remove();}
 });
