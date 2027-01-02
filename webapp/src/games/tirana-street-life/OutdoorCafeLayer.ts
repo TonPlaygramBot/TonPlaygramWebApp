@@ -1,4 +1,4 @@
-import {uploadRetailBatch} from './retailBatches';
+import {RetailChanges} from './retailBatches';
 import * as T from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -83,6 +83,7 @@ export class OutdoorCafeLayer {
  private material=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.76});
  private dead=false;
  private requested=false;
+ private readonly changes=new RetailChanges();
  private near:(viewer:View,radius:number,limit:number)=>CafeTerraceSite[];
  constructor(readonly sites:readonly CafeTerraceSite[],withGuests=false){
   if(withGuests){this.guests=new TerraceGuests();this.group.add(this.guests.group);}
@@ -190,22 +191,24 @@ export class OutdoorCafeLayer {
    pair.trim.setColorAt(pair.trim.count,shade);
    pair.trim.setMatrixAt(pair.trim.count++,this.dummy.matrix);
   }
-  if(this.decks){
-   uploadRetailBatch(this.decks);
-   if(this.decks.visible)this.decks.computeBoundingSphere();
-  }
+  if(this.decks)this.commit(this.decks);
   this.closeSites=detailed;this.midSites=medium;
   this.guests?.update(detailed,viewer,battery,minute);
   const flush=(pair:Batches,key:number)=>{
    for(const mesh of [pair.body,pair.trim]){
-    uploadRetailBatch(mesh);
+    this.commit(mesh);
     mesh.castShadow=key<3&&!battery&&mesh.visible;
-    if(!mesh.visible)continue;
-    mesh.computeBoundingSphere();
    }
   };
   if(this.distant)flush(this.distant,6);
   this.detailed.forEach(flush);
+ }
+ private commit(mesh:T.InstancedMesh){
+  const matrixVersion=mesh.instanceMatrix.version;
+  this.changes.commit(mesh);
+  // Geometry is fixed for each batch. Recompute only after layout/count
+  // changes; fabric tint and the guest clock do not move its bounds.
+  if(mesh.visible&&(!mesh.boundingSphere||mesh.instanceMatrix.version!==matrixVersion))mesh.computeBoundingSphere();
  }
  dispose(){
   if(this.dead)return;
