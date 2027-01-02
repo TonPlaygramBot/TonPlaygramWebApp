@@ -65,7 +65,12 @@ it.each(rooms)('keeps $name open without canvas, inside budget and releases its 
     room.dispose();
   }
   // One 32² contact mask and a separate 128² irradiance map. Neither leaks or gets freed twice.
-  expect(disposed.mock.contexts.map((t) => t.image.width).sort((a, b) => a - b)).toEqual([32, 128]);
+  expect(
+    disposed.mock.contexts.map((t) => {
+      if (!(t instanceof DataTexture)) throw new TypeError('Expected DataTexture disposal context');
+      return t.image.width;
+    }).sort((a, b) => a - b)
+  ).toEqual([32, 128]);
 });
 
 it.each([luara, mon, rooms[2]])(
