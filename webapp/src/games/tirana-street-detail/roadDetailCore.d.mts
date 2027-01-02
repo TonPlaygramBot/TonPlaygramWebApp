@@ -18,7 +18,7 @@ export const POST_RADIUS:number,POST_HEIGHT:number;
 export function cycleClearMount<R extends readonly [string,number,number,...unknown[]]>(row:R,tracks:RoadDetails['sideTracks'],paired?:boolean):{row:R;x:number;z:number};
 export function segmentDistance(x:number,z:number,a:readonly number[],b:readonly number[]):number;
 export function cyclingSide(road:any,river?:readonly any[]):null|{sides:number[];evidence:string;width:number};
-export function buildRoadDetails(world:any,options?:{signals?:readonly any[];river?:readonly any[];includeCycling?:boolean;includePosts?:boolean;priority?:{fixtures:readonly import('../tirana-city-completion/data.mjs').Fixture[];arrows:readonly {x:number;z:number;yaw:number}[];cycles:readonly {a:number[];b:number[];width:number}[]};exclude?:(x:number,z:number,radius:number)=>boolean}):RoadDetails;
+export function buildRoadDetails(world:any,options?:{signals?:readonly any[];river?:readonly any[];includeCycling?:boolean;includePosts?:boolean;includeCenter?:boolean;staticNetwork?:boolean;priority?:{fixtures:readonly import('../tirana-city-completion/data.mjs').Fixture[];arrows:readonly {x:number;z:number;yaw:number}[];cycles:readonly {a:number[];b:number[];width:number}[]};exclude?:(x:number,z:number,radius:number)=>boolean}):RoadDetails;
 export function createPostCollider(posts:readonly Post[]):(body:{x:number;z:number},radius:number)=>boolean;
 
 export function ribbonExclusion(track:{points:readonly any[];width:number}):(x:number,z:number,pad?:number)=>boolean;

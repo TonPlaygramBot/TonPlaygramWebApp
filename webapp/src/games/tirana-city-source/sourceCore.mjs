@@ -1,7 +1,7 @@
 // Source geometry stays in WORLD metres. This module never changes gameplay data.
 import { containsPoint, distanceToPolygon } from '../tirana-landmarks/nativeLocations.mjs';
 import {cycleBends,cycleStrip} from '../tirana-street-detail/paintJoins.mjs';
-import {footprintIndex} from './footprintIndex.mjs';
+import {streetBuildingGrid} from './footprintIndex.mjs';
 import {spatialIndex} from '../tirana-city-completion/placementCore.mjs';
 const frontageRoadIndexes=new WeakMap();
 const placeBuildingIndexes=new WeakMap();
@@ -128,18 +128,28 @@ export function frontage(site, roads, entrances=[]) {
     frontageRoadIndexes.set(roads,{named,near:spatialIndex(named,r=>[Math.min(r.a[0],r.b[0]),Math.min(r.a[1],r.b[1]),Math.max(r.a[0],r.b[0]),Math.max(r.a[1],r.b[1])],120)});
   }
   const {named,near}=frontageRoadIndexes.get(roads);
+  let distant;
   const scores=edges.map(e=>{
     const x=e.x+e.nx*2,z=e.z+e.nz*2;
     // A sparse block can have no named street in the initial window.
     // Only stop widening once the best distance fits inside the query.
     let score=Infinity;
     for(const radius of [120,480,Infinity]){
-      const candidates=radius===Infinity?named:near(x,z,radius);
+      const candidates=radius===Infinity?(distant??named):near(x,z,radius);
       for(const r of candidates){
         const {a,b}=r;
         if((a[0]<x-score && b[0]<x-score)||(a[0]>x+score && b[0]>x+score)||
            (a[1]<z-score && b[1]<z-score)||(a[1]>z+score && b[1]>z+score))continue;
         score=Math.min(score,segmentDistance(x,z,a,b));
+      }
+      if(radius===Infinity&&!distant&&edges.length>1){
+        // A remote landmark may have many edges but no local named road.
+        // From this probe, every other probe is within R. Its nearest road
+        // is at most score + R away, hence within score + 2R of this probe.
+        let reach=0;
+        for(const q of edges)reach=Math.max(reach,Math.hypot(q.x+q.nx*2-x,q.z+q.nz*2-z));
+        const limit=score+2*reach+.01;
+        distant=named.filter(r=>segmentDistance(x,z,r.a,r.b)<=limit);
       }
       if(score<=radius)break;
     }
@@ -209,9 +219,12 @@ export function mappedCycling(world,source) {
   return {segments,issues};
 }
 
+// Both source layers read the same static footprints as street clearance.
+// Its 2 m margin only broadens the candidates. The polygon and courtyard
+// checks below still decide occupancy at the original coordinates.
 export function cyclingDecals(segments,world,exclude=()=>false) {
   const decals=[];
-  const candidates=footprintIndex(world.buildings);
+  const candidates=streetBuildingGrid(world.buildings);
   const occupied=(x,z)=>candidates(x,z).some(b=>containsPoint(x,z,b.p)&&!(b.holes||[]).some(h=>containsPoint(x,z,h)));
   const bends=cycleBends(segments);
   const push=p=>{if(!exclude(p.x,p.z)&&!occupied(p.x,p.z))decals.push(p);};
@@ -226,7 +239,7 @@ export function cyclingDecals(segments,world,exclude=()=>false) {
 }
 
 export function mappedTrees(world,source) {
-  const candidates=footprintIndex(world.buildings);
+  const candidates=streetBuildingGrid(world.buildings);
   return source.trees.filter(t=>inside(t.p,world.bounds)&&!candidates(...t.p).some(b=>containsPoint(t.p[0],t.p[1],b.p)&&!(b.holes||[]).some(h=>containsPoint(t.p[0],t.p[1],h)))).map(t=>{
     const height=metres(t.tags.height),crown=metres(t.tags.diameter_crown);
     const text=`${t.tags.genus||''} ${t.tags.species||''}`.toLowerCase();

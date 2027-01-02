@@ -51,7 +51,7 @@ import { CIVIC_SITES } from './geography.mjs';
 import {
   StreetDetailLayer,
 } from '../tirana-street-detail/StreetDetailLayer';
-import { STREET_DETAILS } from '../tirana-street-detail/sharedRoadDetails.mjs';
+import { streetDetailsFor } from '../tirana-street-detail/sharedRoadDetails.mjs';
 import { ParkAttractions, type ParkAttractionOptions } from '../tirana-environment/ParkAttractions';
 import {KavajaRackLayer} from '../tirana-environment/KavajaRackLayer';
 import { UrbanLifeLayer } from './UrbanLifeLayer';
@@ -172,7 +172,7 @@ export class WorldEnhancements extends ExistingEnhancements {
     this.group.add(this.ground.group, this.panorama.group, this.horizon.group);
     this.streets = new StreetDetailLayer(
       WORLD,
-      STREET_DETAILS,
+      streetDetailsFor(options.profile),
       this.civic.errors,
       options
     );

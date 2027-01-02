@@ -3,6 +3,7 @@ export type Polygon = number[][][];
 export type BendCaps = WeakMap<Road, [number,number,number?]>;
 export function roadBendSteps(roads:Road[],exclusions?:ReadonlySet<string>):Generator<undefined,BendCaps>;
 export function roadBendCaps(roads:Road[],exclusions?:ReadonlySet<string>):BendCaps;
+export function streamedRoadBends(roads:Road[]):Generator<undefined,BendCaps>;
 export function staticRoadBends(roads:Road[]):BendCaps;
 export function roadRing(road:Road,width?:number,extension?:number,caps?:BendCaps):number[][]|null;
 export function roadSurfaceMasks(roads:Road[],size?:number,caps?:BendCaps):Record<'carriageway'|'plaza'|'grass',(polygon:Polygon)=>Polygon[]>;

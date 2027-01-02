@@ -14,32 +14,37 @@ import {cycleClearMount,ribbonExclusion,streetDetailProfile,type RoadDetails,typ
 export type StreetDetailOptions={careerDetail?:boolean;profile?:'fps'|'street'|'racing';textureSize?:1024|2048; stableParkSurfaces?:boolean; tabakeveArchFinish?:boolean; myslymCycleFinish?:boolean; useBasePaving?:boolean;track?:{points:readonly any[];width:number}};
 type Nearby<A>=(viewer:{x:number;z:number},radius:number,limit:number)=>A[];
 type Batch={kind:string;mesh:T.InstancedMesh;near?:Nearby<Decal>;caps?:T.InstancedBufferAttribute};
-function nearbyIndex<A extends {x:number;z:number}>(items:readonly A[]):Nearby<A>{
+export function nearbyIndex<A extends {x:number;z:number}>(items:readonly A[]):Nearby<A>{
   // Preserve source order for ties. Cell coordinates are in Tirana's
   // local metre frame, with well under 65536 bins per axis.
-  type Row={item:A;order:number;d:number};
-  const bins=new Map<number,Row[]>();
+  // One source index per marking. A separate distance buffer avoids
+  // allocating and updating a wrapper object for every edge in the city.
+  const bins=new Map<number,number[]>();
+  const distances=new Float64Array(items.length);
+  const hits:number[]=[];
   const key=(x:number,z:number)=>x*65536+z;
   items.forEach((item,order)=>{
     const cell=key(Math.floor(item.x/64),Math.floor(item.z/64));
     let rows=bins.get(cell);
     if(!rows)bins.set(cell,rows=[]);
-    rows.push({item,order,d:0});
+    rows.push(order);
   });
   return(viewer,radius,limit)=>{
-    const hits:Row[]=[];
+    hits.length=0;
     for(let x=Math.floor((viewer.x-radius)/64);x<=Math.floor((viewer.x+radius)/64);x++){
       for(let z=Math.floor((viewer.z-radius)/64);z<=Math.floor((viewer.z+radius)/64);z++){
         const rows=bins.get(key(x,z));
         if(!rows)continue;
-        for(const row of rows){
-          const dx=row.item.x-viewer.x,dz=row.item.z-viewer.z;
-          row.d=dx*dx+dz*dz;
-          if(row.d<radius*radius)hits.push(row);
+        for(const index of rows){
+          const item=items[index];
+          const dx=item.x-viewer.x,dz=item.z-viewer.z,d=dx*dx+dz*dz;
+          if(d<radius*radius){distances[index]=d;hits.push(index);}
         }
       }
     }
-    return hits.sort((a,b)=>a.d-b.d||a.order-b.order).slice(0,limit).map(v=>v.item);
+    hits.sort((a,b)=>distances[a]-distances[b]||a-b);
+    if(hits.length>limit)hits.length=limit;
+    return hits.map(i=>items[i]);
   };
 }
 // Select the complete crossing at its centre, including when a camera is
@@ -170,7 +175,30 @@ function joinPaint(mesh:T.InstancedMesh,material:T.MeshStandardMaterial){
   return caps;
 }
 
-const corner=(x:number,z:number)=>`${Math.round(x*100)},${Math.round(z*100)}`;
+// Keep centimetre rounding even for negative coordinates. Two signed 26-bit
+// components fit exactly in a JS number. Outliers retain the old string key.
+const span=2**26;
+function corner(x:number,z:number){
+  const a=Math.round(x*100),b=Math.round(z*100);
+  return Math.abs(a)<span/2 && Math.abs(b)<span/2 ? a*span+b : `${a},${b}`;
+}
+type Corner=ReturnType<typeof corner>;
+export function shellCornerIndex(buildings:readonly {p:readonly (readonly number[])[]}[]){
+  const keys=new Set<Corner>();
+  for(const {p} of buildings)for(const point of p)keys.add(corner(point[0],point[1]));
+  return keys;
+}
+function hasShellCorners(pos:T.BufferAttribute|T.InterleavedBufferAttribute,keys:Set<Corner>){
+  let first:Corner|undefined,second:Corner|undefined;
+  for(let i=0;i<pos.count;i++){
+    const key=corner(pos.getX(i),pos.getZ(i));
+    if(key===first||key===second||!keys.has(key))continue;
+    if(first===undefined)first=key;
+    else if(second===undefined)second=key;
+    else return true;
+  }
+  return false;
+}
 function release(root:T.Object3D){const g=new Set<T.BufferGeometry>(),m=new Set<T.Material>(),t=new Set<T.Texture>();root.traverse(o=>{if(o instanceof T.InstancedMesh)o.dispose();if(o instanceof T.Mesh){g.add(o.geometry);for(const a of Array.isArray(o.material)?o.material:[o.material]){m.add(a);for(const v of Object.values(a))if(v instanceof T.Texture)t.add(v);}}});g.forEach(a=>a.dispose());m.forEach(a=>a.dispose());t.forEach(a=>a.dispose());}
 function rasterize(svg:string):Promise<string>{
   return new Promise((resolve,reject)=>{const blob=new Blob([svg],{type:'image/svg+xml'}),url=URL.createObjectURL(blob),image=new Image();let done=false;
@@ -203,7 +231,7 @@ export class StreetDetailLayer {
   private dummy=new T.Object3D();private material?:T.MeshStandardMaterial;
   private sources:T.Group[]=[];private replacements=new Map<T.Material,T.MeshStandardMaterial>();
   private targets:{root:T.Object3D;excluded:readonly T.Object3D[]}[]=[];private upgraded=new WeakSet<T.Mesh>();
-  private corners:Set<string>;private profile:'fps'|'street'|'racing';
+  private readonly corners:Set<Corner>;private profile:'fps'|'street'|'racing';
   private signs:(JunctionNames|UrbanSigns|GuideSigns)[]=[];
   private readonly signals:ReturnType<typeof nearbySignals>;
   private readonly cycling:CentralCycleways;
@@ -212,7 +240,7 @@ export class StreetDetailLayer {
   constructor(world:any,details:RoadDetails,private errors:string[]=[],options:StreetDetailOptions={}){
     this.profile=options.profile||'street';this.group.name='Tirana:shared-road-markings-concrete-and-PBR';
     this.group.userData={accuracy:details.accuracy,cycleSections:details.cycles.length,textureSize:options.textureSize||2048};
-    this.corners=new Set((world.buildings||[]).flatMap((b:any)=>b.p.map((p:number[])=>corner(p[0],p[1]))));
+    this.corners=shellCornerIndex(world.buildings||[]);
     const blockedByRace=options.track?ribbonExclusion(options.track):undefined;
     const crossingPaint:Decal[]=[];
     const offTrack=(x:number,z:number,pad:number)=>!blockedByRace||!blockedByRace(x,z,pad);
@@ -297,21 +325,29 @@ export class StreetDetailLayer {
   bindBuildings(root:T.Object3D,excluded:readonly T.Object3D[]=[]){this.targets.push({root,excluded});if(this.material)this.apply(root,excluded);}
   private apply(root:T.Object3D,excluded:readonly T.Object3D[]){
     const material=this.material;if(!material||this.dead)return;
-    root.traverse(o=>{
+    const finishMesh=(o:T.Object3D)=>{
       if(!(o instanceof T.Mesh)||o instanceof T.InstancedMesh||o instanceof T.SkinnedMesh||this.upgraded.has(o)||Array.isArray(o.material))return;
       // Restrict replacement to original untextured architectural shells.
       const old=o.material;if(!(old instanceof T.MeshStandardMaterial)||old.map||old.transparent||old.metalness>.1||old.userData.tiranaSoloFacadeOwner===true)return;
-      let parent:T.Object3D|null=o;
-      while(parent&&parent!==root){if(excluded.includes(parent)||parent===this.group||parent.position.lengthSq()>1e-10||parent.quaternion.angleTo(new T.Quaternion())>1e-8||parent.scale.distanceTo(new T.Vector3(1,1,1))>1e-8)return;parent=parent.parent;}
       const geo=o.geometry,pos=geo.getAttribute('position'),normal=geo.getAttribute('normal');if(!pos||!normal||pos.count<24)return;
       geo.computeBoundingBox();const b=geo.boundingBox;if(!b||b.min.y<-.11||b.max.y-b.min.y<6||b.max.y>300)return;
-      const matches=new Set<string>();for(let i=0;i<pos.count&&matches.size<3;i++){const k=corner(pos.getX(i),pos.getZ(i));if(this.corners.has(k))matches.add(k);}if(matches.size<3)return;
+      if(!hasShellCorners(pos,this.corners))return;
       const uv=new T.BufferAttribute(new Float32Array(pos.count*2),2);
       for(let i=0;i<pos.count;i++){const p=surfaceUV(pos.getX(i),pos.getY(i),pos.getZ(i),normal.getX(i),normal.getY(i),normal.getZ(i));uv.setXY(i,p[0],p[1]);}
       geo.setAttribute('uv',uv);
       let finish=this.replacements.get(old);if(!finish){finish=old.clone();finish.name=`Tirana glTF PBR / ${old.name||'mapped building'}`;finish.map=material.map;finish.normalMap=material.normalMap;finish.normalScale.copy(material.normalScale);finish.roughnessMap=material.roughnessMap;finish.roughness=1;finish.metalness=0;finish.aoMap=material.aoMap;finish.aoMapIntensity=.35;inheritScopedWallFinish(old,finish);finish.needsUpdate=true;this.replacements.set(old,finish);}
       o.material=finish;this.upgraded.add(o);o.userData.tiranaPbrFinish=true;
-    });
+    };
+    // Coordinates are relative to the binding root. An excluded or transformed
+    // branch cannot match, so skip it once instead of walking up from each mesh.
+    const identity=new T.Quaternion(),unit=new T.Vector3(1,1,1);
+    const visit=(o:T.Object3D)=>{
+      if(o!==root && (o===this.group||excluded.includes(o)||o.position.lengthSq()>1e-10||
+        o.quaternion.angleTo(identity)>1e-8||o.scale.distanceTo(unit)>1e-8))return;
+      finishMesh(o);
+      for(let i=0;i<o.children.length;i++)visit(o.children[i]);
+    };
+    visit(root);
   }
   update(time:number,viewer?:{x:number;z:number},battery=false){
     if(this.dead||!viewer||![time,viewer.x,viewer.z].every(Number.isFinite))return;
@@ -346,7 +382,7 @@ export class StreetDetailLayer {
     this.cycling.dispose();
     for(const signs of this.signs)signs.dispose();
     this.signs.length=0;
-    this.dead=true;this.targets=[];this.finishAbort.abort();
+    this.dead=true;this.targets=[];this.corners.clear();this.finishAbort.abort();
   }
   dispose(){if(this.disposed)return;this.disposed=true;this.retire();release(this.group);this.group.removeFromParent();for(const root of this.sources)release(root);this.material?.dispose();this.glyph?.dispose();for(const material of this.replacements.values())material.dispose();this.replacements.clear();}
 }

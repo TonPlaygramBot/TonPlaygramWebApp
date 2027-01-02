@@ -1,3 +1,4 @@
+import {cellKey} from './spatialKeys.mjs';
 import {withFootprintBounds} from './footprintBounds.mjs';
 import {roadsideSolids} from '../../tirana-environment/roadsideSolids.mjs';
 import {applyRoyaleStarter} from '../battle-royale/royaleStarter.mjs';
@@ -376,31 +377,55 @@ const collisionBuildings = [...roadsideSolids(WORLD.roads),...importedSolids,...
 // Read-only geometry contract for the optional local 3D player system.
 export const collisionSolids = [...collisionBuildings, ...fuelCanopyObstacles().filter(b=>b.minY>0)];
 const cameraBuildings = collisionBuildings.map(withFootprintBounds);
-const sightCells=new Map();
-for(const b of cameraBuildings)for(let x=Math.floor(b.minX/100);x<=Math.floor(b.maxX/100);x++)
-  for(let z=Math.floor(b.minZ/100);z<=Math.floor(b.maxZ/100);z++){
-    const key=`${x}:${z}`;if(!sightCells.has(key))sightCells.set(key,[]);sightCells.get(key).push(b);
+const sightCells=new Map(),shopSightCells=new Map(),noBlockers=[];
+function indexSight(cells,solids){
+  for(const b of solids)for(let x=Math.floor(b.minX/100);x<=Math.floor(b.maxX/100);x++)
+    for(let z=Math.floor(b.minZ/100);z<=Math.floor(b.maxZ/100);z++){
+      const key=cellKey(x,z);
+      let row=cells.get(key);
+      if(!row)cells.set(key,row=[]);
+      row.push(b);
+    }
+}
+indexSight(sightCells,cameraBuildings);
+
+// Shops are placed after the static city is built. Only the few cells with
+// walls need a second list. Shops still come before building footprints.
+let shopSource,shopWalls=[];
+function sightCandidates(x0,z0,x1,z1){
+  const shops=shopObstacles();
+  if(shops!==shopSource){
+    shopSource=shops;
+    shopWalls=shops.filter(s=>s.h>1.2);
+    shopSightCells.clear();
+    indexSight(shopSightCells,shopWalls);
+    for(const [key,walls] of shopSightCells){
+      for(const b of sightCells.get(key)??noBlockers)walls.push(b);
+    }
   }
-function sightCandidates(a,b){
+  const left=Math.floor(x0/100),right=Math.floor(x1/100);
+  const north=Math.floor(z0/100),south=Math.floor(z1/100);
+  // Most pedestrian and follow-camera segments fit inside a single cell.
+  // Return its immutable, already unique row without materializing a Set.
+  if(left===right && north===south){
+    const key=cellKey(left,north);
+    return shopSightCells.get(key)??sightCells.get(key)??noBlockers;
+  }
+  // A long ray can encounter the same footprint in several cells.
   const found=new Set();
-  for(const s of shopObstacles())if(s.h>1.2&&Math.max(a.x,b.x)>=s.minX&&Math.min(a.x,b.x)<=s.maxX&&Math.max(a.z,b.z)>=s.minZ&&Math.min(a.z,b.z)<=s.maxZ)found.add(s);
-  for(let x=Math.floor(Math.min(a.x,b.x)/100);x<=Math.floor(Math.max(a.x,b.x)/100);x++)
-    for(let z=Math.floor(Math.min(a.z,b.z)/100);z<=Math.floor(Math.max(a.z,b.z)/100);z++)
-      for(const building of sightCells.get(`${x}:${z}`)||[])found.add(building);
+  for(const s of shopWalls)if(x1>=s.minX&&x0<=s.maxX&&z1>=s.minZ&&z0<=s.maxZ)found.add(s);
+  for(let x=left;x<=right;x++)for(let z=north;z<=south;z++)
+    for(const b of sightCells.get(cellKey(x,z))??noBlockers){
+      if(x1>=b.minX&&x0<=b.maxX&&z1>=b.minZ&&z0<=b.maxZ)found.add(b);
+    }
   return found;
 }
 export function lineOfSight(a, c) {
   const dx = c.x - a.x,
     dz = c.z - a.z;
-  for (const b of sightCandidates(a,c)) {
-    if (
-      b.h < 1.2 ||
-      Math.max(a.x, c.x) < b.minX ||
-      Math.min(a.x, c.x) > b.maxX ||
-      Math.max(a.z, c.z) < b.minZ ||
-      Math.min(a.z, c.z) > b.maxZ
-    )
-      continue;
+  const x0=Math.min(a.x,c.x),x1=Math.max(a.x,c.x),z0=Math.min(a.z,c.z),z1=Math.max(a.z,c.z);
+  for (const b of sightCandidates(x0,z0,x1,z1)) {
+    if (b.h < 1.2 || x1<b.minX || x0>b.maxX || z1<b.minZ || z0>b.maxZ) continue;
     if((b.minHeight??0)>1.8)continue;
     const solidAt=p=>insidePolygon(p.x,p.z,b.p)&&!(b.holes??[]).some(h=>insidePolygon(p.x,p.z,h));
     if (solidAt(a) || solidAt(c))
@@ -423,14 +448,9 @@ export function cameraDistance(x, z, y, yaw, wanted, pitch) {
   const dx = Math.sin(yaw) * wanted,
     dz = Math.cos(yaw) * wanted;
   let fraction = 1;
-  for (const b of sightCandidates({x,z},{x:x+dx,z:z+dz})) {
-    if (
-      Math.max(x, x + dx) < b.minX ||
-      Math.min(x, x + dx) > b.maxX ||
-      Math.max(z, z + dz) < b.minZ ||
-      Math.min(z, z + dz) > b.maxZ
-    )
-      continue;
+  const x0=Math.min(x,x+dx),x1=Math.max(x,x+dx),z0=Math.min(z,z+dz),z1=Math.max(z,z+dz);
+  for (const b of sightCandidates(x0,z0,x1,z1)) {
+    if(x1<b.minX || x0>b.maxX || z1<b.minZ || z0>b.maxZ) continue;
     for(const ring of [b.p,...(b.holes??[])])for (let i = 0; i < ring.length; i++) {
       const a = ring[i],
         c = ring[(i + 1) % ring.length],
