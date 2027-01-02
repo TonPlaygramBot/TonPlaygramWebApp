@@ -187,6 +187,13 @@ const userSchema = new mongoose.Schema({
 
   // Persist Air Hockey unlocks server-side for cross-device sync
   airHockeyInventory: { type: Object, default: undefined },
+  arenaSignatureInventory: {
+    type: new mongoose.Schema({
+      ownedSetIds: { type: [String], default: undefined },
+      selectedSetId: { type: String, default: undefined }
+    }, { _id: false }),
+    default: undefined
+  },
 
   // Legacy weapons and packs keep their original inventory format.
   tiranaStreetsInventory: { type: Object, default: undefined },
