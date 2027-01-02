@@ -15,6 +15,7 @@ import {appendBuildingShell,shellGeometry,type ShellBatch,type OrdinaryShellBudg
 import {hasSelimGable} from './selimGable';
 import {allRoof,resolveExterior,sourceBuildingColour,splitRestaurant,windowRows,taggedRoofColour,ordinaryRoofTint} from './buildingAppearance';
 import {reviewedFrontage} from './reviewedFrontage.mjs';
+import {delijorgjiObservedEdges,delijorgjiElevation} from './delijorgjiElevation.mjs';
 import {installStreetTrimFinish,streetTrimUv} from './streetTrimFinish';
 import {gorenjeBalconyParts} from './gorenjeBalconyParts.mjs';
 import {regionalWindowBayDimensions,regionalWindowHeight} from './wallWindows.mjs';
@@ -269,6 +270,10 @@ export class MappedBuildingCells {
      const a=b.p[edge],end=b.p[(edge+1)%b.p.length];
      if(a&&end)this.fronts.push({bucket,a,b:end});
     }
+   }
+   for(const edge of delijorgjiObservedEdges(b)){
+    const a=b.p[edge],end=b.p[(edge+1)%b.p.length];
+    if(a&&end)this.fronts.push({bucket,a,b:end});
    }
    const key=Math.floor(x/960)+':'+Math.floor(z/960);
    if(!districts.has(key))districts.set(key,{key,buildings:[],used:0,bounds:[Infinity,Infinity,-Infinity,-Infinity]});
@@ -536,9 +541,12 @@ export class MappedBuildingCells {
    const street=coping && storeys.length>1 && (finish&16) && streetLevelFit(original);
    const ordinarySills=this.photoFacades&&ordinarySillEligible(original,storeys,edges.map(edge=>edge.length),character);
    const ordinarySurrounds=ordinarySills&&reserveOrdinarySurround(surroundBudget,ordinarySurroundPaneCount(original,storeys,edges.map(edge=>edge.length),character));
+   const lanaEdges=delijorgjiObservedEdges(original);
    for(const edge of edges){
-    const details:ReturnType<typeof reviewedFrontage> = original.reviewedWall!=null?reviewedFrontage(original,edge,storeys,this.reviewedPaintResponse):gorenjeBalconyParts(original,edge,storeys,this.reviewedPaintResponse);
-    if(details.length&&original.reviewedElevation!=null){
+    const covered=coveredTo(this.partyWalls.get(edge.a),base);
+    const lana=lanaEdges.length?delijorgjiElevation(original,edge,storeys,covered):undefined;
+    const details:ReturnType<typeof reviewedFrontage> = lana?.length?lana:original.reviewedWall!=null?reviewedFrontage(original,edge,storeys,this.reviewedPaintResponse):gorenjeBalconyParts(original,edge,storeys,this.reviewedPaintResponse);
+    if(details.length&&(original.reviewedElevation!=null||lana?.length)){
      balconyTrim.push(streetTrim(edge,base,details,this.reviewedPaintResponse));
      // Keep observed glazing inside its physical frame. Do not light trim,
      // solid shades or the wall backing. Reuse the existing city glass batch.
@@ -570,11 +578,10 @@ export class MappedBuildingCells {
      narrowFacadeBay(original,storeys,edge.length,character,original.p.indexOf(edge.a)===bareEdge&&bareEdge>=0,this.careerDetail):null;
     const {columns,glassWidth}=narrow??ordinary;if(!columns)continue;
     const stoneSills:ReturnType<typeof reviewedFrontage>=[];
-    const covered=coveredTo(this.partyWalls.get(edge.a),base);
     const first=firstExposedRow(storeys,covered);
-    // Custom street elevations supply all upper openings only on the
-    // observed edge. Retain the ground-floor glass and every other side.
-    const end=original.reviewedElevation!=null&&details.length&&!details[0].keepPanes?1:storeys.length;
+    // Two existing service tiers remain at Lana Park. Other reviewed
+    // elevations keep their existing ground-floor rule.
+    const end=lana?.length?2:original.reviewedElevation!=null&&details.length&&!details[0].keepPanes?1:storeys.length;
     for(let floor=first;floor<end;floor++)for(let j=0;j<columns;j++){
      const row=storeys[floor];
      const code=street && floor===0 ? streetPaneCode(finish,j) : paneCode(finish,j,floor);

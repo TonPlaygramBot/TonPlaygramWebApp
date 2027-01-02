@@ -1,0 +1,702 @@
+{
+  "details": [
+    {
+      "id": "1184315630",
+      "photoFacades": false,
+      "careerDetail": false,
+      "hash": "7097f4f26f5748171b01acad875fb450cb54db35f18c35f00451068d3c5b66e8",
+      "triangles": 2888,
+      "meshes": 3,
+      "bytes": 342588
+    },
+    {
+      "id": "1184315631",
+      "photoFacades": false,
+      "careerDetail": false,
+      "hash": "34747f6ccc149e2f4c8dad0b04b9afee2b528eebac69d1396829160498f8683d",
+      "triangles": 1982,
+      "meshes": 3,
+      "bytes": 226326
+    },
+    {
+      "id": "659792494",
+      "photoFacades": false,
+      "careerDetail": false,
+      "hash": "203394daf109e6043b5573181f08fa38c9bcd52e523a6de3f6edfcec46028507",
+      "triangles": 842,
+      "meshes": 2,
+      "bytes": 52770
+    },
+    {
+      "id": "659792495",
+      "photoFacades": false,
+      "careerDetail": false,
+      "hash": "6aacae722483dcdadade6c4395307452a6637697a4db57e95d2a85d4a85c7369",
+      "triangles": 806,
+      "meshes": 2,
+      "bytes": 50610
+    },
+    {
+      "id": "659792496",
+      "photoFacades": false,
+      "careerDetail": false,
+      "hash": "2389853da6289753315bba595d7a2f5a250d8096f6657ff92938c41a529d41fb",
+      "triangles": 410,
+      "meshes": 2,
+      "bytes": 26850
+    },
+    {
+      "id": "659792497",
+      "photoFacades": false,
+      "careerDetail": false,
+      "hash": "2104ae22370a52da6e959814602f43aa785458c7673eb98ba8652eee82917972",
+      "triangles": 734,
+      "meshes": 2,
+      "bytes": 46290
+    },
+    {
+      "id": "659792498",
+      "photoFacades": false,
+      "careerDetail": false,
+      "hash": "8cbb04f11ffb3b379a618447f5ebfa8f14c150b47f5e144ed2ad3b682a76193e",
+      "triangles": 662,
+      "meshes": 2,
+      "bytes": 41970
+    },
+    {
+      "id": "659792499",
+      "photoFacades": false,
+      "careerDetail": false,
+      "hash": "5833799f423842720753b0b3cd3375cd6de612f0d486315f324506311eaaf81c",
+      "triangles": 729,
+      "meshes": 2,
+      "bytes": 46575
+    },
+    {
+      "id": "659792500",
+      "photoFacades": false,
+      "careerDetail": false,
+      "hash": "5fb4abf4922bdde7e903540826fc9708190505fe66470d9d9b2f48439197187e",
+      "triangles": 752,
+      "meshes": 2,
+      "bytes": 47370
+    },
+    {
+      "id": "1268839477",
+      "photoFacades": false,
+      "careerDetail": false,
+      "hash": "ae25c81a0e0de2772f2c31f8361b04cbaa7ed4bae48e8c9b1f28668c28c2d734",
+      "triangles": 1982,
+      "meshes": 3,
+      "bytes": 251940
+    },
+    {
+      "id": "1185063314",
+      "photoFacades": false,
+      "careerDetail": false,
+      "hash": "3fca029de5f26b9222731725cfbe66b49d5ce51b165ea3118957e59409e28b69",
+      "triangles": 1519,
+      "meshes": 3,
+      "bytes": 188151
+    },
+    {
+      "id": "1210708944",
+      "photoFacades": false,
+      "careerDetail": false,
+      "hash": "82d574d2f14f0ad6b5aea9954a46a8dac0b7827d29cb1322d354adfb58b03547",
+      "triangles": 1768,
+      "meshes": 3,
+      "bytes": 221514
+    },
+    {
+      "id": "651919188",
+      "photoFacades": false,
+      "careerDetail": false,
+      "hash": "ca2a52a5926bdd232fb52f89d90832df2ebbdf32a53b011acfe545ee4a3a5d7d",
+      "triangles": 841,
+      "meshes": 3,
+      "bytes": 91365
+    },
+    {
+      "id": "1184315630",
+      "photoFacades": false,
+      "careerDetail": true,
+      "hash": "7097f4f26f5748171b01acad875fb450cb54db35f18c35f00451068d3c5b66e8",
+      "triangles": 2888,
+      "meshes": 3,
+      "bytes": 342588
+    },
+    {
+      "id": "1184315631",
+      "photoFacades": false,
+      "careerDetail": true,
+      "hash": "34747f6ccc149e2f4c8dad0b04b9afee2b528eebac69d1396829160498f8683d",
+      "triangles": 1982,
+      "meshes": 3,
+      "bytes": 226326
+    },
+    {
+      "id": "659792494",
+      "photoFacades": false,
+      "careerDetail": true,
+      "hash": "203394daf109e6043b5573181f08fa38c9bcd52e523a6de3f6edfcec46028507",
+      "triangles": 842,
+      "meshes": 2,
+      "bytes": 52770
+    },
+    {
+      "id": "659792495",
+      "photoFacades": false,
+      "careerDetail": true,
+      "hash": "6aacae722483dcdadade6c4395307452a6637697a4db57e95d2a85d4a85c7369",
+      "triangles": 806,
+      "meshes": 2,
+      "bytes": 50610
+    },
+    {
+      "id": "659792496",
+      "photoFacades": false,
+      "careerDetail": true,
+      "hash": "2389853da6289753315bba595d7a2f5a250d8096f6657ff92938c41a529d41fb",
+      "triangles": 410,
+      "meshes": 2,
+      "bytes": 26850
+    },
+    {
+      "id": "659792497",
+      "photoFacades": false,
+      "careerDetail": true,
+      "hash": "2104ae22370a52da6e959814602f43aa785458c7673eb98ba8652eee82917972",
+      "triangles": 734,
+      "meshes": 2,
+      "bytes": 46290
+    },
+    {
+      "id": "659792498",
+      "photoFacades": false,
+      "careerDetail": true,
+      "hash": "8cbb04f11ffb3b379a618447f5ebfa8f14c150b47f5e144ed2ad3b682a76193e",
+      "triangles": 662,
+      "meshes": 2,
+      "bytes": 41970
+    },
+    {
+      "id": "659792499",
+      "photoFacades": false,
+      "careerDetail": true,
+      "hash": "5833799f423842720753b0b3cd3375cd6de612f0d486315f324506311eaaf81c",
+      "triangles": 729,
+      "meshes": 2,
+      "bytes": 46575
+    },
+    {
+      "id": "659792500",
+      "photoFacades": false,
+      "careerDetail": true,
+      "hash": "5fb4abf4922bdde7e903540826fc9708190505fe66470d9d9b2f48439197187e",
+      "triangles": 752,
+      "meshes": 2,
+      "bytes": 47370
+    },
+    {
+      "id": "1268839477",
+      "photoFacades": false,
+      "careerDetail": true,
+      "hash": "ae25c81a0e0de2772f2c31f8361b04cbaa7ed4bae48e8c9b1f28668c28c2d734",
+      "triangles": 1982,
+      "meshes": 3,
+      "bytes": 251940
+    },
+    {
+      "id": "1185063314",
+      "photoFacades": false,
+      "careerDetail": true,
+      "hash": "3fca029de5f26b9222731725cfbe66b49d5ce51b165ea3118957e59409e28b69",
+      "triangles": 1519,
+      "meshes": 3,
+      "bytes": 188151
+    },
+    {
+      "id": "1210708944",
+      "photoFacades": false,
+      "careerDetail": true,
+      "hash": "82d574d2f14f0ad6b5aea9954a46a8dac0b7827d29cb1322d354adfb58b03547",
+      "triangles": 1768,
+      "meshes": 3,
+      "bytes": 221514
+    },
+    {
+      "id": "651919188",
+      "photoFacades": false,
+      "careerDetail": true,
+      "hash": "ca2a52a5926bdd232fb52f89d90832df2ebbdf32a53b011acfe545ee4a3a5d7d",
+      "triangles": 841,
+      "meshes": 3,
+      "bytes": 91365
+    },
+    {
+      "id": "1184315630",
+      "photoFacades": true,
+      "careerDetail": false,
+      "hash": "e963a0143d4d841fdac3b8a78f3eb062c09f66c2b7905ab962b503ce63c8784c",
+      "triangles": 2958,
+      "meshes": 3,
+      "bytes": 346788
+    },
+    {
+      "id": "1184315631",
+      "photoFacades": true,
+      "careerDetail": false,
+      "hash": "8552da16fd959b8b99ef91717233a68d82b4c05591551a64bf961ed1f00d45d6",
+      "triangles": 2024,
+      "meshes": 3,
+      "bytes": 228846
+    },
+    {
+      "id": "659792494",
+      "photoFacades": true,
+      "careerDetail": false,
+      "hash": "06dec60329bfd29225a44864b20184bc15d79661348de5862296942cae067ba1",
+      "triangles": 842,
+      "meshes": 2,
+      "bytes": 52770
+    },
+    {
+      "id": "659792495",
+      "photoFacades": true,
+      "careerDetail": false,
+      "hash": "0f723ef84988dac9a2ef846afa43bb1a53adf068197cb94b6207d278bbe08e8a",
+      "triangles": 838,
+      "meshes": 2,
+      "bytes": 53970
+    },
+    {
+      "id": "659792496",
+      "photoFacades": true,
+      "careerDetail": false,
+      "hash": "6643a3ff90083ddd3d2fd10701c9513744a677ef879f4feb7cb67e8ae0fc1a50",
+      "triangles": 442,
+      "meshes": 2,
+      "bytes": 30210
+    },
+    {
+      "id": "659792497",
+      "photoFacades": true,
+      "careerDetail": false,
+      "hash": "39c8429b8824b98462c8c897cc89ef826cf575e2af564ae508969d3ae8becafe",
+      "triangles": 734,
+      "meshes": 2,
+      "bytes": 46290
+    },
+    {
+      "id": "659792498",
+      "photoFacades": true,
+      "careerDetail": false,
+      "hash": "b4c32c849f5629e10e8dedfdd7fb06b0fb641ab24c31345dbf81c88ddbd49396",
+      "triangles": 694,
+      "meshes": 2,
+      "bytes": 45330
+    },
+    {
+      "id": "659792499",
+      "photoFacades": true,
+      "careerDetail": false,
+      "hash": "dc5d0e7edbd4a9cab2e69555ccb3ed962b3a3c98230d6b466e455ba7a6a7b2e7",
+      "triangles": 769,
+      "meshes": 2,
+      "bytes": 50775
+    },
+    {
+      "id": "659792500",
+      "photoFacades": true,
+      "careerDetail": false,
+      "hash": "ff95d9a107998aa797dc717a4b1a10a82ddbfa253d578885530301d531069e97",
+      "triangles": 752,
+      "meshes": 2,
+      "bytes": 47370
+    },
+    {
+      "id": "1268839477",
+      "photoFacades": true,
+      "careerDetail": false,
+      "hash": "5b15bceed63c386b66668d013bc7e4e01881a1112abbfa278f7d2e144c3aeeee",
+      "triangles": 1994,
+      "meshes": 3,
+      "bytes": 252660
+    },
+    {
+      "id": "1185063314",
+      "photoFacades": true,
+      "careerDetail": false,
+      "hash": "131255c34526c9aad72f143977ce40193f49eb1fe180292b17b279826d7070fa",
+      "triangles": 1543,
+      "meshes": 3,
+      "bytes": 189591
+    },
+    {
+      "id": "1210708944",
+      "photoFacades": true,
+      "careerDetail": false,
+      "hash": "32ba45220abdaa30f3205631d777bde012014d863fd4799515209aaf27eb3262",
+      "triangles": 1804,
+      "meshes": 3,
+      "bytes": 223674
+    },
+    {
+      "id": "651919188",
+      "photoFacades": true,
+      "careerDetail": false,
+      "hash": "d1e8cc695c553e5c6783df8107e2b1fbeab93eb32ba344825a50246bab70c8a7",
+      "triangles": 841,
+      "meshes": 3,
+      "bytes": 91365
+    },
+    {
+      "id": "1184315630",
+      "photoFacades": true,
+      "careerDetail": true,
+      "hash": "e963a0143d4d841fdac3b8a78f3eb062c09f66c2b7905ab962b503ce63c8784c",
+      "triangles": 2958,
+      "meshes": 3,
+      "bytes": 346788
+    },
+    {
+      "id": "1184315631",
+      "photoFacades": true,
+      "careerDetail": true,
+      "hash": "8552da16fd959b8b99ef91717233a68d82b4c05591551a64bf961ed1f00d45d6",
+      "triangles": 2024,
+      "meshes": 3,
+      "bytes": 228846
+    },
+    {
+      "id": "659792494",
+      "photoFacades": true,
+      "careerDetail": true,
+      "hash": "06dec60329bfd29225a44864b20184bc15d79661348de5862296942cae067ba1",
+      "triangles": 842,
+      "meshes": 2,
+      "bytes": 52770
+    },
+    {
+      "id": "659792495",
+      "photoFacades": true,
+      "careerDetail": true,
+      "hash": "0f723ef84988dac9a2ef846afa43bb1a53adf068197cb94b6207d278bbe08e8a",
+      "triangles": 838,
+      "meshes": 2,
+      "bytes": 53970
+    },
+    {
+      "id": "659792496",
+      "photoFacades": true,
+      "careerDetail": true,
+      "hash": "6643a3ff90083ddd3d2fd10701c9513744a677ef879f4feb7cb67e8ae0fc1a50",
+      "triangles": 442,
+      "meshes": 2,
+      "bytes": 30210
+    },
+    {
+      "id": "659792497",
+      "photoFacades": true,
+      "careerDetail": true,
+      "hash": "39c8429b8824b98462c8c897cc89ef826cf575e2af564ae508969d3ae8becafe",
+      "triangles": 734,
+      "meshes": 2,
+      "bytes": 46290
+    },
+    {
+      "id": "659792498",
+      "photoFacades": true,
+      "careerDetail": true,
+      "hash": "b4c32c849f5629e10e8dedfdd7fb06b0fb641ab24c31345dbf81c88ddbd49396",
+      "triangles": 694,
+      "meshes": 2,
+      "bytes": 45330
+    },
+    {
+      "id": "659792499",
+      "photoFacades": true,
+      "careerDetail": true,
+      "hash": "dc5d0e7edbd4a9cab2e69555ccb3ed962b3a3c98230d6b466e455ba7a6a7b2e7",
+      "triangles": 769,
+      "meshes": 2,
+      "bytes": 50775
+    },
+    {
+      "id": "659792500",
+      "photoFacades": true,
+      "careerDetail": true,
+      "hash": "ff95d9a107998aa797dc717a4b1a10a82ddbfa253d578885530301d531069e97",
+      "triangles": 752,
+      "meshes": 2,
+      "bytes": 47370
+    },
+    {
+      "id": "1268839477",
+      "photoFacades": true,
+      "careerDetail": true,
+      "hash": "5b15bceed63c386b66668d013bc7e4e01881a1112abbfa278f7d2e144c3aeeee",
+      "triangles": 1994,
+      "meshes": 3,
+      "bytes": 252660
+    },
+    {
+      "id": "1185063314",
+      "photoFacades": true,
+      "careerDetail": true,
+      "hash": "131255c34526c9aad72f143977ce40193f49eb1fe180292b17b279826d7070fa",
+      "triangles": 1543,
+      "meshes": 3,
+      "bytes": 189591
+    },
+    {
+      "id": "1210708944",
+      "photoFacades": true,
+      "careerDetail": true,
+      "hash": "32ba45220abdaa30f3205631d777bde012014d863fd4799515209aaf27eb3262",
+      "triangles": 1804,
+      "meshes": 3,
+      "bytes": 223674
+    },
+    {
+      "id": "651919188",
+      "photoFacades": true,
+      "careerDetail": true,
+      "hash": "d1e8cc695c553e5c6783df8107e2b1fbeab93eb32ba344825a50246bab70c8a7",
+      "triangles": 841,
+      "meshes": 3,
+      "bytes": 91365
+    }
+  ],
+  "distant": [
+    {
+      "district": "-3:0",
+      "ids": [
+        "1184315630",
+        "1184315631",
+        "659792494",
+        "659792495",
+        "659792496",
+        "659792497",
+        "659792498",
+        "659792499",
+        "659792500"
+      ],
+      "photoFacades": false,
+      "careerDetail": false,
+      "hash": "292c8b1c3f55257fea3f99b5b4d16d2e7e06293afbf48f6deed4911808fc631c",
+      "triangles": 111,
+      "meshes": 1,
+      "bytes": 7546
+    },
+    {
+      "district": "1:0",
+      "ids": [
+        "1268839477",
+        "1210708944"
+      ],
+      "photoFacades": false,
+      "careerDetail": false,
+      "hash": "284edd836f99c406a4c15f9a5342bf84a551e6d285c36a7b6b518f35c2b770f3",
+      "triangles": 26,
+      "meshes": 1,
+      "bytes": 1756
+    },
+    {
+      "district": "-2:-2",
+      "ids": [
+        "1185063314"
+      ],
+      "photoFacades": false,
+      "careerDetail": false,
+      "hash": "3df2a4b976c376e7e3ef4524d0f6459e67c863c793ed410da66da0cc7042700a",
+      "triangles": 13,
+      "meshes": 1,
+      "bytes": 1716
+    },
+    {
+      "district": "0:0",
+      "ids": [
+        "651919188"
+      ],
+      "photoFacades": false,
+      "careerDetail": false,
+      "hash": "72d3ed01066f9ad121016d9b8cbb1349bd6f015b003e9ff9df219554a0b54e29",
+      "triangles": 31,
+      "meshes": 1,
+      "bytes": 4092
+    },
+    {
+      "district": "-3:0",
+      "ids": [
+        "1184315630",
+        "1184315631",
+        "659792494",
+        "659792495",
+        "659792496",
+        "659792497",
+        "659792498",
+        "659792499",
+        "659792500"
+      ],
+      "photoFacades": false,
+      "careerDetail": true,
+      "hash": "292c8b1c3f55257fea3f99b5b4d16d2e7e06293afbf48f6deed4911808fc631c",
+      "triangles": 111,
+      "meshes": 1,
+      "bytes": 7546
+    },
+    {
+      "district": "1:0",
+      "ids": [
+        "1268839477",
+        "1210708944"
+      ],
+      "photoFacades": false,
+      "careerDetail": true,
+      "hash": "284edd836f99c406a4c15f9a5342bf84a551e6d285c36a7b6b518f35c2b770f3",
+      "triangles": 26,
+      "meshes": 1,
+      "bytes": 1756
+    },
+    {
+      "district": "-2:-2",
+      "ids": [
+        "1185063314"
+      ],
+      "photoFacades": false,
+      "careerDetail": true,
+      "hash": "3df2a4b976c376e7e3ef4524d0f6459e67c863c793ed410da66da0cc7042700a",
+      "triangles": 13,
+      "meshes": 1,
+      "bytes": 1716
+    },
+    {
+      "district": "0:0",
+      "ids": [
+        "651919188"
+      ],
+      "photoFacades": false,
+      "careerDetail": true,
+      "hash": "72d3ed01066f9ad121016d9b8cbb1349bd6f015b003e9ff9df219554a0b54e29",
+      "triangles": 31,
+      "meshes": 1,
+      "bytes": 4092
+    },
+    {
+      "district": "-3:0",
+      "ids": [
+        "1184315630",
+        "1184315631",
+        "659792494",
+        "659792495",
+        "659792496",
+        "659792497",
+        "659792498",
+        "659792499",
+        "659792500"
+      ],
+      "photoFacades": true,
+      "careerDetail": false,
+      "hash": "ac22827a9866c5665ea476767dc071078499e6a2d2149b6024b49c08a19ab7e4",
+      "triangles": 111,
+      "meshes": 1,
+      "bytes": 9481
+    },
+    {
+      "district": "1:0",
+      "ids": [
+        "1268839477",
+        "1210708944"
+      ],
+      "photoFacades": true,
+      "careerDetail": false,
+      "hash": "3eff2d2cafaf3f9e53e15fc30dfa1ee612d7d8b9762b6d5f9befe9b188225a56",
+      "triangles": 26,
+      "meshes": 1,
+      "bytes": 2206
+    },
+    {
+      "district": "-2:-2",
+      "ids": [
+        "1185063314"
+      ],
+      "photoFacades": true,
+      "careerDetail": false,
+      "hash": "251efd370fc8107267afb0b91aaf3b40ef35289e8040a448a0f27a29d7795e2b",
+      "triangles": 13,
+      "meshes": 1,
+      "bytes": 2067
+    },
+    {
+      "district": "0:0",
+      "ids": [
+        "651919188"
+      ],
+      "photoFacades": true,
+      "careerDetail": false,
+      "hash": "5e4d3cdcfb515b11e7794c20030a5bf37abca7929373db23910609f488a53ef4",
+      "triangles": 31,
+      "meshes": 1,
+      "bytes": 4929
+    },
+    {
+      "district": "-3:0",
+      "ids": [
+        "1184315630",
+        "1184315631",
+        "659792494",
+        "659792495",
+        "659792496",
+        "659792497",
+        "659792498",
+        "659792499",
+        "659792500"
+      ],
+      "photoFacades": true,
+      "careerDetail": true,
+      "hash": "0353fbbbf657b4d0913b2973c855e54adced02ff7957f4e12fb2ae95f8818572",
+      "triangles": 111,
+      "meshes": 1,
+      "bytes": 9481
+    },
+    {
+      "district": "1:0",
+      "ids": [
+        "1268839477",
+        "1210708944"
+      ],
+      "photoFacades": true,
+      "careerDetail": true,
+      "hash": "3eff2d2cafaf3f9e53e15fc30dfa1ee612d7d8b9762b6d5f9befe9b188225a56",
+      "triangles": 26,
+      "meshes": 1,
+      "bytes": 2206
+    },
+    {
+      "district": "-2:-2",
+      "ids": [
+        "1185063314"
+      ],
+      "photoFacades": true,
+      "careerDetail": true,
+      "hash": "251efd370fc8107267afb0b91aaf3b40ef35289e8040a448a0f27a29d7795e2b",
+      "triangles": 13,
+      "meshes": 1,
+      "bytes": 2067
+    },
+    {
+      "district": "0:0",
+      "ids": [
+        "651919188"
+      ],
+      "photoFacades": true,
+      "careerDetail": true,
+      "hash": "5e4d3cdcfb515b11e7794c20030a5bf37abca7929373db23910609f488a53ef4",
+      "triangles": 31,
+      "meshes": 1,
+      "bytes": 4929
+    }
+  ]
+}

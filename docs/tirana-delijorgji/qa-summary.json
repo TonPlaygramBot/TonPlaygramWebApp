@@ -1,0 +1,59 @@
+{
+  "career": {
+    "before": 34084,
+    "after": 34084,
+    "removed": [],
+    "added": [],
+    "changed": [
+      "1184315630",
+      "1184315631"
+    ]
+  },
+  "racing": {
+    "before": 34084,
+    "after": 34084,
+    "removed": [],
+    "added": [],
+    "changed": [
+      "1184315630",
+      "1184315631"
+    ]
+  },
+  "baseline_geometry": {
+    "mesh_groups": 3,
+    "triangles": 5515,
+    "vertices": 16545,
+    "source_rows": 9
+  },
+  "baseline_world_audit": {
+    "buildings": 34084,
+    "lowBefore": 29689,
+    "lowAfter": 29612,
+    "unknownPlaceholders": 28634
+  },
+  "candidate_geometry": {
+    "mesh_groups": 3,
+    "triangles": 6555,
+    "vertices": 19665,
+    "source_rows": 9
+  },
+  "candidate_world_audit": {
+    "buildings": 34084,
+    "lowBefore": 29689,
+    "lowAfter": 29610,
+    "unknownPlaceholders": 28632
+  },
+  "targeted_node_tests": {
+    "baseline": "4 failed, 1 passed (missing height rows and guards)",
+    "candidate": "5 passed"
+  },
+  "targeted_vitest": {
+    "candidate": "72 passed, 1 failed / 73; 65 reviewed-heights and 6 partyWalls all passed; 1 roomContinuity test baseline failure (expects 4 uniforms, received 11)",
+    "baseline_room_and_party": "7 passed, 1 failed / 8 with identical roomContinuity failure"
+  },
+  "limitations": [
+    "isolated actual mapped geometry and Blender visualization only",
+    "no runtime browser shader/texture proof, CDN browser download 403",
+    "no full production build, required CI or S25 measurements"
+  ]
+}
