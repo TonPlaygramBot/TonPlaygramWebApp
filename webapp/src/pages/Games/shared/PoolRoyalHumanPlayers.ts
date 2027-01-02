@@ -9,7 +9,7 @@ import {
   cuePoseFromGrip, setCuePose, updateHumanPose,
   type HumanRig, type ShotState
 } from './poolRoyalReferenceHuman.ts';
-import { createBridgeMotion, refinePoolRoyalBridge, poolRoyalEyeView, type BridgeMotion, type HumanEyeView } from './poolRoyalPlayerPose.ts';
+import { createBridgeMotion, refinePoolRoyalBridge, poolRoyalEyeView, type BridgeMotion, type BridgeStyle, type HumanEyeView } from './poolRoyalPlayerPose.ts';
 import { BilliardCarry, createBilliardHolders } from './billiardCarry.ts';
 import { createBilliardOpponent } from './billiardOpponent.mjs';
 import { posePoolRoyalCue } from './createPoolRoyalCue.ts';
@@ -513,7 +513,7 @@ export class PoolRoyalHumanPlayers {
       const handRoot = motion?.root ?? rootTarget;
       const handYaw = motion?.yaw ?? yaw;
       let bridge = resolvePoolRoyalBridgeAnchor({ cueBall, aimForward: aim, clothY });
-      let bridgeStyle: 'open' | 'compact' | 'raised' = 'open';
+      let bridgeStyle: BridgeStyle = 'open';
       const idleRight = handRoot.clone().add(new THREE.Vector3(
         CFG.idleRightHandX, CFG.idleRightHandY, CFG.idleRightHandZ
       ).applyAxisAngle(THREE.Object3D.DEFAULT_UP, handYaw));
@@ -567,9 +567,16 @@ export class PoolRoyalHumanPlayers {
         );
         bridge = safety.anchor;
         bridgeStyle = safety.style;
-      } else if (contactScene && this.obstacles.some(ball =>
-        ball.position.distanceToSquared(bridge) < (ball.radius + .12 * CFG.humanScale) ** 2)) {
-        bridgeStyle = 'compact';
+      } else if (contactScene && active && state !== 'idle') {
+        // Approach the fully fanned pose before reaching the original 12 cm
+        // clearance. Measure from the nearest ball's surface, not its centre.
+        let clearance = Infinity;
+        for (const ball of this.obstacles) {
+          clearance = Math.min(clearance, bridge.distanceTo(ball.position) - ball.radius);
+        }
+        const metres = clearance / CFG.humanScale;
+        if (metres <= .12) bridgeStyle = 'compact';
+        else if (metres < .16) bridgeStyle = { fan: 1 - THREE.MathUtils.smoothstep(metres, .12, .16) };
       }
       // Use the cloth boundary, independent of decorative rail widths.
       // During a stroke cueBall and aim already refer to its frozen anchor.
