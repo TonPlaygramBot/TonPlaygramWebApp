@@ -3,6 +3,7 @@ import {finishCitizenSurfaces} from '../../shared/tableHumanSurfaces.mjs';
 import {correctCasualWomanDepth} from '../../shared/casualWomanMaterialDepth.mjs';
 import {fitRoyaleWardrobe} from '../battle-royale/royaleWardrobe.mjs';
 import {HumanModelLoader} from '../HumanModelLoader';
+import {watchPackTransferStart,forgetPackTransferStart} from '../../../pwa/packTransferStart.mjs';
 import {topAt,type PavingSource} from '../../tirana-neighbourhood/raisedPaving';
 import {groundHeight} from '../../tirana-east/terrainCore.mjs';
 import * as T from 'three';
@@ -243,15 +244,28 @@ export class SharedHumans {
       const localCitizen=this.neutralSoloScope===true && urls.length===1 && /^\/assets\/tirana-streets\/population\/citizen-[0-7]\.glb$/.test(url);
       // Keep a single watchdog per transfer. For ordinary Career citizens,
       // progress extends the idle window but can never pin a lane forever.
-      let progress=performance.now(),timedOut=false;
-      const deadline=progress+45000;
+      const started=performance.now(),deadline=started+45000;
+      let progress:number|undefined=started,timedOut=false;
       const expire=()=>{
-        const remaining=Math.min(deadline,progress+10000)-performance.now();
+        const remaining=Math.min(deadline,progress===undefined?deadline:progress+10000)-performance.now();
         if(localCitizen && remaining>0){timer=setTimeout(expire,remaining);return;}
         timedOut=true;
         abort.abort();
       };
       let timer=setTimeout(expire,10000);
+      // An installed offline-pack cache can defer the actual response/native
+      // dispatch. Give lookup only the existing absolute budget, not the
+      // in-flight idle budget. No interceptor means the original 10s timer.
+      if(localCitizen && watchPackTransferStart(abort.signal,()=>{
+        progress=performance.now();
+        clearTimeout(timer);
+        if(progress>=deadline){timedOut=true;abort.abort();return;}
+        timer=setTimeout(expire,Math.min(deadline-progress,10000));
+      })){
+        progress=undefined;
+        clearTimeout(timer);
+        timer=setTimeout(expire,45000);
+      }
       try{
         const absolute=new URL(url,window.location.href);
         const response=await fetch(absolute,{signal:abort.signal,credentials:'omit'});
@@ -291,6 +305,7 @@ export class SharedHumans {
         last=e;
       }finally{
         clearTimeout(timer);
+        forgetPackTransferStart(abort.signal);
         this.aborts.delete(abort);
         if(this.citizenRetryAt.get(asset.url)===Infinity)this.citizenRetryAt.delete(asset.url);
         if(this.neutralSourceAbort.get(asset.url)===abort)this.neutralSourceAbort.delete(asset.url);
