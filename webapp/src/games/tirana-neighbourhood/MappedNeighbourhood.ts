@@ -7,6 +7,7 @@ import * as T from 'three';
 import {neighbourhoodCover} from './lanaBankCover';
 import {setRacingWindowLight} from '../tirana-environment/windowLighting';
 import {MappedBuildingCells} from './MappedBuildingCells';
+import {reviewedVisualShells} from './reviewedVisualShells';
 import type {StreetGlassWeather} from './upperFacade';
 import {mergeGeometries} from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {petroGorenjeUpperParts} from '../tirana-tabakeve/petroGorenjeUpperParts.mjs';
@@ -50,7 +51,7 @@ export class MappedNeighbourhood {
    this.wall.userData.nightIntensity=1.15;
   }
   this.materials.push(this.wall,glass);
-  const mapped=NEIGHBOURHOOD.buildings.filter(b=>!HERO_IDS.has(b.id)&&!COMPLETED_BUILDING_IDS.has(b.id)&&!NEIGHBOURHOOD_REFERENCE_PROFILES[b.id]).map(b=>b.id==='443994901'?{...b,h:OBSERVED_HEIGHTS['443994901'].height}:b);
+  const mapped=reviewedVisualShells(NEIGHBOURHOOD.buildings.filter(b=>!HERO_IDS.has(b.id)&&!COMPLETED_BUILDING_IDS.has(b.id)&&!NEIGHBOURHOOD_REFERENCE_PROFILES[b.id])).map(b=>b.id==='443994901'?{...b,h:OBSERVED_HEIGHTS['443994901'].height}:b);
   this.buildingCells=new MappedBuildingCells([...mapped,...CENTRAL_RELATION_SHELLS,...REVIEWED_APARTMENT_WAYS,...REVIEWED_ROOF_SITES,...petroGorenjeUpperParts(NEIGHBOURHOOD.buildings),...pikLotiUpperParts(NEIGHBOURHOOD.buildings)],this.wall,glass,agedHousing,true,photoFacades,reviewedPaintResponse,careerDetail);
   this.group.add(this.buildingCells.group);
   for(const b of NEIGHBOURHOOD.buildings.filter(b=>HERO_IDS.has(b.id)||COMPLETED_BUILDING_IDS.has(b.id))){
