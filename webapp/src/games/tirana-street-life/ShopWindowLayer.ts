@@ -1,5 +1,5 @@
 import {FittingMap} from '../tirana-city-completion/FittingMap';
-import {uploadRetailBatch} from './retailBatches';
+import {RetailChanges,uploadRetailBatch} from './retailBatches';
 import * as T from 'three';
 import {bindStreetSky,streetSkyKey} from '../tirana-neighbourhood/streetSky';
 import type {StreetGlassWeather} from '../tirana-neighbourhood/upperFacade';
@@ -463,8 +463,10 @@ export class ShopWindowLayer {
   private dead = false;
   private readonly shutters?:FittingMap;
   private nearShutter=false;
+  private readonly changes?:RetailChanges;
 
   constructor(capacity=48,weather?:StreetGlassWeather,private readonly careerDetail=false) {
+    if(careerDetail)this.changes=new RetailChanges();
     if(careerDetail && weather)this.shutters=new FittingMap('leaves');
     const geometry = new T.PlaneGeometry();
     const attribute = () => new T.InstancedBufferAttribute(new Float32Array(capacity*4),4).setUsage(T.DynamicDrawUsage);
@@ -574,7 +576,8 @@ export class ShopWindowLayer {
     mesh.visible=!this.dead && mesh.count>0;
     this.shutters?.update(mesh.visible && this.nearShutter,false);
     if (!mesh.visible) return;
-    uploadRetailBatch(mesh,this.opening,this.room,this.display);
+    if(this.changes)this.changes.commit(mesh,this.opening,this.room,this.display);
+    else uploadRetailBatch(mesh,this.opening,this.room,this.display);
   }
 
   dispose() {
