@@ -1,16 +1,22 @@
 // @vitest-environment node
 import { it, expect } from 'vitest';
+import {readFileSync} from 'node:fs';
 import { AgedHousingLayer } from './AgedHousingLayer';
 import { AGED_HOUSING } from './housingRegistry.mjs';
 import { apartmentDoors, entranceSites } from './housingEntranceSites';
-import { entranceRows, housingEntranceSurvey } from './housingEntranceSurvey.mjs';
+import { entranceRows, entranceRowsForBake, housingEntranceSource, housingEntranceSurvey } from './housingEntranceSurvey.mjs';
 import { apartmentEntrance, apartmentGrille } from './housingEntrance';
 import { facadeEdges } from './sourceCore.mjs';
 
 it('matches each baked entrance to a free street bay on the active residential map', () => {
   const sites = housingEntranceSurvey();
-  expect(entranceRows(sites)).toEqual(entranceSites);
-  expect(apartmentDoors.size).toBe(sites.length);
+  const { bakeable, pending } = entranceRowsForBake(sites);
+  expect(bakeable).toEqual(entranceSites);
+  expect(housingEntranceSource()).toBe(readFileSync(new URL('./housingEntranceSites.ts',import.meta.url),'utf8'));
+  expect(pending).toEqual([['1210631491',4,2,1],['1241934700',1,2,3,1]]);
+  expect(bakeable.length + pending.length).toBe(entranceRows(sites).length);
+  expect(apartmentDoors.size).toBe(bakeable.length);
+  expect(pending.every(([id]) => !apartmentDoors.has(id))).toBe(true);
   expect(sites.length).toBeGreaterThan(200);
   const city = new AgedHousingLayer([],false);
   try {
@@ -67,5 +73,22 @@ it('shares existing batches, replaces exactly one window and falls back under Ra
   } finally {
     city.dispose();
     track.dispose();
+  }
+});
+
+it('retains the existing apartment visuals at the held sites without adding guessed doors or western finishing', () => {
+  for (const id of ['1210631491','1241934700']) {
+    const host=AGED_HOUSING.find(b=>String(b.id)===id);
+    expect(host).toBeDefined();
+    const city=new AgedHousingLayer([host],false);
+    try {
+      city.update(0,host);
+      const model=city.group.children[0];
+      expect(model.userData).toMatchObject({entrances:0,grilles:0});
+      expect(model.userData.west.triangles).toBe(0);
+      expect(model.userData.windows).toBeGreaterThan(0);
+      expect(model.children.length).toBe(5);
+      expect(model.userData.tanks).toBe(host.tanks.length);
+    } finally {city.dispose();}
   }
 });

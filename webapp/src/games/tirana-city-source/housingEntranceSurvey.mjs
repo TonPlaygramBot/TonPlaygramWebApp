@@ -1,5 +1,6 @@
 // Offline projection of the existing apartment bays onto local street data.
 // Keep the WORLD-wide road, fence and footprint indexes out of the render loop.
+import { ENTRANCE_REVIEW_HOLDS, partitionFacadeRows } from './housingFacadeReview.mjs';
 import { WORLD } from '../tiranastreets/shared/world.mjs';
 import { AGED_HOUSING } from './housingRegistry.mjs';
 import { facadeEdges, segmentDistance } from './sourceCore.mjs';
@@ -74,3 +75,20 @@ export function housingEntranceSurvey() {
 }
 
 export const entranceRows = sites => sites.map(({id,edge,column,grilles})=>[id,edge,column,...grilles]);
+
+// The survey remains complete; explicit pending reviews remain outside the existing visual catalog.
+export const entranceRowsForBake = sites => partitionFacadeRows(entranceRows(sites), ENTRANCE_REVIEW_HOLDS);
+
+export function housingEntranceSource() {
+  return [
+    '// Projected by housingEntranceSurvey.mjs onto existing apartment window bays.',
+    '// © OpenStreetMap contributors, ODbL. The particular doors are artistic estimates.',
+    '// Each tuple identifies the host, façade edge, door column and adjacent grilles.',
+    'export const entranceSites: [string, number, number, ...number[]][] = [',
+    ...entranceRowsForBake(housingEntranceSurvey()).bakeable.map(row => '  '+JSON.stringify(row)+','),
+    '];',
+    '',
+    'export const apartmentDoors = new Map(entranceSites.map(([id,edge,column,...grilles])=>[id,{edge,column,grilles}]));',
+    ''
+  ].join('\n');
+}
