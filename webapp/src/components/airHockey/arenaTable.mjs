@@ -158,6 +158,23 @@ export function buildAirHockeyArenaTable(field, goalMaterial, contacts) {
   };
 }
 
+// Join two strips in a single draw, leaving out the faces between them.
+// Both meshes use the same angular samples so their shared edges meet exactly.
+function puckBands(radius, outside, inside) {
+  const profile = [...outside, ...inside];
+  const segments = 24;
+  const geometry = new THREE.LatheGeometry(
+    profile.map(([x, y]) => new THREE.Vector2(x * radius, y * radius)), segments
+  );
+  const stride = (profile.length - 1) * 6;
+  const gap = (outside.length - 1) * 6;
+  geometry.setIndex(new THREE.BufferAttribute(geometry.index.array.filter((_, i) => {
+    const offset = i % stride;
+    return offset < gap || offset >= gap + 6;
+  }), 1));
+  return geometry;
+}
+
 export function buildAirHockeyArenaPieces(malletRadius, puckRadius, player, opponent, puckMaterial) {
   const gripHeight = malletRadius * 0.94;
   const knobRadius = malletRadius * 0.45;
@@ -186,28 +203,26 @@ export function buildAirHockeyArenaPieces(malletRadius, puckRadius, player, oppo
     ring.position.y = r * .19;
     group.add(ring);
   }
-  const p = puckRadius;
-  const puckGeometry = profile([
-    [0, 0], [.895, 0], [.974, .035], [1, .08], [1, .249], [.966, .29],
-    [.918, .312], [.788, .312], [.723, .28], [.692, .27], [0, .27]
-  ], p);
+  // The ink replaces the lid between two shared radii. No second cap
+  // underneath it, even when a phone has a low precision depth buffer.
+  const rim = [.918, .312], seam = [.72, .312], hub = [.38, .312];
+  const puckGeometry = puckBands(puckRadius, [
+    [0, 0], [.895, 0], [.974, .035], [1, .08], [1, .249], [.966, .29], rim
+  ], [hub, [.34, .29], [0, .29]]);
   const puck = new THREE.Mesh(puckGeometry, puckMaterial);
-  // Contrast on both pale ice and saturated puck skins. Matte inlay and
-  // two graphite borders share the existing top draw, below the rolled rim.
-  const ink = new THREE.MeshStandardMaterial({vertexColors:true,roughness:.57,metalness:.025});
-  // Trade angular subdivisions for radial ones. This keeps the original
-  // 96 triangles and replaces 98 vertices with 68 on the small inset.
-  const segments = 16;
-  const inset = new THREE.RingGeometry(p*.31,p*.682,segments,3);
+  // A matte graphite band against the bright deck and a warm inner band
+  // against the dark centre badge. Separate vertices keep the print edge crisp.
+  const ink = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .72, metalness: .025 });
+  const inset = puckBands(puckRadius, [rim, seam], [seam, hub]);
+  const graphite = new THREE.Color(0x08131d);
+  const bands = [graphite, graphite, new THREE.Color(0xfff4de), new THREE.Color(0x686662)];
   const tint = [];
-  for(const hex of [0x161c26,0xffefd3,0xffefd3,0x161c26]){
-    const color=new THREE.Color(hex);
-    for(let i=0;i<=segments;i++)tint.push(color.r,color.g,color.b);
+  for (let i = 0; i < inset.attributes.position.count; i++) {
+    const color = bands[i % bands.length];
+    tint.push(color.r, color.g, color.b);
   }
-  inset.setAttribute('color',new THREE.Float32BufferAttribute(tint,3));
+  inset.setAttribute('color', new THREE.Float32BufferAttribute(tint, 3));
   const top = new THREE.Mesh(inset, ink);
-  top.rotation.x = -Math.PI / 2;
-  top.position.y = p * .274;
   const puckGroup = new THREE.Group();
   puckGroup.add(puck, top);
   return {
