@@ -50,6 +50,7 @@ export class NeighbourhoodLayer {
  private pending=new Set<string>();
  private geometries=new Set<T.BufferGeometry>();private materials=new Set<T.Material>();private textures=new Map<string,T.Texture>();
  private last=-Infinity;private dead=false;private disposed=false;private dummy=new T.Object3D();
+ private lastX=Infinity;private lastZ=Infinity;private lastBattery?:boolean;
  constructor(options:StreetDetailOptions & {paving?:PavingSource;photoFacades?: boolean;modeledGlass?:boolean;streetGlassWeather?:StreetGlassWeather;reviewedPaintResponse?: boolean;todiSparOwned?: boolean;lejLajOwned?: boolean;bigLondonOwned?: boolean;lamceOwned?: boolean;vjosaOwned?: boolean}={}){
   this.parkFurniture=new ParkFurniture(options);
   this.oldTown=new OldTownPublicRealmLayer(options);
@@ -120,7 +121,9 @@ export class NeighbourhoodLayer {
  update(seconds:number,viewer?:{x:number;z:number},battery=false){
   if(this.dead||!viewer)return;
   this.mapped.update(viewer,battery);
-  if(seconds>=this.last&&seconds-this.last<.2)return;this.last=seconds;
+  const moved=(viewer.x-this.lastX)**2+(viewer.z-this.lastZ)**2;
+  if(seconds>=this.last&&seconds-this.last<.2&&battery===this.lastBattery&&!(moved>=1600))return;
+  this.last=seconds;this.lastX=viewer.x;this.lastZ=viewer.z;this.lastBattery=battery;
   const visible=Math.hypot(viewer.x-949,viewer.z-195)<(battery?100:194);
   if(visible&&!this.district&&(this.districtSites.hall||this.districtSites.rack)){
    this.district=buildDistrictTwo(this.districtSites);
