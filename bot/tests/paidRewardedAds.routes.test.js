@@ -9,8 +9,8 @@ import User from '../models/User.js';
 import router from '../routes/paidRewardedAds.js';
 import {SDK_URL} from '../utils/rewardedAdPolicy.js';
 const SECRET='C'.repeat(48),REPORT='D'.repeat(48),BOT='test-only-token';
-const env={TPG_PAID_ADS_ENABLED:'true',TPG_PAID_ADS_POLICY_APPROVED:'true',TPG_PAID_ADS_LEDGER_VERIFIED:'true',TPG_PAID_ADS_REWARD:'50',
- MONETAG_REWARDED_ZONE_ID:'1001',MONETAG_REWARDED_SUBZONE_ID:'1002',MONETAG_REWARDED_POSTBACK_SECRET:SECRET,
+const env={TPG_PAID_ADS_ENABLED:'true',TPG_PAID_ADS_POLICY_APPROVED:'true',TPG_PAID_ADS_LEDGER_VERIFIED:'true',TPG_PAID_ADS_SDK_REVIEWED:'true',TPG_PAID_ADS_REWARD:'50',
+ MONETAG_REWARDED_ZONE_ID:'1001',MONETAG_REWARDED_SUBZONE_ID:'1001',MONETAG_REWARDED_POSTBACK_SECRET:SECRET,
  MONETAG_REWARDED_SDK_URL:SDK_URL,TPG_PAID_ADS_REPORT_SECRET:REPORT,BOT_TOKEN:BOT};
 function signed(id){
  const p=new URLSearchParams({user:JSON.stringify({id}),auth_date:String(Math.floor(Date.now()/1000))});
@@ -63,7 +63,7 @@ test('server-only flow, cap, idempotent credit, report and disabled switch (mock
  }
  const data=()=>({adult:true,consent:true,requestId:randomUUID()});
  async function callback(ymid,override={}){
-  return await fetch(base+'/postback?'+new URLSearchParams({secret:SECRET,ymid,zone_id:'1001',sub_zone_id:'1002',request_var:'earn_rewarded',event_type:'impression',reward_event_type:'valued',telegram_id:'111111',estimated_price:'0.0015000',...override}));
+  return await fetch(base+'/postback?'+new URLSearchParams({secret:SECRET,ymid,zone_id:'1001',sub_zone_id:'1001',request_var:'earn_rewarded',event_type:'impression',reward_event_type:'valued',telegram_id:'111111',estimated_price:'0.0015000',...override}));
  }
  assert.equal((await post('/start',data())).status,401);
  assert.equal((await post('/start',{...data(),consent:false},111111)).status,400);
